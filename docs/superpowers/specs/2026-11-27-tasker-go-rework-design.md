@@ -224,7 +224,8 @@ be rewritten without touching the graph.
 
 Tasker's existing relative shortcuts survive: `q` for the last referenced task and `p` for
 its parent. The old `ta`–`tz` active-task aliases are retired, since every task now has a
-permanent alias of the same length.
+permanent alias of the same length. (`q` and `p` depend on a "last referenced" pointer,
+which stays local and uncommitted — it is per-process context, not shared state.)
 
 ### Identity
 
@@ -245,6 +246,22 @@ signed by an author they cannot resolve.
 git-bug's own, exposed directly: a task's labels (minus the `t:` ones) are editable from
 the CLI, the TUI and MCP, and comments are shown in the detail panel and addable from all
 three. Nothing is reimplemented.
+
+**The TODO list is a label.** Today it is `.tasker/.todo`, git-ignored and local to a
+checkout. It becomes an ordinary `todo` label — shared, synced, and visible like any
+other. `tasker todo` and `tasker untodo` are shortcuts for adding and removing it, and
+`--todo` filters are shorthand for a label filter.
+
+Deliberately *not* a reserved `t:` label: scoping it later needs no new vocabulary from
+us, because `todo/team-a` and `todo/team-b` are labels a user can create today. A `--todo`
+filter with no argument matches `todo` and any `todo/*`; with an argument it matches that
+scope exactly.
+
+### Slug
+
+Dropped. Slugs existed to name files (`s01t01-design-login-flow.md`), and there are no
+files. Aliases cover readable references; a slug that names nothing is a field every
+surface has to keep in sync for no gain. `edit_task` loses the parameter.
 
 ### Self-healing
 
@@ -339,13 +356,31 @@ multi-select and modal editing better and has the stronger Windows story.
 
 ## MCP
 
-Same server shape as today (`tasker mcp`), and deliberately the same tool names —
-`create_task`, `list_tasks`, `view_tasks`, `edit_task`, `start_task`, `review_task`,
-`finish_task`, `cancel_task`, `move_task` — so existing project instructions keep working.
-Added: `comment_task`, `label_task`, `reorder_task`, `sync`.
+Same server (`tasker mcp`) and deliberately the same tool names and shapes as today, so
+existing project instructions keep working. Carried over unchanged except for the id
+format:
 
-Responses stay terse, as today: a `{alias, status}` acknowledgement rather than a full task
-dump, with aliases where the old ids were.
+| Tool | Notes |
+|---|---|
+| `create_task(title, parent?, description?)` | |
+| `list_tasks(todo?)` | `todo` is now a label filter; see Labels. |
+| `view_tasks(task_refs[])` | Batched, trimmed markdown, one block per ref. A bad ref still becomes an error stub rather than failing the batch. |
+| `edit_task(task_ref, title?, description?)` | `slug` removed. |
+| `start_task` / `review_task` / `reset_task(force?)` / `cancel_task(force?)` / `finish_task(force?)` | |
+| `order_tasks(task_refs[])` | Anchor-first grouping of siblings, unchanged. Now one operation per moved task instead of a multi-file rewrite. |
+
+Added:
+
+| Tool | Why |
+|---|---|
+| `move_task(task_ref, parent)` | CLI-only today. With three levels rather than two, an agent that finds a subtask belongs elsewhere needs to say so. |
+| `comment_task(task_ref, body)` | An agent's findings land on the task, where they show up in the detail panel. |
+| `label_task(task_ref, add?, remove?)` | Also how an agent puts a task on the TODO list. |
+
+The compact renderings stay as they are, including the terser status signs MCP uses
+(`.` pending, `~` in-progress, `?` in-review, `x` done, `-` cancelled) rather than the
+CLI's `[ ]`/`[~]`/`[x]` markers — they cost fewer tokens and agents never see the CLI
+output. Responses stay terse: `{id, status, affected?}`, with the alias as `id`.
 
 MCP calls never sync. An agent's edits land locally and go out on the next `tasker sync`
 or TUI timer tick.
