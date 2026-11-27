@@ -1,0 +1,6 @@
+# Host Config — holds this machine's UID/GID/username.
+.env
+.env.template
+
+# Scratch area used by update.sh while staging a fetched Upstream tree.
+.staging/

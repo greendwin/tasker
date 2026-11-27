@@ -1,0 +1,291 @@
+# Agent Sandbox
+
+Claude Code, running inside a strictly isolated Docker container so it can be
+launched with `--dangerously-skip-permissions` safely.
+
+Inside the container the agent has free rein. Outside, its blast radius is
+bounded to:
+
+- `/work` — this repository (bind-mounted from the directory holding `.sandbox/`).
+- `~/.claude` / `~/.claude.json` — Claude's own auth and config, bind-mounted so
+  authentication survives rebuilds.
+- Named volumes for language caches and project-local build output (`.venv`,
+  `vendor`, `node_modules`, …) — scoped to this sandbox, invisible to the host.
+
+Nothing else on the host is mounted, reachable or modifiable. The agent runs as
+an unprivileged user and cannot see other host directories, your SSH keys, your
+dotfiles or sibling repositories.
+
+This directory is an **Installation**: a vendored copy of an upstream sandbox
+repository, with the provenance to refresh itself. See [Updating](#updating).
+
+## Prerequisites
+
+- **Docker** — Docker Desktop with WSL integration enabled for your distro, or
+  Docker Engine installed natively inside WSL. Confirm with `docker version`
+  and `docker compose version`.
+- **bash** — on Windows, run everything from **Git Bash**. `cmd.exe` and
+  PowerShell are not supported.
+- **git** on the host — `update.sh` fetches over SSH. This applies to Perforce
+  workspaces too; git is used only to fetch the sandbox itself.
+
+### ⚠ Keep the repository off `/mnt/c`
+
+Keep this repository on the WSL Linux filesystem (e.g. `~/projects/myrepo`),
+**not** under `/mnt/c/...`. Docker bind-mounts against `/mnt/c` paths are
+dramatically slower — often 10–100× on metadata-heavy work like `uv sync` or
+`composer install` — because every file operation crosses the 9P boundary to
+Windows.
+
+## First-time setup
+
+On **Linux, WSL and macOS** there is nothing to configure:
+
+```bash
+./.sandbox/run.sh
+```
+
+Host UID, GID and username are derived from `id`. The first run builds the base
+image and the active variant (a few minutes); later runs drop straight into
+Claude Code.
+
+On **Windows (Git Bash)** you must create `.sandbox/.env` first. Run `run.sh`
+once and it writes `.sandbox/.env.template` for you:
+
+```bash
+cd .sandbox
+cp .env.example .env     # then uncomment and fill HOST_UID, HOST_GID, USER
+./run.sh
+```
+
+Everything in `.env.example` is commented out: uncomment only the settings you
+really need, so you never override a working default by accident.
+
+### Why `.env` is required on Windows but not elsewhere
+
+This asymmetry is deliberate — please do not "simplify" it away.
+
+Under Git Bash / MSYS the values cannot be derived, and deriving them is
+*actively wrong* rather than merely missing: `id -u` returns a synthetic MSYS
+UID (typically above 4096) that has nothing to do with file ownership under
+Docker Desktop, and `id -un` can return a name containing dots or spaces, which
+breaks `useradd` and the `/home/<user>` mount paths. WSL reports `Linux` from
+`uname -s`, so it correctly lands on the zero-setup path.
+
+## Configuration
+
+Settings are split by **lifetime**, into two files:
+
+| File           | Holds                                                      | Committed? |
+|----------------|------------------------------------------------------------|------------|
+| `sandbox.conf` | Facts about the **project** — `VARIANT`, `COMPOSE_PROJECT_NAME`, language versions | **yes** |
+| `.env`         | Facts about **one machine** — `HOST_UID`, `HOST_GID`, `USER` | no (gitignored) |
+
+Load order is: defaults declared in `scripts/_lib.sh`, then `sandbox.conf`, then
+`.env`. Last wins, so you can still override a project-level choice locally for
+an experiment.
+
+`COMPOSE_PROJECT_NAME` defaults to the repository directory name plus a
+`-sandbox` suffix (`myrepo` -> `myrepo-sandbox`), so the containers, images and
+volumes it names are recognizable as the sandbox's and cannot collide with the
+project's own. `install.sh` writes the same value into `sandbox.conf`.
+
+Every setting's default lives in `scripts/_lib.sh`, so `sandbox.conf` should
+hold only deliberate overrides — and when upstream adds a new setting, you pick
+up its default on the next `update.sh` with nothing to merge by hand. That is
+also why `sandbox.conf` is never overwritten by an update.
+
+## Daily usage
+
+```bash
+./.sandbox/run.sh              # ensure built + running, then run claude
+./.sandbox/scripts/attach.sh   # attach to the tmux session in the container
+./.sandbox/scripts/shell.sh    # plain zsh shell in the container
+./.sandbox/scripts/claude.sh   # another claude instance in the running container
+```
+
+The repository root is mounted at `/work` and reflects host changes in real
+time. `Ctrl+B, D` detaches from tmux without stopping the container.
+
+## Variants
+
+A variant is a language-stack overlay on the shared base image, selected by
+`VARIANT` in `sandbox.conf`.
+
+| Variant      | Stack                                   | Pre-installed                                                  | Named volumes                                                |
+|--------------|-----------------------------------------|----------------------------------------------------------------|--------------------------------------------------------------|
+| `python`     | Python via `uv` (`PYTHON_VERSION`)      | poetry, tox, pytest, mypy, black, isort, flake8, pyright        | `venv`, `tox`, `uv-cache`, `uv-data`, `poetry-cache`          |
+| `typescript` | Node / TypeScript                       | typescript, tsx, eslint, prettier, vitest, ts-language-server   | `node-modules`                                                |
+| `php`        | PHP (`PHP_VERSION`, default 8.4)        | php-cli + common extensions, composer                           | `vendor`, `composer-cache`                                     |
+| `minimal`    | none                                    | base image only (claude, git, tmux, zsh, node, uv, mcp-tasker)  | —                                                              |
+
+Dependencies are **not** baked into the images. Run `uv sync` / `poetry install`
+/ `npm install` / `composer install` inside the container: packages land in the
+cache volume, and `.venv` / `node_modules` / `vendor` live in dedicated named
+volumes so they never leak onto the host bind mount.
+
+### Switching variants
+
+Edit `VARIANT` in `.sandbox/sandbox.conf`, then:
+
+```bash
+cd .sandbox
+docker compose down
+./run.sh
+```
+
+Images are tagged `<COMPOSE_PROJECT_NAME>-<variant>:latest`, so switching back
+later is a no-op rebuild.
+
+### Adding your own variant
+
+A variant this repository adds itself **survives updates**, because the Updater
+only touches paths listed in `upstream.manifest` and yours will not be in it.
+No upstream cooperation and no reserved directory is needed:
+
+1. `mkdir .sandbox/variants/<name>`
+2. Write `Dockerfile` (`ARG BASE_IMAGE` / `FROM ${BASE_IMAGE}`) and
+   `compose.override.yml` declaring any named volumes the stack needs.
+3. Set `VARIANT=<name>` in `sandbox.conf`.
+
+## Updating
+
+This Installation records where it came from in `upstream.conf`: the origin, the
+**Tracked Ref** it follows (usually `main`), and the **Pinned Commit** it is
+currently at.
+
+```bash
+./.sandbox/update.sh
+```
+
+`run.sh` checks the Tracked Ref on every launch and prints a one-line notice
+when the Installation is behind. The check never blocks a launch and stays
+silent when the network or VPN is down; `SANDBOX_NO_UPDATE_CHECK=1` disables it.
+
+If an update breaks something, pin back to a known-good commit:
+
+```bash
+./.sandbox/update.sh --ref <sha-or-branch>
+```
+
+The ref is persisted to `upstream.conf`, so later updates stay on it until you
+point it back at `main`.
+
+### What an update does and does not touch
+
+- **Overwrites, without merging,** every file listed in `upstream.manifest`.
+  There is no drift detection and no conflict resolution — **your own VCS is the
+  undo mechanism.** Commit before updating, and read the diff after.
+- **Deletes** files that the previous manifest listed and the new one does not,
+  so upstream deletions and renames do not leave orphans behind.
+- **Never touches** `sandbox.conf`, `.env`, or any file that appears in no
+  manifest — including variants you added yourself.
+
+A Dockerfile may have changed, and `run.sh` only builds when an image is
+*missing*. After an update that changes an image, rebuild explicitly or the
+container keeps running the old one and the update appears to have done nothing:
+
+```bash
+cd .sandbox && ./scripts/build.sh && docker compose up -d --force-recreate
+```
+
+### Perforce workspaces
+
+Two things to know, both consequences of the Updater deliberately writing files
+and nothing else — it has no VCS awareness at all.
+
+1. **Run `p4 reconcile -f .sandbox/...` after every update.** The updated files
+   are modified on disk but open in no changelist, so the next `p4 sync`
+   silently reverts the entire update.
+2. **Set `P4IGNORE=.p4ignore`.** The ignore rules that keep `.env` and
+   `.staging/` out of the depot ship nested inside `.sandbox/`, and Perforce
+   only honours a nested `.p4ignore` when that variable is set.
+
+## Rebuilding
+
+After changing a `Dockerfile`:
+
+```bash
+cd .sandbox
+./scripts/build.sh
+docker compose up -d --force-recreate
+```
+
+`build.sh` builds the shared base image only when it is missing. To refresh the
+base itself — a no-cache rebuild that affects *every* sandbox on this machine —
+pass `--force`.
+
+## Stopping and teardown
+
+```bash
+cd .sandbox
+docker compose stop   # pause, keep state
+docker compose down   # remove containers, keep volumes (caches, venvs)
+./cleanup.sh          # remove containers, ALL variants' volumes, and this
+                      # sandbox's images
+./cleanup.sh --base   # the above, plus the shared base image
+```
+
+Prefer `cleanup.sh` over `docker compose down -v`, which is incomplete in two
+ways that are easy to miss:
+
+- **Images survive it.** Nothing reclaims `<project>-<variant>:latest`.
+- **Other variants' volumes survive it.** `_lib.sh` points `COMPOSE_FILE` at
+  only the *active* variant's override, so `down -v` cannot see the others.
+  Switch `VARIANT` from `php` to `python`, run `down -v`, and php's `vendor` and
+  `composer-cache` volumes are orphaned permanently.
+
+`cleanup.sh` loops every variant, so nothing is left behind. It never touches
+`~/.claude` or `~/.claude.json` — those are host bind mounts holding your Claude
+authentication, not volumes. The shared base image is only removed behind the
+explicit `--base` flag, because deleting it forces a multi-minute no-cache
+rebuild for every other sandbox on the machine.
+
+## Layout
+
+```
+.sandbox/
+  sandbox.conf          Repo Config — committed (VARIANT, project name, versions)
+  .env                  Host Config — gitignored (HOST_UID, HOST_GID, USER)
+  upstream.conf         provenance: origin, Tracked Ref, Pinned Commit
+  upstream.manifest     the paths upstream owns; everything else is yours
+  run.sh                one-shot: build if needed -> up -> claude
+  update.sh             refresh this Installation from upstream
+  cleanup.sh            remove this sandbox's Docker footprint
+  docker-compose.yml    variant-agnostic base compose file
+  base/                 shared base image (ubuntu + claude, git, tmux, zsh, node, uv)
+  variants/<name>/      Dockerfile + compose.override.yml per language stack
+  scripts/
+    build.sh            build the base image, then the active variant
+    attach.sh           tmux attach -t main
+    shell.sh            plain zsh shell
+    claude.sh           claude --dangerously-skip-permissions
+    _lib.sh             config loading; every setting's default lives here
+    _upstream.sh        fetching and manifest handling, used by update.sh
+```
+
+## Troubleshooting
+
+- **`docker: command not found` in WSL.** Docker Desktop WSL integration is not
+  enabled for this distro (Settings → Resources → WSL Integration), or you are
+  running Docker Engine natively and the daemon is not up.
+- **Permission denied on files under `/work`.** The container's UID/GID do not
+  match the host's. On Linux/WSL these are derived from `id`, so this means
+  something in `.env` is overriding them — check it, then rebuild with
+  `./scripts/build.sh`.
+- **`sandbox/.env not found` on Windows.** Expected: `.env` is required under
+  Git Bash. Fill in the generated `.env.template` and rename it to `.env`.
+- **An update seems to have done nothing.** A changed Dockerfile needs an
+  explicit rebuild — see [Rebuilding](#rebuilding).
+- **An update was silently reverted (Perforce).** `p4 sync` reverted files that
+  were modified but open in no changelist. Run `p4 reconcile -f .sandbox/...`
+  immediately after updating.
+- **Slow `uv sync` / `composer install` / file watching.** The repository is
+  probably under `/mnt/c/...`. Move it onto the WSL filesystem.
+- **Container builds but `claude` is missing.** `https://claude.ai/install.sh`
+  was unreachable during the base-image build. Rebuild with
+  `./scripts/build.sh --force`.
+- **Two repositories fighting over the same containers or volumes.**
+  `COMPOSE_PROJECT_NAME` must be unique per machine; two Installations sharing
+  it share container names, image tags and every named volume — and one repo's
+  `cleanup.sh` will delete the other's caches. Change it in `sandbox.conf`.
