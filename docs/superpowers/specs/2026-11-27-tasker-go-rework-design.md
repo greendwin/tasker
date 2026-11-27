@@ -1,0 +1,384 @@
+# tasker on git-bug — design
+
+Date: 2026-11-27
+Status: approved design, not yet planned
+
+## Intent
+
+Rebuild [mcp-tasker](https://github.com/greendwin/mcp-tasker) in Go, keeping its task
+model and its feel, but storing tasks as git-bug entities in git refs instead of markdown
+files in `.tasker/`.
+
+The current tool works, and the model it encodes — hierarchical tasks, five statuses,
+parents that close themselves when their children are finished, one tracker that both a
+person and an agent drive — is worth keeping as-is. What does not work is the storage.
+Markdown files live in the working tree, so parallel worktrees collide on them, and
+reordering tasks rewrites a pile of files for what should be a one-line change. git-bug
+stores each entity in its own git ref as an append-only operation log, which removes both
+problems: nothing touches the working tree, and a reorder is one operation on one task.
+
+Four smaller things change with it: `q01`-style ids become short typeable aliases;
+reordering becomes a first-class operation; a TUI replaces the print-and-retype CLI loop
+for interactive work; and syncing stops depending on remembering to run `git bug push`.
+
+### Why now
+
+The markdown storage is actively in the way: worktree collisions are a daily friction,
+and reordering is expensive enough to avoid. Go also removes the Python startup cost on a
+tool that agents invoke constantly.
+
+## Goals
+
+- Preserve the task model exactly: story → task → subtask, the five statuses
+  (pending, in-progress, in-review, done, cancelled), parent auto-close.
+- Preserve the dual audience: everything reachable from the CLI, from the TUI, and over
+  MCP, with the same vocabulary in all three.
+- Store everything in git-bug entities, so worktrees never collide and nothing lands in
+  the working tree.
+- Make reordering cheap — one operation per moved task.
+- Replace `s01t02` with short aliases a person can type and an agent can repeat.
+- Interoperate with git-bug: a bug created with plain `git bug` appears in tasker as a
+  root-level pending story, and git-bug's labels and comments are first-class tasker
+  features.
+- Sync without ceremony: one `tasker sync`, plus a TUI that shows when it is needed and
+  can do it on a timer.
+
+## Non-goals
+
+- A web UI. git-bug ships one; we are not building another.
+- Bridges to GitHub/GitLab/Jira. git-bug's own bridges keep working on the same data,
+  independently of tasker.
+- Per-worktree isolation of task state, or undo of an agent's edits. See Approaches.
+- Migrating existing `.tasker/` markdown repositories. A one-shot import may be written
+  later; it is not part of this design.
+- Multi-repository views, time tracking, assignees, due dates.
+
+## Anti-goals
+
+These would mean the rework failed even if it shipped:
+
+- A design where a person has to run `git bug` by hand to fix something tasker did.
+- A tracker where an agent in a worktree and a person in the main checkout see different
+  task state.
+- A TUI that needs a manual refresh to show an edit made locally. (git-bug's own termui
+  does this; it is the specific thing to avoid.)
+- Network access on the hot path of an ordinary operation.
+
+## Constraints
+
+- **Go.** Speed of invocation matters; agents call this constantly.
+- **Windows is a supported platform**, alongside Linux and macOS. This constrains the
+  `$EDITOR` suspend/resume path and the ref-watching mechanism in particular. Paths go
+  through `path/filepath`; nothing assumes a POSIX shell.
+- **git-bug is a dependency, not a fork.** It is pre-1.0 and its Go API moves; pin a
+  version in `go.mod` and keep the surface we touch small and wrapped.
+- **Task state is global to the repository.** git-bug entities live at
+  `refs/<namespace>/<id>`, which git shares across all worktrees (verified: only
+  `refs/worktree/*` and `HEAD` are per-worktree). There is no branch dimension for bug
+  refs and none is being invented.
+- **Operations are append-only and merge by union.** Nothing is ever truly deleted or
+  rewritten; corrections are new operations.
+
+## Approaches
+
+The question was where to put the things git-bug's bug entity does not have: a parent
+link, a sibling order, and three statuses beyond open/closed.
+
+Two findings narrowed it. Per-operation metadata is immutable by design
+(`SetMetadataOperation.Apply` refuses to overwrite an existing key), so the obvious
+bridge-style channel cannot hold mutable state. And unknown operation types survive a
+round trip through vanilla git-bug untouched (`entity/dag/op_unknown.go` keeps the raw
+JSON and re-marshals it verbatim), so inventing operations was genuinely on the table.
+
+**A — reserved labels on real bugs (chosen).** Encode parent, order, status, category and
+alias as labels with a `t:` prefix. Labels accept any safe one-line string, and a single
+`LabelChangeOperation` carries both additions and removals, so a reparent or a reorder is
+one atomic operation on one task. We reuse git-bug's bug entity, its cache, its query
+engine and its merge semantics wholesale. A bug created by plain `git bug` simply has none
+of these labels and falls out as a root-level pending story with no special-casing.
+
+**B — custom operations.** Define our own `dag.Definition` over the `bugs` namespace with
+`SetParentOp`, `SetOrderOp`, `SetTaskStatusOp`. A cleaner model with no label noise. Not
+chosen: we would stand up our own entity and cache plumbing instead of reusing git-bug's,
+which works against the speed goal; we would squat on operation-type numbers upstream may
+later claim; and hierarchy would become invisible to every other git-bug client, including
+when something goes wrong and we want to inspect it with a second tool.
+
+**C — a sidecar entity** in its own ref namespace, keyed by bug id, holding the task
+metadata so bugs stay pristine. Not chosen: it splits one logical edit across two entities
+with no atomicity, and buys a benefit — untouched bugs — that is worth nothing here,
+because tasker is the only interface anyone uses.
+
+The cost of A is accepted knowingly: `t:` labels are visible clutter in vanilla git-bug
+views, and a person running `git bug label` by hand can break an invariant. tasker
+validates on read and self-heals (below).
+
+A second decision, on isolating and undoing an agent's edits, was settled the same way:
+**tasker behaves as a global tracker and does not fight git-bug's model.** A journal of
+recent operations is provided for visibility; there is no undo command, and putting tasks
+back is a manual (if batched) action.
+
+## Data model
+
+### Label vocabulary
+
+All tasker-owned labels carry the `t:` prefix and are hidden from the user-facing label
+list in every view.
+
+| Label | Meaning |
+|---|---|
+| `t:parent:<entity-id>` | Parent task. Absent means a root-level story. Full id, not a prefix. |
+| `t:ord:<key>` | Sort key among siblings. Fractional index string. |
+| `t:status:in-progress` | Open and being worked on. |
+| `t:status:in-review` | Open and awaiting review. |
+| `t:status:cancelled` | Closed as abandoned rather than finished. |
+| `t:cat:<slug>` | Category. Only meaningful on root stories. |
+| `t:alias:<alias>` | The short alias, allocated at creation. |
+| `t:archived` | Hidden from default listings. |
+
+### Status
+
+tasker's five statuses derive from git-bug's open/closed plus one optional label:
+
+| git-bug | `t:status:` | tasker |
+|---|---|---|
+| open | — | pending |
+| open | `in-progress` | in-progress |
+| open | `in-review` | in-review |
+| closed | — | done |
+| closed | `cancelled` | cancelled |
+
+Done needs no label, and a plain `git bug` user closing a bug gets "done" for free. A bug
+created outside tasker is open with no labels, which reads as a pending root story —
+exactly the required behaviour, with no special case.
+
+**Parent auto-close**, as today: when every child of a task reaches done or cancelled,
+tasker closes the parent as done. It only ever promotes a parent that is pending,
+in-progress or in-review.
+
+The cascades in the other directions, which the current tool leaves implicit:
+
+- A child moving back out of done or cancelled **reopens its ancestors** as in-progress,
+  as far up as the chain was auto-closed. A done story with a pending task under it is not
+  a state worth being able to reach.
+- Cancelling a task **cancels its open descendants**. Abandoning a story abandons its
+  work; the alternative is orphaned pending subtasks under a cancelled parent.
+- Archiving a task archives its descendants.
+
+Each cascade is one operation per affected task, and the whole cascade is one journal
+entry.
+
+### Hierarchy
+
+Three real levels — story → task → subtask — plus a category grouping stories. The data
+model is a single parent pointer and could nest further; the CLI and TUI enforce the
+three-level cap when moving or creating.
+
+**Category is an attribute, not a node.** It is a label on a root story. A story can be
+recategorised without a move, a category with no stories simply stops existing, and a
+plain git-bug user sees a legible `t:cat:backend` rather than a phantom parent entity.
+
+### Ordering
+
+Each task carries a fractional index key in `t:ord:`, ordered lexicographically among its
+siblings. Inserting or moving a task computes a key strictly between its new neighbours
+and writes one `LabelChangeOperation` removing the old key and adding the new one. No
+other task is touched — this is the property markdown storage could not give us.
+
+Moving a task to a different parent is the same single operation, swapping both the
+`t:parent:` and `t:ord:` labels at once.
+
+Root stories are ordered among themselves, as one sequence; a category is a grouping
+applied over that sequence, not a separate ordering scope. So recategorising a story does
+not move it, and a story is in the same relative position whether or not categories are
+collapsed.
+
+Two worktrees inserting concurrently can produce two tasks with the same key; ties break
+on entity id, so the order is deterministic everywhere without a repair write. Key
+generation must not degenerate on repeated insertion at the same position — keys grow in
+length, and the builder should cap growth and renormalise a sibling set when keys exceed a
+threshold (renormalising writes one operation per sibling, so it should be rare).
+
+### Aliases
+
+Short, typeable, stable: `<letter><digit>` (`a1` … `z9`, 260 slots), extending to
+`<letter><letter><digit>` (`aa1` … `zz9`) when those run out.
+
+They cannot be derived from the entity hash — 260 slots collide at around twenty tasks —
+so they are **allocated and stored**: at creation, tasker takes the lowest free alias and
+writes it as a `t:alias:` label in the same operation that creates the task.
+
+Two worktrees can allocate the same alias concurrently. On read, if two tasks claim one
+alias, the task with the lower entity id keeps it and tasker reallocates the other,
+writing one label-change operation. The rule is deterministic, so two machines reaching
+the same conclusion independently converge.
+
+Aliases are not recycled when a task is archived — an alias in an old agent transcript
+should still resolve. A `tasker alias compact` command renumbers everything if the space
+is ever exhausted; it is explicitly a disruptive, opt-in operation.
+
+Anywhere a task is named, tasker accepts an alias, a full entity id, or an unambiguous id
+prefix (git-bug's `ResolvePrefix` handles the last). The canonical entity id remains
+available and is what `t:parent:` stores, so aliases are a presentation concern that can
+be rewritten without touching the graph.
+
+Tasker's existing relative shortcuts survive: `q` for the last referenced task and `p` for
+its parent. The old `ta`–`tz` active-task aliases are retired, since every task now has a
+permanent alias of the same length.
+
+### Identity
+
+git-bug attributes every operation to an identity, and will not write without one. tasker
+never asks: on the first write in a repository, it creates the identity from
+`user.name` and `user.email` in git config, the same values the user's commits already
+carry, and reuses it from then on. If git config has no user configured, tasker fails with
+the same message git itself would give, pointing at `git config user.email` — that is a
+repository the user cannot commit to either, so there is nothing tasker-specific to
+explain.
+
+Identities are themselves entities, in their own `refs/identities/*` namespace. Sync must
+cover that namespace as well as `refs/bugs/*`, or a collaborator receives operations
+signed by an author they cannot resolve.
+
+### Labels and comments
+
+git-bug's own, exposed directly: a task's labels (minus the `t:` ones) are editable from
+the CLI, the TUI and MCP, and comments are shown in the detail panel and addable from all
+three. Nothing is reimplemented.
+
+### Self-healing
+
+tasker validates on read and repairs deterministically, writing a correcting operation:
+
+- Two `t:parent:` labels → keep the one from the operation with the higher Lamport clock.
+- Two tasks claiming one alias → lower entity id keeps it.
+- Missing `t:ord:` → assign a key placing the task last among its siblings.
+- `t:parent:` pointing at a missing or archived entity → treat as a root story and drop
+  the label.
+- A cycle in the parent chain → break it at the edge with the higher Lamport clock.
+
+Repairs are logged to the journal so they are not silent.
+
+## Sync
+
+Network access never happens on the path of an ordinary operation. Writes go to local refs
+and return.
+
+- `tasker sync` does the whole round trip for both the `bugs` and `identities` namespaces:
+  fetch, merge, push, retrying the push after a re-fetch if it is rejected as
+  non-fast-forward.
+- `tasker init` configures the fetch refspecs once (`+refs/bugs/*:refs/remotes/<remote>/bugs/*`
+  and the same for `identities`), so a plain `git fetch` keeps the remote-tracking refs
+  current whether or not tasker is involved.
+- The TUI shows an unsynced count in the status bar — the number of local entity heads
+  that differ from their remote-tracking ref. `F5` syncs. With `sync.interval` set, it
+  also syncs on a timer in the background; sync never blocks the UI, and a failure shows
+  in the status bar rather than in a modal.
+
+Local edits are reflected immediately and never require a refresh: the TUI reloads after
+its own writes, and watches the refs for changes made by other processes (an agent in
+another worktree, a `git fetch`). The builder picks the watch mechanism — fsnotify over
+the common git directory's refs, with a polling fallback — and must handle `packed-refs`
+rewriting as well as loose ref files, on Windows as well as POSIX.
+
+## Configuration
+
+tasker's settings live in git config under a `tasker.` prefix (`tasker.sync.interval`,
+`tasker.sync.remote`, and so on), read with the usual local/global/system precedence. This
+keeps configuration per-repository by default, out of the working tree, and overridable
+per machine — and means there is no config file to add to `.gitignore`.
+
+`list` and the TUI default to showing open work: done, cancelled and archived tasks are
+hidden unless asked for, as today.
+
+## Journal
+
+Read-only, and nearly free: every git-bug entity already carries its full operation log
+with author and timestamp. `tasker journal` reads them across all tasks and shows recent
+operations in time order — who changed what, on which task. Ordering is by wall-clock
+timestamp with the Lamport clock as a tiebreak, which is approximate across machines and
+good enough for a display. Self-healing repairs appear here too.
+
+There is no undo. Putting tasks back after an abandoned branch is a status change, done in
+bulk from the TUI.
+
+## CLI
+
+The verbs carry over from today's tasker, so muscle memory and any existing agent
+instructions survive: `new`, `add`, `start`, `review`, `done`, `cancel`, `reopen`, `move`,
+`list`, `view`, `edit`, `archive`. Added: `sync`, `journal`, `comment`, `label`, `cat`,
+`tui`, `mcp`, `init`, `alias compact`.
+
+List rendering is preserved verbatim — `[ ]` / `[~]` / `[x]` markers, blue ids with a
+dimmer suffix, green for done, dim strikethrough for cancelled, the `**review**` tag,
+`(+N subtasks)`, the `<<<` recency marker, and the convention of omitting the marker for
+pending tasks unless `--all` is given. Shell completion covers aliases.
+
+## TUI
+
+Visually the current `tasker list` output, with chrome around it.
+
+**Layout.** A full-width tree by default; a detail panel on the right, toggled with a key,
+showing the selected task's description, labels and comments. Status bar along the bottom
+with key hints and the unsynced indicator. Categories are collapsible group headers in the
+tree, not a separate rail.
+
+**Interaction**, taking the batch model from GitButler: `space` marks rows, and a status
+change, reparent or reorder then applies to the whole marked set at once. `J`/`K` move the
+cursor row among its siblings, writing one operation per moved task. Single keys for the
+status transitions, task creation and category assignment.
+
+**Editing** splits by length. Short values — title, status, category, labels, order — are
+edited in the TUI with a prompt or a picker. Long values — description, comment bodies —
+suspend the TUI and open `$EDITOR`, resuming on exit. Creating a task prompts for a title
+inline, with a key to drop into `$EDITOR` for the details, so the fast path stays one
+line.
+
+Built with Bubble Tea (my call). git-bug's own termui uses gocui; Bubble Tea fits
+multi-select and modal editing better and has the stronger Windows story.
+
+## MCP
+
+Same server shape as today (`tasker mcp`), and deliberately the same tool names —
+`create_task`, `list_tasks`, `view_tasks`, `edit_task`, `start_task`, `review_task`,
+`finish_task`, `cancel_task`, `move_task` — so existing project instructions keep working.
+Added: `comment_task`, `label_task`, `reorder_task`, `sync`.
+
+Responses stay terse, as today: a `{alias, status}` acknowledgement rather than a full task
+dump, with aliases where the old ids were.
+
+MCP calls never sync. An agent's edits land locally and go out on the next `tasker sync`
+or TUI timer tick.
+
+## Suggested slicing
+
+Vertical slices, each ending somewhere usable:
+
+1. **Read path** — open a repository through git-bug's cache, derive the task model from
+   labels, `tasker list` and `tasker view`.
+2. **Write path** — create tasks, allocate aliases, status transitions, parent auto-close,
+   the CLI verbs for all of it.
+3. **Hierarchy and order** — fractional keys, `move`, reorder, renormalisation, the
+   self-healing validator.
+4. **TUI, read-only** — tree, categories, detail panel toggle, live local refresh.
+5. **TUI, interactive** — creation, status keys, multi-select batch operations, reorder,
+   `$EDITOR` integration.
+6. **Sync and journal** — `init` refspec, `tasker sync`, unsynced indicator, background
+   timer, `tasker journal`.
+7. **MCP server.**
+8. **Polish** — archive, `alias compact`, completions, labels and comments across all three
+   surfaces.
+
+## Left to the builder
+
+- The git-bug API surface to depend on, and how thin a wrapper to put around it given the
+  pre-1.0 churn.
+- The fractional index alphabet and the exact renormalisation threshold.
+- The ref-watching mechanism and its Windows behaviour.
+- Caching strategy on top of git-bug's cache if first-run cost on a large repository turns
+  out to matter.
+- Whether `tasker init` should also install anything in the repository beyond the refspec.
+- How to behave when two tasker processes write concurrently in the same repository —
+  git-bug's cache has its own locking, and the question is whether to wait on it or fail
+  fast with a clear message. An agent and a TUI running side by side make this routine,
+  not exceptional.
