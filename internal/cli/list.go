@@ -2,15 +2,19 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
 	"github.com/spf13/cobra"
 )
 
-// emptyBoard is what tasker prints instead of a tree when the repository
-// holds no tasks at all. render.List opens with a blank line, which is right
-// above a tree and wrong above nothing, so this case never reaches it.
+// emptyBoard is what tasker prints in place of a tree that would have no
+// rows in it. render.List opens with a blank line, which is right above a
+// tree and wrong above nothing — and "I have tasks, you showed me a blank
+// line" is the same defect whether the repository is empty or every task in
+// it is filtered out.
 const emptyBoard = "No tasks to show."
 
 func newListCmd(e *env) *cobra.Command {
@@ -38,19 +42,27 @@ func runList(e *env, all bool) error {
 	}
 	defer a.Close()
 
-	board := a.Board()
-	opts := render.Options{Color: e.color()}
-
-	if len(board.Tasks) == 0 {
-		// Dimmed, like every other aside tasker prints.
-		fmt.Fprintln(e.stdout, render.NewStyles(opts.Color).Count(emptyBoard))
-		return nil
-	}
-
-	if all {
-		fmt.Fprint(e.stdout, render.ListAll(board, opts))
-	} else {
-		fmt.Fprint(e.stdout, render.List(board, opts))
-	}
+	fmt.Fprint(e.stdout, listText(a.Board(), all, render.Options{Color: e.color()}))
 	return nil
+}
+
+// listText is the whole output of one `tasker list`: the tree, or the empty
+// notice when the tree holds no rows.
+//
+// Emptiness is read off the rendering rather than off the board, because
+// which tasks reach the screen is the renderer's decision: without --all it
+// hides closed tasks, and a board of nothing but closed tasks renders to the
+// single leading blank line that render.List always opens with. Every row
+// carries a ref, so whitespace-only output means no row at all.
+func listText(board *task.Board, all bool, opts render.Options) string {
+	out := render.List(board, opts)
+	if all {
+		out = render.ListAll(board, opts)
+	}
+	if strings.TrimSpace(out) != "" {
+		return out
+	}
+	// Dimmed, like every other aside tasker prints. The newline stays
+	// outside the styling so the line ends with no dangling escape.
+	return render.NewStyles(opts.Color).Count(emptyBoard) + "\n"
 }
