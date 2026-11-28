@@ -16,12 +16,8 @@ import (
 // TestViewResolvesIDAndPrefix pins that the three ways of naming a task are
 // one lookup: the same task prints the same bytes however it was addressed.
 //
-// Only the full id and an id prefix are exercised here. An alias is written
-// as a t:alias: label, and nothing in the tree can write a label until Task
-// 8 adds (*Repo).SetLabels, so there is no way to seed one through the
-// public surface yet. Alias resolution itself is covered by the task
-// package's Resolve tests, and the view of an aliased task by
-// TestViewFullTask in internal/render.
+// The task seeded here carries no alias — it was written without labels — so
+// its ref is an id prefix, which is also what the view opens with.
 func TestViewResolvesIDAndPrefix(t *testing.T) {
 	dir := testrepo.New(t)
 	seedTasks(t, dir)
@@ -36,6 +32,26 @@ func TestViewResolvesIDAndPrefix(t *testing.T) {
 	}
 	if !strings.Contains(byID, id[:7]+": ") {
 		t.Errorf("view %s does not open with the task's ref:\n%q", id, byID)
+	}
+}
+
+// TestViewResolvesAlias is the third leg: a task created through `tasker new`
+// holds a t:alias: label, and naming it by that alias has to reach the same
+// task as naming it by its id.
+func TestViewResolvesAlias(t *testing.T) {
+	dir := testrepo.New(t)
+
+	alias := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	id := taskIDs(t, dir)[0]
+
+	byAlias := viewOf(t, dir, alias)
+	byID := viewOf(t, dir, id)
+
+	if byAlias != byID {
+		t.Errorf("view %s =\n%q\nview %s =\n%q", alias, byAlias, id, byID)
+	}
+	if !strings.Contains(byAlias, alias+": ") {
+		t.Errorf("view %s does not open with the task's alias:\n%q", alias, byAlias)
 	}
 }
 
@@ -144,7 +160,7 @@ func seedUntilPrefixCollision(t *testing.T, dir string) (string, map[string]stri
 	byPrefix := make(map[string]map[string]string)
 	for i := 0; i < limit; i++ {
 		title := fmt.Sprintf("Task number %d", i)
-		id, err := r.Create(title, "")
+		id, err := r.Create(title, "", nil)
 		if err != nil {
 			t.Fatalf("Create(%q): %v", title, err)
 		}

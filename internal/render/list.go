@@ -28,17 +28,30 @@ type Options struct {
 }
 
 // List renders the whole tree with closed tasks hidden.
-func List(b *task.Board, o Options) string { return list(b, o, false) }
+func List(b *task.Board, o Options) string { return tree(b, visible(b, false), false, o) }
 
 // ListAll renders the whole tree with closed tasks included, which is also
 // what makes pending markers visible.
-func ListAll(b *task.Board, o Options) string { return list(b, o, true) }
+func ListAll(b *task.Board, o Options) string { return tree(b, visible(b, true), true, o) }
 
-// list renders the board. all mirrors the --all flag: it both reveals
-// closed tasks and opens the "[ ]" marker for pending ones.
-func list(b *task.Board, o Options, all bool) string {
+// Context renders the surroundings of the tasks a command just changed: each
+// of them, the chain of ancestors that holds it, and those ancestors' open
+// children — the union over every affected task, drawn once as one tree.
+//
+// It is the same tree List draws, down to the category headers, restricted to
+// that set. Closed tasks stay hidden, except that an affected task is always
+// shown: a verb that just closed one has to be able to show what it did. The
+// caller marks the affected rows by building Options.Highlight from the same
+// ids, so that "what changed" and "what is marked" cannot drift apart.
+func Context(b *task.Board, affected []*task.Task, o Options) string {
+	return tree(b, contextOf(b, affected), false, o)
+}
+
+// tree renders the tasks in vis as one indented tree, grouped by category.
+// showPending mirrors --all's second effect: it opens the "[ ]" marker that a
+// pending row otherwise leaves blank.
+func tree(b *task.Board, vis map[string]bool, showPending bool, o Options) string {
 	st := NewStyles(o.Color)
-	vis := visible(b, all)
 
 	groups := groupRoots(b, vis)
 	// Category headers shift the whole tree one level right, so a story
@@ -63,22 +76,42 @@ func list(b *task.Board, o Options, all bool) string {
 			level = 1
 		}
 		for _, root := range g.roots {
-			writeTree(&out, b, root, level, vis, all, o, st)
+			writeTree(&out, b, root, level, vis, showPending, o, st)
 		}
 	}
 	return out.String()
 }
 
 // writeTree emits t and its visible descendants in board order.
-func writeTree(out *strings.Builder, b *task.Board, t *task.Task, level int, vis map[string]bool, all bool, o Options, st Styles) {
+func writeTree(out *strings.Builder, b *task.Board, t *task.Task, level int, vis map[string]bool, showPending bool, o Options, st Styles) {
 	if !vis[t.ID] {
 		return
 	}
-	out.WriteString(Row(t, level, isSubtask(b, t), all, annotations(b, t, vis, o, st), st))
+	out.WriteString(Row(t, level, isSubtask(b, t), showPending, annotations(b, t, vis, o, st), st))
 	out.WriteString("\n")
 	for _, c := range b.Children[t.ID] {
-		writeTree(out, b, c, level+1, vis, all, o, st)
+		writeTree(out, b, c, level+1, vis, showPending, o, st)
 	}
+}
+
+// contextOf is the set of tasks a context tree draws: every affected task,
+// every ancestor of one, and the open children of those ancestors. Including
+// the whole ancestor chain is what keeps the set renderable — a row can only
+// be drawn under the parent it nests beneath.
+func contextOf(b *task.Board, affected []*task.Task) map[string]bool {
+	vis := make(map[string]bool, len(affected))
+	for _, t := range affected {
+		vis[t.ID] = true
+		for _, a := range b.Ancestors(t.ID) {
+			vis[a.ID] = true
+			for _, c := range b.Children[a.ID] {
+				if !c.Status.Closed() {
+					vis[c.ID] = true
+				}
+			}
+		}
+	}
+	return vis
 }
 
 // visible decides which tasks are rendered: with all, every task; without

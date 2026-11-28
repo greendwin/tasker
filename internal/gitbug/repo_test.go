@@ -21,7 +21,7 @@ func TestSnapshotsRoundTrip(t *testing.T) {
 		t.Fatalf("empty repo: got %d snapshots, err %v", len(snaps), err)
 	}
 
-	id, err := r.Create("Build authentication", "JWT, RS256.")
+	id, err := r.Create("Build authentication", "JWT, RS256.", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestOpenTwiceConcurrently(t *testing.T) {
 	}
 	defer second.Close()
 
-	id, err := first.Create("Build authentication", "JWT, RS256.")
+	id, err := first.Create("Build authentication", "JWT, RS256.", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestOpenFromNestedDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := r.Create("Build authentication", "JWT, RS256.")
+	id, err := r.Create("Build authentication", "JWT, RS256.", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

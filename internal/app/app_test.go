@@ -118,7 +118,7 @@ func create(t *testing.T, dir, title, message string) {
 		}
 	}()
 
-	if _, err := r.Create(title, message); err != nil {
+	if _, err := r.Create(title, message, nil); err != nil {
 		t.Fatalf("Create(%q): %v", title, err)
 	}
 }

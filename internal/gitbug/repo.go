@@ -80,26 +80,6 @@ func (r *Repo) Snapshots() ([]task.Snapshot, error) {
 	return snaps, nil
 }
 
-// Create adds a new task with the given title and description, and returns its
-// entity id.
-func (r *Repo) Create(title, message string) (string, error) {
-	if _, err := r.Identity(); err != nil {
-		return "", err
-	}
-
-	ctx := context.Background()
-
-	// New only stages the creation; the task exists once it is committed.
-	cached, _, err := r.cache.Bugs().New(ctx, title, message)
-	if err != nil {
-		return "", fmt.Errorf("tasker: creating task: %w", err)
-	}
-	if err := cached.Commit(ctx); err != nil {
-		return "", fmt.Errorf("tasker: writing the new task: %w", err)
-	}
-	return cached.Id().String(), nil
-}
-
 // toTaskSnapshot maps a git-bug snapshot onto the storage-independent model.
 // git-bug models the create message as the first comment; tasker models it as
 // the description, so it is lifted out and not repeated in Comments.

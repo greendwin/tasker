@@ -33,6 +33,8 @@ type Styles struct {
 	// Section styles a view's section header: "Labels:", "Subtasks:" and
 	// "Comments:".
 	Section func(string) string
+	// Success styles the headline a mutating command opens with.
+	Success func(string) string
 }
 
 // NewStyles builds the palette. With enabled false every function is the
@@ -42,7 +44,7 @@ func NewStyles(enabled bool) Styles {
 		return Styles{
 			Ref: plain, RefDeep: plain, Pending: plain, Progress: plain,
 			Done: plain, Cancelled: plain, Review: plain, Count: plain,
-			Cat: plain, Mark: plain, Section: plain,
+			Cat: plain, Mark: plain, Section: plain, Success: plain,
 		}
 	}
 	return Styles{
@@ -57,6 +59,7 @@ func NewStyles(enabled bool) Styles {
 		Cat:       styleFunc(color.FgHiYellow),
 		Mark:      styleFunc(color.FgHiYellow),
 		Section:   styleFunc(color.Bold),
+		Success:   styleFunc(color.FgGreen),
 	}
 }
 

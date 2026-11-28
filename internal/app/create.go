@@ -1,0 +1,133 @@
+package app
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/greendwin/tasker/internal/task"
+)
+
+// maxDepth is the hierarchy cap: a story, a task beneath it, a subtask
+// beneath that, and no deeper. The model tolerates a deeper tree, because a
+// tree read from the repository has to be rendered whatever it holds; this is
+// where tasker refuses to make one.
+const maxDepth = 3
+
+var (
+	// ErrEmptyTitle reports a title that is empty or only whitespace.
+	ErrEmptyTitle = errors.New("tasker: a task title cannot be empty")
+	// ErrMultilineTitle reports a title spanning more than one line. A title
+	// is one line by definition: it is the row a task is read as.
+	ErrMultilineTitle = errors.New("tasker: a task title must be a single line")
+	// ErrTooDeep reports a creation that would nest past maxDepth.
+	ErrTooDeep = errors.New("tasker: tasks nest three levels deep at most (story, task, subtask)")
+	// ErrCategoryOnChild reports a category given to something that is not a
+	// root story. Categories group stories; a subtask is grouped by its
+	// parent.
+	ErrCategoryOnChild = errors.New("tasker: only a story can have a category")
+)
+
+// Creation is what one Create did: the task it made, and — when every
+// two-character alias was already held — the closed task whose alias the new
+// one took over. Both are read off the board as it stands after the write, so
+// ReclaimedFrom is the task as it now is, without the alias it lost.
+type Creation struct {
+	Task          *task.Task
+	ReclaimedFrom *task.Task
+}
+
+// Create adds a task to the board and returns it.
+//
+// With parentRef empty the task is a root story, and cat may name the
+// category to group it under; with parentRef naming a task, the new task is
+// its child and cat is refused — only a story carries a category. The new
+// task gets an alias, an order key placing it after its siblings, and the
+// parent or category link, all written with it in one commit.
+func (a *App) Create(title, parentRef, description, cat string) (*Creation, error) {
+	title = strings.TrimSpace(title)
+	cat = strings.TrimSpace(cat)
+
+	switch {
+	case title == "":
+		return nil, ErrEmptyTitle
+	case strings.ContainsAny(title, "\n\r"):
+		return nil, ErrMultilineTitle
+	case cat != "" && parentRef != "":
+		return nil, ErrCategoryOnChild
+	}
+
+	var parent *task.Task
+	if parentRef != "" {
+		p, err := a.board.Resolve(parentRef)
+		if err != nil {
+			return nil, err
+		}
+		if a.board.Depth(p.ID) >= maxDepth {
+			return nil, ErrTooDeep
+		}
+		parent = p
+	}
+
+	alias, reclaimed := a.board.AllocateAlias(a.rand)
+
+	labels := []string{
+		task.AliasPrefix + alias,
+		task.OrdPrefix + ordAfter(a.board, parent),
+	}
+	if parent != nil {
+		labels = append(labels, task.ParentPrefix+parent.ID)
+	}
+	if cat != "" {
+		labels = append(labels, task.CatPrefix+cat)
+	}
+
+	// The alias is freed before it is claimed, so that a failure between the
+	// two writes leaves an alias held by nobody rather than by two tasks.
+	if reclaimed != nil {
+		if err := a.repo.SetLabels(reclaimed.ID, nil, []string{task.AliasPrefix + alias}); err != nil {
+			return nil, err
+		}
+	}
+
+	id, err := a.repo.Create(title, description, labels)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.Reload(); err != nil {
+		return nil, err
+	}
+
+	created, ok := a.board.Tasks[id]
+	if !ok {
+		return nil, fmt.Errorf("tasker: the new task %s is not in the repository it was written to", id)
+	}
+
+	out := &Creation{Task: created}
+	if reclaimed != nil {
+		out.ReclaimedFrom = a.board.Tasks[reclaimed.ID]
+	}
+	return out, nil
+}
+
+// ordAfter is the order key for a task appended to parent's children, or to
+// the roots when parent is nil: one step past the greatest key its siblings
+// hold.
+//
+// A sibling with no key at all — a task made by plain `git bug` — already
+// sorts after every keyed task, and no key can be written that sorts after
+// it. Appending after the keyed siblings is the closest a new task gets.
+func ordAfter(b *task.Board, parent *task.Task) string {
+	siblings := b.Roots
+	if parent != nil {
+		siblings = b.Children[parent.ID]
+	}
+
+	last := ""
+	for _, s := range siblings {
+		if s.Ord > last {
+			last = s.Ord
+		}
+	}
+	return task.KeyAfter(last)
+}

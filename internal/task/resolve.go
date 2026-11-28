@@ -24,11 +24,19 @@ type AmbiguousError struct {
 
 // Error lists every matching task's id and title.
 func (e *AmbiguousError) Error() string {
+	return fmt.Sprintf("task: ambiguous reference, matches %s", e.Candidates())
+}
+
+// Candidates names every task the reference matched, by the full id that
+// would have named it unambiguously and the title that identifies it. It is
+// how a caller says what to type instead, and the one place that list is
+// formatted.
+func (e *AmbiguousError) Candidates() string {
 	parts := make([]string, len(e.Matches))
 	for i, t := range e.Matches {
 		parts[i] = fmt.Sprintf("%s (%s)", t.ID, t.Title)
 	}
-	return fmt.Sprintf("task: ambiguous reference, matches %s", strings.Join(parts, ", "))
+	return strings.Join(parts, ", ")
 }
 
 // Is lets errors.Is(err, ErrAmbiguous) recognise an *AmbiguousError.

@@ -189,7 +189,7 @@ func seedTasks(t *testing.T, dir string) {
 	}()
 
 	for _, title := range seeded {
-		if _, err := r.Create(title, ""); err != nil {
+		if _, err := r.Create(title, "", nil); err != nil {
 			t.Fatalf("Create(%q): %v", title, err)
 		}
 	}

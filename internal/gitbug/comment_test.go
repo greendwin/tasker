@@ -21,7 +21,7 @@ func TestCommentMapping(t *testing.T) {
 	}
 	defer r.Close()
 
-	if _, err := r.Create("A task", "The description"); err != nil {
+	if _, err := r.Create("A task", "The description", nil); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 

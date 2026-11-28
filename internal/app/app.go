@@ -4,6 +4,9 @@
 package app
 
 import (
+	"math/rand"
+	"time"
+
 	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -12,18 +15,29 @@ import (
 type App struct {
 	repo  *gitbug.Repo
 	board *task.Board
+	// rand is where alias allocation draws from. It is a field rather than
+	// the global source so that a test can seed it and get the same aliases
+	// every run.
+	rand *rand.Rand
 }
 
 // Open discovers the repository containing dir — searching dir and its
 // parents, so tasker works from anywhere inside a checkout — and loads its
 // board. The caller must Close the returned App.
 func Open(dir string) (*App, error) {
+	return OpenWithRand(dir, rand.New(rand.NewSource(time.Now().UnixNano())))
+}
+
+// OpenWithRand is Open with the randomness alias allocation uses supplied by
+// the caller, which is what makes a created task's alias predictable under
+// test.
+func OpenWithRand(dir string, r *rand.Rand) (*App, error) {
 	repo, err := gitbug.Open(dir)
 	if err != nil {
 		return nil, err
 	}
 
-	a := &App{repo: repo}
+	a := &App{repo: repo, rand: r}
 	if err := a.Reload(); err != nil {
 		_ = repo.Close()
 		return nil, err

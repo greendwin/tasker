@@ -1,0 +1,166 @@
+package gitbug_test
+
+import (
+	"os/exec"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// TestCreateWritesItsLabelsInOneCommit pins the creation shape: a task and the
+// labels that place it on the board reach the repository together, so a
+// failure can never leave a task without its alias, order or parent.
+func TestCreateWritesItsLabelsInOneCommit(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	labels := []string{"t:alias:ab1", "t:ord:m", "t:cat:backend"}
+	id, err := r.Create("Build authentication", "JWT, RS256.", labels)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := labelsOf(t, r, id); !equal(got, labels) {
+		t.Errorf("labels = %v, want %v", got, labels)
+	}
+	if got := commitCount(t, dir, id); got != 1 {
+		t.Errorf("the new task took %d commits, want 1", got)
+	}
+}
+
+func TestSetLabelsAddsAndRemoves(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	id, err := r.Create("Build authentication", "", []string{"t:alias:ab1", "t:ord:m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.SetLabels(id, []string{"t:status:in-progress", "urgent"}, []string{"t:ord:m"}); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"t:alias:ab1", "t:status:in-progress", "urgent"}
+	if got := labelsOf(t, r, id); !equal(got, want) {
+		t.Errorf("labels = %v, want %v", got, want)
+	}
+}
+
+// TestSetLabelsToleratesRedundantChanges pins that a caller does not have to
+// know a task's current labels to set one: adding a label it already carries
+// and removing one it never had are both no-ops, not errors.
+func TestSetLabelsToleratesRedundantChanges(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	id, err := r.Create("Build authentication", "", []string{"t:alias:ab1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.SetLabels(id, []string{"t:alias:ab1"}, []string{"t:cat:backend"}); err != nil {
+		t.Fatalf("redundant SetLabels: %v", err)
+	}
+
+	want := []string{"t:alias:ab1"}
+	if got := labelsOf(t, r, id); !equal(got, want) {
+		t.Errorf("labels = %v, want %v", got, want)
+	}
+}
+
+func TestSetLabelsOnAnUnknownTaskFails(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	err = r.SetLabels("0000000000000000000000000000000000000000", []string{"urgent"}, nil)
+	if err == nil {
+		t.Fatal("SetLabels on an unknown task succeeded, want an error")
+	}
+	if !strings.HasPrefix(err.Error(), "tasker: ") {
+		t.Errorf("error = %q, want it to carry the tasker prefix", err)
+	}
+}
+
+func closeRepo(t *testing.T, r *gitbug.Repo) {
+	t.Helper()
+	if err := r.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
+
+// labelsOf reads one task's labels back out of the repository, sorted so a
+// test compares sets rather than write order.
+func labelsOf(t *testing.T, r *gitbug.Repo, id string) []string {
+	t.Helper()
+
+	snaps, err := r.Snapshots()
+	if err != nil {
+		t.Fatalf("Snapshots: %v", err)
+	}
+	for _, s := range snaps {
+		if s.ID == id {
+			out := append([]string(nil), s.Labels...)
+			sort.Strings(out)
+			return out
+		}
+	}
+	t.Fatalf("task %s is not in the repository", id)
+	return nil
+}
+
+// commitCount is how many commits the entity's own ref carries, which is how
+// many separate writes built it.
+func commitCount(t *testing.T, dir, id string) int {
+	t.Helper()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	cmd := exec.Command("git", "rev-list", "--count", "refs/bugs/"+id)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git rev-list: %v", err)
+	}
+
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatalf("parsing %q: %v", out, err)
+	}
+	return n
+}
+
+func equal(got, want []string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	sorted := append([]string(nil), want...)
+	sort.Strings(sorted)
+	for i := range got {
+		if got[i] != sorted[i] {
+			return false
+		}
+	}
+	return true
+}
