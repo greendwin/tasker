@@ -135,9 +135,15 @@ func toTaskSnapshot(snap *bug.Snapshot) task.Snapshot {
 
 func commentTimes(snap *bug.Snapshot) map[entity.CombinedId]time.Time {
 	times := make(map[entity.CombinedId]time.Time, len(snap.Comments))
+	// CommentTimelineItem is never in the timeline on its own: it is embedded by
+	// value in the two items that carry a comment, so each concrete type has to
+	// be named.
 	for _, item := range snap.Timeline {
-		if comment, ok := item.(*bug.CommentTimelineItem); ok {
-			times[comment.CombinedId()] = comment.CreatedAt.Time()
+		switch it := item.(type) {
+		case *bug.CreateTimelineItem:
+			times[it.CombinedId()] = it.CreatedAt.Time()
+		case *bug.AddCommentTimelineItem:
+			times[it.CombinedId()] = it.CreatedAt.Time()
 		}
 	}
 	return times

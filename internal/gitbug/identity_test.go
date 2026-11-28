@@ -2,6 +2,7 @@ package gitbug_test
 
 import (
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -43,6 +44,33 @@ func TestIdentityWithoutGitConfigFails(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNoIdentity", err)
 	}
 	if !strings.Contains(err.Error(), `git config user.email`) {
+		t.Errorf("error must point at the fix, got: %v", err)
+	}
+}
+
+// TestIdentityWithoutGitUserNameFails covers the half-configured repository:
+// git-bug needs a name as well as an email, and failing on it inside git-bug
+// produces an internal error instead of advice.
+func TestIdentityWithoutGitUserNameFails(t *testing.T) {
+	dir := testrepo.NewBare(t)
+
+	cmd := exec.Command("git", "config", "user.email", "test@example.com")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git config user.email: %v\n%s", err, out)
+	}
+
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+
+	_, err = r.Identity()
+	if !errors.Is(err, gitbug.ErrNoName) {
+		t.Fatalf("err = %v, want ErrNoName", err)
+	}
+	if !strings.Contains(err.Error(), `git config user.name`) {
 		t.Errorf("error must point at the fix, got: %v", err)
 	}
 }

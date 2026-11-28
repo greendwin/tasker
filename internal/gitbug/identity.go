@@ -12,6 +12,11 @@ import (
 // cannot tell who is acting.
 var ErrNoIdentity = errors.New("tasker: unable to auto-detect email address")
 
+// ErrNoName reports that git config holds no usable user.name. git-bug needs
+// both halves of the identity, so a name alone being missing is just as fatal
+// as a missing email.
+var ErrNoName = errors.New("tasker: unable to auto-detect name")
+
 // Identity returns the id of the identity tasker acts as, creating it from git
 // config the first time and reusing it afterwards. Every write goes through
 // here, so no command ever has to ask the user about identity.
@@ -41,7 +46,7 @@ func (r *Repo) Identity() (string, error) {
 }
 
 // requireGitUser checks that git config can answer who the user is, so that a
-// missing email produces advice rather than a git-bug internal error.
+// missing name or email produces advice rather than a git-bug internal error.
 func (r *Repo) requireGitUser() error {
 	email, err := r.cache.GetUserEmail()
 	if err != nil {
@@ -54,6 +59,19 @@ func (r *Repo) requireGitUser() error {
 			"  git config --global user.email \"you@example.com\"\n"+
 			"\n"+
 			"to set your account's default identity.", ErrNoIdentity, email)
+	}
+
+	name, err := r.cache.GetUserName()
+	if err != nil {
+		return err
+	}
+	if name == "" {
+		return fmt.Errorf("%w (got '%s') from git config user.name\n"+
+			"Run\n"+
+			"\n"+
+			"  git config --global user.name \"Your Name\"\n"+
+			"\n"+
+			"to set your account's default identity.", ErrNoName, name)
 	}
 	return nil
 }
