@@ -35,12 +35,21 @@ func newListCmd(e *env) *cobra.Command {
 	return cmd
 }
 
-func runList(e *env, all bool) error {
+// runList is the pattern every later command follows: open the repository,
+// do the work, and let the deferred Close report its own failure. Closing
+// persists git-bug's on-disk cache index, so a dropped error here would exit
+// 0 over a stale index — harmless to lose for a read, and not for a write.
+// The named return is what lets Close speak without displacing a real error.
+func runList(e *env, all bool) (err error) {
 	a, err := app.Open(e.dir)
 	if err != nil {
 		return err
 	}
-	defer a.Close()
+	defer func() {
+		if cerr := a.Close(); err == nil {
+			err = cerr
+		}
+	}()
 
 	fmt.Fprint(e.stdout, listText(a.Board(), all, render.Options{Color: e.color()}))
 	return nil

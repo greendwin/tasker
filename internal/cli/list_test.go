@@ -123,6 +123,29 @@ func TestListWithColorAlwaysEmitsEscapes(t *testing.T) {
 	}
 }
 
+// A mistyped --color value is a user error: rendering something other than
+// what was asked is the worse failure, so the run stops. This is pinned here
+// rather than left to the root command because cobra runs only the nearest
+// PersistentPreRunE in the chain — a subcommand that defines one of its own
+// would silently take this validation out of the chain for that command.
+func TestListWithInvalidColorValueFails(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var out, errBuf bytes.Buffer
+	code := cli.Run([]string{"list", "--color=bogus"}, &out, &errBuf, dir)
+
+	if code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if out.Len() != 0 {
+		t.Errorf("stdout = %q, want empty", out.String())
+	}
+	want := `tasker: invalid --color value "bogus": want "auto", "always" or "never"` + "\n"
+	if got := errBuf.String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+}
+
 func TestListOutsideGitRepositoryFails(t *testing.T) {
 	dir := t.TempDir()
 
