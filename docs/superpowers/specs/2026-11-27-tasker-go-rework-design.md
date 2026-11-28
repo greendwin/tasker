@@ -50,6 +50,11 @@ tool that agents invoke constantly.
   independently of tasker.
 - Per-worktree isolation of task state, or undo of an agent's edits. See Approaches.
 - Multi-repository views, time tracking, assignees, due dates.
+- User-level tasks outside a git repository. Today's tool falls back to `XDG_DATA_HOME` /
+  `LOCALAPPDATA`; git-bug needs a repository, and standing up a private one as a fallback
+  is deferred rather than designed now.
+- Closing tasks from commit messages (`fixes a1`). Cheap to add once aliases are stable,
+  but new scope. Note this is unrelated to parent auto-close, which stays — see Status.
 
 ## Anti-goals
 
