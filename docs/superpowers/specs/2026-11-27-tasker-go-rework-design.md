@@ -49,8 +49,6 @@ tool that agents invoke constantly.
 - Bridges to GitHub/GitLab/Jira. git-bug's own bridges keep working on the same data,
   independently of tasker.
 - Per-worktree isolation of task state, or undo of an agent's edits. See Approaches.
-- Migrating existing `.tasker/` markdown repositories. A one-shot import may be written
-  later; it is not part of this design.
 - Multi-repository views, time tracking, assignees, due dates.
 
 ## Anti-goals
@@ -134,7 +132,6 @@ list in every view.
 | `t:status:cancelled` | Closed as abandoned rather than finished. |
 | `t:cat:<slug>` | Category. Only meaningful on root stories. |
 | `t:alias:<alias>` | The short alias, allocated at creation. |
-| `t:archived` | Hidden from default listings. |
 
 ### Status
 
@@ -163,7 +160,6 @@ The cascades in the other directions, which the current tool leaves implicit:
   a state worth being able to reach.
 - Cancelling a task **cancels its open descendants**. Abandoning a story abandons its
   work; the alternative is orphaned pending subtasks under a cancelled parent.
-- Archiving a task archives its descendants.
 
 Each cascade is one operation per affected task, and the whole cascade is one journal
 entry.
@@ -213,19 +209,23 @@ alias, the task with the lower entity id keeps it and tasker reallocates the oth
 writing one label-change operation. The rule is deterministic, so two machines reaching
 the same conclusion independently converge.
 
-Aliases are not recycled when a task is archived — an alias in an old agent transcript
-should still resolve. A `tasker alias compact` command renumbers everything if the space
-is ever exhausted; it is explicitly a disruptive, opt-in operation.
+Aliases are never recycled, not even when a task is closed — an alias in an old agent
+transcript should still resolve. A `tasker alias compact` command renumbers everything if
+the space is ever exhausted; it is explicitly a disruptive, opt-in operation.
 
 Anywhere a task is named, tasker accepts an alias, a full entity id, or an unambiguous id
 prefix (git-bug's `ResolvePrefix` handles the last). The canonical entity id remains
 available and is what `t:parent:` stores, so aliases are a presentation concern that can
 be rewritten without touching the graph.
 
-Tasker's existing relative shortcuts survive: `q` for the last referenced task and `p` for
-its parent. The old `ta`–`tz` active-task aliases are retired, since every task now has a
-permanent alias of the same length. (`q` and `p` depend on a "last referenced" pointer,
-which stays local and uncommitted — it is per-process context, not shared state.)
+Aliases are the only way to name a task. The relative shortcuts `q` (last referenced) and
+`p` (its parent) are dropped, along with the `ta`–`tz` active-task aliases: every task now
+has a permanent alias that is just as short, and the shortcuts only existed because
+`s01t02` was not.
+
+This removes the persisted "last referenced task" pointer entirely, and with it the `<<<`
+recency marker in list output — there is no recency to mark. The TUI has a cursor, which
+is the thing that marker was standing in for.
 
 ### Identity
 
@@ -270,8 +270,7 @@ tasker validates on read and repairs deterministically, writing a correcting ope
 - Two `t:parent:` labels → keep the one from the operation with the higher Lamport clock.
 - Two tasks claiming one alias → lower entity id keeps it.
 - Missing `t:ord:` → assign a key placing the task last among its siblings.
-- `t:parent:` pointing at a missing or archived entity → treat as a root story and drop
-  the label.
+- `t:parent:` pointing at a missing entity → treat as a root story and drop the label.
 - A cycle in the parent chain → break it at the edge with the higher Lamport clock.
 
 Repairs are logged to the journal so they are not silent.
@@ -305,8 +304,25 @@ tasker's settings live in git config under a `tasker.` prefix (`tasker.sync.inte
 keeps configuration per-repository by default, out of the working tree, and overridable
 per machine — and means there is no config file to add to `.gitignore`.
 
-`list` and the TUI default to showing open work: done, cancelled and archived tasks are
-hidden unless asked for, as today.
+`list` and the TUI default to showing open work: done and cancelled tasks are hidden
+unless asked for, as today.
+
+## Search
+
+A tree of a few hundred tasks needs finding, not just scrolling, and the current tool has
+no answer for it.
+
+**In the TUI**, `/` starts an incremental filter. It matches against title, alias and
+description as you type, and the tree keeps the ancestors of every match so a hit never
+appears without the story it belongs to. `n`/`N` step between matches, `esc` clears.
+
+**On the CLI and over MCP**, filtering is structured: `--status`, `--label`, `--cat`,
+`--parent` and a free-text term, combinable, with the free-text term matching the same
+three fields. git-bug's own query language and its indexes sit underneath; the builder
+should use them where the shapes line up rather than scanning every entity.
+
+Search covers closed tasks when asked (`--all`), since finding the thing you finished
+last month is most of why you search.
 
 ## Journal
 
@@ -323,13 +339,19 @@ bulk from the TUI.
 
 The verbs carry over from today's tasker, so muscle memory and any existing agent
 instructions survive: `new`, `add`, `start`, `review`, `done`, `cancel`, `reopen`, `move`,
-`list`, `view`, `edit`, `archive`. Added: `sync`, `journal`, `comment`, `label`, `cat`,
-`tui`, `mcp`, `init`, `alias compact`.
+`list`, `view`, `edit`. Added: `sync`, `journal`, `comment`, `label`, `cat`, `todo`,
+`untodo`, `search`, `tui`, `mcp`, `init`, `upgrade`, `alias compact`.
+
+Two commands are gone. `tasker archive` had no job left: it existed to keep completed
+stories out of listings that showed everything, and listings now hide closed work by
+default. `tasker resolve` performed three-way merges on conflicted task files; git-bug
+merges operation logs automatically, so there is nothing to resolve.
 
 List rendering is preserved verbatim — `[ ]` / `[~]` / `[x]` markers, blue ids with a
 dimmer suffix, green for done, dim strikethrough for cancelled, the `**review**` tag,
-`(+N subtasks)`, the `<<<` recency marker, and the convention of omitting the marker for
-pending tasks unless `--all` is given. Shell completion covers aliases.
+`(+N subtasks)`, and the convention of omitting the marker for pending tasks unless
+`--all` is given. The `<<<` recency marker goes with the recency pointer. Shell completion
+covers aliases.
 
 ## TUI
 
@@ -385,6 +407,33 @@ output. Responses stay terse: `{id, status, affected?}`, with the alias as `id`.
 MCP calls never sync. An agent's edits land locally and go out on the next `tasker sync`
 or TUI timer tick.
 
+## Migration
+
+Existing `.tasker/` repositories are imported, not abandoned. `tasker upgrade` is the
+entry point: it does everything `init` does, and is what you run in a repository that has
+an older version's data.
+
+- `init` — a repository with no tasker data. Configures refspecs, nothing to import.
+- `upgrade` — a repository with a `.tasker/` tree. Configures refspecs, then imports.
+
+The import walks `.tasker/`, creating one git-bug entity per task: title, description and
+status carry over, hierarchy becomes `t:parent:` labels, the existing file order becomes
+`t:ord:` keys so nothing is reshuffled, and each task gets a freshly allocated alias. The
+"extended" distinction (a task as a folder with a README rather than a single file)
+disappears, since it only ever described how a task was stored.
+
+Archived stories import as closed tasks, which the default listing hides — the same
+outcome archiving was for.
+
+It prints a mapping from old ids to new aliases (`s01t02 → c4`), because the old ids are
+sitting in commit messages, documents and agent instructions, and a table is the only
+thing that makes those recoverable.
+
+`upgrade` does not delete `.tasker/`. Removing it is a commit the user makes, after
+looking at the result. Re-running `upgrade` on an already-imported repository reports
+what it would do and changes nothing — an importer that can double-import a tracker is a
+trap.
+
 ## Suggested slicing
 
 Vertical slices, each ending somewhere usable:
@@ -401,8 +450,11 @@ Vertical slices, each ending somewhere usable:
 6. **Sync and journal** — `init` refspec, `tasker sync`, unsynced indicator, background
    timer, `tasker journal`.
 7. **MCP server.**
-8. **Polish** — archive, `alias compact`, completions, labels and comments across all three
-   surfaces.
+8. **Search** — structured filters on the CLI and over MCP, incremental `/` filter in the
+   TUI.
+9. **Migration** — `tasker upgrade`, the importer, the id mapping table.
+10. **Polish** — `alias compact`, completions, labels and comments across all three
+    surfaces.
 
 ## Left to the builder
 
