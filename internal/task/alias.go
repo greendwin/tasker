@@ -1,0 +1,98 @@
+package task
+
+import (
+	"fmt"
+	"math/rand"
+	"regexp"
+)
+
+// AliasSpace2 is the exclusive end of the two-character alias space: 26
+// letters times 10 digits.
+const AliasSpace2 = 26 * 10
+
+// AliasSpace3 is the exclusive end of the three-character alias space,
+// which begins where AliasSpace2 ends: 26*26 letter pairs times 10 digits,
+// plus AliasSpace2.
+const AliasSpace3 = AliasSpace2 + 26*26*10
+
+var aliasPattern = regexp.MustCompile(`^[a-z]{1,2}[0-9]$`)
+
+// IsAlias reports whether s has the shape of an alias: one or two
+// lowercase letters followed by a single digit.
+func IsAlias(s string) bool {
+	return aliasPattern.MatchString(s)
+}
+
+// AliasSeq returns the i-th alias in tasker's allocation sequence: the 260
+// two-character aliases a1..a9, a0, b1..b9, b0, ..., z1..z9, z0, followed
+// by the 6760 three-character aliases aa1..aa9, aa0, ab1, ..., zz0.
+// Digits run 1-9 then 0, so a0 sorts after a9 within a letter instead of
+// before a1. AliasSeq panics if i is outside [0, AliasSpace3).
+func AliasSeq(i int) string {
+	if i < 0 || i >= AliasSpace3 {
+		panic(fmt.Sprintf("task: AliasSeq(%d) out of range [0, %d)", i, AliasSpace3))
+	}
+	if i < AliasSpace2 {
+		letter := byte('a' + i/10)
+		digit := (i%10 + 1) % 10
+		return fmt.Sprintf("%c%d", letter, digit)
+	}
+	j := i - AliasSpace2
+	pair := j / 10
+	digit := (j%10 + 1) % 10
+	first := byte('a' + pair/26)
+	second := byte('a' + pair%26)
+	return fmt.Sprintf("%c%c%d", first, second, digit)
+}
+
+// AllocateAlias picks an unused alias for a new task. It first tries the
+// two-character space, chosen uniformly at random among the free slots.
+// If every two-character alias is already held, it reclaims the one held
+// by the closed task with the oldest CreatedAt (ties broken by id) and
+// returns that task as reclaimedFrom, so the caller can strip its
+// t:alias: label; the alias returned is the one that task held. Only when
+// no closed task holds a two-character alias does allocation move into
+// the three-character space, again chosen uniformly at random among its
+// free slots. r is supplied by the caller so allocation is deterministic
+// under test.
+func (b *Board) AllocateAlias(r *rand.Rand) (alias string, reclaimedFrom *Task) {
+	taken := make(map[string]bool, len(b.Tasks))
+	for _, t := range b.Tasks {
+		if t.Alias != "" {
+			taken[t.Alias] = true
+		}
+	}
+
+	var free2 []int
+	for i := 0; i < AliasSpace2; i++ {
+		if a := AliasSeq(i); !taken[a] {
+			free2 = append(free2, i)
+		}
+	}
+	if len(free2) > 0 {
+		return AliasSeq(free2[r.Intn(len(free2))]), nil
+	}
+
+	var oldest *Task
+	for _, t := range b.Tasks {
+		if len(t.Alias) != 2 || !t.Status.Closed() {
+			continue
+		}
+		if oldest == nil ||
+			t.CreatedAt.Before(oldest.CreatedAt) ||
+			(t.CreatedAt.Equal(oldest.CreatedAt) && t.ID < oldest.ID) {
+			oldest = t
+		}
+	}
+	if oldest != nil {
+		return oldest.Alias, oldest
+	}
+
+	var free3 []int
+	for i := AliasSpace2; i < AliasSpace3; i++ {
+		if a := AliasSeq(i); !taken[a] {
+			free3 = append(free3, i)
+		}
+	}
+	return AliasSeq(free3[r.Intn(len(free3))]), nil
+}

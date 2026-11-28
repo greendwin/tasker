@@ -53,11 +53,33 @@ func NewBoard(snaps []Snapshot) *Board {
 	// on map iteration order.
 	sort.Strings(ids)
 
+	resolveAliasDuplicates(b, ids)
 	dropUnknownParents(b, ids)
 	breakParentCycles(b, ids)
 	nestAndSort(b, ids)
 
 	return b
+}
+
+// resolveAliasDuplicates keeps an alias on the lowest-id task that claims
+// it and clears it from every other claimant, recording a repair line per
+// loser. ids is walked in ascending order, so the first claimant seen for
+// an alias is always its lowest id.
+func resolveAliasDuplicates(b *Board, ids []string) {
+	holder := make(map[string]string)
+	for _, id := range ids {
+		t := b.Tasks[id]
+		if t.Alias == "" {
+			continue
+		}
+		if winner, ok := holder[t.Alias]; ok {
+			b.Repairs = append(b.Repairs, fmt.Sprintf(
+				"task %s: alias %q already held by %s, cleared", t.ID, t.Alias, winner))
+			t.Alias = ""
+			continue
+		}
+		holder[t.Alias] = t.ID
+	}
 }
 
 // dropUnknownParents clears a ParentID that points outside the snapshot
