@@ -1,1 +1,6 @@
+# claude staff
 .superpowers/
+*.local.json
+
+# python
+.venv
