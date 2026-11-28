@@ -3,6 +3,7 @@ module github.com/greendwin/tasker
 go 1.26.0
 
 require (
+	github.com/fatih/color v1.19.0
 	github.com/git-bug/git-bug v0.12.0
 	github.com/spf13/cobra v1.10.2
 )
@@ -20,7 +21,6 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/dvsekhvalnov/jose2go v1.7.0 // indirect
 	github.com/emirpasic/gods v1.18.1 // indirect
-	github.com/fatih/color v1.19.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/git-bug/gitconfig v0.2.0 // indirect
 	github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376 // indirect

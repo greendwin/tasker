@@ -1,0 +1,389 @@
+package render_test
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+)
+
+// Entity ids are full-length in production; the fixtures use readable
+// 40-character stand-ins whose 7-character prefixes are all distinct.
+const (
+	idAB1 = "1a1aaaa0000000000000000000000000000000ab"
+	idAC3 = "2c3cccc0000000000000000000000000000000ac"
+	idAD7 = "3d7dddd0000000000000000000000000000000ad"
+	idAE2 = "4e2eeee0000000000000000000000000000000ae"
+	idBH2 = "5b2bbbb0000000000000000000000000000000bh"
+	idCF1 = "6cf1fff0000000000000000000000000000000cf"
+	idCG8 = "7cg8ggg0000000000000000000000000000000cg"
+)
+
+// taskSpec is the test-side shorthand for one snapshot: the fields a row
+// renders from, before they are flattened back into t: labels.
+type taskSpec struct {
+	id     string
+	alias  string
+	title  string
+	parent string
+	ord    string
+	cat    string
+	status task.Status
+}
+
+// board builds a Board from specs the way internal/gitbug would, without a
+// repository. It fails the test if the board needed repairs, so a typo in a
+// fixture surfaces as a fixture error rather than a rendering difference.
+func board(t *testing.T, specs ...taskSpec) *task.Board {
+	t.Helper()
+	snaps := make([]task.Snapshot, 0, len(specs))
+	for _, s := range specs {
+		closed, statusLabel := task.StatusLabel(s.status)
+		var labels []string
+		if s.alias != "" {
+			labels = append(labels, task.AliasPrefix+s.alias)
+		}
+		if s.parent != "" {
+			labels = append(labels, task.ParentPrefix+s.parent)
+		}
+		if s.ord != "" {
+			labels = append(labels, task.OrdPrefix+s.ord)
+		}
+		if s.cat != "" {
+			labels = append(labels, task.CatPrefix+s.cat)
+		}
+		if statusLabel != "" {
+			labels = append(labels, task.StatusPrefix+statusLabel)
+		}
+		snaps = append(snaps, task.Snapshot{
+			ID:     s.id,
+			Title:  s.title,
+			Closed: closed,
+			Labels: labels,
+		})
+	}
+	b := task.NewBoard(snaps)
+	if len(b.Repairs) != 0 {
+		t.Fatalf("fixture board needed repairs: %v", b.Repairs)
+	}
+	return b
+}
+
+// fixtureSpecs is the shared board: root ab1 (in-progress, t:cat:backend)
+// with children ac3 (done) and ad7 (in-review); ad7 has child ae2
+// (pending). Root bh2 (pending, no category) has two done children.
+func fixtureSpecs() []taskSpec {
+	return []taskSpec{
+		{id: idAB1, alias: "ab1", title: "Build authentication", ord: "a", cat: "backend", status: task.StatusInProgress},
+		{id: idAC3, alias: "ac3", title: "Design login flow", parent: idAB1, ord: "a", status: task.StatusDone},
+		{id: idAD7, alias: "ad7", title: "Implement JWT tokens", parent: idAB1, ord: "b", status: task.StatusInReview},
+		{id: idAE2, alias: "ae2", title: "RS256 signing", parent: idAD7, ord: "a", status: task.StatusPending},
+		{id: idBH2, alias: "bh2", title: "Rate limiting", ord: "b", status: task.StatusPending},
+		{id: idCF1, alias: "cf1", title: "Write the rate limit docs", parent: idBH2, ord: "a", status: task.StatusDone},
+		{id: idCG8, alias: "cg8", title: "Shed the burst allowance", parent: idBH2, ord: "b", status: task.StatusDone},
+	}
+}
+
+func fixtureBoard(t *testing.T) *task.Board {
+	t.Helper()
+	return board(t, fixtureSpecs()...)
+}
+
+// mustResolve is the test-local helper over (*task.Board).Resolve; the
+// render test package cannot add methods to task.Board, and the production
+// type deliberately has no panicking variant.
+func mustResolve(t *testing.T, b *task.Board, ref string) *task.Task {
+	t.Helper()
+	tk, err := b.Resolve(ref)
+	if err != nil {
+		t.Fatalf("Resolve(%q): %v", ref, err)
+	}
+	return tk
+}
+
+// pad places annot in the annotation column; "" means no annotation and no
+// trailing space. Never hand-count spaces in a golden string.
+func pad(s, annot string) string {
+	if annot == "" {
+		return s
+	}
+	if n := utf8.RuneCountInString(s); n < 57 {
+		s += strings.Repeat(" ", 57-n)
+	} else {
+		s += " "
+	}
+	return s + annot
+}
+
+// diffLines reports the first differing line, which is far easier to read
+// than a whole-tree %q dump.
+func diffLines(t *testing.T, got, want string) {
+	t.Helper()
+	if got == want {
+		return
+	}
+	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
+	for i := 0; i < len(g) || i < len(w); i++ {
+		var gl, wl string
+		if i < len(g) {
+			gl = g[i]
+		}
+		if i < len(w) {
+			wl = w[i]
+		}
+		if gl != wl {
+			t.Errorf("line %d:\n got %q\nwant %q", i+1, gl, wl)
+			return
+		}
+	}
+	t.Errorf("got %q, want %q", got, want)
+}
+
+var ansiRE = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
+func stripANSI(s string) string { return ansiRE.ReplaceAllString(s, "") }
+
+func TestListHidesClosedByDefault(t *testing.T) {
+	got := render.List(fixtureBoard(t), render.Options{})
+	want := "\n" +
+		pad("backend", "1 story") + "\n" +
+		pad("  ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
+		pad("    ad7: [~] **review** Implement JWT tokens", "") + "\n" +
+		pad("      ae2:     RS256 signing", "") + "\n" +
+		pad("(uncategorized)", "1 story") + "\n" +
+		pad("  bh2:     Rate limiting", "(+2 subtasks)") + "\n"
+	diffLines(t, got, want)
+}
+
+func TestListAllShowsClosedAndPendingMarkers(t *testing.T) {
+	got := render.ListAll(fixtureBoard(t), render.Options{})
+	want := "\n" +
+		pad("backend", "1 story") + "\n" +
+		pad("  ab1: [~] Build authentication", "") + "\n" +
+		pad("    ac3: [x] Design login flow", "") + "\n" +
+		pad("    ad7: [~] **review** Implement JWT tokens", "") + "\n" +
+		pad("      ae2: [ ] RS256 signing", "") + "\n" +
+		pad("(uncategorized)", "1 story") + "\n" +
+		pad("  bh2: [ ] Rate limiting", "") + "\n" +
+		pad("    cf1: [x] Write the rate limit docs", "") + "\n" +
+		pad("    cg8: [x] Shed the burst allowance", "") + "\n"
+	diffLines(t, got, want)
+}
+
+func TestListWithoutAnyCategoryHasNoHeadersAndStartsAtColumnZero(t *testing.T) {
+	specs := fixtureSpecs()
+	specs[0].cat = "" // ab1 loses its t:cat: label
+
+	got := render.List(board(t, specs...), render.Options{})
+	want := "\n" +
+		pad("ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
+		pad("  ad7: [~] **review** Implement JWT tokens", "") + "\n" +
+		pad("    ae2:     RS256 signing", "") + "\n" +
+		pad("bh2:     Rate limiting", "(+2 subtasks)") + "\n"
+	diffLines(t, got, want)
+}
+
+func TestListHighlightsAffectedRows(t *testing.T) {
+	b := fixtureBoard(t)
+	o := render.Options{Highlight: map[string]bool{mustResolve(t, b, "ad7").ID: true}}
+	got := render.List(b, o)
+
+	wantRow := pad("    ad7: [~] **review** Implement JWT tokens", "<<<")
+	if !strings.Contains(got, wantRow+"\n") {
+		t.Errorf("highlighted row missing:\n got %q\nwant line %q", got, wantRow)
+	}
+	if n := strings.Count(got, "<<<"); n != 1 {
+		t.Errorf("highlight count = %d, want 1 in:\n%s", n, got)
+	}
+}
+
+func TestListHighlightFollowsASubtaskCount(t *testing.T) {
+	b := fixtureBoard(t)
+	o := render.Options{Highlight: map[string]bool{mustResolve(t, b, "ab1").ID: true}}
+	got := render.List(b, o)
+
+	wantRow := pad("  ab1: [~] Build authentication", "(+3 subtasks) <<<")
+	if !strings.Contains(got, wantRow+"\n") {
+		t.Errorf("row with count and highlight missing:\n got %q\nwant line %q", got, wantRow)
+	}
+}
+
+func TestListRendersATaskWithNoAliasByIDPrefix(t *testing.T) {
+	const orphan = "1f3c9ab0000000000000000000000000000000ff"
+	b := board(t, taskSpec{id: orphan, title: "Lost alias", status: task.StatusPending})
+
+	got := render.List(b, render.Options{})
+	want := "\n" + pad("1f3c9ab:     Lost alias", "") + "\n"
+	diffLines(t, got, want)
+}
+
+func TestListStripsControlCharactersFromTitles(t *testing.T) {
+	b := board(t, taskSpec{
+		id:     idAB1,
+		alias:  "ab1",
+		title:  "Red \x1b[31malert\tnow",
+		status: task.StatusPending,
+	})
+
+	got := render.List(b, render.Options{})
+	if strings.ContainsAny(got, "\x1b\t") {
+		t.Errorf("control character survived rendering: %q", got)
+	}
+	want := "\n" + pad("ab1:     Red [31malertnow", "") + "\n"
+	diffLines(t, got, want)
+}
+
+func TestAnnotationColumnSurvivesNonASCIITitles(t *testing.T) {
+	// Both titles are 14 runes long, so their annotations must land on the
+	// same rune offset even though one of them is wider in bytes.
+	offset := func(title string) int {
+		root := taskSpec{id: idAB1, alias: "ab1", title: title, status: task.StatusPending}
+		kids := []taskSpec{
+			{id: idAC3, alias: "ac3", title: "one", parent: idAB1, ord: "a", status: task.StatusDone},
+			{id: idAD7, alias: "ad7", title: "two", parent: idAB1, ord: "b", status: task.StatusDone},
+		}
+		out := render.List(board(t, append([]taskSpec{root}, kids...)...), render.Options{})
+		i := strings.Index(out, "(+2 subtasks)")
+		if i < 0 {
+			t.Fatalf("no subtask count in %q", out)
+		}
+		return utf8.RuneCountInString(out[:i])
+	}
+
+	const ascii = "Abcdefghijklmn"
+	const unicode = "Déjà vu — café"
+	if utf8.RuneCountInString(ascii) != utf8.RuneCountInString(unicode) {
+		t.Fatalf("fixture titles differ in rune length")
+	}
+	if got, want := offset(unicode), offset(ascii); got != want {
+		t.Errorf("annotation rune offset = %d, want %d", got, want)
+	}
+}
+
+func TestListWithoutColorHasNoEscapes(t *testing.T) {
+	out := render.ListAll(fixtureBoard(t), render.Options{Color: false})
+	if strings.ContainsRune(out, '\x1b') {
+		t.Errorf("escape sequence in plain output: %q", out)
+	}
+}
+
+func TestListWithColorStylesIDsAndStaysAligned(t *testing.T) {
+	b := fixtureBoard(t)
+	plain := render.ListAll(b, render.Options{Color: false})
+	colored := render.ListAll(b, render.Options{Color: true})
+
+	if !strings.Contains(colored, "\x1b[") {
+		t.Error("no styling emitted")
+	}
+	if got := stripANSI(colored); got != plain {
+		diffLines(t, got, plain)
+	}
+}
+
+// TestListColorsEachElement pins every colour the mockup's <style> block
+// names. Only the opening escape is asserted: fatih/color chooses the
+// matching reset itself, and the stripped-output test above already proves
+// the escapes never shift a visible column.
+func TestListColorsEachElement(t *testing.T) {
+	specs := append(fixtureSpecs(), taskSpec{
+		id: idCG8[:39] + "x", alias: "dz4", title: "Abandoned work", ord: "c", status: task.StatusCancelled,
+	})
+	b := board(t, specs...)
+	o := render.Options{Color: true, Highlight: map[string]bool{mustResolve(t, b, "ab1").ID: true}}
+	outAll := render.ListAll(b, o)
+	outOpen := render.List(b, o)
+
+	for _, tc := range []struct {
+		name string
+		all  bool // read from ListAll rather than List
+		want string
+	}{
+		{"ref blue", true, "\x1b[34mab1"},
+		{"deep ref dim", true, "\x1b[2mae2"},
+		{"in-progress marker bright blue", true, "\x1b[94m[~]"},
+		{"done marker green", true, "\x1b[32m[x]"},
+		{"done title green", true, "\x1b[32mDesign login flow"},
+		{"pending marker and title unstyled", true, "[ ] RS256 signing"},
+		{"review bold cyan", true, "\x1b[1;36m**review**"},
+		{"cancelled ref dim and struck", true, "\x1b[2;9mdz4"},
+		{"cancelled marker dim and struck", true, "\x1b[2;9m[x]"},
+		{"cancelled title dim and struck", true, "\x1b[2;9mAbandoned work"},
+		{"story count dim", true, "\x1b[2m1 story"},
+		{"category header bright yellow", true, "\x1b[93mbackend"},
+		{"uncategorized header bright yellow", true, "\x1b[93m(uncategorized)"},
+		{"subtask count dim", false, "\x1b[2m(+3 subtasks)"},
+		{"highlight bright yellow", false, "\x1b[93m<<<"},
+	} {
+		out := outOpen
+		if tc.all {
+			out = outAll
+		}
+		if !strings.Contains(out, tc.want) {
+			t.Errorf("%s: %q not found in:\n%s", tc.name, tc.want, out)
+		}
+	}
+}
+
+func TestListCountsOnlyWhenSomethingIsHidden(t *testing.T) {
+	b := fixtureBoard(t)
+
+	// --all hides nothing, so no row carries a count.
+	if out := render.ListAll(b, render.Options{}); strings.Contains(out, "subtasks") {
+		t.Errorf("ListAll emitted a subtask count:\n%s", out)
+	}
+	// ad7's only descendant is on screen, so ad7 carries no count either.
+	out := render.List(b, render.Options{})
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "ad7") && strings.Contains(line, "subtasks") {
+			t.Errorf("ad7 should carry no count: %q", line)
+		}
+	}
+}
+
+func TestListPluralisesStoryCounts(t *testing.T) {
+	specs := append(fixtureSpecs(), taskSpec{
+		id: idCG8[:39] + "x", alias: "dz4", title: "Second backend story", ord: "c", cat: "backend",
+		status: task.StatusPending,
+	})
+
+	out := render.List(board(t, specs...), render.Options{})
+	if !strings.Contains(out, pad("backend", "2 stories")+"\n") {
+		t.Errorf("plural story count missing:\n%s", out)
+	}
+	if !strings.Contains(out, pad("(uncategorized)", "1 story")+"\n") {
+		t.Errorf("singular story count missing:\n%s", out)
+	}
+}
+
+func TestRowIsSharedWithViewAndContext(t *testing.T) {
+	b := fixtureBoard(t)
+	st := render.NewStyles(false)
+	ad7 := mustResolve(t, b, "ad7")
+
+	// view's header line sits at level 0 even though ad7 is at depth 2.
+	if got, want := render.Row(ad7, 0, false, true, nil, st),
+		"ad7: [~] **review** Implement JWT tokens"; got != want {
+		t.Errorf("Row(level 0) = %q, want %q", got, want)
+	}
+	// Indentation and the deep-ref flag are independent: a level-1 row can
+	// still be a depth-3 subtask.
+	ae2 := mustResolve(t, b, "ae2")
+	if got, want := render.Row(ae2, 1, true, false, []string{"<<<"}, st),
+		pad("  ae2:     RS256 signing", "<<<"); got != want {
+		t.Errorf("Row(level 1, deep) = %q, want %q", got, want)
+	}
+}
+
+func TestRowPushesAnnotationsPastALongTitle(t *testing.T) {
+	long := strings.Repeat("x", 60)
+	b := board(t, taskSpec{id: idAB1, alias: "ab1", title: long, status: task.StatusPending})
+	row := render.Row(mustResolve(t, b, "ab1"), 0, false, false, []string{"<<<"}, render.NewStyles(false))
+
+	want := "ab1:     " + long + " <<<"
+	if row != want {
+		t.Errorf("Row = %q, want %q", row, want)
+	}
+}
