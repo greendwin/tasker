@@ -128,6 +128,37 @@ func TestNewRejectsEmptyAndMultilineTitle(t *testing.T) {
 	}
 }
 
+// A --cat value reaches a label and a group header, so tasker checks it
+// itself: the refusal has to name the flag the user typed, and a value inside
+// the reserved "t:" namespace must never become a "t:cat:t:status:done" label
+// whose header reads back as one of tasker's own fields.
+func TestNewRejectsAnInvalidCategory(t *testing.T) {
+	cases := map[string]string{
+		"control character": "back\x1b[31mend",
+		"reserved prefix":   "t:status:done",
+	}
+
+	for name, cat := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := testrepo.New(t)
+
+			out, errOut, code := run(t, dir, "new", "Build authentication", "--cat", cat)
+			if code != 1 {
+				t.Fatalf("exit %d, want 1", code)
+			}
+			if out != "" {
+				t.Errorf("stdout = %q, want empty", out)
+			}
+			if !strings.Contains(errOut, "--cat") {
+				t.Errorf("stderr = %q, want tasker's own wording naming --cat", errOut)
+			}
+			if n := len(boardOf(t, dir).Tasks); n != 0 {
+				t.Errorf("the repository holds %d tasks, want none", n)
+			}
+		})
+	}
+}
+
 func TestAddPrintsTheContextTreeWithTheNewTaskMarked(t *testing.T) {
 	dir := testrepo.New(t)
 

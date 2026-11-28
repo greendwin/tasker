@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -26,6 +27,14 @@ var (
 	// root story. Categories group stories; a subtask is grouped by its
 	// parent.
 	ErrCategoryOnChild = errors.New("tasker: only a story can have a category")
+	// ErrReservedCategory reports a category inside tasker's own label
+	// namespace. A category is written as "t:cat:<slug>", so a slug beginning
+	// "t:" would read back as a label tasker reserves for itself.
+	ErrReservedCategory = errors.New(`tasker: --cat cannot begin with "t:", which tasker reserves for its own labels`)
+	// ErrUnsafeCategory reports a category that is not one line of printable
+	// text. A category is a label and a header on screen; a control character
+	// in it belongs to neither.
+	ErrUnsafeCategory = errors.New("tasker: --cat must be a single line of printable text")
 )
 
 // Creation is what one Create did: the task it made, and — when every
@@ -55,6 +64,10 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 		return nil, ErrMultilineTitle
 	case cat != "" && parentRef != "":
 		return nil, ErrCategoryOnChild
+	case cat != "" && task.IsReserved(cat):
+		return nil, ErrReservedCategory
+	case cat != "" && !safeOneLine(cat):
+		return nil, ErrUnsafeCategory
 	}
 
 	var parent *task.Task
@@ -108,6 +121,22 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 		out.ReclaimedFrom = a.board.Tasks[reclaimed.ID]
 	}
 	return out, nil
+}
+
+// safeOneLine reports whether s is one line of printable text: no newline, no
+// control or format character, nothing that could carry an escape sequence
+// into a label or onto the screen.
+//
+// git-bug refuses such a label too, so this check is not what keeps the
+// repository clean — it is what lets tasker refuse in its own words, naming
+// the flag that was wrong, before a write is attempted.
+func safeOneLine(s string) bool {
+	for _, r := range s {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
 }
 
 // ordAfter is the order key for a task appended to parent's children, or to

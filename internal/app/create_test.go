@@ -57,6 +57,41 @@ func TestCreateRefusesACategoryOnAChild(t *testing.T) {
 	}
 }
 
+// A category is written as a "t:cat:" label and printed as a group header, so
+// it has to be one line of printable text outside tasker's own namespace.
+// git-bug would refuse the unsafe label too, but only after the write was
+// attempted and in its own wording; these are tasker's refusals, before it.
+func TestCreateRefusesAnInvalidCategory(t *testing.T) {
+	cases := map[string]struct {
+		cat  string
+		want error
+	}{
+		"control character": {"back\x1b[31mend", app.ErrUnsafeCategory},
+		"newline":           {"back\nend", app.ErrUnsafeCategory},
+		"reserved prefix":   {"t:status:done", app.ErrReservedCategory},
+		"reserved alone":    {"t:", app.ErrReservedCategory},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := testrepo.New(t)
+
+			a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
+			if err != nil {
+				t.Fatalf("OpenWithRand: %v", err)
+			}
+			defer closeApp(t, a)
+
+			if _, err := a.Create("Build authentication", "", "", c.cat); !errors.Is(err, c.want) {
+				t.Fatalf("Create with --cat %q: err = %v, want %v", c.cat, err, c.want)
+			}
+			if n := len(a.Board().Tasks); n != 0 {
+				t.Errorf("the board holds %d tasks, want none written", n)
+			}
+		})
+	}
+}
+
 // aliasesWithSeed creates three tasks in a fresh repository, with alias
 // allocation drawing from the given seed, and returns the aliases they got.
 func aliasesWithSeed(t *testing.T, seed int64) []string {
