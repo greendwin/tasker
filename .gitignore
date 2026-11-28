@@ -1,6 +1,7 @@
 # claude staff
 .superpowers/
 *.local.json
+.claude/worktrees
 
 # python
 .venv
