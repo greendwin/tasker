@@ -40,9 +40,11 @@ func ListAll(b *task.Board, o Options) string { return tree(b, visible(b, true),
 //
 // It is the same tree List draws, down to the category headers, restricted to
 // that set. Closed tasks stay hidden, except that an affected task is always
-// shown: a verb that just closed one has to be able to show what it did. The
-// caller marks the affected rows by building Options.Highlight from the same
-// ids, so that "what changed" and "what is marked" cannot drift apart.
+// shown: a verb that just closed one has to be able to show what it did.
+//
+// Marking is separate, in Options.Highlight, so a caller can show a task it did
+// not change — a verb that found its task already in the asked-for status still
+// has to draw it, and must not mark it.
 func Context(b *task.Board, affected []*task.Task, o Options) string {
 	return tree(b, contextOf(b, affected), false, o)
 }

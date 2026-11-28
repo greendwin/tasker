@@ -1,5 +1,5 @@
-// This file holds tasker's two writes: creating a task, and changing its
-// labels.
+// This file holds tasker's writes: creating a task, changing its labels, and
+// opening or closing it.
 //
 // Creation is one commit, not two. git-bug's create API takes a title, a
 // message, files and operation metadata, with no label argument — but a
@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/git-bug/git-bug/entities/common"
 	"github.com/git-bug/git-bug/entity"
 )
 
@@ -72,6 +73,42 @@ func (r *Repo) SetLabels(id string, add, remove []string) error {
 	}
 	if err := cached.Commit(ctx); err != nil {
 		return fmt.Errorf("tasker: writing the labels of task %s: %w", id, err)
+	}
+	return nil
+}
+
+// SetClosed opens or closes one task.
+//
+// It is as forgiving as SetLabels: asking for the state the task is already in
+// writes nothing, rather than appending an operation that changes nothing, so a
+// caller never has to read a task before setting its state. A task's status is
+// this state plus a t:status: label, which is why the two writes are separate
+// calls — see task.DeriveStatus.
+func (r *Repo) SetClosed(id string, closed bool) error {
+	if _, err := r.Identity(); err != nil {
+		return err
+	}
+
+	ctx := context.Background()
+
+	cached, err := r.cache.Bugs().Resolve(ctx, entity.Id(id))
+	if err != nil {
+		return fmt.Errorf("tasker: reading task %s: %w", id, err)
+	}
+	if (cached.Snapshot().Status == common.ClosedStatus) == closed {
+		return nil
+	}
+
+	if closed {
+		_, err = cached.Close(ctx)
+	} else {
+		_, err = cached.Open(ctx)
+	}
+	if err != nil {
+		return fmt.Errorf("tasker: changing the state of task %s: %w", id, err)
+	}
+	if err := cached.Commit(ctx); err != nil {
+		return fmt.Errorf("tasker: writing the state of task %s: %w", id, err)
 	}
 	return nil
 }

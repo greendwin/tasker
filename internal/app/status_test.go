@@ -1,0 +1,338 @@
+package app_test
+
+import (
+	"errors"
+	"math/rand"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// A status is two things at once: git-bug's open/closed state and an optional
+// t:status: label. Walking one task through every verb pins both, because a
+// status that happens to read right over a stale label is a defect waiting for
+// the next writer.
+func TestStartReviewDoneCancelReopen(t *testing.T) {
+	dir := testrepo.New(t)
+	var id string
+	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Build authentication", "") })
+
+	steps := []struct {
+		verb   string
+		to     task.Status
+		closed bool
+		labels []string
+	}{
+		{"start", task.StatusInProgress, false, []string{"t:status:in-progress"}},
+		{"review", task.StatusInReview, false, []string{"t:status:in-review"}},
+		{"done", task.StatusDone, true, nil},
+		{"cancel", task.StatusCancelled, true, []string{"t:status:cancelled"}},
+		{"reopen", task.StatusPending, false, nil},
+	}
+
+	for _, s := range steps {
+		t.Run(s.verb, func(t *testing.T) {
+			if got := setStatus(t, dir, id, s.to, false); !slices.Equal(got, []string{id}) {
+				t.Fatalf("SetStatus changed %v, want just the named task %s", got, id)
+			}
+			if got := boardOf(t, dir).Tasks[id].Status; got != s.to {
+				t.Errorf("Status = %v, want %v", got, s.to)
+			}
+			closed, labels := statusLabelsOf(t, dir, id)
+			if closed != s.closed {
+				t.Errorf("the entity is closed = %v, want %v", closed, s.closed)
+			}
+			if !slices.Equal(labels, s.labels) {
+				t.Errorf("t:status: labels = %v, want %v", labels, s.labels)
+			}
+		})
+	}
+}
+
+// A task already in the asked-for status is left alone: the command reports it,
+// and nothing is written, so a repeated verb does not add a commit.
+func TestSetStatusIsANoOpWhenTheTaskIsAlreadyThere(t *testing.T) {
+	dir := testrepo.New(t)
+	var id string
+	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Build authentication", "") })
+	setStatus(t, dir, id, task.StatusInProgress, false)
+
+	withApp(t, dir, func(a *app.App) {
+		changed, err := a.SetStatus(id, task.StatusInProgress, false)
+		if err != nil {
+			t.Fatalf("SetStatus: %v", err)
+		}
+		if len(changed) != 0 {
+			t.Errorf("SetStatus changed %d tasks, want none", len(changed))
+		}
+	})
+}
+
+// Finishing the last open child is what closes the work above it, all the way
+// up for as long as every child of each ancestor is accounted for.
+func TestLastChildDoneClosesParentAndGrandparent(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, second := seedTree(t, dir)
+
+	if got := setStatus(t, dir, first, task.StatusDone, false); !slices.Equal(got, []string{first}) {
+		t.Fatalf("finishing the first subtask changed %v, want only it: its sibling is still open", got)
+	}
+	b := boardOf(t, dir)
+	if b.Tasks[parent].Status != task.StatusPending || b.Tasks[story].Status != task.StatusPending {
+		t.Fatalf("parent = %v, story = %v, want both still pending",
+			b.Tasks[parent].Status, b.Tasks[story].Status)
+	}
+
+	got := setStatus(t, dir, second, task.StatusDone, false)
+	if want := []string{second, parent, story}; !slices.Equal(got, want) {
+		t.Fatalf("SetStatus changed %v, want %v: the named task first, then upward", got, want)
+	}
+
+	b = boardOf(t, dir)
+	for _, id := range []string{first, second, parent, story} {
+		if b.Tasks[id].Status != task.StatusDone {
+			t.Errorf("task %s = %v, want done", id, b.Tasks[id].Status)
+		}
+	}
+}
+
+// A cancelled child is accounted for too: it is work that will not be done, not
+// work still outstanding, so it does not hold its parent open.
+func TestParentWithACancelledChildStillAutoCloses(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, second := seedTree(t, dir)
+
+	setStatus(t, dir, first, task.StatusCancelled, false)
+	if got := boardOf(t, dir).Tasks[parent].Status; got != task.StatusPending {
+		t.Fatalf("parent = %v after one child was cancelled, want pending: the other child is open", got)
+	}
+
+	setStatus(t, dir, second, task.StatusDone, false)
+
+	b := boardOf(t, dir)
+	if got := b.Tasks[first].Status; got != task.StatusCancelled {
+		t.Errorf("the cancelled child = %v, want it left cancelled", got)
+	}
+	for _, id := range []string{parent, story} {
+		if b.Tasks[id].Status != task.StatusDone {
+			t.Errorf("task %s = %v, want done", id, b.Tasks[id].Status)
+		}
+	}
+}
+
+// Picking a closed subtask back up reopens the chain that was closed above it.
+// The ancestors come back as in-progress rather than pending: work has started
+// beneath them, which is what in-progress means.
+func TestReopeningAChildReopensAncestorsAsInProgress(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, second := seedTree(t, dir)
+	setStatus(t, dir, first, task.StatusDone, false)
+	setStatus(t, dir, second, task.StatusDone, false)
+
+	got := setStatus(t, dir, first, task.StatusInProgress, false)
+	if want := []string{first, parent, story}; !slices.Equal(got, want) {
+		t.Fatalf("SetStatus changed %v, want %v", got, want)
+	}
+
+	b := boardOf(t, dir)
+	for _, id := range []string{first, parent, story} {
+		if b.Tasks[id].Status != task.StatusInProgress {
+			t.Errorf("task %s = %v, want in-progress", id, b.Tasks[id].Status)
+		}
+	}
+	if got := b.Tasks[second].Status; got != task.StatusDone {
+		t.Errorf("the sibling = %v, want it left done", got)
+	}
+}
+
+// Finishing a task with open work under it is almost always a mistake, so it
+// has to be asked for twice. The refusal names what is in the way and writes
+// nothing at all.
+func TestDoneWithOpenDescendantsNeedsForce(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, second := seedTree(t, dir)
+
+	withApp(t, dir, func(a *app.App) {
+		_, err := a.SetStatus(story, task.StatusDone, false)
+
+		var needsForce *app.NeedsForceError
+		if !errors.As(err, &needsForce) {
+			t.Fatalf("SetStatus err = %v, want a *NeedsForceError", err)
+		}
+		if !errors.Is(err, app.ErrNeedsForce) {
+			t.Errorf("errors.Is(err, ErrNeedsForce) = false, want it to match the sentinel")
+		}
+		if needsForce.Task.ID != story {
+			t.Errorf("the refusal names %s, want the task that was asked for, %s", needsForce.Task.ID, story)
+		}
+		if want := []string{parent, first, second}; !slices.Equal(idsOf(needsForce.Open), want) {
+			t.Errorf("open descendants = %v, want %v", idsOf(needsForce.Open), want)
+		}
+	})
+
+	b := boardOf(t, dir)
+	for _, id := range []string{story, parent, first, second} {
+		if b.Tasks[id].Status != task.StatusPending {
+			t.Errorf("task %s = %v after the refusal, want it untouched at pending", id, b.Tasks[id].Status)
+		}
+	}
+
+	got := setStatus(t, dir, story, task.StatusDone, true)
+	if want := []string{story, parent, first, second}; !slices.Equal(got, want) {
+		t.Fatalf("forced SetStatus changed %v, want %v", got, want)
+	}
+	b = boardOf(t, dir)
+	for _, id := range []string{story, parent, first, second} {
+		if b.Tasks[id].Status != task.StatusDone {
+			t.Errorf("task %s = %v, want done", id, b.Tasks[id].Status)
+		}
+	}
+}
+
+// Cancelling cascades the same way, with the same gate, and leaves finished
+// work finished: cancelling a story does not retract what was already done
+// under it.
+func TestCancelWithOpenDescendantsNeedsForce(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, second := seedTree(t, dir)
+	setStatus(t, dir, first, task.StatusDone, false)
+
+	withApp(t, dir, func(a *app.App) {
+		_, err := a.SetStatus(story, task.StatusCancelled, false)
+		if !errors.Is(err, app.ErrNeedsForce) {
+			t.Fatalf("SetStatus err = %v, want ErrNeedsForce", err)
+		}
+	})
+	if got := boardOf(t, dir).Tasks[story].Status; got != task.StatusPending {
+		t.Fatalf("story = %v after the refusal, want it untouched at pending", got)
+	}
+
+	got := setStatus(t, dir, story, task.StatusCancelled, true)
+	if want := []string{story, parent, second}; !slices.Equal(got, want) {
+		t.Fatalf("forced SetStatus changed %v, want %v: the done subtask is not open work", got, want)
+	}
+
+	b := boardOf(t, dir)
+	if got := b.Tasks[first].Status; got != task.StatusDone {
+		t.Errorf("the finished subtask = %v, want it left done", got)
+	}
+	for _, id := range []string{story, parent, second} {
+		if b.Tasks[id].Status != task.StatusCancelled {
+			t.Errorf("task %s = %v, want cancelled", id, b.Tasks[id].Status)
+		}
+	}
+}
+
+// withApp opens the repository for one unit of work and closes it again, which
+// is what a command run does. Alias allocation is seeded so the tasks a test
+// makes are the same every run.
+func withApp(t *testing.T, dir string, fn func(*app.App)) {
+	t.Helper()
+
+	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatalf("OpenWithRand: %v", err)
+	}
+	defer closeApp(t, a)
+
+	fn(a)
+}
+
+func mustCreate(t *testing.T, a *app.App, title, parentID string) string {
+	t.Helper()
+
+	c, err := a.Create(title, parentID, "", "")
+	if err != nil {
+		t.Fatalf("Create(%q): %v", title, err)
+	}
+	return c.Task.ID
+}
+
+// seedTree creates the three-level tree the cascade rules are written about: a
+// story, one task beneath it, and two subtasks beneath that.
+func seedTree(t *testing.T, dir string) (story, parent, first, second string) {
+	t.Helper()
+
+	withApp(t, dir, func(a *app.App) {
+		story = mustCreate(t, a, "Build authentication", "")
+		parent = mustCreate(t, a, "Implement JWT tokens", story)
+		first = mustCreate(t, a, "RS256 signing", parent)
+		second = mustCreate(t, a, "Key rotation", parent)
+	})
+	return story, parent, first, second
+}
+
+// setStatus applies one status change in its own session and returns the ids of
+// the tasks it changed, in the order SetStatus reported them.
+func setStatus(t *testing.T, dir, ref string, s task.Status, force bool) []string {
+	t.Helper()
+
+	var out []string
+	withApp(t, dir, func(a *app.App) {
+		changed, err := a.SetStatus(ref, s, force)
+		if err != nil {
+			t.Fatalf("SetStatus(%s, %v, force=%v): %v", ref, s, force, err)
+		}
+		out = idsOf(changed)
+	})
+	return out
+}
+
+// boardOf reads the repository back, the way a second tasker run would.
+func boardOf(t *testing.T, dir string) *task.Board {
+	t.Helper()
+
+	var b *task.Board
+	withApp(t, dir, func(a *app.App) { b = a.Board() })
+	return b
+}
+
+// statusLabelsOf reads one task's storage-level state: whether the entity is
+// closed, and the t:status: labels it carries, sorted. The board hides both
+// behind a derived status, and the point of asking is to see what was written.
+func statusLabelsOf(t *testing.T, dir, id string) (closed bool, labels []string) {
+	t.Helper()
+
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatalf("gitbug.Open: %v", err)
+	}
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+
+	snaps, err := r.Snapshots()
+	if err != nil {
+		t.Fatalf("Snapshots: %v", err)
+	}
+	for _, s := range snaps {
+		if s.ID != id {
+			continue
+		}
+		for _, label := range s.Labels {
+			if strings.HasPrefix(label, task.StatusPrefix) {
+				labels = append(labels, label)
+			}
+		}
+		sort.Strings(labels)
+		return s.Closed, labels
+	}
+	t.Fatalf("task %s is not in the repository", id)
+	return false, nil
+}
+
+func idsOf(ts []*task.Task) []string {
+	out := make([]string, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, t.ID)
+	}
+	return out
+}

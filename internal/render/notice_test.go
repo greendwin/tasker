@@ -46,6 +46,46 @@ func TestHeadlineColorsTheLineGreenAndTheRefBlue(t *testing.T) {
 	}
 }
 
+// TestOpenSubtasksListsTheWorkInTheWay pins the refusal a closing verb prints
+// without --force: what it will not do, what to do instead, and the open work
+// that is in the way — none of it marked, because nothing was changed.
+func TestOpenSubtasksListsTheWorkInTheWay(t *testing.T) {
+	b := fixtureBoard(t)
+	story := mustResolve(t, b, "ab1")
+	open := []*task.Task{mustResolve(t, b, "ad7"), mustResolve(t, b, "ae2")}
+
+	got := render.OpenSubtasks(b, story, open, "Finish", render.Options{})
+
+	want := strings.Join([]string{
+		"Task ab1 has open subtasks",
+		"Finish its open subtasks first, or use --force",
+		"",
+		"Open subtasks:",
+		"  ad7: [~] **review** Implement JWT tokens",
+		"  ae2: [ ] RS256 signing",
+		"",
+	}, "\n")
+	if got != want {
+		diffLines(t, got, want)
+	}
+}
+
+// The first line is the mockup's amber, and nothing else in the refusal is
+// painted a status it does not have.
+func TestOpenSubtasksWarnsInAmber(t *testing.T) {
+	b := fixtureBoard(t)
+	open := []*task.Task{mustResolve(t, b, "ad7")}
+
+	got := render.OpenSubtasks(b, mustResolve(t, b, "ab1"), open, "Cancel", render.Options{Color: true})
+
+	if !strings.HasPrefix(got, "\x1b[93m") {
+		t.Errorf("OpenSubtasks = %q, want the headline in amber", got)
+	}
+	if !strings.HasPrefix(stripANSI(got), "Task ab1 has open subtasks\nCancel its open subtasks first,") {
+		t.Errorf("styled refusal = %q, want the plain one under the escapes", stripANSI(got))
+	}
+}
+
 // TestReclaimedNamesTheTaskThatLostTheAlias pins the notice a creation prints
 // when every two-character alias was taken: the task it was taken from no
 // longer has one, so it is named by its id prefix and its title.

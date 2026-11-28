@@ -35,6 +35,9 @@ type Styles struct {
 	Section func(string) string
 	// Success styles the headline a mutating command opens with.
 	Success func(string) string
+	// Warn styles the headline of a refusal: a command that could have gone
+	// ahead, had it been asked for again.
+	Warn func(string) string
 }
 
 // NewStyles builds the palette. With enabled false every function is the
@@ -45,6 +48,7 @@ func NewStyles(enabled bool) Styles {
 			Ref: plain, RefDeep: plain, Pending: plain, Progress: plain,
 			Done: plain, Cancelled: plain, Review: plain, Count: plain,
 			Cat: plain, Mark: plain, Section: plain, Success: plain,
+			Warn: plain,
 		}
 	}
 	return Styles{
@@ -60,6 +64,7 @@ func NewStyles(enabled bool) Styles {
 		Mark:      styleFunc(color.FgHiYellow),
 		Section:   styleFunc(color.Bold),
 		Success:   styleFunc(color.FgGreen),
+		Warn:      styleFunc(color.FgHiYellow),
 	}
 }
 

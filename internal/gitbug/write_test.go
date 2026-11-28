@@ -85,6 +85,74 @@ func TestSetLabelsToleratesRedundantChanges(t *testing.T) {
 	}
 }
 
+// TestSetClosedClosesAndReopens pins the other half of a status change: the
+// entity's own open/closed state, which no label can stand in for.
+func TestSetClosedClosesAndReopens(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	id, err := r.Create("Build authentication", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closedOf(t, r, id) {
+		t.Fatal("a new task is closed, want it open")
+	}
+
+	for _, want := range []bool{true, false} {
+		if err := r.SetClosed(id, want); err != nil {
+			t.Fatalf("SetClosed(%v): %v", want, err)
+		}
+		if got := closedOf(t, r, id); got != want {
+			t.Errorf("closed = %v, want %v", got, want)
+		}
+	}
+}
+
+// Setting the state a task is already in writes nothing, so a caller never has
+// to read the task first — the same contract SetLabels keeps.
+func TestSetClosedToleratesTheStateItIsAlreadyIn(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	id, err := r.Create("Build authentication", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetClosed(id, false); err != nil {
+		t.Fatalf("SetClosed on an already open task: %v", err)
+	}
+
+	if got := commitCount(t, dir, id); got != 1 {
+		t.Errorf("the task took %d commits, want the 1 that created it", got)
+	}
+}
+
+func TestSetClosedOnAnUnknownTaskFails(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	err = r.SetClosed("0000000000000000000000000000000000000000", true)
+	if err == nil {
+		t.Fatal("SetClosed on an unknown task succeeded, want an error")
+	}
+	if !strings.HasPrefix(err.Error(), "tasker: ") {
+		t.Errorf("error = %q, want it to carry the tasker prefix", err)
+	}
+}
+
 func TestSetLabelsOnAnUnknownTaskFails(t *testing.T) {
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
@@ -127,6 +195,23 @@ func labelsOf(t *testing.T, r *gitbug.Repo, id string) []string {
 	}
 	t.Fatalf("task %s is not in the repository", id)
 	return nil
+}
+
+// closedOf reads one task's open/closed state back out of the repository.
+func closedOf(t *testing.T, r *gitbug.Repo, id string) bool {
+	t.Helper()
+
+	snaps, err := r.Snapshots()
+	if err != nil {
+		t.Fatalf("Snapshots: %v", err)
+	}
+	for _, s := range snaps {
+		if s.ID == id {
+			return s.Closed
+		}
+	}
+	t.Fatalf("task %s is not in the repository", id)
+	return false
 }
 
 // commitCount is how many commits the entity's own ref carries, which is how

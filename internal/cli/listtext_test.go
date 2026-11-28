@@ -11,12 +11,10 @@ import (
 // These tests drive listText, the choice `tasker list` makes between the tree
 // and the empty notice, straight from a board.
 //
-// They do not go through cli.Run because closing a task cannot yet be done
-// from a test: internal/gitbug exposes Create and Snapshots and no write path
-// for status, and the isolation test forbids this package from reaching
-// git-bug itself to make one. Building the board directly is what lets the
-// all-closed case be pinned at all; cli.Run covers the empty-repository path
-// end to end in list_test.go.
+// Building the board directly is what lets each case be stated in one line,
+// including the ones a command sequence would take several writes to reach.
+// The paths that matter end to end are covered through cli.Run: the empty
+// repository in list_test.go, and the all-closed board in status_test.go.
 
 const emptyNotice = "No tasks to show.\n"
 

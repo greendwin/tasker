@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -67,6 +68,11 @@ func Run(args []string, stdout, stderr io.Writer, dir string) int {
 	cmd.SetErr(stderr)
 
 	if err := cmd.Execute(); err != nil {
+		// A command that printed its own refusal has already said everything
+		// there is to say; the one-line form would only repeat part of it.
+		if errors.Is(err, errRefused) {
+			return 1
+		}
 		fmt.Fprintf(stderr, "tasker: %s\n", message(err))
 		return 1
 	}
@@ -114,6 +120,9 @@ func newRootCmd(e *env) *cobra.Command {
 	cmd.AddCommand(newViewCmd(e))
 	cmd.AddCommand(newNewCmd(e))
 	cmd.AddCommand(newAddCmd(e))
+	for _, status := range newStatusCmds(e) {
+		cmd.AddCommand(status)
+	}
 
 	return cmd
 }

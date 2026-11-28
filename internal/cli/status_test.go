@@ -1,0 +1,304 @@
+package cli_test
+
+import (
+	"fmt"
+	"math/rand"
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// Finishing the last open subtask closes the task above it and the story above
+// that. All three changed, so all three are reported — the tree is how a reader
+// sees that one command moved three rows.
+func TestLastChildDoneClosesParentAndGrandparent(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, second := seedCommandTree(t, dir)
+
+	mustRun(t, dir, "done", first)
+	out := mustRun(t, dir, "done", second)
+
+	if line, _, _ := strings.Cut(out, "\n"); line != "Task "+second+" finished" {
+		t.Errorf("first line = %q, want the headline", line)
+	}
+	if n := strings.Count(out, "<<<"); n != 3 {
+		t.Errorf("output carries %d highlights, want 3 — the subtask and the two it closed:\n%s", n, out)
+	}
+	for _, title := range []string{"Key rotation", "Implement JWT tokens", "Build authentication"} {
+		if !strings.Contains(rowOf(t, out, title), "<<<") {
+			t.Errorf("the row for %q is not marked:\n%s", title, out)
+		}
+	}
+	if n := strings.Count(out, "Build authentication"); n != 1 {
+		t.Errorf("the story appears %d times, want 1 — one tree, not one per task:\n%s", n, out)
+	}
+
+	b := boardOf(t, dir)
+	for _, ref := range []string{story, parent, first, second} {
+		if got := resolveTask(t, b, ref).Status; got != task.StatusDone {
+			t.Errorf("task %s = %v, want done", ref, got)
+		}
+	}
+}
+
+// Cancelling a story throws away everything under it, so it is refused until
+// it is asked for twice. The refusal names the work in the way and writes
+// nothing.
+func TestCancelWithOpenDescendantsNeedsForce(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, second := seedCommandTree(t, dir)
+
+	out, errOut, code := run(t, dir, "cancel", story)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if out != "" {
+		t.Errorf("stdout = %q, want empty: nothing was written", out)
+	}
+	for _, want := range []string{
+		"Task " + story + " has open subtasks",
+		"Cancel its open subtasks first, or use --force",
+		"Open subtasks:",
+		"Implement JWT tokens", "RS256 signing", "Key rotation",
+	} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("the refusal does not mention %q:\n%s", want, errOut)
+		}
+	}
+	if strings.Contains(errOut, "<<<") {
+		t.Errorf("the refusal marks a row, but no task was affected:\n%s", errOut)
+	}
+	b := boardOf(t, dir)
+	for _, ref := range []string{story, parent, first, second} {
+		if got := resolveTask(t, b, ref).Status; got != task.StatusPending {
+			t.Errorf("task %s = %v after the refusal, want it untouched at pending", ref, got)
+		}
+	}
+
+	out = mustRun(t, dir, "cancel", story, "--force")
+	if line, _, _ := strings.Cut(out, "\n"); line != "Task "+story+" cancelled" {
+		t.Errorf("first line = %q, want the headline", line)
+	}
+	b = boardOf(t, dir)
+	for _, ref := range []string{story, parent, first, second} {
+		if got := resolveTask(t, b, ref).Status; got != task.StatusCancelled {
+			t.Errorf("task %s = %v, want cancelled", ref, got)
+		}
+	}
+}
+
+// Finishing has the same gate, and its own wording: open subtasks are to be
+// finished, not cancelled.
+func TestDoneWithOpenDescendantsNeedsForce(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, second := seedCommandTree(t, dir)
+
+	out, errOut, code := run(t, dir, "done", story)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if out != "" {
+		t.Errorf("stdout = %q, want empty: nothing was written", out)
+	}
+	for _, want := range []string{
+		"Task " + story + " has open subtasks",
+		"Finish its open subtasks first, or use --force",
+	} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("the refusal does not mention %q:\n%s", want, errOut)
+		}
+	}
+
+	mustRun(t, dir, "done", story, "--force")
+	b := boardOf(t, dir)
+	for _, ref := range []string{story, parent, first, second} {
+		if got := resolveTask(t, b, ref).Status; got != task.StatusDone {
+			t.Errorf("task %s = %v, want done", ref, got)
+		}
+	}
+}
+
+func TestStatusAcceptsSeveralRefs(t *testing.T) {
+	dir := testrepo.New(t)
+	one := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	two := refOf(t, mustRun(t, dir, "new", "Ship the installer"), "created")
+
+	out := mustRun(t, dir, "start", one, two)
+
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) < 2 || lines[0] != "Task "+one+" started" || lines[1] != "Task "+two+" started" {
+		t.Errorf("output does not open with one headline per task:\n%s", out)
+	}
+	// Every tree opens with a blank line, so one blank line is one tree.
+	if n := strings.Count(out, "\n\n"); n != 1 {
+		t.Errorf("output holds %d trees, want the one covering both tasks:\n%s", n, out)
+	}
+	if n := strings.Count(out, "<<<"); n != 2 {
+		t.Errorf("output carries %d highlights, want 2:\n%s", n, out)
+	}
+
+	b := boardOf(t, dir)
+	for _, ref := range []string{one, two} {
+		if got := resolveTask(t, b, ref).Status; got != task.StatusInProgress {
+			t.Errorf("task %s = %v, want in-progress", ref, got)
+		}
+	}
+}
+
+// Every named ref is checked before the first write, so a refusal over the
+// second one cannot leave the first already changed.
+func TestARefusalOverOneRefWritesNothingForTheOthers(t *testing.T) {
+	dir := testrepo.New(t)
+	plain := refOf(t, mustRun(t, dir, "new", "Ship the installer"), "created")
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	mustRun(t, dir, "add", story, "Implement JWT tokens")
+
+	_, errOut, code := run(t, dir, "done", plain, story)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1\n%s", code, errOut)
+	}
+	if got := resolveTask(t, boardOf(t, dir), plain).Status; got != task.StatusPending {
+		t.Errorf("the first task = %v, want it untouched at pending: the run was refused", got)
+	}
+}
+
+// The action words are the user-facing half of this command set: each verb has
+// one for the change it made and one for finding the task already there.
+func TestActionWordsForEveryVerb(t *testing.T) {
+	dir := testrepo.New(t)
+	ref := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+
+	steps := []struct {
+		args   []string
+		action string
+	}{
+		{[]string{"start"}, "started"},
+		{[]string{"start"}, "was already started"},
+		{[]string{"review"}, "marked for review"},
+		{[]string{"review"}, "was already in review"},
+		{[]string{"done"}, "finished"},
+		{[]string{"done"}, "was already finished"},
+		{[]string{"start"}, "restarted"},
+		{[]string{"cancel"}, "cancelled"},
+		{[]string{"cancel"}, "was already cancelled"},
+		{[]string{"reopen"}, "reset to pending"},
+		{[]string{"reopen"}, "was already pending"},
+	}
+
+	for _, s := range steps {
+		out := mustRun(t, dir, append(s.args, ref)...)
+		want := "Task " + ref + " " + s.action
+		if line, _, _ := strings.Cut(out, "\n"); line != want {
+			t.Errorf("tasker %s: first line = %q, want %q", s.args[0], line, want)
+		}
+	}
+}
+
+// A task already in the asked-for status is reported, but it is not marked:
+// "<<<" means this command changed that row. The tree is still printed, so the
+// reader sees where the task sits.
+func TestAlreadyInThatStateIsReportedWithoutAMark(t *testing.T) {
+	dir := testrepo.New(t)
+	ref := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	mustRun(t, dir, "start", ref)
+
+	out := mustRun(t, dir, "start", ref)
+
+	if strings.Contains(out, "<<<") {
+		t.Errorf("output marks a row, but nothing changed:\n%s", out)
+	}
+	if !strings.Contains(out, "Build authentication") {
+		t.Errorf("output does not show the task in its tree:\n%s", out)
+	}
+}
+
+// With every task closed, list has no rows to draw and prints its notice.
+// Nothing could close a task when listText was first pinned; now `done` can, so
+// the case is worth asserting through the command itself.
+func TestListShowsTheEmptyNoticeWhenEveryTaskIsClosed(t *testing.T) {
+	dir := testrepo.New(t)
+	ref := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	mustRun(t, dir, "done", ref)
+
+	if got := mustRun(t, dir, "list"); got != "No tasks to show.\n" {
+		t.Errorf("list = %q, want the empty notice", got)
+	}
+}
+
+// Once all 260 two-character aliases are held, a new task takes one back from
+// the oldest closed task. Closing a task is what this slice finally makes
+// possible, so this is the first run that can reach reclamation end to end.
+func TestNewReclaimsAnAliasFromAClosedTask(t *testing.T) {
+	dir := testrepo.New(t)
+
+	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatalf("OpenWithRand: %v", err)
+	}
+
+	var closedID, closedAlias, closedTitle string
+	for i := range task.AliasSpace2 {
+		title := fmt.Sprintf("Story %d", i)
+		c, err := a.Create(title, "", "", "")
+		if err != nil {
+			t.Fatalf("Create(%q): %v", title, err)
+		}
+		if c.ReclaimedFrom != nil {
+			t.Fatalf("Create(%q) reclaimed an alias while the space still had room", title)
+		}
+		if i == 0 {
+			closedID, closedAlias, closedTitle = c.Task.ID, c.Task.Alias, title
+		}
+	}
+	if _, err := a.SetStatus(closedID, task.StatusDone, false); err != nil {
+		t.Fatalf("SetStatus: %v", err)
+	}
+	if err := a.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	out := mustRun(t, dir, "new", "The story after the last alias")
+
+	if got := refOf(t, out, "created"); got != closedAlias {
+		t.Errorf("the new story took alias %q, want %q from the closed task", got, closedAlias)
+	}
+	want := fmt.Sprintf("%s reclaimed from %s (%s)", closedAlias, closedID[:7], closedTitle)
+	if !strings.Contains(out, want) {
+		t.Errorf("output does not carry the reclaim notice %q:\n%s", want, out)
+	}
+	if got := boardOf(t, dir).Tasks[closedID].Alias; got != "" {
+		t.Errorf("the closed task still holds alias %q, want it given up", got)
+	}
+}
+
+// seedCommandTree builds the story > task > two subtasks tree the cascade rules
+// are written about, through the commands, and returns their refs.
+func seedCommandTree(t *testing.T, dir string) (story, parent, first, second string) {
+	t.Helper()
+
+	story = refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	parent = refOf(t, mustRun(t, dir, "add", story, "Implement JWT tokens"), "added")
+	first = refOf(t, mustRun(t, dir, "add", parent, "RS256 signing"), "added")
+	second = refOf(t, mustRun(t, dir, "add", parent, "Key rotation"), "added")
+	return story, parent, first, second
+}
+
+// rowOf returns the one line of out that carries title, failing the test when
+// there is not exactly one.
+func rowOf(t *testing.T, out, title string) string {
+	t.Helper()
+
+	var found []string
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, title) {
+			found = append(found, line)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("%q appears on %d lines, want 1:\n%s", title, len(found), out)
+	}
+	return found[0]
+}
