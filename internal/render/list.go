@@ -314,3 +314,19 @@ func stripControl(s string) string {
 		return r
 	}, s)
 }
+
+// stripControlMultiline is stripControl for text that is written across more
+// than one line: a description or a comment body. It keeps the newline and
+// the tab, which such text lays itself out with, and removes every other
+// control character — the same rule, for the same reason, as stripControl.
+func stripControlMultiline(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return r
+		}
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+}

@@ -32,11 +32,18 @@ func View(b *task.Board, t *task.Task, o Options) string {
 	out.WriteString(Row(t, 0, isSubtask(b, t), true, nil, st))
 	out.WriteString("\n")
 
-	if desc := strings.TrimRight(t.Description, " \t\r\n"); desc != "" {
+	// Everything below comes from the store as the title does, so it is
+	// filtered as the title is: stored text must never be able to emit an
+	// escape sequence of its own.
+	if desc := strings.TrimRight(stripControlMultiline(t.Description), " \t\n"); desc != "" {
 		fmt.Fprintf(&out, "\n%s\n", desc)
 	}
 	if len(t.Labels) > 0 {
-		fmt.Fprintf(&out, "\n%s %s\n", st.Section("Labels:"), strings.Join(t.Labels, ", "))
+		labels := make([]string, len(t.Labels))
+		for i, l := range t.Labels {
+			labels[i] = stripControl(l)
+		}
+		fmt.Fprintf(&out, "\n%s %s\n", st.Section("Labels:"), strings.Join(labels, ", "))
 	}
 	if children := b.Children[t.ID]; len(children) > 0 {
 		fmt.Fprintf(&out, "\n%s\n", st.Section("Subtasks:"))
@@ -66,7 +73,7 @@ func View(b *task.Board, t *task.Task, o Options) string {
 // writeComment emits one comment: its author and local time, then its body
 // indented beneath them. An empty body leaves just the author line.
 func writeComment(out *strings.Builder, c task.Comment) {
-	fmt.Fprintf(out, "  %s · %s\n", c.Author, localTime(c.At))
+	fmt.Fprintf(out, "  %s · %s\n", stripControl(c.Author), localTime(c.At))
 	for _, line := range bodyLines(c.Body) {
 		fmt.Fprintf(out, "%s%s\n", commentBodyIndent, line)
 	}
@@ -77,15 +84,17 @@ func writeComment(out *strings.Builder, c task.Comment) {
 // timestamp cannot carry for its reader.
 func localTime(at time.Time) string { return at.Local().Format(commentTimeLayout) }
 
-// bodyLines splits a comment body into the lines to indent, dropping the
-// trailing blank one a body ending in a newline would otherwise add. A body
-// that is only whitespace yields no lines at all.
+// bodyLines is a comment body as it reaches the screen: filtered of control
+// characters, then split into the lines to indent, dropping the trailing
+// blank one a body ending in a newline would otherwise add. A body that is
+// only whitespace yields no lines at all. A CRLF body loses its carriage
+// returns to the filter, so it splits on the newline like any other.
 func bodyLines(body string) []string {
-	body = strings.TrimRight(body, " \t\r\n")
+	body = strings.TrimRight(stripControlMultiline(body), " \t\n")
 	if body == "" {
 		return nil
 	}
-	return strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	return strings.Split(body, "\n")
 }
 
 // childAnnotations is a subtask row's annotation column in a view: its

@@ -138,6 +138,41 @@ func TestViewHidesReservedLabels(t *testing.T) {
 	diffLines(t, got, want)
 }
 
+// Stored text must never be able to drive the terminal: an escape sequence in
+// a description, a label, an author or a comment body is removed the way a
+// title's is. Newlines and tabs survive, because a body is written across
+// lines on purpose.
+func TestViewStripsControlCharactersFromStoredText(t *testing.T) {
+	b := board(t, taskSpec{
+		id: idBH2, alias: "bh2", title: "Rate limiting", status: task.StatusPending,
+		desc:   "Burst\x1b[2J budget\nis 20/s",
+		labels: []string{"o\x1b[31mps"},
+		comments: []task.Comment{{
+			Author: "cl\x1b[1maude",
+			Body:   "First\x1b[2J line\nsecond\tline",
+			At:     commentAt,
+		}},
+	})
+
+	got := render.View(b, mustResolve(t, b, "bh2"), render.Options{})
+
+	want := "bh2: [ ] Rate limiting\n" +
+		"\n" +
+		"Burst[2J budget\n" +
+		"is 20/s\n" +
+		"\n" +
+		"Labels: o[31mps\n" +
+		"\n" +
+		"Comments:\n" +
+		"  cl[1maude · " + localTime(commentAt) + "\n" +
+		"    First[2J line\n" +
+		"    second\tline\n"
+	diffLines(t, got, want)
+	if strings.Contains(got, "\x1b") {
+		t.Errorf("view carries an escape character:\n%q", got)
+	}
+}
+
 // Colour only adds escape sequences: the visible text, and therefore every
 // column, is the same with it on and off.
 func TestViewColoredOutputStripsBackToThePlainOne(t *testing.T) {
