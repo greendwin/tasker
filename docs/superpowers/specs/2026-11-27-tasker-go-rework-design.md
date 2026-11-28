@@ -257,6 +257,17 @@ us, because `todo/team-a` and `todo/team-b` are labels a user can create today. 
 filter with no argument matches `todo` and any `todo/*`; with an argument it matches that
 scope exactly.
 
+### Title and description
+
+A task's title is the bug's title. Its description is the message of the create
+operation — git-bug's own first-comment convention — so editing a description is an edit
+of that comment, which keeps its history for free and renders correctly in any other
+git-bug client.
+
+The "extended" task (a folder with a README instead of a single file) has no equivalent
+and is not carried over. It described how a task was stored, and storage is no longer the
+user's problem: every task simply has a description, empty or not.
+
 ### Slug
 
 Dropped. Slugs existed to name files (`s01t01-design-login-flow.md`), and there are no
