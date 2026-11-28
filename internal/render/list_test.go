@@ -343,6 +343,67 @@ func TestListCountsOnlyWhenSomethingIsHidden(t *testing.T) {
 	}
 }
 
+// TestListHidesAClosedRootAndItsCategoryGroup pins F12: headers and story
+// counts key off the roots that are actually rendered, so a closed root
+// takes its whole category group with it. With backend's only story gone,
+// no rendered root carries a category, and the uncategorized group is
+// printed bare at column 0 rather than under a lone "(uncategorized)".
+func TestListHidesAClosedRootAndItsCategoryGroup(t *testing.T) {
+	b := board(t,
+		taskSpec{id: idAB1, alias: "ab1", title: "Build authentication", ord: "a", cat: "backend", status: task.StatusDone},
+		taskSpec{id: idBH2, alias: "bh2", title: "Rate limiting", ord: "b", status: task.StatusPending},
+	)
+
+	got := render.List(b, render.Options{})
+	want := "\n" + pad("bh2:     Rate limiting", "") + "\n"
+	diffLines(t, got, want)
+
+	// --all brings the root back, and with it the headers and the extra
+	// indent level — proving the headers follow visibility, not the raw
+	// set of roots.
+	all := render.ListAll(b, render.Options{})
+	wantAll := "\n" +
+		pad("backend", "1 story") + "\n" +
+		pad("  ab1: [x] Build authentication", "") + "\n" +
+		pad("(uncategorized)", "1 story") + "\n" +
+		pad("  bh2: [ ] Rate limiting", "") + "\n"
+	diffLines(t, all, wantAll)
+}
+
+// TestListKeepsAClosedAncestorOfAnOpenTask pins the one exception to
+// "closed tasks are hidden at every level": a closed task that still holds
+// an open descendant keeps its row, because the descendant would otherwise
+// have nothing to nest under and would silently change depth. The task is
+// retained as scaffolding, not shown as open — its marker is still "[x]".
+func TestListKeepsAClosedAncestorOfAnOpenTask(t *testing.T) {
+	b := board(t,
+		taskSpec{id: idAB1, alias: "ab1", title: "Build authentication", ord: "a", cat: "backend", status: task.StatusDone},
+		taskSpec{id: idAD7, alias: "ad7", title: "Implement JWT tokens", parent: idAB1, ord: "a", status: task.StatusInProgress},
+	)
+
+	got := render.List(b, render.Options{})
+	want := "\n" +
+		pad("backend", "1 story") + "\n" +
+		pad("  ab1: [x] Build authentication", "") + "\n" +
+		pad("    ad7: [~] Implement JWT tokens", "") + "\n"
+	diffLines(t, got, want)
+}
+
+// TestListHidesAClosedAncestorWithNoOpenDescendant is the other half of the
+// rule: once nothing underneath is open, the closed ancestor is scaffolding
+// for nobody and disappears along with its subtree.
+func TestListHidesAClosedAncestorWithNoOpenDescendant(t *testing.T) {
+	b := board(t,
+		taskSpec{id: idAB1, alias: "ab1", title: "Build authentication", ord: "a", cat: "backend", status: task.StatusDone},
+		taskSpec{id: idAD7, alias: "ad7", title: "Implement JWT tokens", parent: idAB1, ord: "a", status: task.StatusCancelled},
+		taskSpec{id: idBH2, alias: "bh2", title: "Rate limiting", ord: "b", status: task.StatusPending},
+	)
+
+	got := render.List(b, render.Options{})
+	want := "\n" + pad("bh2:     Rate limiting", "") + "\n"
+	diffLines(t, got, want)
+}
+
 func TestListPluralisesStoryCounts(t *testing.T) {
 	specs := append(fixtureSpecs(), taskSpec{
 		id: idCG8[:39] + "x", alias: "dz4", title: "Second backend story", ord: "c", cat: "backend",
