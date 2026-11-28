@@ -1,0 +1,54 @@
+// Package app binds storage to the model: it opens one repository and keeps
+// the board built from it. Commands talk to an App rather than to gitbug, so
+// the command layer never has to know how a task is stored.
+package app
+
+import (
+	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/task"
+)
+
+// App is one open repository and the board currently read from it.
+type App struct {
+	repo  *gitbug.Repo
+	board *task.Board
+}
+
+// Open discovers the repository containing dir — searching dir and its
+// parents, so tasker works from anywhere inside a checkout — and loads its
+// board. The caller must Close the returned App.
+func Open(dir string) (*App, error) {
+	repo, err := gitbug.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	a := &App{repo: repo}
+	if err := a.Reload(); err != nil {
+		_ = repo.Close()
+		return nil, err
+	}
+	return a, nil
+}
+
+// Close releases the repository.
+func (a *App) Close() error {
+	return a.repo.Close()
+}
+
+// Board is the board as of the last load. It is never nil on an App that
+// Open returned.
+func (a *App) Board() *task.Board {
+	return a.board
+}
+
+// Reload rebuilds the board from the repository, replacing the one Board
+// returns. A command that writes calls it to see its own writes.
+func (a *App) Reload() error {
+	snaps, err := a.repo.Snapshots()
+	if err != nil {
+		return err
+	}
+	a.board = task.NewBoard(snaps)
+	return nil
+}
