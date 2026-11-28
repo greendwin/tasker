@@ -32,6 +32,11 @@ type taskSpec struct {
 	ord    string
 	cat    string
 	status task.Status
+	// The fields below only reach the screen through render.View; a row
+	// never shows them.
+	desc     string
+	labels   []string
+	comments []task.Comment
 }
 
 // board builds a Board from specs the way internal/gitbug would, without a
@@ -59,10 +64,12 @@ func board(t *testing.T, specs ...taskSpec) *task.Board {
 			labels = append(labels, task.StatusPrefix+statusLabel)
 		}
 		snaps = append(snaps, task.Snapshot{
-			ID:     s.id,
-			Title:  s.title,
-			Closed: closed,
-			Labels: labels,
+			ID:          s.id,
+			Title:       s.title,
+			Closed:      closed,
+			Labels:      append(labels, s.labels...),
+			Description: s.desc,
+			Comments:    s.comments,
 		})
 	}
 	b := task.NewBoard(snaps)

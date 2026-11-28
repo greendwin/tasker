@@ -74,7 +74,7 @@ func writeTree(out *strings.Builder, b *task.Board, t *task.Task, level int, vis
 	if !vis[t.ID] {
 		return
 	}
-	out.WriteString(Row(t, level, b.Depth(t.ID) >= 3, all, annotations(b, t, vis, o, st), st))
+	out.WriteString(Row(t, level, isSubtask(b, t), all, annotations(b, t, vis, o, st), st))
 	out.WriteString("\n")
 	for _, c := range b.Children[t.ID] {
 		writeTree(out, b, c, level+1, vis, all, o, st)
@@ -160,14 +160,29 @@ func header(g group, st Styles) string {
 // order the format pins: the subtask count, then the highlight marker.
 func annotations(b *task.Board, t *task.Task, vis map[string]bool, o Options, st Styles) []string {
 	var out []string
-	if n := hiddenAwareCount(b, t, vis); n > 0 {
-		out = append(out, st.Count(fmt.Sprintf("(+%d subtasks)", n)))
+	if a := subtaskCount(hiddenAwareCount(b, t, vis), st); a != "" {
+		out = append(out, a)
 	}
 	if o.Highlight[t.ID] {
 		out = append(out, st.Mark("<<<"))
 	}
 	return out
 }
+
+// subtaskCount is the styled "(+N subtasks)" annotation, shared with view.
+// It is empty for a count of zero, which is how a row says nothing is hidden
+// beneath it.
+func subtaskCount(n int, st Styles) string {
+	if n <= 0 {
+		return ""
+	}
+	return st.Count(fmt.Sprintf("(+%d subtasks)", n))
+}
+
+// isSubtask reports whether a task's ref is dimmed: board depth 3 or deeper.
+// It reads the board, never the indentation, so the same task renders the
+// same way in a list row and in a view.
+func isSubtask(b *task.Board, t *task.Task) bool { return b.Depth(t.ID) >= 3 }
 
 // hiddenAwareCount returns a task's total descendant count at every depth,
 // but only when at least one of those descendants is off screen: a fully

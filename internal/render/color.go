@@ -30,6 +30,9 @@ type Styles struct {
 	Cat func(string) string
 	// Mark styles the "<<<" highlight marker.
 	Mark func(string) string
+	// Section styles a view's section header: "Labels:", "Subtasks:" and
+	// "Comments:".
+	Section func(string) string
 }
 
 // NewStyles builds the palette. With enabled false every function is the
@@ -39,7 +42,7 @@ func NewStyles(enabled bool) Styles {
 		return Styles{
 			Ref: plain, RefDeep: plain, Pending: plain, Progress: plain,
 			Done: plain, Cancelled: plain, Review: plain, Count: plain,
-			Cat: plain, Mark: plain,
+			Cat: plain, Mark: plain, Section: plain,
 		}
 	}
 	return Styles{
@@ -53,6 +56,7 @@ func NewStyles(enabled bool) Styles {
 		Count:     styleFunc(color.Faint),
 		Cat:       styleFunc(color.FgHiYellow),
 		Mark:      styleFunc(color.FgHiYellow),
+		Section:   styleFunc(color.Bold),
 	}
 }
 
