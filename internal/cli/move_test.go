@@ -1,0 +1,129 @@
+package cli_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// Each moved task gets its own headline naming the new parent, and the whole
+// run is drawn as one context tree with both moved rows marked.
+func TestMoveReportsEachTaskAndDrawsOneTree(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	a1 := refOf(t, mustRun(t, dir, "add", story, "Design login flow"), "added")
+	a2 := refOf(t, mustRun(t, dir, "add", story, "Implement JWT tokens"), "added")
+	b1 := refOf(t, mustRun(t, dir, "new", "Ship the installer"), "created")
+
+	out := mustRun(t, dir, "move", a1, a2, "--parent", b1)
+
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	want1 := "Task " + a1 + " moved under " + b1
+	want2 := "Task " + a2 + " moved under " + b1
+	if lines[0] != want1 || lines[1] != want2 {
+		t.Errorf("headlines = %q, %q; want %q, %q", lines[0], lines[1], want1, want2)
+	}
+	if n := strings.Count(out, "<<<"); n != 2 {
+		t.Errorf("output carries %d highlights, want 2:\n%s", n, out)
+	}
+	// One tree for the whole run, not one per task.
+	if n := strings.Count(out, "\n\n"); n != 1 {
+		t.Errorf("output holds %d trees, want 1:\n%s", n, out)
+	}
+
+	b := boardOf(t, dir)
+	parent := resolveTask(t, b, b1)
+	for _, ref := range []string{a1, a2} {
+		if got := resolveTask(t, b, ref).ParentID; got != parent.ID {
+			t.Errorf("task %s has parent %q, want %q", ref, got, parent.ID)
+		}
+	}
+}
+
+// With --root instead of --parent, the headline says so.
+func TestMoveToRootSaysSo(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	a1 := refOf(t, mustRun(t, dir, "add", story, "Design login flow"), "added")
+
+	out := mustRun(t, dir, "move", a1, "--root")
+
+	if want := "Task " + a1 + " moved to root"; !strings.HasPrefix(out, want+"\n") {
+		t.Errorf("first line of %q, want %q", out, want)
+	}
+	if got := resolveTask(t, boardOf(t, dir), a1).ParentID; got != "" {
+		t.Errorf("ParentID = %q, want empty", got)
+	}
+}
+
+// A move that asks for the parent the task already has is reported as such,
+// with no row marked and nothing written.
+func TestMoveThatChangesNothingSaysSo(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	a1 := refOf(t, mustRun(t, dir, "add", story, "Design login flow"), "added")
+	before := resolveTask(t, boardOf(t, dir), a1).Ord
+
+	out := mustRun(t, dir, "move", a1, "--parent", story)
+
+	if want := "Task " + a1 + " was already there"; !strings.HasPrefix(out, want+"\n") {
+		t.Errorf("first line of %q, want %q", out, want)
+	}
+	if strings.Contains(out, "<<<") {
+		t.Errorf("output marks a row the command did not change:\n%s", out)
+	}
+	if got := resolveTask(t, boardOf(t, dir), a1).Ord; got != before {
+		t.Errorf("Ord = %q, want it untouched at %q", got, before)
+	}
+}
+
+// Neither --parent nor --root, or both together, are each refused before the
+// repository is even opened, with a message naming the two flags.
+func TestMoveNeedsExactlyOneDestination(t *testing.T) {
+	dir := testrepo.New(t)
+	a1 := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+
+	for name, args := range map[string][]string{
+		"neither": {"move", a1},
+		"both":    {"move", a1, "--parent", a1, "--root"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, errOut, code := run(t, dir, args...)
+			if code != 1 {
+				t.Fatalf("exit %d, want 1", code)
+			}
+			if out != "" {
+				t.Errorf("stdout = %q, want empty", out)
+			}
+			if !strings.Contains(errOut, "--parent") || !strings.Contains(errOut, "--root") {
+				t.Errorf("stderr = %q, want it to name both --parent and --root", errOut)
+			}
+		})
+	}
+}
+
+// Every reference is resolved and checked before the first write, so a bad
+// one later in the list leaves an earlier one untouched.
+func TestMoveValidatesEveryReferenceBeforeWriting(t *testing.T) {
+	dir := testrepo.New(t)
+	a1 := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	before := resolveTask(t, boardOf(t, dir), a1).ParentID
+
+	out, errOut, code := run(t, dir, "move", a1, "nope", "--root")
+	if code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if out != "" {
+		t.Errorf("stdout = %q, want empty", out)
+	}
+	if want := "tasker: no task matching \"nope\"\n"; errOut != want {
+		t.Errorf("stderr = %q, want %q", errOut, want)
+	}
+	if got := resolveTask(t, boardOf(t, dir), a1).ParentID; got != before {
+		t.Errorf("ParentID = %q, want it untouched at %q", got, before)
+	}
+}

@@ -80,6 +80,22 @@ func (r *Repo) Snapshots() ([]task.Snapshot, error) {
 	return snaps, nil
 }
 
+// OperationCount returns the number of operations in one task's log: the
+// create operation plus every label, title, description or state change
+// written since. It exists for tests that need to assert that a command wrote
+// exactly one operation against a task — internal/gitbug is the only package
+// that can see the operation log, so the count cannot be taken anywhere
+// else.
+func (r *Repo) OperationCount(id string) (int, error) {
+	ctx := context.Background()
+
+	cached, err := r.cache.Bugs().Resolve(ctx, entity.Id(id))
+	if err != nil {
+		return 0, fmt.Errorf("tasker: reading task %s: %w", id, err)
+	}
+	return len(cached.Snapshot().Operations), nil
+}
+
 // toTaskSnapshot maps a git-bug snapshot onto the storage-independent model.
 // git-bug models the create message as the first comment; tasker models it as
 // the description, so it is lifted out and not repeated in Comments.
