@@ -27,9 +27,11 @@ var ErrNotSibling = errors.New("task: not a member of the sibling set")
 // The target order is siblings with moving removed and then spliced back in
 // immediately after anchor, in the order given. Each moved task is assigned
 // a key with KeyBetween its two neighbours in that target order — never a
-// moved task's own old key, which TestPlaceAfterSkipsTheMovedTasksWhenItLooksForTheNextNeighbour
-// guards against. Everyone outside moving keeps their key, since the target
-// order never changes a non-moved task's neighbours.
+// moved task's own old key: a neighbour still being moved contributes
+// nothing to where the chain should land, so it is removed from siblings
+// before any neighbour is looked up, not merely skipped past in place.
+// Everyone outside moving keeps their key, since the target order never
+// changes a non-moved task's neighbours.
 //
 // anchor itself needs a key to place anything after it: an anchor with an
 // empty Ord — a plain `git bug` task with no t:ord: label — sorts after

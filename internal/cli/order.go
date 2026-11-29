@@ -83,21 +83,38 @@ func runOrder(e *env, args []string, front bool) (err error) {
 	}
 
 	ids := idsOf(moved)
+	named := append([]string{anchor.ID}, ids...)
+
 	written, werr := a.Order(anchor.ID, ids)
 	if werr != nil {
+		// A mid-run failure still leaves the context tree worth drawing: the
+		// board a.Board() reads is the one Order reloaded, partial write or
+		// not, and showing it is more honest than the slice Order no longer
+		// threads back for exactly that reason.
+		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, nil), o))
 		return werr
 	}
 
-	refs := make([]string, 0, len(moved))
-	for _, t := range moved {
-		refs = append(refs, displayRef(t))
+	if written == nil {
+		fmt.Fprintf(e.stdout, "Already after %s: %s\n", render.Ref(anchor), strings.Join(refsOf(moved), ", "))
+		return nil
 	}
-	fmt.Fprintf(e.stdout, "Grouping after %s: %s\n", displayRef(anchor), strings.Join(refs, ", "))
 
-	named := append([]string{anchor.ID}, ids...)
+	fmt.Fprintf(e.stdout, "Grouping after %s: %s\n", render.Ref(anchor), strings.Join(refsOf(moved), ", "))
+
 	o.Highlight = setOf(idsOf(written))
 	fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, idsOf(written)), o))
 	return nil
+}
+
+// refsOf reads refs off a slice of tasks, in order, exactly as a row would
+// print them.
+func refsOf(ts []*task.Task) []string {
+	out := make([]string, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, render.Ref(t))
+	}
+	return out
 }
 
 // runOrderFront is runOrder's --front path: every argument is a moved task,
@@ -126,16 +143,19 @@ func runOrderFront(e *env, a *app.App, args []string, o render.Options) error {
 	}
 
 	ids := idsOf(moved)
+
 	written, werr := a.OrderFront(ids)
 	if werr != nil {
+		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), ids, nil), o))
 		return werr
 	}
 
-	refs := make([]string, 0, len(moved))
-	for _, t := range moved {
-		refs = append(refs, displayRef(t))
+	if written == nil {
+		fmt.Fprintf(e.stdout, "Already at the front: %s\n", strings.Join(refsOf(moved), ", "))
+		return nil
 	}
-	fmt.Fprintf(e.stdout, "Moved to the front: %s\n", strings.Join(refs, ", "))
+
+	fmt.Fprintf(e.stdout, "Moved to the front: %s\n", strings.Join(refsOf(moved), ", "))
 
 	o.Highlight = setOf(idsOf(written))
 	fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), ids, idsOf(written)), o))

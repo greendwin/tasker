@@ -54,6 +54,30 @@ func TestOrderReportsWhatItGroupedAndDrawsOneTree(t *testing.T) {
 	}
 }
 
+// An order that already holds says so instead of printing "Grouping after"
+// over a tree with no row marked: the only thing wrong with naming an
+// already-grouped task is that the user had to look for the missing "<<<"
+// to find that out.
+func TestOrderThatAlreadyHoldsSaysSo(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	t1 := refOf(t, mustRun(t, dir, "add", story, "Design login flow"), "added")
+	t2 := refOf(t, mustRun(t, dir, "add", story, "Implement JWT tokens"), "added")
+	// t2 was created right after t1, so asking to group it there again is
+	// asking for the arrangement the board already has.
+
+	out := mustRun(t, dir, "order", t1, t2)
+
+	want := "Already after " + t1 + ": " + t2
+	if !strings.HasPrefix(out, want+"\n") {
+		t.Errorf("first line of %q, want %q", out, want)
+	}
+	if strings.Contains(out, "<<<") {
+		t.Errorf("output marks a row the command did not change:\n%s", out)
+	}
+}
+
 // `order --front <ref>...` says which tasks it led to the front.
 func TestOrderFrontSaysSo(t *testing.T) {
 	dir := testrepo.New(t)
@@ -75,6 +99,30 @@ func TestOrderFrontSaysSo(t *testing.T) {
 	kids := b.Children[resolveTask(t, b, story).ID]
 	if len(kids) != 2 || kids[0].Alias != second || kids[1].Alias != first {
 		t.Fatalf("children = %q, %q; want %s then %s", kids[0].Alias, kids[1].Alias, second, first)
+	}
+}
+
+// `order --front` that already holds says so too, matching the anchored
+// path's voice.
+func TestOrderFrontThatAlreadyHoldsSaysSo(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	_ = refOf(t, mustRun(t, dir, "add", story, "Design login flow"), "added")
+	second := refOf(t, mustRun(t, dir, "add", story, "Implement JWT tokens"), "added")
+	// Leading with second once gives it the key PlaceFront's own math would
+	// assign it; asking again for the same thing is then a true no-op, not
+	// merely a task that already happens to sort first.
+	mustRun(t, dir, "order", "--front", second)
+
+	out := mustRun(t, dir, "order", "--front", second)
+
+	want := "Already at the front: " + second
+	if !strings.HasPrefix(out, want+"\n") {
+		t.Errorf("first line of %q, want %q", out, want)
+	}
+	if strings.Contains(out, "<<<") {
+		t.Errorf("output marks a row the command did not change:\n%s", out)
 	}
 }
 

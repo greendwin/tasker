@@ -13,7 +13,7 @@ import (
 // ref the reader can type back.
 func Headline(t *task.Task, verb string, o Options) string {
 	st := NewStyles(o.Color)
-	return st.Success("Task ") + st.Ref(ref(t)) + st.Success(" "+verb) + "\n"
+	return st.Success("Task ") + st.Ref(Ref(t)) + st.Success(" "+verb) + "\n"
 }
 
 // OpenSubtasks is the refusal a closing verb prints when the task it names
@@ -29,7 +29,7 @@ func OpenSubtasks(b *task.Board, t *task.Task, open []*task.Task, verb string, o
 	st := NewStyles(o.Color)
 
 	var out strings.Builder
-	out.WriteString(st.Warn("Task "+ref(t)+" has open subtasks") + "\n")
+	out.WriteString(st.Warn("Task "+Ref(t)+" has open subtasks") + "\n")
 	out.WriteString(verb + " its open subtasks first, or use --force\n")
 	out.WriteString("\n")
 	out.WriteString(st.Section("Open subtasks:") + "\n")
@@ -45,6 +45,6 @@ func OpenSubtasks(b *task.Board, t *task.Task, open []*task.Task, verb string, o
 // its id prefix, since it no longer has an alias of its own.
 func Reclaimed(alias string, from *task.Task, o Options) string {
 	st := NewStyles(o.Color)
-	line := fmt.Sprintf("%s reclaimed from %s (%s)", alias, ref(from), stripControl(from.Title))
+	line := fmt.Sprintf("%s reclaimed from %s (%s)", alias, Ref(from), stripControl(from.Title))
 	return st.Count(line) + "\n"
 }

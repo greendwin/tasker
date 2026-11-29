@@ -281,6 +281,37 @@ func TestSeveralMissingOrderKeysGetDistinctAscendingKeys(t *testing.T) {
 	}
 }
 
+// fillMissingOrderKeys walks b.Children as well as b.Roots: a child with no
+// t:ord: key at all is given one that sorts it last among its siblings,
+// exactly as an unkeyed root is.
+func TestAnUnkeyedChildGetsAnOrderKey(t *testing.T) {
+	b := NewBoard([]Snapshot{
+		{ID: "s", Labels: []string{"t:ord:a"}},
+		{ID: "t1", Labels: []string{"t:parent:s", "t:ord:a"}},
+		{ID: "t2", Labels: []string{"t:parent:s"}}, // no ord key
+	})
+
+	if len(b.Repairs) != 1 {
+		t.Fatalf("len(Repairs) = %d, want 1: %+v", len(b.Repairs), b.Repairs)
+	}
+	r := b.Repairs[0]
+	if r.TaskID != "t2" {
+		t.Errorf("TaskID = %q, want %q", r.TaskID, "t2")
+	}
+	wantKey := KeyAfter("a")
+	if want := []string{OrdPrefix + wantKey}; !reflect.DeepEqual(r.Add, want) {
+		t.Errorf("Add = %v, want %v", r.Add, want)
+	}
+	if got := b.Tasks["t2"].Ord; got != wantKey {
+		t.Errorf("t2.Ord = %q, want %q", got, wantKey)
+	}
+
+	want := []string{"t1", "t2"}
+	if got := idsOf(b.Children["s"]); !reflect.DeepEqual(got, want) {
+		t.Errorf("children of s = %v, want %v", got, want)
+	}
+}
+
 // The ordinary case: every task keyed, parented and aliased — len(Repairs)
 // == 0. A board that repairs itself on every read would make every command
 // write.

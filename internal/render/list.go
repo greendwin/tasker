@@ -270,7 +270,7 @@ func Row(t *task.Task, level int, deep bool, showPending bool, annots []string, 
 	indent := strings.Repeat("  ", level)
 	add(indent, indent)
 
-	r := ref(t)
+	r := Ref(t)
 	add(r, refStyle(r))
 	add(": ", ": ")
 
@@ -293,13 +293,13 @@ func Row(t *task.Task, level int, deep bool, showPending bool, annots []string, 
 // asterisks the mockup shows are part of the output.
 const reviewTag = "**review**"
 
-// ref is how a task is addressed on screen: its alias, or the first seven
+// Ref is how a task is addressed on screen: its alias, or the first seven
 // characters of its id when reclamation has left it without one.
 //
 // An alias is a t:alias: label, and a label another git-bug client wrote is
 // one nothing validated, so it is filtered like any other stored text: a ref
 // reaches every row, every headline and every refusal block.
-func ref(t *task.Task) string {
+func Ref(t *task.Task) string {
 	if t.Alias != "" {
 		return stripControl(t.Alias)
 	}

@@ -57,11 +57,39 @@ func IsReserved(label string) bool {
 // snapshot has no operation log behind it, but loses nothing by it, because
 // "the last occurrence of a repeated field wins" is a well-defined rule for
 // any slice whatever produced it.
+//
+// A bare reserved label — `t:parent:` with nothing after the prefix, which
+// `git bug label new t:parent:` can write directly — carries an empty value
+// and never displaces a real one: a healed board must not promote a task to
+// root just because something elsewhere appended the bare label after the
+// real `t:parent:X` one. The bare label is the thing reported as dropped in
+// that case, not the value it failed to overwrite. And a field repeating its
+// own surviving value — two identical labels, or a bare one arriving before
+// any real value is seen — drops nothing at all: the value is unchanged, so
+// there is no loser to report.
 func ParseLabels(raw []string) Meta {
 	var m Meta
 	var labels []string
 
 	set := func(field *string, prefix, value string) {
+		if value == *field {
+			// The same label seen again, or a bare `t:parent:` arriving after
+			// a real value: either way the surviving value is unchanged, so
+			// it must not be reported as a loser — a caller that removed it
+			// as Dropped would delete the link the board relies on.
+			return
+		}
+		if value == "" {
+			// An empty value never displaces a real one: a bare reserved
+			// label (`git bug label new t:parent:`, say) carries no value to
+			// win with, and *field already holds whatever the real label, if
+			// any, last set. The bare label itself is the thing wrong here,
+			// so it is what gets dropped.
+			if *field != "" {
+				m.Dropped = append(m.Dropped, prefix)
+			}
+			return
+		}
 		if *field != "" {
 			m.Dropped = append(m.Dropped, prefix+*field)
 		}

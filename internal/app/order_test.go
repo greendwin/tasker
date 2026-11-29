@@ -3,6 +3,7 @@ package app_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -211,6 +212,46 @@ func TestOrderPullsInATaskFromAnotherParent(t *testing.T) {
 	}
 }
 
+// Naming the same task twice — by repeating an alias, or by alias and by id
+// prefix for the same task — must not cost it two writes: resolveAll
+// deduplicates before writeOrder ever sees the list, so the second mention is
+// silently dropped rather than producing a second SetLabels call racing the
+// first. A board that took two writes against one task here would leave two
+// distinct t:ord: labels on it for the next Heal to find and report.
+func TestOrderDeduplicatesARepeatedReference(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var ra, rb, rc string
+	withApp(t, dir, func(a *app.App) {
+		ra = mustCreate(t, a, "A", "")
+		rb = mustCreate(t, a, "B", "")
+		rc = mustCreate(t, a, "C", "")
+	})
+	before := operationCount(t, dir, rc)
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(ra, []string{rc, rc})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if !slices.Equal(idsOf(written), []string{rc}) {
+			t.Fatalf("Order wrote %v, want just %v", idsOf(written), []string{rc})
+		}
+	})
+
+	if got := operationCount(t, dir, rc) - before; got != 1 {
+		t.Errorf("c took %d operations, want exactly 1", got)
+	}
+
+	b := boardOf(t, dir)
+	if len(b.Repairs) != 0 {
+		t.Errorf("Repairs = %+v, want none: a repeated reference must leave a healthy board", b.Repairs)
+	}
+	if got, want := idsOf(b.Roots), []string{ra, rc, rb}; !slices.Equal(got, want) {
+		t.Fatalf("Roots = %v, want %v", got, want)
+	}
+}
+
 // Two siblings sharing one t:ord: key — as concurrent inserts from two
 // worktrees produce — leave PlaceAfter no room to assign a key one at a time:
 // the fallback renormalises the whole sibling set, writing one operation per
@@ -360,6 +401,34 @@ func TestOrderRefusesAnAnchorWithNothingToPlace(t *testing.T) {
 		_, err := a.Order(ra, nil)
 		if !errors.Is(err, app.ErrNothingToOrder) {
 			t.Fatalf("Order err = %v, want ErrNothingToOrder", err)
+		}
+	})
+
+	if got := operationCount(t, dir, ra); got != ops {
+		t.Errorf("operation count changed by %d, want 0", got-ops)
+	}
+}
+
+// Naming the anchor among the tasks moved after it — "order l1 l1" — is
+// refused with a message that names the anchor and says what to do instead,
+// not task.ErrNotSibling's internal precondition.
+func TestOrderRefusesAnAnchorAmongTheMoved(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var ra string
+	withApp(t, dir, func(a *app.App) { ra = mustCreate(t, a, "A", "") })
+	ops := operationCount(t, dir, ra)
+
+	withApp(t, dir, func(a *app.App) {
+		_, err := a.Order(ra, []string{ra})
+		if !errors.Is(err, app.ErrAnchorIsMoving) {
+			t.Fatalf("Order err = %v, want ErrAnchorIsMoving", err)
+		}
+		if !strings.Contains(err.Error(), ra) {
+			t.Errorf("error %q does not name the anchor %q", err.Error(), ra)
+		}
+		if strings.Contains(err.Error(), "sibling set") {
+			t.Errorf("error %q leaks task.ErrNotSibling's internal wording", err.Error())
 		}
 	})
 

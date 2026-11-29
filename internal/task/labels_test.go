@@ -116,6 +116,47 @@ func TestAFieldSetOnceDropsNothing(t *testing.T) {
 	}
 }
 
+// TestABareReservedLabelNeverDisplacesARealValue pins down the fix for a
+// board a plain `git bug label new t:parent:` can produce: a bare reserved
+// label carries no value to win with, so it must not be treated as "the last
+// occurrence" and promote the task to root. The junk label itself — not the
+// real value it failed to overwrite — is what Dropped names, and a field
+// that merely repeats its own surviving value (two identical labels, or a
+// bare one before any real value is seen) drops nothing: there is no loser.
+func TestABareReservedLabelNeverDisplacesARealValue(t *testing.T) {
+	cases := []struct {
+		name        string
+		raw         []string
+		want        string
+		wantDropped []string
+	}{
+		{
+			name:        "a bare label after a real one is dropped, the real value survives",
+			raw:         []string{"t:parent:X", "t:parent:"},
+			want:        "X",
+			wantDropped: []string{"t:parent:"},
+		},
+		{
+			name:        "the same value twice drops nothing",
+			raw:         []string{"t:parent:X", "t:parent:X"},
+			want:        "X",
+			wantDropped: nil,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := ParseLabels(c.raw)
+			if m.Parent != c.want {
+				t.Errorf("Parent = %q, want %q", m.Parent, c.want)
+			}
+			if !reflect.DeepEqual(m.Dropped, c.wantDropped) {
+				t.Errorf("Dropped = %v, want %v", m.Dropped, c.wantDropped)
+			}
+		})
+	}
+}
+
 func TestParseLabelsIgnoresUnknownReserved(t *testing.T) {
 	m := ParseLabels([]string{"t:future:thing", "ok"})
 	if len(m.Labels) != 1 || m.Labels[0] != "ok" {

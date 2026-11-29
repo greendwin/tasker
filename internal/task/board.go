@@ -14,14 +14,9 @@ import (
 // repaired task. Message is the human-readable line a view prints; it does
 // not change when Add and Remove are added alongside it.
 type Repair struct {
-	// TaskID is the task the label edit belongs to.
-	TaskID string
-	// Add is the label(s) TaskID is missing, to be added.
-	Add []string
-	// Remove is the label(s) TaskID carries that caused the repair, to be
-	// removed.
-	Remove []string
-	// Message is the human-readable line a view prints for this repair.
+	TaskID  string
+	Add     []string
+	Remove  []string
 	Message string
 }
 

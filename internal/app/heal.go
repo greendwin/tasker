@@ -27,6 +27,12 @@ import "github.com/greendwin/tasker/internal/task"
 // it resolves any reference: healing can change which task holds an alias or
 // where a reference points, so a reference has to resolve against the healed
 // board.
+//
+// A mid-run SetLabels failure returns immediately, without reloading: the
+// board already in memory goes stale at that point, but that is acceptable
+// because the only thing a caller does with an error from Heal is abort, and
+// the *App handle — stale board and all — is being discarded right along
+// with it, never read again.
 func (a *App) Heal() ([]task.Repair, error) {
 	repairs := a.board.Repairs
 	if len(repairs) == 0 {

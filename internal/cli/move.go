@@ -110,17 +110,5 @@ func moveVerb(b *task.Board, t *task.Task, parentID string, root bool) string {
 	if root {
 		return "moved to root"
 	}
-	return "moved under " + displayRef(b.Tasks[parentID])
-}
-
-// displayRef is a task's ref exactly as a row would print it: its alias, or
-// the first seven characters of its id when it has none.
-func displayRef(t *task.Task) string {
-	if t.Alias != "" {
-		return t.Alias
-	}
-	if len(t.ID) > 7 {
-		return t.ID[:7]
-	}
-	return t.ID
+	return "moved under " + render.Ref(b.Tasks[parentID])
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -10,6 +11,34 @@ import (
 // is not an instruction, because there is nothing to group it after and
 // --front was not given either.
 var ErrNothingToOrder = errors.New("tasker: name a task to place after the anchor, or use --front")
+
+// ErrAnchorIsMoving is the errors.Is target for the refusal to place a task
+// after itself: the concrete error is an *AnchorIsMovingError, which names
+// the anchor. task.PlaceAfter reports the same situation as ErrNotSibling,
+// which describes its own precondition ("anchor must not be a member of
+// moving") rather than what the user did; Order translates it here, before
+// PlaceAfter is ever called, into a refusal that names what was typed and
+// what to do instead.
+var ErrAnchorIsMoving = errors.New("tasker: an anchor cannot be one of the tasks grouped after it")
+
+// AnchorIsMovingError reports that anchorRef and one of movedRefs named the
+// same task: there is nothing beside the anchor for it to be grouped after.
+type AnchorIsMovingError struct {
+	// Anchor is the task both the anchor reference and the repeated moved
+	// reference resolved to.
+	Anchor *task.Task
+}
+
+func (e *AnchorIsMovingError) Error() string {
+	return fmt.Sprintf(
+		"tasker: %s is the anchor; name a different sibling to group it after, or use --front",
+		e.Anchor.ID)
+}
+
+// Is lets errors.Is(err, ErrAnchorIsMoving) recognise an *AnchorIsMovingError.
+func (e *AnchorIsMovingError) Is(target error) bool {
+	return target == ErrAnchorIsMoving
+}
 
 // Order groups movedRefs, in the order given, directly after the task named
 // by anchorRef among its siblings.
@@ -42,6 +71,9 @@ func (a *App) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) 
 	if err != nil {
 		return nil, err
 	}
+	if memberOf(moving, anchor.ID) {
+		return nil, &AnchorIsMovingError{Anchor: anchor}
+	}
 
 	var anchorParent *task.Task
 	if anchor.ParentID != "" {
@@ -72,10 +104,14 @@ func (a *App) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) 
 //
 // It keeps the rest of Order's promises too: every task it wrote, read off
 // the board afterward, in the order it wrote them, and nothing written at
-// all when the order asked for already holds.
+// all when the order asked for already holds. An empty refs is refused the
+// same way Order refuses a lone reference, with ErrNothingToOrder: "nothing
+// to place" is nothing to place whichever of the two sibling methods is
+// asked, and a caller using them directly — rather than through the CLI's
+// own MinimumNArgs(1) — must not see the two disagree.
 func (a *App) OrderFront(refs []string) ([]*task.Task, error) {
 	if len(refs) == 0 {
-		return nil, nil
+		return nil, ErrNothingToOrder
 	}
 
 	if _, err := a.Heal(); err != nil {
@@ -111,13 +147,25 @@ func (a *App) OrderFront(refs []string) ([]*task.Task, error) {
 // first one that names no task — the same all-or-nothing validation
 // CheckMove and CheckStatus give their own callers, so a bad reference late
 // in the list leaves an earlier one untouched.
+//
+// A ref that resolves to a task already seen earlier in refs — the same
+// alias twice, or an alias and an id prefix naming the same task — is
+// dropped rather than appended again: "one operation per moved task" would
+// otherwise see the same task placed twice in one call to writeOrder, which
+// both breaks that promise and, if the two writes disagree, leaves two
+// distinct t:ord: labels on the task for the next Heal to find and report.
 func (a *App) resolveAll(refs []string) ([]*task.Task, error) {
 	out := make([]*task.Task, 0, len(refs))
+	seen := make(map[string]bool, len(refs))
 	for _, ref := range refs {
 		t, err := a.board.Resolve(ref)
 		if err != nil {
 			return nil, err
 		}
+		if seen[t.ID] {
+			continue
+		}
+		seen[t.ID] = true
 		out = append(out, t)
 	}
 	return out, nil
@@ -178,11 +226,22 @@ func memberOf(ts []*task.Task, id string) bool {
 // the order-key change any Placement gives it, so a task that is both pulled
 // in and placed costs tasker exactly one operation against it, not two.
 //
-// It returns every task actually written, read off the board as it stands
-// after the last write, in the order each was written: Placement order
-// first — which is board order for a renormalised set, and the order moving
-// was given otherwise — then any reparented task Placement had no key change
-// for, in the order moving named it.
+// On success it returns every task actually written, read off the board as
+// it stands after the last write, in the order each was written: Placement
+// order first — which is board order for a renormalised set, and the order
+// moving was given otherwise — then any reparented task Placement had no key
+// change for, in the order moving named it.
+//
+// On a mid-run failure it returns the error alone, with a nil slice: a
+// caller that threaded the partial write back through a second return value
+// had no use for it — a partial write is a fact about the board, and a
+// caller that wants to know what landed re-reads the board, which reports it
+// more honestly than a slice carried through two layers of this call. The
+// board is still reloaded before writeOrder returns, partial write or not, so
+// that re-read reflects whatever actually landed. This is also what makes
+// runMove and runOrder agree: both re-read and draw the board as it now
+// stands before returning the error, rather than one of them inventing a
+// report from a slice the other had already discarded.
 func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newParentID string, placements []task.Placement) ([]*task.Task, error) {
 	type edit struct {
 		add, remove []string
@@ -251,16 +310,23 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 		writtenIDs = append(writtenIDs, id)
 	}
 
+	// Reload runs whether or not the loop above broke early: a partial write
+	// already landed in the repository, and the caller's board has to catch
+	// up with it even when writeOrder itself goes on to report nothing but
+	// the error.
 	if err := a.Reload(); err != nil {
 		if writeErr != nil {
 			return nil, writeErr
 		}
 		return nil, err
 	}
+	if writeErr != nil {
+		return nil, writeErr
+	}
 
 	out := make([]*task.Task, 0, len(writtenIDs))
 	for _, id := range writtenIDs {
 		out = append(out, a.board.Tasks[id])
 	}
-	return out, writeErr
+	return out, nil
 }
