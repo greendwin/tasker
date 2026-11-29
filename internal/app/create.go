@@ -21,6 +21,13 @@ var (
 	// ErrMultilineTitle reports a title spanning more than one line. A title
 	// is one line by definition: it is the row a task is read as.
 	ErrMultilineTitle = errors.New("tasker: a task title must be a single line")
+	// ErrUnsafeTitle reports a title carrying something other than printable
+	// text — a tab, a control character, an escape sequence. A title is the
+	// row a task is read as, and a row is printable text.
+	ErrUnsafeTitle = errors.New("tasker: a task title must be printable text")
+	// ErrUnsafeDescription reports a description carrying a control character
+	// other than the newline and tab it lays itself out with.
+	ErrUnsafeDescription = errors.New("tasker: --desc must be printable text")
 	// ErrTooDeep reports a creation that would nest past maxDepth.
 	ErrTooDeep = errors.New("tasker: tasks nest three levels deep at most (story, task, subtask)")
 	// ErrCategoryOnChild reports a category given to something that is not a
@@ -55,6 +62,10 @@ type Creation struct {
 // parent or category link, all written with it in one commit.
 func (a *App) Create(title, parentRef, description, cat string) (*Creation, error) {
 	title, err := checkTitle(title)
+	if err != nil {
+		return nil, err
+	}
+	description, err = checkDescription(description)
 	if err != nil {
 		return nil, err
 	}
@@ -123,10 +134,13 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 
 // checkTitle is title as it will be stored — trimmed of surrounding space — or
 // the refusal it earns. A title is the row a task is read as, so it has to be
-// one line with something on it.
+// one line of printable text with something on it.
 //
 // Create and Edit share it so that `tasker edit --title` refuses in the same
-// words `tasker new` does.
+// words `tasker new` does. The printability check is what keeps the refusal
+// tasker's: git-bug refuses such a title too, but only from underneath a
+// failed write and in its own vocabulary, which names neither the flag nor
+// what to do about it.
 func checkTitle(title string) (string, error) {
 	title = strings.TrimSpace(title)
 	switch {
@@ -134,8 +148,23 @@ func checkTitle(title string) (string, error) {
 		return "", ErrEmptyTitle
 	case strings.ContainsAny(title, "\n\r"):
 		return "", ErrMultilineTitle
+	case !safeOneLine(title):
+		return "", ErrUnsafeTitle
 	}
 	return title, nil
+}
+
+// checkDescription is description as it will be stored, or the refusal it
+// earns. Unlike a title it is written across lines, so the newline and the tab
+// it lays itself out with are what it is made of; everything else that cannot
+// be printed is refused here rather than by git-bug afterwards.
+//
+// Create and Edit share it for the reason they share checkTitle.
+func checkDescription(description string) (string, error) {
+	if !safeMultiline(description) {
+		return "", ErrUnsafeDescription
+	}
+	return description, nil
 }
 
 // checkCategory is cat as it will be stored, or the refusal it earns. An empty
@@ -166,6 +195,22 @@ func checkCategory(cat string) (string, error) {
 // the flag that was wrong, before a write is attempted.
 func safeOneLine(s string) bool {
 	for _, r := range s {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// safeMultiline is safeOneLine for text written across lines: the line
+// endings and the tab it is laid out with are allowed, and nothing else that
+// cannot be printed is.
+func safeMultiline(s string) bool {
+	for _, r := range s {
+		switch r {
+		case '\n', '\r', '\t':
+			continue
+		}
 		if !unicode.IsPrint(r) {
 			return false
 		}

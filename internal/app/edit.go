@@ -46,6 +46,10 @@ func (a *App) Edit(ref, title, description string) (bool, error) {
 		}
 		title = checked
 	}
+	description, err := checkDescription(description)
+	if err != nil {
+		return false, err
+	}
 
 	t, err := a.board.Resolve(ref)
 	if err != nil {
@@ -86,17 +90,20 @@ func (a *App) Edit(ref, title, description string) (bool, error) {
 // one on, so a story is never under two headers at once, and the board is
 // reloaded before SetCategory returns.
 func (a *App) SetCategory(ref, cat string) (bool, error) {
-	cat, err := checkCategory(cat)
-	if err != nil {
-		return false, err
-	}
-
 	t, err := a.board.Resolve(ref)
 	if err != nil {
 		return false, err
 	}
+	// Where the category was given is judged before what it says, as Create
+	// judges it: a category on something that is not a story is refused for
+	// being there at all, and a better value would not make it belong.
 	if t.ParentID != "" {
 		return false, ErrNotRoot
+	}
+
+	cat, err = checkCategory(cat)
+	if err != nil {
+		return false, err
 	}
 	if t.Cat == cat {
 		return false, nil

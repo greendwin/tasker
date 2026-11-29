@@ -92,6 +92,117 @@ func TestCreateRefusesAnInvalidCategory(t *testing.T) {
 	}
 }
 
+// A title is a label-free field, but it still reaches the screen as a row and
+// git-bug as a one-line string, so tasker judges it before it writes: the
+// refusal has to be tasker's own words naming the title, not git-bug's
+// "title has unsafe characters" reported from underneath a failed write.
+func TestCreateRefusesAnUnusableTitle(t *testing.T) {
+	cases := map[string]struct {
+		title string
+		want  error
+	}{
+		"empty":             {"   ", app.ErrEmptyTitle},
+		"newline":           {"Build\nauthentication", app.ErrMultilineTitle},
+		"carriage return":   {"Build\rauthentication", app.ErrMultilineTitle},
+		"tab":               {"Build\tauthentication", app.ErrUnsafeTitle},
+		"control character": {"Build \x1b[31mauthentication", app.ErrUnsafeTitle},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := testrepo.New(t)
+
+			a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
+			if err != nil {
+				t.Fatalf("OpenWithRand: %v", err)
+			}
+			defer closeApp(t, a)
+
+			if _, err := a.Create(c.title, "", "", ""); !errors.Is(err, c.want) {
+				t.Fatalf("Create(%q): err = %v, want %v", c.title, err, c.want)
+			}
+			if n := len(a.Board().Tasks); n != 0 {
+				t.Errorf("the board holds %d tasks, want none written", n)
+			}
+		})
+	}
+}
+
+// A description is written across lines on purpose, so newlines and tabs are
+// what it is made of; every other control character is refused in tasker's
+// own words, before the write, the way a title's is.
+func TestCreateJudgesTheDescriptionBeforeItWrites(t *testing.T) {
+	cases := map[string]struct {
+		desc string
+		want error
+	}{
+		"several lines":   {"JWT, RS256.\n\nKeys from the vault.", nil},
+		"tabs":            {"JWT:\tRS256", nil},
+		"windows endings": {"JWT, RS256.\r\nKeys from the vault.", nil},
+		"escape sequence": {"JWT, \x1b[31mRS256", app.ErrUnsafeDescription},
+		"bell":            {"JWT, RS256.\a", app.ErrUnsafeDescription},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := testrepo.New(t)
+
+			a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
+			if err != nil {
+				t.Fatalf("OpenWithRand: %v", err)
+			}
+			defer closeApp(t, a)
+
+			created, err := a.Create("Build authentication", "", c.desc, "")
+			if c.want == nil {
+				if err != nil {
+					t.Fatalf("Create with --desc %q: %v", c.desc, err)
+				}
+				if created.Task.Description != c.desc {
+					t.Errorf("Description = %q, want %q", created.Task.Description, c.desc)
+				}
+				return
+			}
+			if !errors.Is(err, c.want) {
+				t.Fatalf("Create with --desc %q: err = %v, want %v", c.desc, err, c.want)
+			}
+			if n := len(a.Board().Tasks); n != 0 {
+				t.Errorf("the board holds %d tasks, want none written", n)
+			}
+		})
+	}
+}
+
+// A category on a child is refused for where it was given, whatever it says,
+// and SetCategory judges placement first for the same reason: a flag that
+// does not belong on this task is not improved by a better value. The two
+// orders have to agree, or the same mistake reads two ways.
+func TestCategoryPlacementIsJudgedBeforeTheValue(t *testing.T) {
+	dir := testrepo.New(t)
+
+	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatalf("OpenWithRand: %v", err)
+	}
+	defer closeApp(t, a)
+
+	story, err := a.Create("Build authentication", "", "", "")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	child, err := a.Create("Design login flow", story.Task.ID, "", "")
+	if err != nil {
+		t.Fatalf("Create child: %v", err)
+	}
+
+	if _, err := a.Create("Implement JWT", story.Task.ID, "", "t:status:done"); !errors.Is(err, app.ErrCategoryOnChild) {
+		t.Errorf("Create with a reserved category on a child: err = %v, want ErrCategoryOnChild", err)
+	}
+	if _, err := a.SetCategory(child.Task.ID, "t:status:done"); !errors.Is(err, app.ErrNotRoot) {
+		t.Errorf("SetCategory with a reserved category on a child: err = %v, want ErrNotRoot", err)
+	}
+}
+
 // aliasesWithSeed creates three tasks in a fresh repository, with alias
 // allocation drawing from the given seed, and returns the aliases they got.
 func aliasesWithSeed(t *testing.T, seed int64) []string {

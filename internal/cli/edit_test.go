@@ -86,7 +86,12 @@ func TestEditWithNoFlagsFails(t *testing.T) {
 // shared rather than copied — and before anything is written. git-bug refuses
 // such a title too, so only comparing the wording tells the two apart.
 func TestEditRejectsAnUnusableTitle(t *testing.T) {
-	for name, title := range map[string]string{"empty": "  ", "multiline": "a\nb"} {
+	for name, title := range map[string]string{
+		"empty":             "  ",
+		"multiline":         "a\nb",
+		"tab":               "a\tb",
+		"control character": "a\x1b[31mb",
+	} {
 		t.Run(name, func(t *testing.T) {
 			dir := testrepo.New(t)
 
@@ -111,6 +116,39 @@ func TestEditRejectsAnUnusableTitle(t *testing.T) {
 				t.Errorf("Title = %q, want the story untouched", got)
 			}
 		})
+	}
+}
+
+// A --desc tasker will not store is refused the way a --title is: in tasker's
+// own words, naming the flag, and in exactly the words `new --desc` refuses
+// one in. Without the check the refusal came back from git-bug underneath a
+// failed write, in a vocabulary naming neither the flag nor the fix.
+func TestEditRejectsAnUnsafeDescription(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+
+	desc := "JWT, \x1b[31mRS256"
+	_, want, code := run(t, dir, "new", "Build billing", "--desc", desc)
+	if code != 1 {
+		t.Fatalf("tasker new --desc %q: exit %d, want 1", desc, code)
+	}
+	if want != "tasker: --desc must be printable text\n" {
+		t.Errorf("new refused it with %q, want a message naming --desc", want)
+	}
+
+	out, errOut, code := run(t, dir, "edit", story, "--desc", desc)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if out != "" {
+		t.Errorf("stdout = %q, want empty", out)
+	}
+	if errOut != want {
+		t.Errorf("stderr = %q, want the words new refuses it in, %q", errOut, want)
+	}
+	if got := resolveTask(t, boardOf(t, dir), story).Description; got != "" {
+		t.Errorf("Description = %q, want the story untouched", got)
 	}
 }
 
