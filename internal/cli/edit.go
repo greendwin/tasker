@@ -17,10 +17,11 @@ func newEditCmd(e *env) *cobra.Command {
 		Short: "Change a task's title or description",
 		Long: "Change the title or the description of a task and print it in context.\n\n" +
 			"<ref> is an alias, a task id, or an unambiguous id prefix. A flag that is\n" +
-			"not given leaves its field as it was; giving neither is an error.",
+			"not given leaves its field as it was; giving neither is an error. An empty\n" +
+			`--desc "" clears the description.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runEdit(e, args[0], title, desc)
+			return runEdit(e, args[0], given(cmd, "title", title), given(cmd, "desc", desc))
 		},
 	}
 
@@ -49,7 +50,19 @@ func newCatCmd(e *env) *cobra.Command {
 	}
 }
 
-func runEdit(e *env, ref, title, desc string) (err error) {
+// given is the value of a string flag the reader actually typed, or nil when
+// the flag was not given at all. It is what tells `--desc ""`, which empties a
+// description, apart from a run that named no description: a flag's value
+// cannot say that on its own, since the empty string is also what a flag holds
+// when it was never mentioned.
+func given(cmd *cobra.Command, name, value string) *string {
+	if !cmd.Flags().Changed(name) {
+		return nil
+	}
+	return &value
+}
+
+func runEdit(e *env, ref string, title, desc *string) (err error) {
 	a, err := app.Open(e.dir)
 	if err != nil {
 		return err

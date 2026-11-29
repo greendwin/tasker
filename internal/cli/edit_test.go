@@ -88,6 +88,7 @@ func TestEditWithNoFlagsFails(t *testing.T) {
 func TestEditRejectsAnUnusableTitle(t *testing.T) {
 	for name, title := range map[string]string{
 		"empty":             "  ",
+		"nothing at all":    "",
 		"multiline":         "a\nb",
 		"tab":               "a\tb",
 		"control character": "a\x1b[31mb",
@@ -116,6 +117,46 @@ func TestEditRejectsAnUnusableTitle(t *testing.T) {
 				t.Errorf("Title = %q, want the story untouched", got)
 			}
 		})
+	}
+}
+
+// A description can be taken off again: a user who pasted the wrong text into
+// --desc has to have a way back, and `--desc ""` is the way an editor empties
+// a field. A flag that was given is a flag that was given, whatever it says.
+func TestEditClearsTheDescription(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication", "--desc", "JWT, RS256."), "created")
+
+	out := mustRun(t, dir, "edit", story, "--desc", "")
+	if want := "Task " + story + " updated"; !strings.HasPrefix(out, want+"\n") {
+		t.Errorf("first line of %q, want %q", out, want)
+	}
+	if n := strings.Count(out, "<<<"); n != 1 {
+		t.Errorf("output carries %d highlights, want 1:\n%s", n, out)
+	}
+
+	edited := resolveTask(t, boardOf(t, dir), story)
+	if edited.Description != "" {
+		t.Errorf("Description = %q, want it cleared", edited.Description)
+	}
+	if edited.Title != "Build authentication" {
+		t.Errorf("Title = %q, want the one --desc left alone", edited.Title)
+	}
+}
+
+// Clearing a description that is already empty writes nothing, and says so in
+// the words every other no-op edit says it in.
+func TestEditClearingAnEmptyDescriptionIsANoOp(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+
+	out := mustRun(t, dir, "edit", story, "--desc", "")
+	assertUnchanged(t, out, story, "Build authentication")
+
+	if got := resolveTask(t, boardOf(t, dir), story).Description; got != "" {
+		t.Errorf("Description = %q, want it still empty", got)
 	}
 }
 
