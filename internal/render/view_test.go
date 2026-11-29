@@ -73,7 +73,7 @@ func TestViewFullTask(t *testing.T) {
 }
 
 func TestViewMinimalTaskOmitsEmptySections(t *testing.T) {
-	b := board(t, taskSpec{id: idBH2, alias: "bh2", title: "Rate limiting", status: task.StatusPending})
+	b := board(t, taskSpec{id: idBH2, alias: "bh2", title: "Rate limiting", ord: "a", status: task.StatusPending})
 
 	got := render.View(b, mustResolve(t, b, "bh2"), render.Options{})
 
@@ -101,7 +101,7 @@ func TestViewListsEveryChildIncludingClosedOnes(t *testing.T) {
 func TestViewSeparatesCommentsAndIndentsEveryBodyLine(t *testing.T) {
 	later := commentAt.Add(90 * time.Minute)
 	b := board(t, taskSpec{
-		id: idBH2, alias: "bh2", title: "Rate limiting", status: task.StatusPending,
+		id: idBH2, alias: "bh2", title: "Rate limiting", ord: "a", status: task.StatusPending,
 		comments: []task.Comment{
 			{Author: "claude", Body: "First line\nsecond line", At: commentAt},
 			{Author: "Test User", Body: "A reply", At: later},
@@ -126,7 +126,7 @@ func TestViewSeparatesCommentsAndIndentsEveryBodyLine(t *testing.T) {
 // including one from a namespace this version does not know.
 func TestViewHidesReservedLabels(t *testing.T) {
 	b := board(t, taskSpec{
-		id: idBH2, alias: "bh2", title: "Rate limiting", status: task.StatusPending,
+		id: idBH2, alias: "bh2", title: "Rate limiting", ord: "a", status: task.StatusPending,
 		labels: []string{"t:future:thing", "ops"},
 	})
 
@@ -144,7 +144,7 @@ func TestViewHidesReservedLabels(t *testing.T) {
 // lines on purpose.
 func TestViewStripsControlCharactersFromStoredText(t *testing.T) {
 	b := board(t, taskSpec{
-		id: idBH2, alias: "bh2", title: "Rate limiting", status: task.StatusPending,
+		id: idBH2, alias: "bh2", title: "Rate limiting", ord: "a", status: task.StatusPending,
 		desc:   "Burst\x1b[2J budget\nis 20/s",
 		labels: []string{"o\x1b[31mps"},
 		comments: []task.Comment{{
@@ -198,9 +198,10 @@ const missingID = "0000000000000000000000000000000000000000"
 // believe it is what the repository holds.
 func TestViewReportsTheRepairsTheBoardNeeded(t *testing.T) {
 	b := task.NewBoard([]task.Snapshot{
-		{ID: idAB1, Title: "Build authentication", Labels: []string{task.AliasPrefix + "ab1"}},
+		{ID: idAB1, Title: "Build authentication", Labels: []string{
+			task.AliasPrefix + "ab1", task.OrdPrefix + "a"}},
 		{ID: idAC3, Title: "Design login flow", Labels: []string{
-			task.AliasPrefix + "ac3", task.ParentPrefix + missingID}},
+			task.AliasPrefix + "ac3", task.ParentPrefix + missingID, task.OrdPrefix + "a"}},
 	})
 	if len(b.Repairs) != 1 {
 		t.Fatalf("fixture produced %d repairs, want 1: %v", len(b.Repairs), b.Repairs)
@@ -211,7 +212,7 @@ func TestViewReportsTheRepairsTheBoardNeeded(t *testing.T) {
 	want := "ab1: [ ] Build authentication\n" +
 		"\n" +
 		"1 inconsistency repaired for display:\n" +
-		"  " + b.Repairs[0] + "\n"
+		"  " + b.Repairs[0].Message + "\n"
 	diffLines(t, got, want)
 }
 
@@ -220,9 +221,9 @@ func TestViewReportsTheRepairsTheBoardNeeded(t *testing.T) {
 func TestViewCountsAndNamesSeveralRepairs(t *testing.T) {
 	b := task.NewBoard([]task.Snapshot{
 		{ID: idAB1, Title: "Build authentication", Labels: []string{
-			task.AliasPrefix + "ab1", task.ParentPrefix + missingID}},
+			task.AliasPrefix + "ab1", task.ParentPrefix + missingID, task.OrdPrefix + "a"}},
 		{ID: idAC3, Title: "Design login flow", Labels: []string{
-			task.AliasPrefix + "ab1", task.ParentPrefix + missingID}},
+			task.AliasPrefix + "ab1", task.ParentPrefix + missingID, task.OrdPrefix + "a"}},
 	})
 	if len(b.Repairs) != 3 {
 		t.Fatalf("fixture produced %d repairs, want 3: %v", len(b.Repairs), b.Repairs)
@@ -234,8 +235,8 @@ func TestViewCountsAndNamesSeveralRepairs(t *testing.T) {
 		t.Errorf("view does not count the repairs:\n%s", got)
 	}
 	for _, repair := range b.Repairs {
-		if !strings.Contains(got, "\n  "+repair+"\n") {
-			t.Errorf("view does not carry the repair %q:\n%s", repair, got)
+		if !strings.Contains(got, "\n  "+repair.Message+"\n") {
+			t.Errorf("view does not carry the repair %q:\n%s", repair.Message, got)
 		}
 	}
 }
@@ -246,7 +247,7 @@ func TestViewCountsAndNamesSeveralRepairs(t *testing.T) {
 func TestViewRepairsAreDimmedAndTheTreeSaysNothing(t *testing.T) {
 	b := task.NewBoard([]task.Snapshot{
 		{ID: idAB1, Title: "Build authentication", Labels: []string{
-			task.AliasPrefix + "ab1", task.ParentPrefix + missingID}},
+			task.AliasPrefix + "ab1", task.ParentPrefix + missingID, task.OrdPrefix + "a"}},
 	})
 
 	colored := render.View(b, mustResolve(t, b, "ab1"), render.Options{Color: true})

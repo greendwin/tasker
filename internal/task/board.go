@@ -6,6 +6,25 @@ import (
 	"strings"
 )
 
+// Repair is one correction NewBoard made to the labels it read, recorded so
+// that a later task can write the correction back to the repository instead
+// of redoing it in memory on every read. Add and Remove are complete label
+// strings — not values needing further assembly — because a later task
+// combines them into a single SetLabels call per TaskID: one operation per
+// repaired task. Message is the human-readable line a view prints; it does
+// not change when Add and Remove are added alongside it.
+type Repair struct {
+	// TaskID is the task the label edit belongs to.
+	TaskID string
+	// Add is the label(s) TaskID is missing, to be added.
+	Add []string
+	// Remove is the label(s) TaskID carries that caused the repair, to be
+	// removed.
+	Remove []string
+	// Message is the human-readable line a view prints for this repair.
+	Message string
+}
+
 // Board is the hierarchy and sibling order built from a flat set of
 // snapshots: tasks addressed by id, nested under their t:parent: links and
 // ordered by their t:ord: keys.
@@ -16,14 +35,19 @@ type Board struct {
 	Roots []*Task
 	// Children maps a task id to its direct children, sorted by (Ord, ID).
 	Children map[string][]*Task
-	// Repairs is a human-readable line per dropped or broken parent link.
-	Repairs []string
+	// Repairs is one Repair per correction NewBoard made: a dropped parent
+	// link, a broken parent cycle, a cleared duplicate alias, or a filled-in
+	// missing order key.
+	Repairs []Repair
 }
 
 // NewBoard builds a Board from a flat set of snapshots. A t:parent: link to
-// an id outside the set is dropped, and a parent cycle is broken at the
-// member with the greatest id; each such repair is recorded as a line in
-// Repairs.
+// an id outside the set is dropped, a parent cycle is broken at the member
+// with the greatest id, a duplicate alias is cleared from every claimant but
+// the lowest-id one, and a task with no t:ord: key at all is given one that
+// sorts it last among its siblings, where it already sorted; each such
+// repair is recorded in Repairs, along with the label edit that would make
+// it permanent.
 func NewBoard(snaps []Snapshot) *Board {
 	b := &Board{
 		Tasks:    make(map[string]*Task, len(snaps)),
@@ -57,6 +81,7 @@ func NewBoard(snaps []Snapshot) *Board {
 	dropUnknownParents(b, ids)
 	breakParentCycles(b, ids)
 	nestAndSort(b, ids)
+	fillMissingOrderKeys(b)
 
 	return b
 }
@@ -73,8 +98,12 @@ func resolveAliasDuplicates(b *Board, ids []string) {
 			continue
 		}
 		if winner, ok := holder[t.Alias]; ok {
-			b.Repairs = append(b.Repairs, fmt.Sprintf(
-				"task %s: alias %q already held by %s, cleared", t.ID, t.Alias, winner))
+			b.Repairs = append(b.Repairs, Repair{
+				TaskID: t.ID,
+				Remove: []string{AliasPrefix + t.Alias},
+				Message: fmt.Sprintf(
+					"task %s: alias %q already held by %s, cleared", t.ID, t.Alias, winner),
+			})
 			t.Alias = ""
 			continue
 		}
@@ -91,8 +120,12 @@ func dropUnknownParents(b *Board, ids []string) {
 			continue
 		}
 		if _, ok := b.Tasks[t.ParentID]; !ok {
-			b.Repairs = append(b.Repairs, fmt.Sprintf(
-				"task %s: parent %s does not exist, promoted to root", t.ID, t.ParentID))
+			b.Repairs = append(b.Repairs, Repair{
+				TaskID: t.ID,
+				Remove: []string{ParentPrefix + t.ParentID},
+				Message: fmt.Sprintf(
+					"task %s: parent %s does not exist, promoted to root", t.ID, t.ParentID),
+			})
 			t.ParentID = ""
 		}
 	}
@@ -126,7 +159,9 @@ func breakParentCycles(b *Board, ids []string) {
 }
 
 // breakCycle clears ParentID on the greatest-id member of members, turning
-// it into a root, and records a repair line naming every member involved.
+// it into a root, and records a repair naming every member involved. worst
+// is the only member that loses a label — its ParentID, not any other
+// member's — so it alone is the repair's TaskID.
 func breakCycle(b *Board, members []string) {
 	worst := members[0]
 	for _, m := range members[1:] {
@@ -134,13 +169,18 @@ func breakCycle(b *Board, members []string) {
 			worst = m
 		}
 	}
+	removedParent := b.Tasks[worst].ParentID
 	b.Tasks[worst].ParentID = ""
 
 	sorted := append([]string(nil), members...)
 	sort.Strings(sorted)
-	b.Repairs = append(b.Repairs, fmt.Sprintf(
-		"parent cycle broken among %s: %s promoted to root",
-		strings.Join(sorted, ", "), worst))
+	b.Repairs = append(b.Repairs, Repair{
+		TaskID: worst,
+		Remove: []string{ParentPrefix + removedParent},
+		Message: fmt.Sprintf(
+			"parent cycle broken among %s: %s promoted to root",
+			strings.Join(sorted, ", "), worst),
+	})
 }
 
 // nestAndSort places every task under its parent (or in Roots) and sorts
@@ -157,6 +197,51 @@ func nestAndSort(b *Board, ids []string) {
 	sortSiblings(b.Roots)
 	for _, kids := range b.Children {
 		sortSiblings(kids)
+	}
+}
+
+// fillMissingOrderKeys gives every task with no t:ord: key a key that sorts
+// it last among its siblings, where it already sorted: sortSiblings places
+// an unkeyed task after every keyed one, and breaks ties among unkeyed
+// tasks by ID, so walking each already-sorted sibling list in order and
+// handing the unkeyed tail ascending KeyAfter keys preserves exactly the
+// order the tree is already drawn in. It runs after nestAndSort, which is
+// the only point a sibling list exists to walk, and last among the repair
+// passes, so its repairs are always reported after every other kind.
+func fillMissingOrderKeys(b *Board) {
+	fillSiblingOrderKeys(b, b.Roots)
+
+	parentIDs := make([]string, 0, len(b.Children))
+	for pid := range b.Children {
+		parentIDs = append(parentIDs, pid)
+	}
+	sort.Strings(parentIDs)
+	for _, pid := range parentIDs {
+		fillSiblingOrderKeys(b, b.Children[pid])
+	}
+}
+
+// fillSiblingOrderKeys walks one already-sorted sibling list and assigns
+// each unkeyed task KeyAfter the greatest key seen so far in the list —
+// which, because sortSiblings sorts the keyed tasks first, is the greatest
+// key among its keyed siblings by the time the first unkeyed task is
+// reached, and the key just assigned for every unkeyed task after that.
+func fillSiblingOrderKeys(b *Board, ts []*Task) {
+	greatest := ""
+	for _, t := range ts {
+		if t.Ord == "" {
+			key := KeyAfter(greatest)
+			t.Ord = key
+			greatest = key
+			b.Repairs = append(b.Repairs, Repair{
+				TaskID: t.ID,
+				Add:    []string{OrdPrefix + key},
+				Message: fmt.Sprintf(
+					"task %s: no order key, set to %s", t.ID, key),
+			})
+			continue
+		}
+		greatest = t.Ord
 	}
 }
 

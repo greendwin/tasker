@@ -210,8 +210,8 @@ func TestAllocateAliasFallsBackToThreeCharactersWhenAllHoldersAreOpen(t *testing
 
 func TestDuplicateAliasLowestIDKeepsIt(t *testing.T) { // Review Focus 2
 	b := NewBoard([]Snapshot{
-		{ID: "bbb", Labels: []string{"t:alias:c4"}},
-		{ID: "aaa", Labels: []string{"t:alias:c4"}},
+		{ID: "bbb", Labels: []string{"t:alias:c4", "t:ord:a"}},
+		{ID: "aaa", Labels: []string{"t:alias:c4", "t:ord:a"}},
 	})
 
 	if got := b.Tasks["aaa"].Alias; got != "c4" {
@@ -232,8 +232,8 @@ func TestDuplicateAliasLowestIDKeepsIt(t *testing.T) { // Review Focus 2
 	if len(b.Repairs) != 1 {
 		t.Fatalf("len(Repairs) = %d, want 1: %v", len(b.Repairs), b.Repairs)
 	}
-	if !strings.Contains(b.Repairs[0], "bbb") {
-		t.Errorf("Repairs[0] = %q, want it to mention %q", b.Repairs[0], "bbb")
+	if !strings.Contains(b.Repairs[0].Message, "bbb") {
+		t.Errorf("Repairs[0].Message = %q, want it to mention %q", b.Repairs[0].Message, "bbb")
 	}
 
 	// c4 counts as taken, so AllocateAlias never returns it.

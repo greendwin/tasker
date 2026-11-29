@@ -22,7 +22,7 @@ func TestHeadlineNamesTheTaskAndTheVerb(t *testing.T) {
 // alias.
 func TestHeadlineOfATaskWithoutAnAlias(t *testing.T) {
 	const orphan = "1f3c9ab0000000000000000000000000000000ff"
-	b := board(t, taskSpec{id: orphan, title: "Lost alias", status: task.StatusPending})
+	b := board(t, taskSpec{id: orphan, title: "Lost alias", ord: "a", status: task.StatusPending})
 
 	if got, want := render.Headline(mustResolve(t, b, orphan), "added", render.Options{}),
 		"Task 1f3c9ab added\n"; got != want {
@@ -91,7 +91,7 @@ func TestOpenSubtasksWarnsInAmber(t *testing.T) {
 // longer has one, so it is named by its id prefix and its title.
 func TestReclaimedNamesTheTaskThatLostTheAlias(t *testing.T) {
 	const orphan = "1f3c9ab0000000000000000000000000000000ff"
-	b := board(t, taskSpec{id: orphan, title: "Design login flow", status: task.StatusDone})
+	b := board(t, taskSpec{id: orphan, title: "Design login flow", ord: "a", status: task.StatusDone})
 
 	got := render.Reclaimed("a4", mustResolve(t, b, orphan), render.Options{})
 	if want := "a4 reclaimed from 1f3c9ab (Design login flow)\n"; got != want {
@@ -101,7 +101,7 @@ func TestReclaimedNamesTheTaskThatLostTheAlias(t *testing.T) {
 
 func TestReclaimedStripsControlCharactersFromTheTitle(t *testing.T) {
 	const orphan = "1f3c9ab0000000000000000000000000000000ff"
-	b := board(t, taskSpec{id: orphan, title: "Red \x1b[31malert", status: task.StatusDone})
+	b := board(t, taskSpec{id: orphan, title: "Red \x1b[31malert", ord: "a", status: task.StatusDone})
 
 	got := render.Reclaimed("a4", mustResolve(t, b, orphan), render.Options{})
 	if strings.ContainsRune(got, '\x1b') {
@@ -111,7 +111,7 @@ func TestReclaimedStripsControlCharactersFromTheTitle(t *testing.T) {
 
 func TestReclaimedIsDimmed(t *testing.T) {
 	const orphan = "1f3c9ab0000000000000000000000000000000ff"
-	b := board(t, taskSpec{id: orphan, title: "Design login flow", status: task.StatusDone})
+	b := board(t, taskSpec{id: orphan, title: "Design login flow", ord: "a", status: task.StatusDone})
 
 	got := render.Reclaimed("a4", mustResolve(t, b, orphan), render.Options{Color: true})
 	if !strings.HasPrefix(got, "\x1b[2m") {

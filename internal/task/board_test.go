@@ -70,7 +70,7 @@ func TestBoardNestsAndCapsDepth(t *testing.T) {
 }
 
 func TestBoardTreatsMissingParentAsRoot(t *testing.T) {
-	b := NewBoard([]Snapshot{{ID: "t", Title: "orphan", Labels: []string{"t:parent:gone"}}})
+	b := NewBoard([]Snapshot{{ID: "t", Title: "orphan", Labels: []string{"t:parent:gone", "t:ord:a"}}})
 
 	if len(b.Roots) != 1 {
 		t.Errorf("len(Roots) = %d, want 1", len(b.Roots))
@@ -81,16 +81,16 @@ func TestBoardTreatsMissingParentAsRoot(t *testing.T) {
 	if len(b.Repairs) != 1 {
 		t.Fatalf("len(Repairs) = %d, want 1: %v", len(b.Repairs), b.Repairs)
 	}
-	if !strings.Contains(b.Repairs[0], "t") || !strings.Contains(b.Repairs[0], "gone") {
-		t.Errorf("Repairs[0] = %q, want it to mention %q and %q", b.Repairs[0], "t", "gone")
+	if !strings.Contains(b.Repairs[0].Message, "t") || !strings.Contains(b.Repairs[0].Message, "gone") {
+		t.Errorf("Repairs[0].Message = %q, want it to mention %q and %q", b.Repairs[0].Message, "t", "gone")
 	}
 }
 
 func TestBoardBreaksParentCycle(t *testing.T) { // Review Focus 1
 	b := NewBoard([]Snapshot{
-		{ID: "aaa", Labels: []string{"t:parent:bbb"}},
-		{ID: "bbb", Labels: []string{"t:parent:ccc"}},
-		{ID: "ccc", Labels: []string{"t:parent:aaa"}},
+		{ID: "aaa", Labels: []string{"t:parent:bbb", "t:ord:a"}},
+		{ID: "bbb", Labels: []string{"t:parent:ccc", "t:ord:a"}},
+		{ID: "ccc", Labels: []string{"t:parent:aaa", "t:ord:a"}},
 	})
 
 	if len(b.Roots) != 1 {
@@ -132,5 +132,128 @@ func TestBoardCategoriesSortedAndDistinctExcludingEmpty(t *testing.T) {
 	want := []string{"backend", "frontend"}
 	if got := b.Categories(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Categories() = %v, want %v", got, want)
+	}
+}
+
+// A board with a parent link to a missing id, a two-task cycle, and two
+// tasks claiming one alias. Each repair's Remove names the exact label
+// string that caused it — "t:parent:<missing id>", "t:parent:<id>",
+// "t:alias:<alias>" — and its TaskID is the task that carries it.
+func TestRepairsCarryTheLabelsThatWouldFixThem(t *testing.T) {
+	b := NewBoard([]Snapshot{
+		{ID: "aaa", Labels: []string{"t:parent:bbb", "t:ord:a"}},
+		{ID: "bbb", Labels: []string{"t:parent:aaa", "t:ord:a"}},
+		{ID: "ccc", Labels: []string{"t:parent:missing", "t:ord:a"}},
+		{ID: "ddd", Labels: []string{"t:alias:x1", "t:ord:a"}},
+		{ID: "eee", Labels: []string{"t:alias:x1", "t:ord:b"}},
+	})
+
+	if len(b.Repairs) != 3 {
+		t.Fatalf("len(Repairs) = %d, want 3: %+v", len(b.Repairs), b.Repairs)
+	}
+
+	byTask := make(map[string]Repair, len(b.Repairs))
+	for _, r := range b.Repairs {
+		byTask[r.TaskID] = r
+	}
+
+	// dropped parent link: ccc carries the label pointing at the missing id.
+	if r, ok := byTask["ccc"]; !ok {
+		t.Errorf("no repair for ccc: %+v", b.Repairs)
+	} else if want := []string{"t:parent:missing"}; !reflect.DeepEqual(r.Remove, want) {
+		t.Errorf("ccc.Remove = %v, want %v", r.Remove, want)
+	}
+
+	// broken cycle: bbb is the greater id of {aaa, bbb}, so bbb is the one
+	// whose t:parent: label is actually cleared.
+	if r, ok := byTask["bbb"]; !ok {
+		t.Errorf("no repair for bbb: %+v", b.Repairs)
+	} else if want := []string{"t:parent:aaa"}; !reflect.DeepEqual(r.Remove, want) {
+		t.Errorf("bbb.Remove = %v, want %v", r.Remove, want)
+	}
+
+	// duplicate alias: ddd sorts lower than eee, so eee loses its alias.
+	if r, ok := byTask["eee"]; !ok {
+		t.Errorf("no repair for eee: %+v", b.Repairs)
+	} else if want := []string{"t:alias:x1"}; !reflect.DeepEqual(r.Remove, want) {
+		t.Errorf("eee.Remove = %v, want %v", r.Remove, want)
+	}
+}
+
+// Roots a:"a" b:"b" and c with no Ord at all. A repair for c adds a t:ord:
+// label whose key sorts after "b", and c.Ord is that key on the board, so
+// the tree is drawn in the order the repair would make permanent.
+func TestAMissingOrderKeyIsRepairedToLast(t *testing.T) {
+	b := NewBoard([]Snapshot{
+		{ID: "a", Labels: []string{"t:ord:a"}},
+		{ID: "b", Labels: []string{"t:ord:b"}},
+		{ID: "c"},
+	})
+
+	if len(b.Repairs) != 1 {
+		t.Fatalf("len(Repairs) = %d, want 1: %+v", len(b.Repairs), b.Repairs)
+	}
+	r := b.Repairs[0]
+	if r.TaskID != "c" {
+		t.Errorf("TaskID = %q, want %q", r.TaskID, "c")
+	}
+	wantKey := KeyAfter("b")
+	if want := []string{OrdPrefix + wantKey}; !reflect.DeepEqual(r.Add, want) {
+		t.Errorf("Add = %v, want %v", r.Add, want)
+	}
+	if got := b.Tasks["c"].Ord; got != wantKey {
+		t.Errorf("c.Ord = %q, want %q", got, wantKey)
+	}
+
+	want := []string{"a", "b", "c"}
+	if got := idsOf(b.Roots); !reflect.DeepEqual(got, want) {
+		t.Errorf("Roots ids = %v, want %v", got, want)
+	}
+}
+
+// Roots a:"a", plus b and c with no Ord. Two repairs, with keys that are
+// distinct, both after "a", and ascending in (ID) order — the order the
+// unkeyed tasks already sorted in.
+func TestSeveralMissingOrderKeysGetDistinctAscendingKeys(t *testing.T) {
+	b := NewBoard([]Snapshot{
+		{ID: "a", Labels: []string{"t:ord:a"}},
+		{ID: "b"},
+		{ID: "c"},
+	})
+
+	if len(b.Repairs) != 2 {
+		t.Fatalf("len(Repairs) = %d, want 2: %+v", len(b.Repairs), b.Repairs)
+	}
+
+	keyFor := make(map[string]string, len(b.Repairs))
+	for _, r := range b.Repairs {
+		if len(r.Add) != 1 {
+			t.Fatalf("Add = %v, want exactly one label", r.Add)
+		}
+		keyFor[r.TaskID] = strings.TrimPrefix(r.Add[0], OrdPrefix)
+	}
+
+	if keyFor["b"] <= "a" {
+		t.Errorf("b's key %q does not sort after %q", keyFor["b"], "a")
+	}
+	if keyFor["c"] <= keyFor["b"] {
+		t.Errorf("c's key %q does not sort after b's key %q", keyFor["c"], keyFor["b"])
+	}
+	if b.Tasks["b"].Ord != keyFor["b"] || b.Tasks["c"].Ord != keyFor["c"] {
+		t.Errorf("Ord fields do not match the repairs' Add keys")
+	}
+}
+
+// The ordinary case: every task keyed, parented and aliased — len(Repairs)
+// == 0. A board that repairs itself on every read would make every command
+// write.
+func TestAKeyedBoardNeedsNoRepairs(t *testing.T) {
+	b := NewBoard([]Snapshot{
+		{ID: "aaa", Labels: []string{"t:ord:a", "t:alias:x1"}},
+		{ID: "bbb", Labels: []string{"t:ord:b", "t:alias:x2", "t:parent:aaa"}},
+	})
+
+	if len(b.Repairs) != 0 {
+		t.Errorf("len(Repairs) = %d, want 0: %+v", len(b.Repairs), b.Repairs)
 	}
 }

@@ -76,17 +76,17 @@ func View(b *task.Board, t *task.Task, o Options) string {
 const repairIndent = "  "
 
 // writeRepairs is the aside a view ends with when the board it reads from did
-// not match what is stored: a dangling parent link, a parent cycle or a
-// duplicate alias, each of which the board resolves in memory so the tree can
-// be drawn at all. Saying so is what keeps the difference from being silent —
-// a subtask that became a story is otherwise indistinguishable from one that
-// always was one. Nothing is written to the repository, which is why the
-// lines report what was done "for display".
+// not match what is stored: a dangling parent link, a parent cycle, a
+// duplicate alias, or a missing order key, each of which the board resolves
+// in memory so the tree can be drawn at all. Saying so is what keeps the
+// difference from being silent — a subtask that became a story is otherwise
+// indistinguishable from one that always was one. Nothing is written to the
+// repository, which is why the lines report what was done "for display".
 //
 // It is a view's aside alone: a tree command draws many tasks and would
 // repeat it on every run, and the reader of one task is the reader who can
 // act on it.
-func writeRepairs(out *strings.Builder, repairs []string, st Styles) {
+func writeRepairs(out *strings.Builder, repairs []task.Repair, st Styles) {
 	if len(repairs) == 0 {
 		return
 	}
@@ -97,7 +97,7 @@ func writeRepairs(out *strings.Builder, repairs []string, st Styles) {
 	}
 	fmt.Fprintf(out, "\n%s\n", st.Count(heading))
 	for _, repair := range repairs {
-		fmt.Fprintf(out, "%s%s\n", repairIndent, st.Count(stripControl(repair)))
+		fmt.Fprintf(out, "%s%s\n", repairIndent, st.Count(stripControl(repair.Message)))
 	}
 }
 

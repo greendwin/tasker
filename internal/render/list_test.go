@@ -220,7 +220,7 @@ func TestListHighlightFollowsASubtaskCount(t *testing.T) {
 
 func TestListRendersATaskWithNoAliasByIDPrefix(t *testing.T) {
 	const orphan = "1f3c9ab0000000000000000000000000000000ff"
-	b := board(t, taskSpec{id: orphan, title: "Lost alias", status: task.StatusPending})
+	b := board(t, taskSpec{id: orphan, title: "Lost alias", ord: "a", status: task.StatusPending})
 
 	got := render.List(b, render.Options{})
 	want := "\n" + pad("1f3c9ab:     Lost alias", "") + "\n"
@@ -232,6 +232,7 @@ func TestListStripsControlCharactersFromTitles(t *testing.T) {
 		id:     idAB1,
 		alias:  "ab1",
 		title:  "Red \x1b[31malert\tnow",
+		ord:    "a",
 		status: task.StatusPending,
 	})
 
@@ -247,7 +248,7 @@ func TestAnnotationColumnSurvivesNonASCIITitles(t *testing.T) {
 	// Both titles are 14 runes long, so their annotations must land on the
 	// same rune offset even though one of them is wider in bytes.
 	offset := func(title string) int {
-		root := taskSpec{id: idAB1, alias: "ab1", title: title, status: task.StatusPending}
+		root := taskSpec{id: idAB1, alias: "ab1", title: title, ord: "a", status: task.StatusPending}
 		kids := []taskSpec{
 			{id: idAC3, alias: "ac3", title: "one", parent: idAB1, ord: "a", status: task.StatusDone},
 			{id: idAD7, alias: "ad7", title: "two", parent: idAB1, ord: "b", status: task.StatusDone},
@@ -485,7 +486,7 @@ func TestEveryStoredFieldOnARowIsFilteredOfControlCharacters(t *testing.T) {
 
 func TestRowPushesAnnotationsPastALongTitle(t *testing.T) {
 	long := strings.Repeat("x", 60)
-	b := board(t, taskSpec{id: idAB1, alias: "ab1", title: long, status: task.StatusPending})
+	b := board(t, taskSpec{id: idAB1, alias: "ab1", title: long, ord: "a", status: task.StatusPending})
 	row := render.Row(mustResolve(t, b, "ab1"), 0, false, false, []string{"<<<"}, render.NewStyles(false))
 
 	want := "ab1:     " + long + " <<<"
