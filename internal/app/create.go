@@ -114,7 +114,7 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 
 	id, err := a.repo.Create(title, description, labels)
 	if err != nil {
-		return nil, err
+		return nil, releasedAliasError(err, alias, reclaimed)
 	}
 	if err := a.Reload(); err != nil {
 		return nil, err
@@ -130,6 +130,35 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 		out.ReclaimedFrom = a.board.Tasks[reclaimed.ID]
 	}
 	return out, nil
+}
+
+// releasedAliasError is what a failed creation reports when it had already
+// taken the reclaimed alias off its previous holder.
+//
+// The release is a commit of its own against another entity; the failure that
+// follows it cannot be rolled into it, and re-adding the label would be a
+// third write that can fail in turn. The order is still the right one — a
+// release that is never claimed leaves an alias held by nobody, where the
+// reverse order would leave one held by two tasks — so what is left is to say
+// so, because the task that lost its alias is one the reader never named.
+//
+// With nothing reclaimed the error is the creation's own, unchanged.
+func releasedAliasError(err error, alias string, from *task.Task) error {
+	if from == nil {
+		return err
+	}
+	return fmt.Errorf("%w (alias %s was released from %s and is now unassigned)",
+		err, alias, shortID(from.ID))
+}
+
+// shortID is how a task is addressed once it has no alias left: the first
+// seven characters of its id, which is both what a row prints for it and a
+// reference that resolves back to it.
+func shortID(id string) string {
+	if len(id) > 7 {
+		return id[:7]
+	}
+	return id
 }
 
 // checkTitle is title as it will be stored — trimmed of surrounding space — or
