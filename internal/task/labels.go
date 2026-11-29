@@ -30,6 +30,10 @@ type Meta struct {
 	Cat    string
 	Alias  string
 	Labels []string
+	// Dropped are the whole reserved labels that lost when a field was set
+	// more than once, in the order they appeared. They are whole labels, not
+	// bare values, so a caller can remove exactly the labels that lost.
+	Dropped []string
 }
 
 // IsReserved reports whether label falls in tasker's reserved "t:" label
@@ -42,36 +46,40 @@ func IsReserved(label string) bool {
 // ParseLabels splits raw into the reserved t: fields and the remaining user
 // labels, which are sorted and deduplicated of reserved entries.
 //
-// A snapshot is a set of labels with no per-label Lamport clock attached, so
-// when the same reserved field appears more than once (e.g. two
-// t:parent: labels after a merge) there is no way to tell which write is
-// newer from here. ParseLabels picks the lexicographically smallest value,
-// which is deterministic across every machine that reads the snapshot.
-// Slice 3's validator reads the operation log, applies the spec's "higher
-// Lamport clock wins" rule, and writes a repair; until a repair lands,
-// every reader of the raw snapshot agrees on this same smallest value.
+// When the same reserved field appears more than once — two t:parent: labels,
+// say, left by two worktrees that both reparented the task and then merged —
+// the last occurrence wins and every earlier one goes to Dropped, whole, for
+// a caller to remove. Snapshot.Labels arrives in the order the task's
+// operation log last added each label, an order the storage derives from the
+// operations' Lamport clocks, so for a label set read from a repository "the
+// last occurrence wins" is the spec's "higher Lamport clock wins": the value
+// the newest write set is the one that survives. A hand-built
+// snapshot has no operation log behind it, but loses nothing by it, because
+// "the last occurrence of a repeated field wins" is a well-defined rule for
+// any slice whatever produced it.
 func ParseLabels(raw []string) Meta {
 	var m Meta
 	var labels []string
 
-	set := func(field *string, value string) {
-		if *field == "" || value < *field {
-			*field = value
+	set := func(field *string, prefix, value string) {
+		if *field != "" {
+			m.Dropped = append(m.Dropped, prefix+*field)
 		}
+		*field = value
 	}
 
 	for _, label := range raw {
 		switch {
 		case strings.HasPrefix(label, ParentPrefix):
-			set(&m.Parent, strings.TrimPrefix(label, ParentPrefix))
+			set(&m.Parent, ParentPrefix, strings.TrimPrefix(label, ParentPrefix))
 		case strings.HasPrefix(label, OrdPrefix):
-			set(&m.Ord, strings.TrimPrefix(label, OrdPrefix))
+			set(&m.Ord, OrdPrefix, strings.TrimPrefix(label, OrdPrefix))
 		case strings.HasPrefix(label, StatusPrefix):
-			set(&m.Status, strings.TrimPrefix(label, StatusPrefix))
+			set(&m.Status, StatusPrefix, strings.TrimPrefix(label, StatusPrefix))
 		case strings.HasPrefix(label, CatPrefix):
-			set(&m.Cat, strings.TrimPrefix(label, CatPrefix))
+			set(&m.Cat, CatPrefix, strings.TrimPrefix(label, CatPrefix))
 		case strings.HasPrefix(label, AliasPrefix):
-			set(&m.Alias, strings.TrimPrefix(label, AliasPrefix))
+			set(&m.Alias, AliasPrefix, strings.TrimPrefix(label, AliasPrefix))
 		case IsReserved(label):
 			// Unknown reserved label: hidden, not surfaced as a plain label.
 		default:

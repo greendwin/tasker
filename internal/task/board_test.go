@@ -180,6 +180,43 @@ func TestRepairsCarryTheLabelsThatWouldFixThem(t *testing.T) {
 	}
 }
 
+// A task whose labels name a parent twice — the state two worktrees that
+// both reparented it leave behind. The board parents it by the label added
+// last, and the repair removes the losing label in full, so writing the
+// repair back actually resolves the duplicate instead of leaving the loser
+// to be found again on the next read.
+func TestADuplicateReservedLabelBecomesARepair(t *testing.T) {
+	b := NewBoard([]Snapshot{
+		{ID: "aaa", Labels: []string{"t:ord:a"}},
+		{ID: "bbb", Labels: []string{"t:ord:b"}},
+		{ID: "ccc", Labels: []string{"t:ord:c", "t:parent:bbb", "t:parent:aaa"}},
+	})
+
+	if len(b.Repairs) != 1 {
+		t.Fatalf("len(Repairs) = %d, want 1: %+v", len(b.Repairs), b.Repairs)
+	}
+	r := b.Repairs[0]
+	if r.TaskID != "ccc" {
+		t.Errorf("TaskID = %q, want %q", r.TaskID, "ccc")
+	}
+	if want := []string{ParentPrefix + "bbb"}; !reflect.DeepEqual(r.Remove, want) {
+		t.Errorf("Remove = %v, want %v", r.Remove, want)
+	}
+	if len(r.Add) != 0 {
+		t.Errorf("Add = %v, want nothing added", r.Add)
+	}
+	if !strings.Contains(r.Message, "ccc") || !strings.Contains(r.Message, ParentPrefix) {
+		t.Errorf("Message = %q, want it to name the task and the field", r.Message)
+	}
+
+	if got := b.Tasks["ccc"].ParentID; got != "aaa" {
+		t.Errorf("ccc.ParentID = %q, want the last-added parent %q", got, "aaa")
+	}
+	if got := idsOf(b.Children["aaa"]); !reflect.DeepEqual(got, []string{"ccc"}) {
+		t.Errorf("children of aaa = %v, want [ccc]", got)
+	}
+}
+
 // Roots a:"a" b:"b" and c with no Ord at all. A repair for c adds a t:ord:
 // label whose key sorts after "b", and c.Ord is that key on the board, so
 // the tree is drawn in the order the repair would make permanent.

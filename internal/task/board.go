@@ -35,13 +35,14 @@ type Board struct {
 	Roots []*Task
 	// Children maps a task id to its direct children, sorted by (Ord, ID).
 	Children map[string][]*Task
-	// Repairs is one Repair per correction NewBoard made: a dropped parent
-	// link, a broken parent cycle, a cleared duplicate alias, or a filled-in
-	// missing order key.
+	// Repairs is one Repair per correction NewBoard made: a reserved field
+	// set twice, a dropped parent link, a broken parent cycle, a cleared
+	// duplicate alias, or a filled-in missing order key.
 	Repairs []Repair
 }
 
-// NewBoard builds a Board from a flat set of snapshots. A t:parent: link to
+// NewBoard builds a Board from a flat set of snapshots. A reserved field a
+// task carries twice resolves to the label added last, a t:parent: link to
 // an id outside the set is dropped, a parent cycle is broken at the member
 // with the greatest id, a duplicate alias is cleared from every claimant but
 // the lowest-id one, and a task with no t:ord: key at all is given one that
@@ -57,6 +58,18 @@ func NewBoard(snaps []Snapshot) *Board {
 	ids := make([]string, 0, len(snaps))
 	for _, s := range snaps {
 		m := ParseLabels(s.Labels)
+		// A reserved field set twice resolves to the label added last; the
+		// losers are repaired away here, before any later pass reads the
+		// winner, so that a write-back removes the exact labels that lost
+		// rather than leaving one behind to be resolved again on every read.
+		for _, dropped := range m.Dropped {
+			b.Repairs = append(b.Repairs, Repair{
+				TaskID: s.ID,
+				Remove: []string{dropped},
+				Message: fmt.Sprintf(
+					"task %s: reserved field set more than once, dropped %s", s.ID, dropped),
+			})
+		}
 		b.Tasks[s.ID] = &Task{
 			ID:          s.ID,
 			Alias:       m.Alias,

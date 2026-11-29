@@ -91,9 +91,7 @@ func toTaskSnapshot(snap *bug.Snapshot) task.Snapshot {
 		CreatedAt: snap.CreateTime,
 	}
 
-	for _, label := range snap.Labels {
-		out.Labels = append(out.Labels, label.String())
-	}
+	out.Labels = labelsInAdditionOrder(snap)
 
 	// A Comment does not expose its own timestamp; the matching timeline item
 	// does, keyed by the same combined id.
@@ -111,6 +109,48 @@ func toTaskSnapshot(snap *bug.Snapshot) task.Snapshot {
 	}
 
 	return out
+}
+
+// labelsInAdditionOrder is snap's labels ordered by the operation that last
+// added each of them, which is what task.Snapshot.Labels promises. git-bug
+// keeps snap.Labels as a lexicographically sorted set, which says nothing
+// about which of two writes of the same reserved field is the newer one;
+// snap.Operations is the entity's operation DAG already linearised, which
+// git-bug derives from the operations' Lamport clocks with the operation id
+// as the tiebreak, so it is the same sequence on every machine that reads
+// the same refs.
+//
+// A label is keyed by its *latest* addition, not its first, so a label
+// removed and added again sorts where the re-addition put it. A label no
+// operation added should not exist — the create operation carries no labels,
+// so every label on an entity arrived through a LabelChangeOperation — but
+// if one ever did it keeps its existing position ahead of every label an
+// operation added, rather than being dropped from the snapshot entirely.
+func labelsInAdditionOrder(snap *bug.Snapshot) []string {
+	addedAt := make(map[string]int, len(snap.Labels))
+	for i, op := range snap.Operations {
+		change, ok := op.(*bug.LabelChangeOperation)
+		if !ok {
+			continue
+		}
+		for _, label := range change.Added {
+			addedAt[label.String()] = i
+		}
+	}
+
+	var labels []string
+	for _, label := range snap.Labels {
+		labels = append(labels, label.String())
+	}
+	sort.SliceStable(labels, func(i, j int) bool {
+		ai, oki := addedAt[labels[i]]
+		aj, okj := addedAt[labels[j]]
+		if oki != okj {
+			return okj
+		}
+		return ai < aj
+	})
+	return labels
 }
 
 func commentTimes(snap *bug.Snapshot) map[entity.CombinedId]time.Time {

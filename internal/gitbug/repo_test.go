@@ -3,6 +3,7 @@ package gitbug_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/gitbug"
@@ -87,6 +88,63 @@ func TestOpenTwiceConcurrently(t *testing.T) {
 	}
 	if len(snaps) != 1 || snaps[0].ID != id {
 		t.Fatalf("got %+v, want the task written by the first handle", snaps)
+	}
+}
+
+// TestSnapshotLabelsAreInTheOrderTheyWereAdded pins down that a snapshot's
+// labels arrive in the order the operation log added them, not in git-bug's
+// own lexicographic order — which would put "aaa" first. That order is what
+// lets the model resolve a reserved field set twice to the one set last.
+func TestSnapshotLabelsAreInTheOrderTheyWereAdded(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+
+	id, err := r.Create("Build authentication", "JWT, RS256.", []string{"t:ord:m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetLabels(id, []string{"aaa"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetLabels(id, []string{"t:parent:" + id}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"t:ord:m", "aaa", "t:parent:" + id}
+	if got := snapshotOf(t, r, id).Labels; !slices.Equal(got, want) {
+		t.Errorf("labels = %v, want %v", got, want)
+	}
+}
+
+// TestARelabelledTaskOrdersByItsLatestAddition pins down that a label removed
+// and added again sits where its latest addition put it: last. That is what
+// makes "last wins" mean "most recently added" rather than "first seen".
+func TestARelabelledTaskOrdersByItsLatestAddition(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+
+	id, err := r.Create("Build authentication", "JWT, RS256.", []string{"aaa", "zzz"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetLabels(id, nil, []string{"aaa"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetLabels(id, []string{"aaa"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"zzz", "aaa"}
+	if got := snapshotOf(t, r, id).Labels; !slices.Equal(got, want) {
+		t.Errorf("labels = %v, want %v", got, want)
 	}
 }
 

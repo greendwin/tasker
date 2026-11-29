@@ -13,7 +13,14 @@ type Snapshot struct {
 	Title string
 	// Closed reports whether the task has been closed.
 	Closed bool
-	// Labels are the raw label strings carried by the task.
+	// Labels are the raw label strings carried by the task, in the order the
+	// task's operation log last added them: the entity's linearised
+	// operation order, which the storage derives from the operations'
+	// Lamport clocks and is therefore the same on every machine reading the
+	// same history. A label removed and added again sits where its latest
+	// addition put it. That order is what makes the spec's "higher Lamport
+	// clock wins" readable from a snapshot: when the same reserved field
+	// appears twice, the later one is the one that won.
 	Labels []string
 	// Description is the message of the create operation. It is never
 	// repeated in Comments.
