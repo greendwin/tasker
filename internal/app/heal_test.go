@@ -222,18 +222,33 @@ func TestAReadDoesNotHeal(t *testing.T) {
 // repairs are made with identity configured — otherwise there would be
 // nothing to create them with — and the identity is then withdrawn, the way
 // a clone of the repository without the local git config would arrive.
+//
+// The fixture needs repairs on two distinct tasks, not one: with only one
+// task in Heal's grouping loop, a test cannot tell an up-front Identity()
+// gate apart from a buggy check made inside the loop on its first iteration
+// — both would stop after writing nothing, here, by coincidence. A second
+// task (whose own fault has nothing to do with the first's) is the one that
+// tells them apart: this asserts neither task's labels nor its commit count
+// moved, which a per-iteration check would have gotten right for the first
+// task and wrong for the second.
 func TestHealingFailsBeforeItStartsWithoutAnIdentity(t *testing.T) {
 	dir := testrepo.NewBare(t)
 	gitConfig(t, dir, "user.name", "Test User")
 	gitConfig(t, dir, "user.email", "test@example.com")
 
-	var child, storyA, storyB string
+	var child, storyA, storyB, other string
+	var otherOrd string
 	withApp(t, dir, func(a *app.App) {
 		storyA = mustCreate(t, a, "Story A", "")
 		storyB = mustCreate(t, a, "Story B", "")
 		child = mustCreate(t, a, "Child", storyA)
+		other = mustCreate(t, a, "Other", "")
+		otherOrd = a.Board().Tasks[other].Ord
 	})
+	// Two unrelated faults, on two different tasks: a duplicate t:parent: on
+	// child, and a missing t:ord: on other.
 	setRawLabels(t, dir, child, []string{task.ParentPrefix + storyB}, nil)
+	setRawLabels(t, dir, other, nil, []string{task.OrdPrefix + otherOrd})
 
 	// Withdraw the identity entirely: both the git config it was read from
 	// and git-bug's own record of which identity is "the current user",
@@ -242,8 +257,10 @@ func TestHealingFailsBeforeItStartsWithoutAnIdentity(t *testing.T) {
 	gitConfigUnsetAll(t, dir, "user.name")
 	gitConfigUnsetAll(t, dir, "git-bug.identity")
 
-	before := commitCount(t, dir, child)
-	beforeLabels := rawLabels(t, dir, child)
+	childCommitsBefore := commitCount(t, dir, child)
+	childLabelsBefore := rawLabels(t, dir, child)
+	otherCommitsBefore := commitCount(t, dir, other)
+	otherLabelsBefore := rawLabels(t, dir, other)
 
 	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
 	if err != nil {
@@ -251,21 +268,25 @@ func TestHealingFailsBeforeItStartsWithoutAnIdentity(t *testing.T) {
 	}
 	defer closeApp(t, a)
 
-	if len(a.Board().Repairs) == 0 {
-		t.Fatalf("Board().Repairs is empty, want the board still needing repair")
+	if len(a.Board().Repairs) != 2 {
+		t.Fatalf("Board().Repairs = %d, want 2 (one on each of two distinct tasks)", len(a.Board().Repairs))
 	}
 
 	if _, err := a.Heal(); !strings.Contains(err.Error(), "user.email") {
 		t.Fatalf("Heal err = %v, want git's own user.email advice", err)
 	}
 
-	after := commitCount(t, dir, child)
-	if after != before {
-		t.Errorf("commit count changed on a Heal that should have failed before writing: %d -> %d", before, after)
+	if got := commitCount(t, dir, child); got != childCommitsBefore {
+		t.Errorf("commit count of %s changed on a Heal that should have failed before writing: %d -> %d", child, childCommitsBefore, got)
 	}
-	afterLabels := rawLabels(t, dir, child)
-	if !slices.Equal(beforeLabels, afterLabels) {
-		t.Errorf("labels of %s changed on a Heal that should have failed before writing: %v -> %v", child, beforeLabels, afterLabels)
+	if got := rawLabels(t, dir, child); !slices.Equal(childLabelsBefore, got) {
+		t.Errorf("labels of %s changed on a Heal that should have failed before writing: %v -> %v", child, childLabelsBefore, got)
+	}
+	if got := commitCount(t, dir, other); got != otherCommitsBefore {
+		t.Errorf("commit count of %s changed on a Heal that should have failed before writing: %d -> %d", other, otherCommitsBefore, got)
+	}
+	if got := rawLabels(t, dir, other); !slices.Equal(otherLabelsBefore, got) {
+		t.Errorf("labels of %s changed on a Heal that should have failed before writing: %v -> %v", other, otherLabelsBefore, got)
 	}
 }
 
