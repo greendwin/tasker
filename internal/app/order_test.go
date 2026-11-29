@@ -99,6 +99,58 @@ func TestOrderWritesOnlyTheTasksThatMoved(t *testing.T) {
 	}
 }
 
+// An order that already holds — the moved task is already directly after the
+// anchor, with the key PlaceAfter would give it unchanged — writes nothing
+// at all: not the anchor, not the moved task, not any other sibling. Unlike
+// TestOrderWritesOnlyTheTasksThatMoved, where one of two named tasks still
+// takes a real write, every reference named here is already exactly where
+// it was asked to go.
+func TestOrderAlreadyHoldingWritesNothing(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var ra, rb, rc, rd string
+	withApp(t, dir, func(a *app.App) {
+		ra = mustCreate(t, a, "A", "")
+		rb = mustCreate(t, a, "B", "")
+		rc = mustCreate(t, a, "C", "")
+		rd = mustCreate(t, a, "D", "")
+	})
+	// b was created right after a, so asking to group b after a is asking
+	// for the arrangement the board already has.
+	beforeA := operationCount(t, dir, ra)
+	beforeB := operationCount(t, dir, rb)
+	beforeC := operationCount(t, dir, rc)
+	beforeD := operationCount(t, dir, rd)
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(ra, []string{rb})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if written != nil {
+			t.Errorf("Order returned %v, want nil: nothing should have moved", idsOf(written))
+		}
+	})
+
+	if got := operationCount(t, dir, ra); got != beforeA {
+		t.Errorf("anchor a took %d operations, want 0", got-beforeA)
+	}
+	if got := operationCount(t, dir, rb); got != beforeB {
+		t.Errorf("b took %d operations, want 0", got-beforeB)
+	}
+	if got := operationCount(t, dir, rc); got != beforeC {
+		t.Errorf("c took %d operations, want 0: it did not move", got-beforeC)
+	}
+	if got := operationCount(t, dir, rd); got != beforeD {
+		t.Errorf("d took %d operations, want 0: it did not move", got-beforeD)
+	}
+
+	b := boardOf(t, dir)
+	if got, want := idsOf(b.Roots), []string{ra, rb, rc, rd}; !slices.Equal(got, want) {
+		t.Fatalf("Roots = %v, want %v", got, want)
+	}
+}
+
 // A task named from another parent is reparented under the anchor's parent
 // and placed after it, in the same SetLabels call that carries its new key —
 // not a move followed by a separate reorder. The depth and cycle rules

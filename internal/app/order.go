@@ -74,11 +74,12 @@ func (a *App) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) 
 // the board afterward, in the order it wrote them, and nothing written at
 // all when the order asked for already holds.
 func (a *App) OrderFront(refs []string) ([]*task.Task, error) {
-	if _, err := a.Heal(); err != nil {
-		return nil, err
-	}
 	if len(refs) == 0 {
 		return nil, nil
+	}
+
+	if _, err := a.Heal(); err != nil {
+		return nil, err
 	}
 
 	moving, err := a.resolveAll(refs)
@@ -233,6 +234,10 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 			order = append(order, m.ID)
 			written[m.ID] = true
 		}
+	}
+
+	if len(order) == 0 {
+		return nil, nil
 	}
 
 	var writtenIDs []string
