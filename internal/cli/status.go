@@ -142,7 +142,10 @@ func runStatus(e *env, v verb, refs []string, force bool) (err error) {
 			if !errors.As(cerr, &needsForce) {
 				return cerr
 			}
-			fmt.Fprint(e.stderr, render.OpenSubtasks(a.Board(), needsForce.Task, needsForce.Open, v.hint, o))
+			// The refusal lands on stderr, so it is stderr that decides
+			// whether it is painted: the two streams are redirected apart.
+			refusal := render.Options{Color: e.colorFor(e.stderr)}
+			fmt.Fprint(e.stderr, render.OpenSubtasks(a.Board(), needsForce.Task, needsForce.Open, v.hint, refusal))
 			return errRefused
 		}
 		ids = append(ids, t.ID)
@@ -171,8 +174,14 @@ func runStatus(e *env, v verb, refs []string, force bool) (err error) {
 		fmt.Fprint(e.stdout, render.Headline(before, action, o))
 	}
 
-	o.Highlight = setOf(changed)
-	fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
+	// A run whose first write failed moved nothing and reported nothing, so
+	// there is no tree to draw: a tree of no tasks is still a leading blank
+	// line, which on an otherwise empty stdout reads as output where there is
+	// none. The refusal is on stderr, and stdout stays empty.
+	if len(named)+len(changed) > 0 {
+		o.Highlight = setOf(changed)
+		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
+	}
 	return writeErr
 }
 

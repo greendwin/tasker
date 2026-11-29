@@ -78,9 +78,9 @@ func TestListFromSubdirectoryAndWorktree(t *testing.T) {
 	})
 
 	t.Run("worktree", func(t *testing.T) {
-		if _, err := exec.LookPath("git"); err != nil {
-			t.Skip("git is not on PATH")
-		}
+		// No skip guard for a missing git: this test has already run git
+		// twice by now, through the helper that fails the test when it
+		// cannot, so a skip here could never be reached.
 		wt := filepath.Join(t.TempDir(), "wt")
 		git(t, dir, "worktree", "add", "--quiet", wt)
 

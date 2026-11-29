@@ -3,6 +3,9 @@ package cli_test
 import (
 	"fmt"
 	"math/rand"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -225,6 +228,39 @@ func TestListShowsTheEmptyNoticeWhenEveryTaskIsClosed(t *testing.T) {
 
 	if got := mustRun(t, dir, "list"); got != "No tasks to show.\n" {
 		t.Errorf("list = %q, want the empty notice", got)
+	}
+}
+
+// A run whose first write fails changed nothing, so there is no tree to draw:
+// printing one anyway put a lone blank line on stdout, which reads as output
+// where there is none. The refusal belongs on stderr and nowhere else.
+func TestAFailedStatusWritePrintsNothingToStdout(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+
+	// A write has to be made to fail against a real repository, and the
+	// repository itself is the only part of this that can be made to fail:
+	// reading needs the objects that are already there, writing needs to add
+	// one, so a read-only object store separates the two exactly.
+	if runtime.GOOS == "windows" {
+		t.Skip("a read-only directory does not stop a write on Windows")
+	}
+	objects := filepath.Join(dir, ".git", "objects")
+	if err := os.Chmod(objects, 0o555); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(objects, 0o755) })
+
+	out, errOut, code := run(t, dir, "done", story)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1\n%s%s", code, out, errOut)
+	}
+	if out != "" {
+		t.Errorf("stdout = %q, want nothing at all", out)
+	}
+	if errOut == "" {
+		t.Errorf("stderr is empty, want the failure reported")
 	}
 }
 

@@ -28,10 +28,22 @@ type env struct {
 	colorMode string
 }
 
-// color reports whether this run paints its output. "auto" means a terminal
-// on stdout with NO_COLOR unset, which under test is never true: a test writes
-// to a buffer, so its expected bytes carry no escape sequence.
-func (e *env) color() bool {
+// isTerminal reports whether w is a terminal. It is a variable so that a test
+// can answer the question the other way: a test writes to a buffer, so the
+// terminal case is one no test could otherwise reach.
+var isTerminal = func(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && isatty.IsTerminal(f.Fd())
+}
+
+// colorFor reports whether this run paints what it writes to w. "auto" means w
+// is a terminal with NO_COLOR unset, which under test is never true: a test
+// writes to a buffer, so its expected bytes carry no escape sequence.
+//
+// The stream is the argument because stdout and stderr are redirected apart:
+// output piped into a file while the refusals stay on the screen is the usual
+// case, and each has to be painted for where it lands.
+func (e *env) colorFor(w io.Writer) bool {
 	switch e.colorMode {
 	case "always":
 		return true
@@ -41,9 +53,11 @@ func (e *env) color() bool {
 	if _, ok := os.LookupEnv("NO_COLOR"); ok {
 		return false
 	}
-	f, ok := e.stdout.(*os.File)
-	return ok && isatty.IsTerminal(f.Fd())
+	return isTerminal(w)
 }
+
+// color is colorFor the stream most output goes to.
+func (e *env) color() bool { return e.colorFor(e.stdout) }
 
 // Execute runs the tasker command tree against the real process and exits with
 // its status.

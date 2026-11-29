@@ -1,0 +1,162 @@
+package cli
+
+import (
+	"bytes"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// These tests are in-package because the question they ask — what tasker does
+// when its output *is* a terminal — cannot be asked from outside: a test writes
+// to a buffer, so the real answer is always "no colour". Swapping the isTerminal
+// seam is what lets the terminal case be stated at all, and with it the two
+// overrides a reader relies on, --color=never and NO_COLOR.
+
+// asTerminal makes exactly the given writers count as terminals for the
+// duration of one test.
+func asTerminal(t *testing.T, terminals ...io.Writer) {
+	t.Helper()
+
+	prev := isTerminal
+	t.Cleanup(func() { isTerminal = prev })
+	isTerminal = func(w io.Writer) bool {
+		for _, term := range terminals {
+			if w == term {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// seedForce builds a story with a task and an open subtask beneath it, and
+// returns the ref of the task: closing it is refused unless --force is given,
+// which is the one refusal tasker prints as a block on stderr.
+func seedForce(t *testing.T, dir string) string {
+	t.Helper()
+
+	story := colorRef(t, runColor(t, dir, "new", "Build authentication"))
+	task := colorRef(t, runColor(t, dir, "add", story, "Add login"))
+	colorRef(t, runColor(t, dir, "add", task, "Write the form"))
+	return task
+}
+
+// runColor runs one command with plain buffers and fails on a non-zero status.
+func runColor(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+
+	var out, errOut bytes.Buffer
+	if code := Run(args, &out, &errOut, dir); code != 0 {
+		t.Fatalf("tasker %s: exit %d\n%s%s", strings.Join(args, " "), code, out.String(), errOut.String())
+	}
+	return out.String()
+}
+
+// colorRef pulls the ref out of a "Task <ref> created" headline.
+func colorRef(t *testing.T, out string) string {
+	t.Helper()
+
+	fields := strings.Fields(out)
+	if len(fields) < 2 || fields[0] != "Task" {
+		t.Fatalf("no headline in %q", out)
+	}
+	return fields[1]
+}
+
+// The refusal block goes to stderr, so whether it is painted is stderr's
+// question. Deciding it by looking at stdout puts escape sequences into a file
+// a reader redirected stderr into, on the grounds that some other stream was a
+// terminal.
+func TestARefusalIsPaintedForTheStreamItIsPrintedOn(t *testing.T) {
+	dir := testrepo.New(t)
+	ref := seedForce(t, dir)
+
+	var out, errOut bytes.Buffer
+	asTerminal(t, &out)
+
+	if code := Run([]string{"done", ref}, &out, &errOut, dir); code != 1 {
+		t.Fatalf("exit %d, want 1\n%s%s", code, out.String(), errOut.String())
+	}
+	if errOut.String() == "" {
+		t.Fatal("stderr is empty, want the refusal")
+	}
+	if strings.Contains(errOut.String(), "\x1b") {
+		t.Errorf("stderr is painted though it is not a terminal:\n%q", errOut.String())
+	}
+}
+
+// The same block on a terminal stderr is painted, whatever stdout is: the
+// decision follows the stream both ways round.
+func TestARefusalOnATerminalStderrIsPainted(t *testing.T) {
+	dir := testrepo.New(t)
+	ref := seedForce(t, dir)
+
+	var out, errOut bytes.Buffer
+	asTerminal(t, &errOut)
+
+	if code := Run([]string{"done", ref}, &out, &errOut, dir); code != 1 {
+		t.Fatalf("exit %d, want 1\n%s%s", code, out.String(), errOut.String())
+	}
+	if !strings.Contains(errOut.String(), "\x1b") {
+		t.Errorf("stderr is not painted though it is a terminal:\n%q", errOut.String())
+	}
+}
+
+// --color=never is the reader's override: a terminal is painted by default, and
+// this is how that default is refused.
+func TestColorNeverLeavesATerminalUnpainted(t *testing.T) {
+	dir := testrepo.New(t)
+	seedForce(t, dir)
+
+	var out, errOut bytes.Buffer
+	asTerminal(t, &out, &errOut)
+
+	if code := Run([]string{"--color=never", "list"}, &out, &errOut, dir); code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	if strings.Contains(out.String(), "\x1b") {
+		t.Errorf("--color=never still painted the list:\n%q", out.String())
+	}
+}
+
+// NO_COLOR is the same override spelled the way the environment spells it, and
+// it is honoured however it is set: the convention is that the variable being
+// present is the whole signal, empty or not.
+func TestNoColorLeavesATerminalUnpainted(t *testing.T) {
+	dir := testrepo.New(t)
+	seedForce(t, dir)
+
+	for _, value := range []string{"", "1"} {
+		t.Setenv("NO_COLOR", value)
+
+		var out, errOut bytes.Buffer
+		asTerminal(t, &out, &errOut)
+
+		if code := Run([]string{"list"}, &out, &errOut, dir); code != 0 {
+			t.Fatalf("exit %d\n%s%s", code, out.String(), errOut.String())
+		}
+		if strings.Contains(out.String(), "\x1b") {
+			t.Errorf("NO_COLOR=%q still painted the list:\n%q", value, out.String())
+		}
+	}
+}
+
+// Without an override a terminal is painted, which is what makes the two tests
+// above say something: an unpainted terminal is the default nowhere.
+func TestATerminalIsPaintedByDefault(t *testing.T) {
+	dir := testrepo.New(t)
+	seedForce(t, dir)
+
+	var out, errOut bytes.Buffer
+	asTerminal(t, &out, &errOut)
+
+	if code := Run([]string{"list"}, &out, &errOut, dir); code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	if !strings.Contains(out.String(), "\x1b") {
+		t.Errorf("a terminal list is not painted:\n%q", out.String())
+	}
+}

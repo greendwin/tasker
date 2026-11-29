@@ -192,6 +192,43 @@ func TestReopeningAChildReopensAncestorsAsInProgress(t *testing.T) {
 	}
 }
 
+// Reopening stops at the first ancestor that is already open. Such an ancestor
+// was never closed by the task being picked back up, so it says nothing about
+// it: a story still pending over other work does not become in-progress because
+// one branch beneath it resumed, and the chain above it is not touched either.
+func TestReopeningStopsAtTheFirstAncestorThatIsAlreadyOpen(t *testing.T) {
+	dir := testrepo.New(t)
+
+	// A second, open task under the story is what keeps the story open while
+	// the branch beside it closes: without it the story would close too, and
+	// the stop condition would never be reached.
+	var story, branch, sub, other string
+	withApp(t, dir, func(a *app.App) {
+		story = mustCreate(t, a, "Build authentication", "")
+		branch = mustCreate(t, a, "Implement JWT tokens", story)
+		sub = mustCreate(t, a, "RS256 signing", branch)
+		other = mustCreate(t, a, "Write the docs", story)
+	})
+
+	setStatus(t, dir, sub, task.StatusDone, false)
+	if got := boardOf(t, dir).Tasks[story].Status; got != task.StatusPending {
+		t.Fatalf("story = %v, want it still pending with other work open", got)
+	}
+
+	got := setStatus(t, dir, sub, task.StatusInProgress, false)
+	if want := []string{sub, branch}; !slices.Equal(got, want) {
+		t.Fatalf("SetStatus changed %v, want %v: the open story is where it stops", got, want)
+	}
+
+	b := boardOf(t, dir)
+	if got := b.Tasks[story].Status; got != task.StatusPending {
+		t.Errorf("story = %v, want it left pending", got)
+	}
+	if got := b.Tasks[other].Status; got != task.StatusPending {
+		t.Errorf("the untouched task = %v, want it left pending", got)
+	}
+}
+
 // Finishing a task with open work under it is almost always a mistake, so it
 // has to be asked for twice. The refusal names what is in the way and writes
 // nothing at all.

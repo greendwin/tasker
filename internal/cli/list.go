@@ -64,9 +64,14 @@ func runList(e *env, all bool) (err error) {
 // single leading blank line that render.List always opens with. Every row
 // carries a ref, so whitespace-only output means no row at all.
 func listText(board *task.Board, all bool, opts render.Options) string {
-	out := render.List(board, opts)
+	// The tree is rendered once. Rendering List and then overwriting it with
+	// ListAll drew every row of a --all listing twice, the first time only to
+	// throw the result away.
+	var out string
 	if all {
 		out = render.ListAll(board, opts)
+	} else {
+		out = render.List(board, opts)
 	}
 	if strings.TrimSpace(out) != "" {
 		return out

@@ -2,6 +2,7 @@ package gitbug_test
 
 import (
 	"os/exec"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,7 +30,7 @@ func TestCreateWritesItsLabelsInOneCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := labelsOf(t, r, id); !equal(got, labels) {
+	if got := labelsOf(t, r, id); !sameLabels(got, labels) {
 		t.Errorf("labels = %v, want %v", got, labels)
 	}
 	if got := commitCount(t, dir, id); got != 1 {
@@ -55,7 +56,7 @@ func TestSetLabelsAddsAndRemoves(t *testing.T) {
 	}
 
 	want := []string{"t:alias:ab1", "t:status:in-progress", "urgent"}
-	if got := labelsOf(t, r, id); !equal(got, want) {
+	if got := labelsOf(t, r, id); !sameLabels(got, want) {
 		t.Errorf("labels = %v, want %v", got, want)
 	}
 }
@@ -84,7 +85,7 @@ func TestSetLabelsToleratesRedundantChanges(t *testing.T) {
 	}
 
 	want := []string{"t:alias:ab1"}
-	if got := labelsOf(t, r, id); !equal(got, want) {
+	if got := labelsOf(t, r, id); !sameLabels(got, want) {
 		t.Errorf("labels = %v, want %v", got, want)
 	}
 	if got := commitCount(t, dir, id); got != 1 {
@@ -115,7 +116,7 @@ func TestSetLabelsKeepsTheHalfThatHasAnEffect(t *testing.T) {
 	}
 
 	want := []string{"t:alias:ab1"}
-	if got := labelsOf(t, r, id); !equal(got, want) {
+	if got := labelsOf(t, r, id); !sameLabels(got, want) {
 		t.Errorf("labels = %v, want %v", got, want)
 	}
 	if got := commitCount(t, dir, id); got != 2 {
@@ -208,7 +209,7 @@ func TestSetTitleAndDescriptionEditTheTaskInPlace(t *testing.T) {
 	if n := len(got.Comments); n != 0 {
 		t.Errorf("the task carries %d comments, want 0: a description is not a comment", n)
 	}
-	if want := []string{"t:alias:ab1"}; !equal(labelsOf(t, r, id), want) {
+	if want := []string{"t:alias:ab1"}; !sameLabels(labelsOf(t, r, id), want) {
 		t.Errorf("labels = %v, want %v", labelsOf(t, r, id), want)
 	}
 }
@@ -373,16 +374,16 @@ func commitCount(t *testing.T, dir, id string) int {
 	return n
 }
 
-func equal(got, want []string) bool {
+// sameLabels compares two label sets without regard to order. Both sides are
+// sorted: git-bug returns a task's labels sorted, but that is its decision and
+// not one these tests are about, and sorting only the expectation would make a
+// comparison that silently depends on it.
+func sameLabels(got, want []string) bool {
 	if len(got) != len(want) {
 		return false
 	}
-	sorted := append([]string(nil), want...)
-	sort.Strings(sorted)
-	for i := range got {
-		if got[i] != sorted[i] {
-			return false
-		}
-	}
-	return true
+
+	a := slices.Sorted(slices.Values(got))
+	b := slices.Sorted(slices.Values(want))
+	return slices.Equal(a, b)
 }
