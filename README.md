@@ -15,6 +15,74 @@ tasker is a single binary and takes no configuration. It reads `user.name` and
 `user.email` out of git config the first time it writes, and remembers the
 identity it made from them.
 
+## Coming from mcp-tasker
+
+This tool replaces [mcp-tasker](https://github.com/greendwin/mcp-tasker), and both
+install a command named `tasker`. Whichever comes first on your `PATH` hides the
+other, so keep only this one. Uninstall mcp-tasker with whatever installed it:
+
+```
+uv tool uninstall mcp-tasker
+pipx uninstall mcp-tasker
+pip uninstall mcp-tasker
+```
+
+Then put Go's bin directory on `PATH`: `$(go env GOPATH)/bin`, which is
+`%USERPROFILE%\go\bin` on Windows, or `GOBIN` if you have set it. `command -v tasker`
+(`where tasker` on Windows) tells you which `tasker` runs; a shell that was already
+open may remember the old one until you run `hash -r` or open a new one.
+
+### Repositories that still have `.tasker/`
+
+tasker does not read mcp-tasker's `.tasker/` files. Run mcp-tasker on demand instead,
+with `uvx`, which comes with [uv](https://docs.astral.sh/uv/) and installs nothing
+globally:
+
+```
+uvx --from mcp-tasker==1.8.1 tasker list
+```
+
+If you use it often, put a wrapper named `tasker-legacy` on your `PATH`:
+
+```
+#!/bin/sh
+exec uvx --from mcp-tasker==1.8.1 tasker "$@"
+```
+
+or, on Windows, `tasker-legacy.cmd`:
+
+```
+@uvx --from mcp-tasker==1.8.1 tasker %*
+```
+
+### Agents
+
+tasker has no MCP server yet, so an agent configured to run `tasker mcp` has to call
+mcp-tasker instead:
+
+```
+claude mcp add tasker -- uvx --from mcp-tasker==1.8.1 tasker mcp
+```
+
+or, in `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "tasker": {
+      "command": "uvx",
+      "args": ["--from", "mcp-tasker==1.8.1", "tasker", "mcp"]
+    }
+  }
+}
+```
+
+### Importing
+
+`tasker upgrade` will import a `.tasker/` tree into git-bug and print a table from the
+old ids to the new aliases. It is not built yet. Until it is, nothing is converted, and
+`.tasker/` stays exactly as it is.
+
 ## Where the tasks live
 
 In the repository you run it from. Each task is one git-bug entity under
