@@ -1,0 +1,364 @@
+package app_test
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// Grouping a task after an anchor leaves every other sibling where it was:
+// only the moved task's key changes.
+func TestOrderGroupsTheMovedTasksAfterTheAnchor(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var ra, rb, rc, rd string
+	withApp(t, dir, func(a *app.App) {
+		ra = mustCreate(t, a, "A", "")
+		rb = mustCreate(t, a, "B", "")
+		rc = mustCreate(t, a, "C", "")
+		rd = mustCreate(t, a, "D", "")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(rc, []string{ra})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if !slices.Equal(idsOf(written), []string{ra}) {
+			t.Fatalf("Order wrote %v, want just %v", idsOf(written), []string{ra})
+		}
+	})
+
+	b := boardOf(t, dir)
+	if got, want := idsOf(b.Roots), []string{rb, rc, ra, rd}; !slices.Equal(got, want) {
+		t.Fatalf("Roots = %v, want %v", got, want)
+	}
+}
+
+// Several moved tasks keep the order they were named in, spliced in as a
+// block right after the anchor.
+func TestOrderKeepsTheOrderTheTasksWereNamedIn(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var ra, rb, rc, rd string
+	withApp(t, dir, func(a *app.App) {
+		ra = mustCreate(t, a, "A", "")
+		rb = mustCreate(t, a, "B", "")
+		rc = mustCreate(t, a, "C", "")
+		rd = mustCreate(t, a, "D", "")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Order(ra, []string{rd, rb}); err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+	})
+
+	b := boardOf(t, dir)
+	if got, want := idsOf(b.Roots), []string{ra, rd, rb, rc}; !slices.Equal(got, want) {
+		t.Fatalf("Roots = %v, want %v", got, want)
+	}
+}
+
+// Order writes only the tasks whose key, parent or category actually
+// changes: an untouched sibling's operation log is not a place a reorder
+// leaves a mark.
+func TestOrderWritesOnlyTheTasksThatMoved(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var ra, rb, rc, rd string
+	withApp(t, dir, func(a *app.App) {
+		ra = mustCreate(t, a, "A", "")
+		rb = mustCreate(t, a, "B", "")
+		rc = mustCreate(t, a, "C", "")
+		rd = mustCreate(t, a, "D", "")
+	})
+	beforeB := operationCount(t, dir, rb)
+	beforeD := operationCount(t, dir, rd)
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(ra, []string{rc})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if !slices.Equal(idsOf(written), []string{rc}) {
+			t.Fatalf("Order returned %v, want just %v", idsOf(written), []string{rc})
+		}
+	})
+
+	if got := operationCount(t, dir, rb); got != beforeB {
+		t.Errorf("b took %d operations, want 0: it did not move", got-beforeB)
+	}
+	if got := operationCount(t, dir, rd); got != beforeD {
+		t.Errorf("d took %d operations, want 0: it did not move", got-beforeD)
+	}
+}
+
+// A task named from another parent is reparented under the anchor's parent
+// and placed after it, in the same SetLabels call that carries its new key —
+// not a move followed by a separate reorder. The depth and cycle rules
+// CheckMove applies still bind an Order the same way they bind a Move, and
+// refuse it the same way.
+func TestOrderPullsInATaskFromAnotherParent(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var storyX, taskUnderX, storyY, anchorUnderY, otherUnderY string
+	withApp(t, dir, func(a *app.App) {
+		storyX = mustCreate(t, a, "Build authentication", "")
+		taskUnderX = mustCreate(t, a, "Implement JWT tokens", storyX)
+		storyY = mustCreate(t, a, "Ship the installer", "")
+		anchorUnderY = mustCreate(t, a, "Write the docs", storyY)
+		otherUnderY = mustCreate(t, a, "Draft the README", storyY)
+	})
+
+	before := operationCount(t, dir, taskUnderX)
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(anchorUnderY, []string{taskUnderX})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if !slices.Equal(idsOf(written), []string{taskUnderX}) {
+			t.Fatalf("Order wrote %v, want just %v", idsOf(written), []string{taskUnderX})
+		}
+	})
+
+	b := boardOf(t, dir)
+	if got := b.Tasks[taskUnderX].ParentID; got != storyY {
+		t.Fatalf("ParentID = %q, want %q: reparented under the anchor's story", got, storyY)
+	}
+	if got, want := idsOf(b.Children[storyY]), []string{anchorUnderY, taskUnderX, otherUnderY}; !slices.Equal(got, want) {
+		t.Fatalf("children of %s = %v, want %v", storyY, got, want)
+	}
+	if got := operationCount(t, dir, taskUnderX) - before; got != 1 {
+		t.Errorf("pulling the task in took %d operations, want exactly 1", got)
+	}
+
+	// The depth rule still binds: a task whose own subtree would not fit
+	// beneath the anchor's parent is refused, just as Move refuses it.
+	story, parent, _, _ := seedTree(t, dir)
+	var otherStory, otherTask, otherSubtask string
+	withApp(t, dir, func(a *app.App) {
+		otherStory = mustCreate(t, a, "Ship something else", "")
+		otherTask = mustCreate(t, a, "Write the docs", otherStory)
+		otherSubtask = mustCreate(t, a, "Draft the README", otherTask)
+	})
+	withApp(t, dir, func(a *app.App) {
+		_, err := a.Order(otherSubtask, []string{parent})
+		if !errors.Is(err, app.ErrSubtreeTooDeep) {
+			t.Fatalf("Order err = %v, want ErrSubtreeTooDeep", err)
+		}
+	})
+	if got := boardOf(t, dir).Tasks[parent].ParentID; got != story {
+		t.Errorf("ParentID = %q after a refused Order, want it untouched at %q", got, story)
+	}
+}
+
+// Two siblings sharing one t:ord: key — as concurrent inserts from two
+// worktrees produce — leave PlaceAfter no room to assign a key one at a time:
+// the fallback renormalises the whole sibling set, writing one operation per
+// task whose key actually changed, with the resulting keys distinct and
+// ascending.
+func TestOrderRenormalisesASiblingSetWithNoRoom(t *testing.T) {
+	dir := testrepo.New(t)
+
+	p := createWithOrd(t, dir, "P", "m")
+	q := createWithOrd(t, dir, "Q", "m")
+	if q < p {
+		p, q = q, p
+	}
+	var w string
+	withApp(t, dir, func(a *app.App) {
+		w = mustCreate(t, a, "W", "")
+	})
+
+	before := map[string]int{
+		p: operationCount(t, dir, p),
+		q: operationCount(t, dir, q),
+		w: operationCount(t, dir, w),
+	}
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(p, []string{w})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if len(written) != 3 {
+			t.Fatalf("Order wrote %d tasks, want all 3 renormalised siblings", len(written))
+		}
+	})
+
+	b := boardOf(t, dir)
+	if got, want := idsOf(b.Roots), []string{p, w, q}; !slices.Equal(got, want) {
+		t.Fatalf("Roots = %v, want %v", got, want)
+	}
+
+	prev := ""
+	for _, id := range []string{p, w, q} {
+		ord := b.Tasks[id].Ord
+		if ord <= prev {
+			t.Fatalf("order keys are not strictly ascending: %q then %q", prev, ord)
+		}
+		prev = ord
+	}
+
+	for id, n := range before {
+		if got := operationCount(t, dir, id) - n; got != 1 {
+			t.Errorf("task %s took %d operations, want exactly 1", id, got)
+		}
+	}
+}
+
+// A task created through gitbug.Repo.Create with no t:ord: label at all —
+// a plain `git bug` bug — is no special case here: Heal gives it a key
+// before Order ever looks at it, whether it is named as the anchor or as a
+// moved task.
+func TestOrderPlacesAnUnkeyedTask(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var ra, rb string
+	withApp(t, dir, func(a *app.App) {
+		ra = mustCreate(t, a, "A", "")
+		rb = mustCreate(t, a, "B", "")
+	})
+	bareAnchor := createBare(t, dir, "Bare anchor")
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(bareAnchor, []string{ra})
+		if err != nil {
+			t.Fatalf("Order with an unkeyed anchor: %v", err)
+		}
+		if len(written) == 0 {
+			t.Fatalf("Order wrote nothing, want the healed anchor's key to let it place a task after it")
+		}
+	})
+
+	b := boardOf(t, dir)
+	if b.Tasks[bareAnchor].Ord == "" {
+		t.Fatalf("the unkeyed anchor still has no order key after Heal")
+	}
+	idx := slices.Index(idsOf(b.Roots), bareAnchor)
+	if idx < 0 || idx+1 >= len(b.Roots) || b.Roots[idx+1].ID != ra {
+		t.Fatalf("Roots = %v, want %s directly after %s", idsOf(b.Roots), ra, bareAnchor)
+	}
+
+	bareMoved := createBare(t, dir, "Bare moved")
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(rb, []string{bareMoved})
+		if err != nil {
+			t.Fatalf("Order with an unkeyed moved task: %v", err)
+		}
+		if len(written) == 0 {
+			t.Fatalf("Order wrote nothing for the unkeyed moved task")
+		}
+	})
+
+	b = boardOf(t, dir)
+	idx2 := slices.Index(idsOf(b.Roots), rb)
+	if idx2 < 0 || idx2+1 >= len(b.Roots) || b.Roots[idx2+1].ID != bareMoved {
+		t.Fatalf("Roots = %v, want %s directly after %s", idsOf(b.Roots), bareMoved, rb)
+	}
+}
+
+// OrderFront takes its sibling set from the first task named, the same way
+// Order takes it from an explicit anchor, and leads every other sibling with
+// the named tasks in the order given.
+func TestOrderFrontLeadsTheSiblings(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var ra, rb, rc, rd string
+	withApp(t, dir, func(a *app.App) {
+		ra = mustCreate(t, a, "A", "")
+		rb = mustCreate(t, a, "B", "")
+		rc = mustCreate(t, a, "C", "")
+		rd = mustCreate(t, a, "D", "")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.OrderFront([]string{rc, rb})
+		if err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+		if !slices.Equal(idsOf(written), []string{rc, rb}) {
+			t.Fatalf("OrderFront wrote %v, want %v", idsOf(written), []string{rc, rb})
+		}
+	})
+
+	b := boardOf(t, dir)
+	if got, want := idsOf(b.Roots), []string{rc, rb, ra, rd}; !slices.Equal(got, want) {
+		t.Fatalf("Roots = %v, want %v", got, want)
+	}
+}
+
+// An anchor with nothing to place after it is not an instruction: Order
+// refuses it before writing anything.
+func TestOrderRefusesAnAnchorWithNothingToPlace(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var ra string
+	withApp(t, dir, func(a *app.App) { ra = mustCreate(t, a, "A", "") })
+	ops := operationCount(t, dir, ra)
+
+	withApp(t, dir, func(a *app.App) {
+		_, err := a.Order(ra, nil)
+		if !errors.Is(err, app.ErrNothingToOrder) {
+			t.Fatalf("Order err = %v, want ErrNothingToOrder", err)
+		}
+	})
+
+	if got := operationCount(t, dir, ra); got != ops {
+		t.Errorf("operation count changed by %d, want 0", got-ops)
+	}
+}
+
+// createWithOrd writes a root task carrying an explicit t:ord: label, which
+// is how a test engineers two siblings sharing one key — the state
+// concurrent inserts from two worktrees produce, and app.Create alone never
+// does.
+func createWithOrd(t *testing.T, dir, title, ord string) string {
+	t.Helper()
+
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatalf("gitbug.Open: %v", err)
+	}
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+
+	id, err := r.Create(title, "", []string{task.OrdPrefix + ord})
+	if err != nil {
+		t.Fatalf("Create(%q): %v", title, err)
+	}
+	return id
+}
+
+// createBare writes a root task with no labels at all — a plain `git bug`
+// bug, with no t:ord: and no alias — which is the one shape app.Create never
+// produces on its own.
+func createBare(t *testing.T, dir, title string) string {
+	t.Helper()
+
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatalf("gitbug.Open: %v", err)
+	}
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+
+	id, err := r.Create(title, "", nil)
+	if err != nil {
+		t.Fatalf("Create(%q): %v", title, err)
+	}
+	return id
+}

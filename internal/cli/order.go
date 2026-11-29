@@ -1,0 +1,152 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/spf13/cobra"
+)
+
+func newOrderCmd(e *env) *cobra.Command {
+	var front bool
+
+	cmd := &cobra.Command{
+		Use:   "order <anchor> <ref>...",
+		Short: "Group siblings after an anchor",
+		Long: "Group one or more tasks directly after an anchor among its siblings, and\n" +
+			"print the run in context.\n\n" +
+			"Each <ref> is an alias, a task id, or an unambiguous id prefix. A task\n" +
+			"named from another parent is moved under the anchor's parent, in the\n" +
+			"same operation that places it, under the same depth and cycle rules a\n" +
+			"move applies. With --front, every <ref> (there is no separate anchor)\n" +
+			"is led to the front of the first one's sibling set instead.",
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runOrder(e, args, front)
+		},
+	}
+
+	cmd.Flags().BoolVar(&front, "front", false, "move the named tasks to the front of their siblings instead")
+
+	return cmd
+}
+
+// runOrder is the body of `tasker order`. Like runMove, every reference is
+// resolved and checked before the first write: the anchor (or, with --front,
+// the first reference's parent) is read first, and every other reference is
+// validated against it with CheckMove before a.Order or a.OrderFront ever
+// writes anything.
+func runOrder(e *env, args []string, front bool) (err error) {
+	a, err := app.Open(e.dir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := a.Close(); err == nil {
+			err = cerr
+		}
+	}()
+
+	o := render.Options{Color: e.color()}
+
+	if front {
+		return runOrderFront(e, a, args, o)
+	}
+
+	if len(args) < 2 {
+		return app.ErrNothingToOrder
+	}
+
+	anchor, rerr := resolve(a.Board(), args[0])
+	if rerr != nil {
+		return rerr
+	}
+
+	var anchorParentRef string
+	if anchor.ParentID != "" {
+		anchorParentRef = anchor.ParentID
+	}
+
+	moved := make([]*task.Task, 0, len(args)-1)
+	for _, ref := range args[1:] {
+		t, rerr := resolve(a.Board(), ref)
+		if rerr != nil {
+			return rerr
+		}
+		if cerr := a.CheckMove(t.ID, anchorParentRef); cerr != nil {
+			return cerr
+		}
+		moved = append(moved, t)
+	}
+
+	ids := idsOf(moved)
+	written, werr := a.Order(anchor.ID, ids)
+	if werr != nil {
+		return werr
+	}
+
+	refs := make([]string, 0, len(moved))
+	for _, t := range moved {
+		refs = append(refs, displayRef(t))
+	}
+	fmt.Fprintf(e.stdout, "Grouping after %s: %s\n", displayRef(anchor), strings.Join(refs, ", "))
+
+	named := append([]string{anchor.ID}, ids...)
+	o.Highlight = setOf(idsOf(written))
+	fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, idsOf(written)), o))
+	return nil
+}
+
+// runOrderFront is runOrder's --front path: every argument is a moved task,
+// the first one's parent is the sibling set the rest are judged and placed
+// against, and a.OrderFront carries out exactly the validation and the
+// folded one-operation write runOrder's own path does.
+func runOrderFront(e *env, a *app.App, args []string, o render.Options) error {
+	moved := make([]*task.Task, 0, len(args))
+	for _, ref := range args {
+		t, rerr := resolve(a.Board(), ref)
+		if rerr != nil {
+			return rerr
+		}
+		moved = append(moved, t)
+	}
+
+	lead := moved[0]
+	var leadParentRef string
+	if lead.ParentID != "" {
+		leadParentRef = lead.ParentID
+	}
+	for _, t := range moved[1:] {
+		if cerr := a.CheckMove(t.ID, leadParentRef); cerr != nil {
+			return cerr
+		}
+	}
+
+	ids := idsOf(moved)
+	written, werr := a.OrderFront(ids)
+	if werr != nil {
+		return werr
+	}
+
+	refs := make([]string, 0, len(moved))
+	for _, t := range moved {
+		refs = append(refs, displayRef(t))
+	}
+	fmt.Fprintf(e.stdout, "Moved to the front: %s\n", strings.Join(refs, ", "))
+
+	o.Highlight = setOf(idsOf(written))
+	fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), ids, idsOf(written)), o))
+	return nil
+}
+
+// idsOf reads the ids off a slice of tasks, in order.
+func idsOf(ts []*task.Task) []string {
+	out := make([]string, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, t.ID)
+	}
+	return out
+}

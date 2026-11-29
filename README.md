@@ -234,6 +234,8 @@ subtasks)` counts the work hidden beneath a row.
 | `tasker add <parent> <title> [--desc <text>]` | create a task beneath another |
 | `tasker edit <ref> [--title <text>] [--desc <text>]` | change a title or a description; `--desc ""` clears it |
 | `tasker cat <ref> [<slug>]` | set a story's category, or clear it with no slug |
+| `tasker move <ref>... --parent <ref> \| --root` | reparent one or more tasks |
+| `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front |
 | `tasker start \| review \| reopen \| done \| cancel <ref>...` | move tasks between statuses |
 
 `done` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
