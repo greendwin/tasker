@@ -196,16 +196,76 @@ func TestCatMovesTheStoryUnderTheNewHeader(t *testing.T) {
 	}
 }
 
-// A category the story already has is not a change, and must not leave it with
-// no category at all.
+// A story asked for the category it already has — including the story with no
+// category asked for none — is not a change. It must keep the category it had,
+// and it must be reported as what it is: a command that wrote nothing says so,
+// and marks no row, because "<<<" says this command changed that row.
 func TestCatToleratesTheCategoryItAlreadyHas(t *testing.T) {
+	cases := map[string]struct {
+		cat  string
+		args []string
+	}{
+		"the category it has": {cat: "backend", args: []string{"backend"}},
+		"no category at all":  {cat: "", args: nil},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := testrepo.New(t)
+
+			args := []string{"new", "Build authentication"}
+			if c.cat != "" {
+				args = append(args, "--cat", c.cat)
+			}
+			story := refOf(t, mustRun(t, dir, args...), "created")
+
+			out := mustRun(t, dir, append([]string{"cat", story}, c.args...)...)
+			assertUnchanged(t, out, story, "Build authentication")
+
+			if got := resolveTask(t, boardOf(t, dir), story).Cat; got != c.cat {
+				t.Errorf("Cat = %q, want %q", got, c.cat)
+			}
+		})
+	}
+}
+
+// Rewriting a field with the text it already holds is not a change either, and
+// is reported the same way `cat` reports one.
+func TestEditToleratesTheTextItAlreadyHas(t *testing.T) {
 	dir := testrepo.New(t)
 
-	story := refOf(t, mustRun(t, dir, "new", "Build authentication", "--cat", "backend"), "created")
-	mustRun(t, dir, "cat", story, "backend")
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication", "--desc", "JWT, RS256."), "created")
 
-	if got := resolveTask(t, boardOf(t, dir), story).Cat; got != "backend" {
-		t.Errorf("Cat = %q, want %q", got, "backend")
+	for _, args := range [][]string{
+		{"--title", "Build authentication"},
+		{"--desc", "JWT, RS256."},
+		{"--title", "Build authentication", "--desc", "JWT, RS256."},
+	} {
+		out := mustRun(t, dir, append([]string{"edit", story}, args...)...)
+		assertUnchanged(t, out, story, "Build authentication")
+	}
+
+	edited := resolveTask(t, boardOf(t, dir), story)
+	if edited.Title != "Build authentication" || edited.Description != "JWT, RS256." {
+		t.Errorf("task = %q / %q, want it as it was", edited.Title, edited.Description)
+	}
+}
+
+// assertUnchanged checks the report of a command that wrote nothing: it says so
+// rather than claiming an update, it marks no row, and it still draws the task
+// the reader asked about.
+func assertUnchanged(t *testing.T, out, ref, title string) {
+	t.Helper()
+
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if want := "Task " + ref + " was already up to date"; lines[0] != want {
+		t.Errorf("first line = %q, want %q", lines[0], want)
+	}
+	if strings.Contains(out, "<<<") {
+		t.Errorf("output marks a row the command did not change:\n%s", out)
+	}
+	if !strings.Contains(out, title) {
+		t.Errorf("output does not draw the task:\n%s", out)
 	}
 }
 

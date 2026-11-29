@@ -64,10 +64,11 @@ func runEdit(e *env, ref, title, desc string) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := a.Edit(id, title, desc); err != nil {
+	changed, err := a.Edit(id, title, desc)
+	if err != nil {
 		return err
 	}
-	return printUpdated(e, a, id)
+	return printUpdated(e, a, id, changed)
 }
 
 func runCat(e *env, ref, cat string) (err error) {
@@ -85,10 +86,11 @@ func runCat(e *env, ref, cat string) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := a.SetCategory(id, cat); err != nil {
+	changed, err := a.SetCategory(id, cat)
+	if err != nil {
 		return err
 	}
-	return printUpdated(e, a, id)
+	return printUpdated(e, a, id, changed)
 }
 
 // identify is the id the reference settles on, so that the write and the tree
@@ -105,16 +107,27 @@ func identify(a *app.App, ref string) (string, error) {
 }
 
 // printUpdated is what edit and cat report: the headline every mutating verb
-// opens with, then the task in context with its own row marked. The task is
-// read off the board the write left behind, so the tree shows the edit.
-func printUpdated(e *env, a *app.App, id string) error {
+// opens with, then the task in context. The task is read off the board the
+// write left behind, so the tree shows the edit.
+//
+// A command that found the task already as asked says so and marks nothing:
+// "<<<" says this command changed that row, the way `tasker start` on a task
+// already in progress draws it without marking it. The tree is still printed —
+// the reader asked to see the task, and it is the same tree either way.
+func printUpdated(e *env, a *app.App, id string, changed bool) error {
 	edited, ok := a.Board().Tasks[id]
 	if !ok {
 		return fmt.Errorf("tasker: the task %s is no longer in the repository it was written to", id)
 	}
 
-	o := render.Options{Color: e.color(), Highlight: map[string]bool{id: true}}
-	fmt.Fprint(e.stdout, render.Headline(edited, "updated", o))
+	o := render.Options{Color: e.color()}
+	verb := "was already up to date"
+	if changed {
+		verb = "updated"
+		o.Highlight = map[string]bool{id: true}
+	}
+
+	fmt.Fprint(e.stdout, render.Headline(edited, verb, o))
 	fmt.Fprint(e.stdout, render.Context(a.Board(), []*task.Task{edited}, o))
 	return nil
 }
