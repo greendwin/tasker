@@ -176,6 +176,8 @@ func (a *App) cascade(t *task.Task, s task.Status, planned []change) []change {
 // just the one the board derived. A task can carry a label its status does not
 // reflect — a closed task reads as done whatever open-state label it kept — and
 // leaving such a label behind would make the next transition read back wrong.
+// Naming them all costs nothing: SetLabels drops the ones the task does not
+// have, and writes nothing at all when that leaves no change.
 //
 // Labels go first so that a failure between the two writes leaves the task
 // open: an open task with the right labels is visible and correctable, where a

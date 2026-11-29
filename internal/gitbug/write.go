@@ -53,7 +53,10 @@ func (r *Repo) Create(title, message string, labels []string) (string, error) {
 // It is deliberately forgiving: adding a label the task already carries, or
 // removing one it does not, leaves the label set as it was rather than
 // failing, so a caller never has to read a task's labels before setting one.
-// With nothing to add and nothing to remove it writes nothing at all.
+// A change with no effect at all writes nothing — not even an operation that
+// records nothing, which git-bug would otherwise append and keep in the
+// entity's timeline for good. That is what lets a caller name every label it
+// wants gone without knowing which of them the task actually has.
 func (r *Repo) SetLabels(id string, add, remove []string) error {
 	if len(add) == 0 && len(remove) == 0 {
 		return nil
@@ -68,6 +71,19 @@ func (r *Repo) SetLabels(id string, add, remove []string) error {
 	if err != nil {
 		return fmt.Errorf("tasker: reading task %s: %w", id, err)
 	}
+
+	// git-bug appends a ForceChangeLabels operation whatever it says, without
+	// comparing it to the labels the task has, so the comparison is made here.
+	held := make(map[string]bool)
+	for _, label := range cached.Snapshot().Labels {
+		held[label.String()] = true
+	}
+	add = labelsWhere(add, func(l string) bool { return !held[l] })
+	remove = labelsWhere(remove, func(l string) bool { return held[l] })
+	if len(add) == 0 && len(remove) == 0 {
+		return nil
+	}
+
 	if _, err := cached.ForceChangeLabels(ctx, add, remove); err != nil {
 		return fmt.Errorf("tasker: labelling task %s: %w", id, err)
 	}
@@ -75,6 +91,17 @@ func (r *Repo) SetLabels(id string, add, remove []string) error {
 		return fmt.Errorf("tasker: writing the labels of task %s: %w", id, err)
 	}
 	return nil
+}
+
+// labelsWhere is the labels of in that keep holds, preserving their order.
+func labelsWhere(in []string, keep func(string) bool) []string {
+	var out []string
+	for _, label := range in {
+		if keep(label) {
+			out = append(out, label)
+		}
+	}
+	return out
 }
 
 // SetClosed opens or closes one task.

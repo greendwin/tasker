@@ -61,7 +61,10 @@ func TestSetLabelsAddsAndRemoves(t *testing.T) {
 
 // TestSetLabelsToleratesRedundantChanges pins that a caller does not have to
 // know a task's current labels to set one: adding a label it already carries
-// and removing one it never had are both no-ops, not errors.
+// and removing one it never had are both no-ops, not errors — and no-ops in
+// the repository too, not operations recording that nothing happened.
+// git-bug appends a label change whatever it says, so this is the check that
+// keeps a removal list a caller named defensively out of the timeline.
 func TestSetLabelsToleratesRedundantChanges(t *testing.T) {
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
@@ -82,6 +85,40 @@ func TestSetLabelsToleratesRedundantChanges(t *testing.T) {
 	want := []string{"t:alias:ab1"}
 	if got := labelsOf(t, r, id); !equal(got, want) {
 		t.Errorf("labels = %v, want %v", got, want)
+	}
+	if got := commitCount(t, dir, id); got != 1 {
+		t.Errorf("the task took %d commits, want the 1 that created it", got)
+	}
+}
+
+// A change that is only partly redundant is still made: the half that has an
+// effect is written, and only it.
+func TestSetLabelsKeepsTheHalfThatHasAnEffect(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	id, err := r.Create("Build authentication", "", []string{"t:alias:ab1", "t:status:in-review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Of these, only the in-review removal has anything to do.
+	err = r.SetLabels(id, []string{"t:alias:ab1"},
+		[]string{"t:status:in-progress", "t:status:in-review", "t:status:cancelled"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"t:alias:ab1"}
+	if got := labelsOf(t, r, id); !equal(got, want) {
+		t.Errorf("labels = %v, want %v", got, want)
+	}
+	if got := commitCount(t, dir, id); got != 2 {
+		t.Errorf("the task took %d commits, want 2: the creation and the one real change", got)
 	}
 }
 
