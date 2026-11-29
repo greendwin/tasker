@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -14,6 +15,19 @@ import (
 // to a buffer, so the real answer is always "no colour". Swapping the isTerminal
 // seam is what lets the terminal case be stated at all, and with it the two
 // overrides a reader relies on, --color=never and NO_COLOR.
+
+// clearNoColor guarantees NO_COLOR is unset for the duration of one test,
+// whatever a developer's own environment holds, and restores whatever it was
+// afterward. t.Setenv alone cannot unset a variable, so it is used only to
+// capture and schedule the restore; os.Unsetenv does the actual clearing.
+func clearNoColor(t *testing.T) {
+	t.Helper()
+
+	t.Setenv("NO_COLOR", "")
+	if err := os.Unsetenv("NO_COLOR"); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // asTerminal makes exactly the given writers count as terminals for the
 // duration of one test.
@@ -91,6 +105,7 @@ func TestARefusalIsPaintedForTheStreamItIsPrintedOn(t *testing.T) {
 // The same block on a terminal stderr is painted, whatever stdout is: the
 // decision follows the stream both ways round.
 func TestARefusalOnATerminalStderrIsPainted(t *testing.T) {
+	clearNoColor(t)
 	dir := testrepo.New(t)
 	ref := seedForce(t, dir)
 
@@ -147,6 +162,7 @@ func TestNoColorLeavesATerminalUnpainted(t *testing.T) {
 // Without an override a terminal is painted, which is what makes the two tests
 // above say something: an unpainted terminal is the default nowhere.
 func TestATerminalIsPaintedByDefault(t *testing.T) {
+	clearNoColor(t)
 	dir := testrepo.New(t)
 	seedForce(t, dir)
 

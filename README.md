@@ -77,60 +77,75 @@ into the three-character space, `aa1` to `zz0`, for 7020 in all.
 
 ```
 $ tasker new "Build authentication" --cat backend
-Task j4 created
+Task o7 created
 
 backend                                                  1 story
-  j4:     Build authentication                           <<<
+  o7:     Build authentication                           <<<
 
-$ tasker add j4 "Implement JWT tokens"
-Task n5 added
-
-backend                                                  1 story
-  j4:     Build authentication
-    n5:     Implement JWT tokens                         <<<
-
-$ tasker add n5 "RS256 signing"
-$ tasker add n5 "Key rotation"
-$ tasker start f5
-Task f5 started
+$ tasker add o7 "Implement JWT tokens"
+Task p7 added
 
 backend                                                  1 story
-  j4:     Build authentication
-    n5:     Implement JWT tokens
-      f5: [~] RS256 signing                              <<<
-      c6:     Key rotation
+  o7:     Build authentication
+    p7:     Implement JWT tokens                         <<<
 
-$ tasker done f5
-Task f5 finished
+$ tasker add p7 "RS256 signing"
+Task o2 added
 
 backend                                                  1 story
-  j4:     Build authentication
-    n5:     Implement JWT tokens
-      f5: [x] RS256 signing                              <<<
-      c6:     Key rotation
+  o7:     Build authentication
+    p7:     Implement JWT tokens
+      o2:     RS256 signing                              <<<
 
-$ tasker done n5
-Task n5 has open subtasks
+$ tasker add p7 "Key rotation"
+Task k5 added
+
+backend                                                  1 story
+  o7:     Build authentication
+    p7:     Implement JWT tokens
+      o2:     RS256 signing
+      k5:     Key rotation                               <<<
+
+$ tasker start o2
+Task o2 started
+
+backend                                                  1 story
+  o7:     Build authentication
+    p7:     Implement JWT tokens
+      o2: [~] RS256 signing                              <<<
+      k5:     Key rotation
+
+$ tasker done o2
+Task o2 finished
+
+backend                                                  1 story
+  o7:     Build authentication
+    p7:     Implement JWT tokens
+      o2: [x] RS256 signing                              <<<
+      k5:     Key rotation
+
+$ tasker done p7
+Task p7 has open subtasks
 Finish its open subtasks first, or use --force
 
 Open subtasks:
-  c6: [ ] Key rotation
+  k5: [ ] Key rotation
 
-$ tasker edit n5 --desc "Tokens expire after an hour."
-Task n5 updated
+$ tasker edit p7 --desc "Tokens expire after an hour."
+Task p7 updated
 
 backend                                                  1 story
-  j4:     Build authentication                           (+3 subtasks)
-    n5:     Implement JWT tokens                         (+2 subtasks) <<<
+  o7:     Build authentication                           (+3 subtasks)
+    p7:     Implement JWT tokens                         (+2 subtasks) <<<
 
-$ tasker view n5
-n5: [ ] Implement JWT tokens
+$ tasker view p7
+p7: [ ] Implement JWT tokens
 
 Tokens expire after an hour.
 
 Subtasks:
-  f5: [x] RS256 signing
-  c6:     Key rotation
+  o2: [x] RS256 signing
+  k5:     Key rotation
 ```
 
 Every command that writes says what it did in one headline, and then prints the
