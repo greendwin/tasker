@@ -1,0 +1,339 @@
+package app_test
+
+import (
+	"math/rand"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// Heal writes every repair the board found, one SetLabels call per repaired
+// task, and leaves a board with no repairs untouched.
+func TestHealWritesTheRepairsTheBoardFound(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var child, storyA, storyB string
+	withApp(t, dir, func(a *app.App) {
+		storyA = mustCreate(t, a, "Story A", "")
+		storyB = mustCreate(t, a, "Story B", "")
+		child = mustCreate(t, a, "Child", storyA)
+	})
+
+	// Put the repository in a state that needs repair: a second t:parent:
+	// label on the child, written directly through the Repo the way a stray
+	// write from another worktree would land.
+	setRawLabels(t, dir, child, []string{task.ParentPrefix + storyB}, nil)
+
+	before := commitCount(t, dir, child)
+
+	withApp(t, dir, func(a *app.App) {
+		if len(a.Board().Repairs) != 1 {
+			t.Fatalf("Board().Repairs = %d before Heal, want 1", len(a.Board().Repairs))
+		}
+
+		repaired, err := a.Heal()
+		if err != nil {
+			t.Fatalf("Heal: %v", err)
+		}
+		if len(repaired) != 1 {
+			t.Fatalf("Heal returned %d repairs, want 1", len(repaired))
+		}
+		if repaired[0].TaskID != child {
+			t.Errorf("Heal repaired task %s, want %s", repaired[0].TaskID, child)
+		}
+
+		if len(a.Board().Repairs) != 0 {
+			t.Errorf("Board().Repairs after Heal = %d, want 0", len(a.Board().Repairs))
+		}
+		if got := a.Board().Tasks[child].ParentID; got != storyB {
+			t.Errorf("child's parent after Heal = %s, want %s (the surviving label)", got, storyB)
+		}
+	})
+
+	labels := rawLabels(t, dir, child)
+	if slices.Contains(labels, task.ParentPrefix+storyA) {
+		t.Errorf("labels of %s still carry the losing %s: %v", child, task.ParentPrefix+storyA, labels)
+	}
+	if !slices.Contains(labels, task.ParentPrefix+storyB) {
+		t.Errorf("labels of %s lost the surviving %s: %v", child, task.ParentPrefix+storyB, labels)
+	}
+
+	afterFirstHeal := commitCount(t, dir, child)
+	if afterFirstHeal <= before {
+		t.Fatalf("commit count did not grow across the healing Heal: before=%d after=%d", before, afterFirstHeal)
+	}
+
+	// A second Heal, against a board that already has no repairs, must not
+	// write anything: no new commit appears.
+	withApp(t, dir, func(a *app.App) {
+		repaired, err := a.Heal()
+		if err != nil {
+			t.Fatalf("second Heal: %v", err)
+		}
+		if len(repaired) != 0 {
+			t.Fatalf("second Heal returned %d repairs, want 0", len(repaired))
+		}
+	})
+
+	afterSecondHeal := commitCount(t, dir, child)
+	if afterSecondHeal != afterFirstHeal {
+		t.Errorf("commit count changed on a no-op Heal: %d -> %d", afterFirstHeal, afterSecondHeal)
+	}
+}
+
+// A task carrying two separate inconsistencies is healed by one SetLabels
+// call: the commit count grows by exactly one across a Heal that fixes both,
+// not by two.
+func TestHealIsASingleOperationPerTask(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var child, storyA, storyB string
+	var childOrd string
+	withApp(t, dir, func(a *app.App) {
+		storyA = mustCreate(t, a, "Story A", "")
+		storyB = mustCreate(t, a, "Story B", "")
+		child = mustCreate(t, a, "Child", storyA)
+		childOrd = a.Board().Tasks[child].Ord
+	})
+
+	// Two inconsistencies on the same task: a second t:parent: label, and its
+	// t:ord: label removed outright.
+	setRawLabels(t, dir, child, []string{task.ParentPrefix + storyB}, nil)
+	setRawLabels(t, dir, child, nil, []string{task.OrdPrefix + childOrd})
+
+	before := commitCount(t, dir, child)
+
+	withApp(t, dir, func(a *app.App) {
+		if len(a.Board().Repairs) != 2 {
+			t.Fatalf("Board().Repairs = %d, want 2 (dropped parent, missing order key)", len(a.Board().Repairs))
+		}
+		for _, r := range a.Board().Repairs {
+			if r.TaskID != child {
+				t.Fatalf("repair %+v is not about the one task carrying both faults", r)
+			}
+		}
+
+		repaired, err := a.Heal()
+		if err != nil {
+			t.Fatalf("Heal: %v", err)
+		}
+		if len(repaired) != 2 {
+			t.Fatalf("Heal returned %d repairs, want 2", len(repaired))
+		}
+	})
+
+	after := commitCount(t, dir, child)
+	if got := after - before; got != 1 {
+		t.Fatalf("commit count grew by %d across Heal, want exactly 1 (one SetLabels call for the one task)", got)
+	}
+}
+
+// Every mutating command heals the board before it does anything else, so a
+// correction lands the first time anybody edits anything.
+func TestAMutatingCommandHealsFirst(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var id string
+	var ord string
+	withApp(t, dir, func(a *app.App) {
+		id = mustCreate(t, a, "Needs an order key", "")
+		ord = a.Board().Tasks[id].Ord
+	})
+	setRawLabels(t, dir, id, nil, []string{task.OrdPrefix + ord})
+
+	withApp(t, dir, func(a *app.App) {
+		if len(a.Board().Repairs) != 1 {
+			t.Fatalf("Board().Repairs = %d before Edit, want 1", len(a.Board().Repairs))
+		}
+
+		newTitle := "Still needs an order key"
+		changed, err := a.Edit(id, &newTitle, nil)
+		if err != nil {
+			t.Fatalf("Edit: %v", err)
+		}
+		if !changed {
+			t.Fatalf("Edit reported no change")
+		}
+
+		if len(a.Board().Repairs) != 0 {
+			t.Errorf("Board().Repairs after Edit = %d, want 0", len(a.Board().Repairs))
+		}
+	})
+
+	labels := rawLabels(t, dir, id)
+	found := false
+	for _, l := range labels {
+		if strings.HasPrefix(l, task.OrdPrefix) {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("task %s has no %s label after Edit, want one written by Heal", id, task.OrdPrefix)
+	}
+}
+
+// A read is not a write: `tasker list` and `tasker view` report a repair but
+// must never commit it. Board() alone must leave the stray label exactly
+// where it was.
+func TestAReadDoesNotHeal(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var id string
+	var ord string
+	withApp(t, dir, func(a *app.App) {
+		id = mustCreate(t, a, "Needs an order key", "")
+		ord = a.Board().Tasks[id].Ord
+	})
+	setRawLabels(t, dir, id, nil, []string{task.OrdPrefix + ord})
+
+	before := commitCount(t, dir, id)
+	beforeLabels := rawLabels(t, dir, id)
+
+	withApp(t, dir, func(a *app.App) {
+		if len(a.Board().Repairs) != 1 {
+			t.Fatalf("Board().Repairs = %d, want 1", len(a.Board().Repairs))
+		}
+	})
+
+	after := commitCount(t, dir, id)
+	if after != before {
+		t.Errorf("commit count changed across a read-only Board(): %d -> %d", before, after)
+	}
+	afterLabels := rawLabels(t, dir, id)
+	if !slices.Equal(beforeLabels, afterLabels) {
+		t.Errorf("labels of %s changed across a read-only Board(): %v -> %v", id, beforeLabels, afterLabels)
+	}
+
+	withApp(t, dir, func(a *app.App) {
+		if len(a.Board().Repairs) != 1 {
+			t.Fatalf("Board().Repairs after the read = %d, want still 1", len(a.Board().Repairs))
+		}
+	})
+}
+
+// A repository whose git user.email is unset must fail a healing write with
+// git's own advice, before any of a multi-repair board is written. The
+// repairs are made with identity configured — otherwise there would be
+// nothing to create them with — and the identity is then withdrawn, the way
+// a clone of the repository without the local git config would arrive.
+func TestHealingFailsBeforeItStartsWithoutAnIdentity(t *testing.T) {
+	dir := testrepo.NewBare(t)
+	gitConfig(t, dir, "user.name", "Test User")
+	gitConfig(t, dir, "user.email", "test@example.com")
+
+	var child, storyA, storyB string
+	withApp(t, dir, func(a *app.App) {
+		storyA = mustCreate(t, a, "Story A", "")
+		storyB = mustCreate(t, a, "Story B", "")
+		child = mustCreate(t, a, "Child", storyA)
+	})
+	setRawLabels(t, dir, child, []string{task.ParentPrefix + storyB}, nil)
+
+	// Withdraw the identity entirely: both the git config it was read from
+	// and git-bug's own record of which identity is "the current user",
+	// which a config change alone would not disturb.
+	gitConfigUnsetAll(t, dir, "user.email")
+	gitConfigUnsetAll(t, dir, "user.name")
+	gitConfigUnsetAll(t, dir, "git-bug.identity")
+
+	before := commitCount(t, dir, child)
+	beforeLabels := rawLabels(t, dir, child)
+
+	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatalf("OpenWithRand: %v", err)
+	}
+	defer closeApp(t, a)
+
+	if len(a.Board().Repairs) == 0 {
+		t.Fatalf("Board().Repairs is empty, want the board still needing repair")
+	}
+
+	if _, err := a.Heal(); !strings.Contains(err.Error(), "user.email") {
+		t.Fatalf("Heal err = %v, want git's own user.email advice", err)
+	}
+
+	after := commitCount(t, dir, child)
+	if after != before {
+		t.Errorf("commit count changed on a Heal that should have failed before writing: %d -> %d", before, after)
+	}
+	afterLabels := rawLabels(t, dir, child)
+	if !slices.Equal(beforeLabels, afterLabels) {
+		t.Errorf("labels of %s changed on a Heal that should have failed before writing: %v -> %v", child, beforeLabels, afterLabels)
+	}
+}
+
+// setRawLabels writes labels directly through the Repo, bypassing every
+// command's own rules, which is how a stray write from another worktree is
+// simulated.
+func setRawLabels(t *testing.T, dir, id string, add, remove []string) {
+	t.Helper()
+
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatalf("gitbug.Open: %v", err)
+	}
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+
+	if err := r.SetLabels(id, add, remove); err != nil {
+		t.Fatalf("SetLabels(%s, add=%v, remove=%v): %v", id, add, remove, err)
+	}
+}
+
+// rawLabels reads one task's labels as they are actually stored, the way
+// statusLabelsOf reads t:status: labels.
+func rawLabels(t *testing.T, dir, id string) []string {
+	t.Helper()
+
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatalf("gitbug.Open: %v", err)
+	}
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+
+	snaps, err := r.Snapshots()
+	if err != nil {
+		t.Fatalf("Snapshots: %v", err)
+	}
+	for _, s := range snaps {
+		if s.ID == id {
+			return s.Labels
+		}
+	}
+	t.Fatalf("task %s not found", id)
+	return nil
+}
+
+func gitConfig(t *testing.T, dir, key, value string) {
+	t.Helper()
+
+	cmd := exec.Command("git", "config", key, value)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git config %s %s: %v\n%s", key, value, err, out)
+	}
+}
+
+func gitConfigUnsetAll(t *testing.T, dir, key string) {
+	t.Helper()
+
+	cmd := exec.Command("git", "config", "--unset-all", key)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git config --unset-all %s: %v\n%s", key, err, out)
+	}
+}

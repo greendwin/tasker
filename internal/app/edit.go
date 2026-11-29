@@ -59,6 +59,10 @@ func (a *App) Edit(ref string, title, description *string) (bool, error) {
 		description = &checked
 	}
 
+	if _, err := a.Heal(); err != nil {
+		return false, err
+	}
+
 	t, err := a.board.Resolve(ref)
 	if err != nil {
 		return false, err
@@ -98,6 +102,10 @@ func (a *App) Edit(ref string, title, description *string) (bool, error) {
 // one on, so a story is never under two headers at once, and the board is
 // reloaded before SetCategory returns.
 func (a *App) SetCategory(ref, cat string) (bool, error) {
+	if _, err := a.Heal(); err != nil {
+		return false, err
+	}
+
 	t, err := a.board.Resolve(ref)
 	if err != nil {
 		return false, err

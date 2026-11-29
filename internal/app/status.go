@@ -65,6 +65,10 @@ func (a *App) CheckStatus(ref string, s task.Status, force bool) error {
 // leaves the writes already made, and those tasks are returned alongside the
 // error so the caller can report what did happen.
 func (a *App) SetStatus(ref string, s task.Status, force bool) ([]*task.Task, error) {
+	if _, err := a.Heal(); err != nil {
+		return nil, err
+	}
+
 	t, err := a.board.Resolve(ref)
 	if err != nil {
 		return nil, err

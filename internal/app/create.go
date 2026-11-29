@@ -79,6 +79,10 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 		return nil, err
 	}
 
+	if _, err := a.Heal(); err != nil {
+		return nil, err
+	}
+
 	var parent *task.Task
 	if parentRef != "" {
 		p, err := a.board.Resolve(parentRef)
