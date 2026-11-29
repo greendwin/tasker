@@ -19,7 +19,8 @@ identity it made from them.
 
 This tool replaces [mcp-tasker](https://github.com/greendwin/mcp-tasker), and both
 install a command named `tasker`. Whichever comes first on your `PATH` hides the
-other, so keep only this one. Uninstall mcp-tasker with whatever installed it:
+other, so keep only this one. Uninstall mcp-tasker with the one of these that
+matches how you installed it:
 
 ```
 uv tool uninstall mcp-tasker
@@ -29,7 +30,7 @@ pip uninstall mcp-tasker
 
 Then put Go's bin directory on `PATH`: `$(go env GOPATH)/bin`, which is
 `%USERPROFILE%\go\bin` on Windows, or `GOBIN` if you have set it. `command -v tasker`
-(`where tasker` on Windows) tells you which `tasker` runs; a shell that was already
+(`where.exe tasker` on Windows) tells you which `tasker` runs; a shell that was already
 open may remember the old one until you run `hash -r` or open a new one.
 
 ### Repositories that still have `.tasker/`
@@ -42,7 +43,8 @@ globally:
 uvx --from mcp-tasker==1.8.1 tasker list
 ```
 
-If you use it often, put a wrapper named `tasker-legacy` on your `PATH`:
+If you use it often, save a wrapper as `~/.local/bin/tasker-legacy`, or anywhere else
+on your `PATH`, and make it executable with `chmod +x`:
 
 ```
 #!/bin/sh
@@ -58,9 +60,11 @@ or, on Windows, `tasker-legacy.cmd`:
 ### Agents
 
 tasker has no MCP server yet, so an agent configured to run `tasker mcp` has to call
-mcp-tasker instead:
+mcp-tasker instead. If you registered it with mcp-tasker's own instructions, remove
+that entry first, since the name is already taken:
 
 ```
+claude mcp remove tasker
 claude mcp add tasker -- uvx --from mcp-tasker==1.8.1 tasker mcp
 ```
 
