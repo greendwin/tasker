@@ -30,6 +30,50 @@ if [[ -n "$WORKDIR" ]]; then
     WORKDIR_ARGS=(--workdir "$WORKDIR")
 fi
 
+# The identity is fixed into the container by `compose up` below, so this is
+# the one place that refuses over it (ADR-0003). An agent left without an
+# identity invents one, and fabricated authorship is hard to undo once pushed.
+# Where no Developer Identity can exist at all, launch on the placeholder.
+case "$SANDBOX_IDENTITY_SOURCE" in
+    placeholder)
+        echo "Note: no git on this host, or $(cd .. && pwd) is not the root of a git repository — commits in the Sandbox use the placeholder identity Claude Agent <agent@claude.ai>." >&2
+        ;;
+    unresolved)
+        cat >&2 <<MSG
+Error: host git cannot inspect $(cd .. && pwd), so the Sandbox cannot tell
+whose identity to commit as. Git said:
+
+$(sed 's/^/    /' <<<"$SANDBOX_IDENTITY_ERROR")
+
+Fix that (for "dubious ownership", the command git suggests above), or
+uncomment and fill in GIT_USER_NAME and GIT_USER_EMAIL in:
+
+    $(pwd)/.env
+MSG
+        exit 1
+        ;;
+    developer)
+        if [[ -z "$GIT_USER_NAME" || -z "$GIT_USER_EMAIL" ]]; then
+            cat >&2 <<MSG
+Error: no complete git identity for $(cd .. && pwd)
+  (user.name: ${GIT_USER_NAME:-<missing>}, user.email: ${GIT_USER_EMAIL:-<missing>})
+
+The agent's commits are authored as you, so the Sandbox needs your name and
+email. Either set them in host git:
+
+    git config --global user.name "Your Name"
+    git config --global user.email "you@example.com"
+
+(or without --global, inside the repository, for this repository only), or
+uncomment and fill in GIT_USER_NAME and GIT_USER_EMAIL in:
+
+    $(pwd)/.env
+MSG
+            exit 1
+        fi
+        ;;
+esac
+
 # Passive update check. The gap this closes is awareness, not effort: updating
 # is one command, but nobody knows there is anything to update. Never
 # auto-updates (that would rewrite files under a developer mid-session and

@@ -15,6 +15,9 @@ scripts/build.sh
 scripts/claude.sh
 scripts/shell.sh
 update.sh
+variants/go/Dockerfile
+variants/go/compose.override.yml
+variants/go/resolve-go-version.sh
 variants/minimal/Dockerfile
 variants/minimal/compose.override.yml
 variants/php/Dockerfile

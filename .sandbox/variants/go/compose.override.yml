@@ -1,0 +1,11 @@
+services:
+  claude-code:
+    volumes:
+      # Go writes nothing into the project, so there is no project-local shadow
+      # volume; vendor/ from `go mod vendor` is meant to be committed.
+      - go-mod:/home/${USER}/go/pkg/mod
+      - go-build:/home/${USER}/.cache/go-build
+
+volumes:
+  go-mod:
+  go-build:

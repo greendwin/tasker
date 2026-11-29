@@ -42,6 +42,9 @@ RUN mkdir -p /home/${USERNAME}/.local/bin \
         "https://github.com/git-bug/git-bug/releases/download/v${GIT_BUG_VERSION}/git-bug_linux_$(dpkg --print-architecture)" \
     && chmod +x /home/${USERNAME}/.local/bin/git-bug
 
+# Placeholder Identity: only used when run.sh finds no Developer Identity to
+# pass in (no git on the host, or the repository is not a git repository).
+# Otherwise GIT_AUTHOR_* / GIT_COMMITTER_* from compose take precedence.
 RUN git config --global user.name "Claude Agent" \
     && git config --global user.email "agent@claude.ai"
 

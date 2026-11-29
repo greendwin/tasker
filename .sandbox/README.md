@@ -14,7 +14,8 @@ bounded to:
 
 Nothing else on the host is mounted, reachable or modifiable. The agent runs as
 an unprivileged user and cannot see other host directories, your SSH keys, your
-dotfiles or sibling repositories.
+dotfiles or sibling repositories. Your git name and email do cross in, as two
+plain values — see [Commits, signing and pushing](#commits-signing-and-pushing).
 
 This directory is an **Installation**: a vendored copy of an upstream sandbox
 repository, with the provenance to refresh itself. See [Updating](#updating).
@@ -79,7 +80,7 @@ Settings are split by **lifetime**, into two files:
 | File           | Holds                                                      | Committed? |
 |----------------|------------------------------------------------------------|------------|
 | `sandbox.conf` | Facts about the **project** — `VARIANT`, `COMPOSE_PROJECT_NAME`, language versions | **yes** |
-| `.env`         | Facts about **one machine** — `HOST_UID`, `HOST_GID`, `USER` | no (gitignored) |
+| `.env`         | Facts about **one machine** — `HOST_UID`, `HOST_GID`, `USER`, `GIT_USER_NAME`, `GIT_USER_EMAIL` | no (gitignored) |
 
 Load order is: defaults declared in `scripts/_lib.sh`, then `sandbox.conf`, then
 `.env`. Last wins, so you can still override a project-level choice locally for
@@ -94,6 +95,53 @@ Every setting's default lives in `scripts/_lib.sh`, so `sandbox.conf` should
 hold only deliberate overrides — and when upstream adds a new setting, you pick
 up its default on the next `update.sh` with nothing to merge by hand. That is
 also why `sandbox.conf` is never overwritten by an update.
+
+## Commits, signing and pushing
+
+The agent commits inside the Sandbox **as you**: author and committer are both
+your git identity, and the agent's involvement is recorded only by the
+`Co-Authored-By` trailer in the commit message.
+
+- **Where the identity comes from.** `run.sh` asks host git for `user.name` and
+  `user.email` *of this repository* (`git -C <repo> config …`), so repo-local
+  settings and `includeIf "gitdir:…"` rules apply — a work repo gets your work
+  email. Set `GIT_USER_NAME` / `GIT_USER_EMAIL` in `.env` to override either one
+  (quote a name with spaces: `GIT_USER_NAME="Ann B. Other"`).
+- **No identity, no launch.** In a git repository, if host git has no name or
+  no email for it and `.env` does not supply them, `run.sh` refuses to start
+  rather than let the agent invent one.
+- **Placeholder.** With no git on the host, or when the repository is not a git
+  repository (Perforce, or no VCS), there is no identity to find: the Sandbox
+  launches anyway, with a notice, and commits as `Claude Agent
+  <agent@claude.ai>`. This holds even when the repository sits inside some other
+  git repository, such as a dotfiles repo in `$HOME`: only a repository whose
+  root is this one counts. A complete `.env` override still wins.
+- **Git refuses the repository.** If host git cannot inspect it at all — most
+  often *"detected dubious ownership"* on a drive owned by another user —
+  `run.sh` refuses and shows git's message instead of guessing.
+- **Changing it** takes effect on the next `run.sh`, which recreates the
+  container — ending any other session running in it.
+- **Commits are unsigned, always.** `commit.gpgsign` and `tag.gpgSign` are
+  forced off in the container, because your signing key never enters it. A
+  repository that sets `commit.gpgsign=true` still gets working commits from
+  the agent; an explicit `git commit -S` is unsupported. If your team requires
+  signed history, re-sign on the host before pushing, naming the branch you
+  will merge into (`@{u}` works instead once the branch has been pushed):
+
+  ```bash
+  git rebase --rebase-merges --exec 'git commit --amend --no-edit -S' origin/main
+  ```
+
+  `--rebase-merges` keeps merge commits and signs them too; without it they
+  are flattened away.
+
+- **Pushing is host-side.** No credentials, SSH keys or agent sockets enter the
+  Sandbox, so anything that publishes — `git push`, `git bug push`, opening a
+  pull request (`/ship`, `/steward`) — has to be run on the host. Perforce
+  submits likewise.
+
+The reasoning is recorded upstream in ADR-0003: the agent writes; a human
+vouches and publishes.
 
 ## Daily usage
 
@@ -117,12 +165,18 @@ A variant is a language-stack overlay on the shared base image, selected by
 | `python`     | Python via `uv` (`PYTHON_VERSION`)      | poetry, tox, pytest, mypy, black, isort, flake8, pyright        | `venv`, `tox`, `uv-cache`, `uv-data`, `poetry-cache`          |
 | `typescript` | Node / TypeScript                       | typescript, tsx, eslint, prettier, vitest, ts-language-server   | `node-modules`                                                |
 | `php`        | PHP (`PHP_VERSION`, default 8.4)        | php-cli + common extensions, composer                           | `vendor`, `composer-cache`                                     |
+| `go`         | Go via go.dev tarball (`GO_VERSION`, default 1.27) | gopls, goimports, dlv, golangci-lint, gcc (cgo, `-race`) | `go-mod`, `go-build`                                       |
 | `minimal`    | none                                    | base image only (claude, git, tmux, zsh, node, uv, mcp-tasker)  | —                                                              |
 
 Dependencies are **not** baked into the images. Run `uv sync` / `poetry install`
-/ `npm install` / `composer install` inside the container: packages land in the
-cache volume, and `.venv` / `node_modules` / `vendor` live in dedicated named
-volumes so they never leak onto the host bind mount.
+/ `npm install` / `composer install` / `go mod download` inside the container:
+packages land in the cache volume, and `.venv` / `node_modules` / `vendor` live
+in dedicated named volumes so they never leak onto the host bind mount. Go
+writes nothing into the project, so the `go` variant needs no such volume.
+
+`GO_VERSION` takes a minor (`1.27`, resolved to its newest patch at build time)
+or a full patch (`1.27.3`, used as is). A `go.mod` asking for a newer
+`toolchain` still works: Go fetches it on demand into the `go-mod` volume.
 
 ### Switching variants
 
@@ -246,7 +300,7 @@ rebuild for every other sandbox on the machine.
 ```
 .sandbox/
   sandbox.conf          Repo Config — committed (VARIANT, project name, versions)
-  .env                  Host Config — gitignored (HOST_UID, HOST_GID, USER)
+  .env                  Host Config — gitignored (HOST_UID, HOST_GID, USER, GIT_USER_*)
   upstream.conf         provenance: origin, Tracked Ref, Pinned Commit
   upstream.manifest     the paths upstream owns; everything else is yours
   run.sh                one-shot: build if needed -> up -> claude
@@ -275,6 +329,11 @@ rebuild for every other sandbox on the machine.
   `./scripts/build.sh`.
 - **`sandbox/.env not found` on Windows.** Expected: `.env` is required under
   Git Bash. Fill in the generated `.env.template` and rename it to `.env`.
+- **`Error: no complete git identity` from `run.sh`.** Host git has no
+  `user.name` or `user.email` for this repository. Set them with
+  `git config --global …` (or repo-locally), or set `GIT_USER_NAME` /
+  `GIT_USER_EMAIL` in `.env`. See
+  [Commits, signing and pushing](#commits-signing-and-pushing).
 - **An update seems to have done nothing.** A changed Dockerfile needs an
   explicit rebuild — see [Rebuilding](#rebuilding).
 - **An update was silently reverted (Perforce).** `p4 sync` reverted files that
