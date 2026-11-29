@@ -1,0 +1,278 @@
+package render_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+)
+
+// Three more readable stand-in ids, with 7-character prefixes distinct from
+// the ones the list fixture uses.
+const (
+	idAF9 = "8f9ffff0000000000000000000000000000000af"
+	idAG4 = "9g4gggg0000000000000000000000000000000ag"
+	idAH5 = "af5hhhh0000000000000000000000000000000ah"
+)
+
+// commentAt is the fixture comment's timestamp. It is held in UTC and always
+// formatted through the local zone, both here and in the renderer, so the
+// expectation is the same text in every time zone.
+var commentAt = time.Date(2026, 11, 20, 14, 2, 0, 0, time.UTC)
+
+// localTime is how a comment's timestamp reaches the screen.
+func localTime(at time.Time) string { return at.Local().Format("2006-01-02 15:04") }
+
+// viewSpecs is the list fixture with ad7 fleshed out into the task the
+// pinned view block describes: a description, two user labels, one comment,
+// a second child af9, and two grandchildren below ae2 so that ae2 carries a
+// subtask count.
+func viewSpecs() []taskSpec {
+	specs := append(fixtureSpecs(),
+		taskSpec{id: idAF9, alias: "af9", title: "Refresh token rotation", parent: idAD7, ord: "b", status: task.StatusDone},
+		taskSpec{id: idAG4, alias: "ag4", title: "Pick the key size", parent: idAE2, ord: "a", status: task.StatusPending},
+		taskSpec{id: idAH5, alias: "ah5", title: "Document the rotation", parent: idAG4, ord: "a", status: task.StatusPending},
+	)
+	for i := range specs {
+		if specs[i].id != idAD7 {
+			continue
+		}
+		specs[i].desc = "Use RS256 signing, keys from the vault."
+		// Deliberately unsorted: ParseLabels sorts them.
+		specs[i].labels = []string{"security", "crypto"}
+		specs[i].comments = []task.Comment{{
+			Author: "claude",
+			Body:   "Vault path confirmed, see infra/vault.tf",
+			At:     commentAt,
+		}}
+	}
+	return specs
+}
+
+func TestViewFullTask(t *testing.T) {
+	b := board(t, viewSpecs()...)
+
+	got := render.View(b, mustResolve(t, b, "ad7"), render.Options{})
+
+	want := "ad7: [~] **review** Implement JWT tokens\n" +
+		"\n" +
+		"Use RS256 signing, keys from the vault.\n" +
+		"\n" +
+		"Labels: crypto, security\n" +
+		"\n" +
+		"Subtasks:\n" +
+		pad("  ae2:     RS256 signing", "(+2 subtasks)") + "\n" +
+		pad("  af9: [x] Refresh token rotation", "") + "\n" +
+		"\n" +
+		"Comments:\n" +
+		"  claude · " + localTime(commentAt) + "\n" +
+		"    Vault path confirmed, see infra/vault.tf\n"
+	diffLines(t, got, want)
+}
+
+func TestViewMinimalTaskOmitsEmptySections(t *testing.T) {
+	b := board(t, taskSpec{id: idBH2, alias: "bh2", title: "Rate limiting", status: task.StatusPending})
+
+	got := render.View(b, mustResolve(t, b, "bh2"), render.Options{})
+
+	// The pending marker is shown: on a single-task view there is no column
+	// of rows to keep quiet, and "[ ]" is the task's state.
+	want := "bh2: [ ] Rate limiting\n"
+	diffLines(t, got, want)
+}
+
+// A task with children that are themselves leaves gets no "(+N subtasks)"
+// hint on any row: every child is listed, so nothing is hidden to hint at.
+func TestViewListsEveryChildIncludingClosedOnes(t *testing.T) {
+	b := board(t, fixtureSpecs()...)
+
+	got := render.View(b, mustResolve(t, b, "bh2"), render.Options{})
+
+	want := "bh2: [ ] Rate limiting\n" +
+		"\n" +
+		"Subtasks:\n" +
+		pad("  cf1: [x] Write the rate limit docs", "") + "\n" +
+		pad("  cg8: [x] Shed the burst allowance", "") + "\n"
+	diffLines(t, got, want)
+}
+
+func TestViewSeparatesCommentsAndIndentsEveryBodyLine(t *testing.T) {
+	later := commentAt.Add(90 * time.Minute)
+	b := board(t, taskSpec{
+		id: idBH2, alias: "bh2", title: "Rate limiting", status: task.StatusPending,
+		comments: []task.Comment{
+			{Author: "claude", Body: "First line\nsecond line", At: commentAt},
+			{Author: "Test User", Body: "A reply", At: later},
+		},
+	})
+
+	got := render.View(b, mustResolve(t, b, "bh2"), render.Options{})
+
+	want := "bh2: [ ] Rate limiting\n" +
+		"\n" +
+		"Comments:\n" +
+		"  claude · " + localTime(commentAt) + "\n" +
+		"    First line\n" +
+		"    second line\n" +
+		"\n" +
+		"  Test User · " + localTime(later) + "\n" +
+		"    A reply\n"
+	diffLines(t, got, want)
+}
+
+// Reserved labels are tasker's bookkeeping and never reach a label list,
+// including one from a namespace this version does not know.
+func TestViewHidesReservedLabels(t *testing.T) {
+	b := board(t, taskSpec{
+		id: idBH2, alias: "bh2", title: "Rate limiting", status: task.StatusPending,
+		labels: []string{"t:future:thing", "ops"},
+	})
+
+	got := render.View(b, mustResolve(t, b, "bh2"), render.Options{})
+
+	want := "bh2: [ ] Rate limiting\n" +
+		"\n" +
+		"Labels: ops\n"
+	diffLines(t, got, want)
+}
+
+// Stored text must never be able to drive the terminal: an escape sequence in
+// a description, a label, an author or a comment body is removed the way a
+// title's is. Newlines and tabs survive, because a body is written across
+// lines on purpose.
+func TestViewStripsControlCharactersFromStoredText(t *testing.T) {
+	b := board(t, taskSpec{
+		id: idBH2, alias: "bh2", title: "Rate limiting", status: task.StatusPending,
+		desc:   "Burst\x1b[2J budget\nis 20/s",
+		labels: []string{"o\x1b[31mps"},
+		comments: []task.Comment{{
+			Author: "cl\x1b[1maude",
+			Body:   "First\x1b[2J line\nsecond\tline",
+			At:     commentAt,
+		}},
+	})
+
+	got := render.View(b, mustResolve(t, b, "bh2"), render.Options{})
+
+	want := "bh2: [ ] Rate limiting\n" +
+		"\n" +
+		"Burst[2J budget\n" +
+		"is 20/s\n" +
+		"\n" +
+		"Labels: o[31mps\n" +
+		"\n" +
+		"Comments:\n" +
+		"  cl[1maude · " + localTime(commentAt) + "\n" +
+		"    First[2J line\n" +
+		"    second\tline\n"
+	diffLines(t, got, want)
+	if strings.Contains(got, "\x1b") {
+		t.Errorf("view carries an escape character:\n%q", got)
+	}
+}
+
+// Colour only adds escape sequences: the visible text, and therefore every
+// column, is the same with it on and off.
+func TestViewColoredOutputStripsBackToThePlainOne(t *testing.T) {
+	b := board(t, viewSpecs()...)
+	ad7 := mustResolve(t, b, "ad7")
+
+	colored := render.View(b, ad7, render.Options{Color: true})
+	plain := render.View(b, ad7, render.Options{})
+
+	if !strings.Contains(colored, "\x1b") {
+		t.Fatalf("coloured view carries no escape sequence:\n%q", colored)
+	}
+	diffLines(t, stripANSI(colored), plain)
+}
+
+// missingID is an id no fixture task has, so a t:parent: pointing at it is a
+// dangling link the board has to repair.
+const missingID = "0000000000000000000000000000000000000000"
+
+// A board tasker had to repair to display is a board that does not read back
+// the way it is stored: a dangling t:parent: silently promotes a subtask to a
+// story. The reader is told, rather than shown a different tree and left to
+// believe it is what the repository holds.
+func TestViewReportsTheRepairsTheBoardNeeded(t *testing.T) {
+	b := task.NewBoard([]task.Snapshot{
+		{ID: idAB1, Title: "Build authentication", Labels: []string{task.AliasPrefix + "ab1"}},
+		{ID: idAC3, Title: "Design login flow", Labels: []string{
+			task.AliasPrefix + "ac3", task.ParentPrefix + missingID}},
+	})
+	if len(b.Repairs) != 1 {
+		t.Fatalf("fixture produced %d repairs, want 1: %v", len(b.Repairs), b.Repairs)
+	}
+
+	got := render.View(b, mustResolve(t, b, "ab1"), render.Options{})
+
+	want := "ab1: [ ] Build authentication\n" +
+		"\n" +
+		"1 inconsistency repaired for display:\n" +
+		"  " + b.Repairs[0] + "\n"
+	diffLines(t, got, want)
+}
+
+// The count reads as a count: one repair is an inconsistency, several are
+// inconsistencies, and every one of them is named.
+func TestViewCountsAndNamesSeveralRepairs(t *testing.T) {
+	b := task.NewBoard([]task.Snapshot{
+		{ID: idAB1, Title: "Build authentication", Labels: []string{
+			task.AliasPrefix + "ab1", task.ParentPrefix + missingID}},
+		{ID: idAC3, Title: "Design login flow", Labels: []string{
+			task.AliasPrefix + "ab1", task.ParentPrefix + missingID}},
+	})
+	if len(b.Repairs) != 3 {
+		t.Fatalf("fixture produced %d repairs, want 3: %v", len(b.Repairs), b.Repairs)
+	}
+
+	got := render.View(b, mustResolve(t, b, "ab1"), render.Options{})
+
+	if !strings.Contains(got, "\n3 inconsistencies repaired for display:\n") {
+		t.Errorf("view does not count the repairs:\n%s", got)
+	}
+	for _, repair := range b.Repairs {
+		if !strings.Contains(got, "\n  "+repair+"\n") {
+			t.Errorf("view does not carry the repair %q:\n%s", repair, got)
+		}
+	}
+}
+
+// The aside is dimmed, like every other aside tasker prints, and the tree
+// renderings say nothing: a repair notice belongs where a task is read in
+// full, not on every row of every command.
+func TestViewRepairsAreDimmedAndTheTreeSaysNothing(t *testing.T) {
+	b := task.NewBoard([]task.Snapshot{
+		{ID: idAB1, Title: "Build authentication", Labels: []string{
+			task.AliasPrefix + "ab1", task.ParentPrefix + missingID}},
+	})
+
+	colored := render.View(b, mustResolve(t, b, "ab1"), render.Options{Color: true})
+	if !strings.Contains(colored, "\x1b[2m1 inconsistency repaired for display:\x1b[22m") {
+		t.Errorf("the repair heading is not dimmed:\n%q", colored)
+	}
+
+	for name, out := range map[string]string{
+		"List":    render.List(b, render.Options{}),
+		"ListAll": render.ListAll(b, render.Options{}),
+		"Context": render.Context(b, []*task.Task{mustResolve(t, b, "ab1")}, render.Options{}),
+	} {
+		if strings.Contains(out, "repaired for display") {
+			t.Errorf("%s carries the repair aside:\n%s", name, out)
+		}
+	}
+}
+
+// A board that needed no repair says nothing at all: the aside is a report of
+// something that happened, not a permanent footer.
+func TestViewOnAHealthyBoardHasNoRepairAside(t *testing.T) {
+	b := board(t, fixtureSpecs()...)
+
+	got := render.View(b, mustResolve(t, b, "ab1"), render.Options{})
+
+	if strings.Contains(got, "repaired for display") {
+		t.Errorf("view carries a repair aside for a board with no repairs:\n%s", got)
+	}
+}

@@ -1,0 +1,377 @@
+package render
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/greendwin/tasker/internal/task"
+)
+
+// annotationColumn is the rune offset at which the annotation column
+// starts: column 58, counted from one, as the Global Constraints pin it.
+const annotationColumn = 57
+
+// uncategorizedHeader is the literal header the roots without a t:cat:
+// label are grouped under.
+const uncategorizedHeader = "(uncategorized)"
+
+// Options configures a rendering.
+type Options struct {
+	// Color turns the palette on. With it false the output contains no
+	// escape sequence at all.
+	Color bool
+	// Highlight is keyed by entity id and marks the rows that get "<<<".
+	// A nil map highlights nothing.
+	Highlight map[string]bool
+}
+
+// List renders the whole tree with closed tasks hidden.
+func List(b *task.Board, o Options) string { return tree(b, visible(b, false), false, o) }
+
+// ListAll renders the whole tree with closed tasks included, which is also
+// what makes pending markers visible.
+func ListAll(b *task.Board, o Options) string { return tree(b, visible(b, true), true, o) }
+
+// Context renders the surroundings of the tasks a command just changed: each
+// of them, the chain of ancestors that holds it, and those ancestors' open
+// children — the union over every affected task, drawn once as one tree.
+//
+// It is the same tree List draws, down to the category headers, restricted to
+// that set. Closed tasks stay hidden, except that an affected task is always
+// shown: a verb that just closed one has to be able to show what it did.
+//
+// Marking is separate, in Options.Highlight, so a caller can show a task it did
+// not change — a verb that found its task already in the asked-for status still
+// has to draw it, and must not mark it.
+func Context(b *task.Board, affected []*task.Task, o Options) string {
+	return tree(b, contextOf(b, affected), false, o)
+}
+
+// tree renders the tasks in vis as one indented tree, grouped by category.
+// showPending mirrors --all's second effect: it opens the "[ ]" marker that a
+// pending row otherwise leaves blank.
+func tree(b *task.Board, vis map[string]bool, showPending bool, o Options) string {
+	st := NewStyles(o.Color)
+
+	groups := groupRoots(b, vis)
+	// Category headers shift the whole tree one level right, so a story
+	// sits at column 2 beneath its header.
+	headers := false
+	for _, g := range groups {
+		if g.cat != "" {
+			headers = true
+			break
+		}
+	}
+
+	var out strings.Builder
+	// The leading blank line the Python tool's print_parents_only emits.
+	out.WriteString("\n")
+
+	for _, g := range groups {
+		level := 0
+		if headers {
+			out.WriteString(header(g, st))
+			out.WriteString("\n")
+			level = 1
+		}
+		for _, root := range g.roots {
+			writeTree(&out, b, root, level, vis, showPending, o, st)
+		}
+	}
+	return out.String()
+}
+
+// writeTree emits t and its visible descendants in board order.
+func writeTree(out *strings.Builder, b *task.Board, t *task.Task, level int, vis map[string]bool, showPending bool, o Options, st Styles) {
+	if !vis[t.ID] {
+		return
+	}
+	out.WriteString(Row(t, level, isSubtask(b, t), showPending, annotations(b, t, vis, o, st), st))
+	out.WriteString("\n")
+	for _, c := range b.Children[t.ID] {
+		writeTree(out, b, c, level+1, vis, showPending, o, st)
+	}
+}
+
+// contextOf is the set of tasks a context tree draws: every affected task,
+// every ancestor of one, and the open children of those ancestors. Including
+// the whole ancestor chain is what keeps the set renderable — a row can only
+// be drawn under the parent it nests beneath.
+func contextOf(b *task.Board, affected []*task.Task) map[string]bool {
+	vis := make(map[string]bool, len(affected))
+	for _, t := range affected {
+		vis[t.ID] = true
+		for _, a := range b.Ancestors(t.ID) {
+			vis[a.ID] = true
+			for _, c := range b.Children[a.ID] {
+				if !c.Status.Closed() {
+					vis[c.ID] = true
+				}
+			}
+		}
+	}
+	return vis
+}
+
+// visible decides which tasks are rendered: with all, every task; without
+// it, every open task plus the ancestors that hold an open task on screen.
+func visible(b *task.Board, all bool) map[string]bool {
+	vis := make(map[string]bool, len(b.Tasks))
+	for id, t := range b.Tasks {
+		if all || !t.Status.Closed() {
+			vis[id] = true
+		}
+	}
+	if all {
+		return vis
+	}
+	// Walking Roots rather than the map keeps this independent of map
+	// iteration order, though the result is a set either way.
+	for _, t := range b.Roots {
+		for _, d := range b.Descendants(t.ID) {
+			if vis[d.ID] {
+				for _, a := range b.Ancestors(d.ID) {
+					vis[a.ID] = true
+				}
+			}
+		}
+	}
+	return vis
+}
+
+// group is one category's worth of rendered roots.
+type group struct {
+	cat   string
+	roots []*task.Task
+}
+
+// groupRoots buckets the visible roots by category, sorted by slug with the
+// category-less roots last. An empty category produces no group at all, so
+// a board whose only categorised stories are closed prints no headers.
+func groupRoots(b *task.Board, vis map[string]bool) []group {
+	byCat := make(map[string][]*task.Task)
+	for _, t := range b.Roots {
+		if vis[t.ID] {
+			byCat[t.Cat] = append(byCat[t.Cat], t)
+		}
+	}
+
+	cats := make([]string, 0, len(byCat))
+	for c := range byCat {
+		if c != "" {
+			cats = append(cats, c)
+		}
+	}
+	sort.Strings(cats)
+
+	out := make([]group, 0, len(byCat))
+	for _, c := range cats {
+		out = append(out, group{cat: c, roots: byCat[c]})
+	}
+	if rest, ok := byCat[""]; ok {
+		out = append(out, group{roots: rest})
+	}
+	return out
+}
+
+// header renders a category header line: the slug at column 0 and its story
+// count in the annotation column.
+func header(g group, st Styles) string {
+	name := stripControl(g.cat)
+	if name == "" {
+		name = uncategorizedHeader
+	}
+	count := fmt.Sprintf("%d stories", len(g.roots))
+	if len(g.roots) == 1 {
+		count = "1 story"
+	}
+	return annotate(name, st.Cat(name), []string{st.Count(count)})
+}
+
+// annotations assembles a row's annotation column, already styled, in the
+// order the format pins: the subtask count, then the highlight marker.
+func annotations(b *task.Board, t *task.Task, vis map[string]bool, o Options, st Styles) []string {
+	var out []string
+	if a := subtaskCount(hiddenAwareCount(b, t, vis), st); a != "" {
+		out = append(out, a)
+	}
+	if o.Highlight[t.ID] {
+		out = append(out, st.Mark("<<<"))
+	}
+	return out
+}
+
+// subtaskCount is the styled "(+N subtasks)" annotation, shared with view.
+// It is empty for a count of zero, which is how a row says nothing is hidden
+// beneath it.
+func subtaskCount(n int, st Styles) string {
+	if n <= 0 {
+		return ""
+	}
+	return st.Count(fmt.Sprintf("(+%d subtasks)", n))
+}
+
+// isSubtask reports whether a task's ref is dimmed: board depth 3 or deeper.
+// It reads the board, never the indentation, so the same task renders the
+// same way in a list row and in a view.
+func isSubtask(b *task.Board, t *task.Task) bool { return b.Depth(t.ID) >= 3 }
+
+// hiddenAwareCount returns a task's total descendant count at every depth,
+// but only when at least one of those descendants is off screen: a fully
+// expanded subtree needs no "(+N subtasks)" hint. It returns 0 otherwise.
+func hiddenAwareCount(b *task.Board, t *task.Task, vis map[string]bool) int {
+	desc := b.Descendants(t.ID)
+	for _, d := range desc {
+		if !vis[d.ID] {
+			return len(desc)
+		}
+	}
+	return 0
+}
+
+// Row renders one task as a single line, shared with view and Context.
+//
+// level is pure indentation — two spaces per level — and is independent of
+// the task's depth on the board: view prints its header task at level 0 and
+// its subtasks at level 1, and category headers push everything one level
+// right. deep carries the one thing indentation cannot: whether the task is
+// a subtask (board depth 3 or deeper), which dims its ref.
+//
+// showPending mirrors --all: with it false a pending task's marker is three
+// spaces instead of "[ ]", and the column is held open either way so titles
+// line up. annots are placed in the annotation column in the order given,
+// separated by one space, already styled by the caller; with none the row
+// has no trailing whitespace.
+func Row(t *task.Task, level int, deep bool, showPending bool, annots []string, s Styles) string {
+	refStyle := s.Ref
+	if deep {
+		refStyle = s.RefDeep
+	}
+	titleStyle := plain
+	markStyle := s.Pending
+	switch t.Status {
+	case task.StatusInProgress, task.StatusInReview:
+		markStyle = s.Progress
+	case task.StatusDone:
+		markStyle, titleStyle = s.Done, s.Done
+	case task.StatusCancelled:
+		refStyle, markStyle, titleStyle = s.Cancelled, s.Cancelled, s.Cancelled
+	}
+
+	var plainText, styled strings.Builder
+	add := func(p, st string) {
+		plainText.WriteString(p)
+		styled.WriteString(st)
+	}
+
+	indent := strings.Repeat("  ", level)
+	add(indent, indent)
+
+	r := ref(t)
+	add(r, refStyle(r))
+	add(": ", ": ")
+
+	mark := marker(t.Status, showPending)
+	add(mark, markStyle(mark))
+	add(" ", " ")
+
+	if t.Status == task.StatusInReview {
+		add(reviewTag, s.Review(reviewTag))
+		add(" ", " ")
+	}
+
+	title := stripControl(t.Title)
+	add(title, titleStyle(title))
+
+	return annotate(plainText.String(), styled.String(), annots)
+}
+
+// reviewTag is printed literally: Go has no console markup, so the
+// asterisks the mockup shows are part of the output.
+const reviewTag = "**review**"
+
+// ref is how a task is addressed on screen: its alias, or the first seven
+// characters of its id when reclamation has left it without one.
+//
+// An alias is a t:alias: label, and a label another git-bug client wrote is
+// one nothing validated, so it is filtered like any other stored text: a ref
+// reaches every row, every headline and every refusal block.
+func ref(t *task.Task) string {
+	if t.Alias != "" {
+		return stripControl(t.Alias)
+	}
+	if len(t.ID) > 7 {
+		return t.ID[:7]
+	}
+	return t.ID
+}
+
+// marker is the three-column status field. A pending task's marker is
+// blank unless --all was given, which is the spec's "omitting the marker
+// for pending tasks".
+func marker(s task.Status, showPending bool) string {
+	switch s {
+	case task.StatusInProgress, task.StatusInReview:
+		return "[~]"
+	case task.StatusDone, task.StatusCancelled:
+		return "[x]"
+	default:
+		if showPending {
+			return "[ ]"
+		}
+		return "   "
+	}
+}
+
+// annotate appends annots to styled at the annotation column, padding from
+// the width of plainText so escape sequences never shift a visible column.
+// Padding counts runes, not bytes; double-width characters are out of
+// scope. A line already at or past the column gets a single space instead.
+func annotate(plainText, styled string, annots []string) string {
+	if len(annots) == 0 {
+		return styled
+	}
+	if n := utf8.RuneCountInString(plainText); n < annotationColumn {
+		styled += strings.Repeat(" ", annotationColumn-n)
+	} else {
+		styled += " "
+	}
+	return styled + strings.Join(annots, " ")
+}
+
+// stripControl removes the control characters from a single-line field: the
+// C0 range and DEL, and the C1 range U+0080-U+009F with them, where U+009B is
+// a single-byte CSI that some terminals act on exactly as they act on
+// "ESC [". Such a field is otherwise printed literally — there is no markup
+// to escape — but it must never be able to emit an escape sequence of its own.
+func stripControl(s string) string {
+	return strings.Map(func(r rune) rune {
+		if isControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// stripControlMultiline is stripControl for text that is written across more
+// than one line: a description or a comment body. It keeps the newline and
+// the tab, which such text lays itself out with, and removes every other
+// control character — the same rule, for the same reason, as stripControl.
+func stripControlMultiline(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return r
+		}
+		if isControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// isControl reports whether r drives the terminal rather than printing on it:
+// C0 and DEL, and the C1 range that follows them.
+func isControl(r rune) bool { return r < 0x20 || (r >= 0x7f && r <= 0x9f) }

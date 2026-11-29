@@ -1,0 +1,85 @@
+package task
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// ErrNotFound is returned by Resolve when ref matches no alias, full id,
+// or id prefix.
+var ErrNotFound = errors.New("task: not found")
+
+// ErrAmbiguous is the errors.Is target for the error returned by Resolve
+// when ref prefix-matches more than one task; the concrete error is an
+// *AmbiguousError.
+var ErrAmbiguous = errors.New("task: ambiguous reference")
+
+// AmbiguousError reports that a reference matched more than one task's id
+// prefix.
+type AmbiguousError struct {
+	Matches []*Task
+}
+
+// Error lists every matching task's id and title.
+func (e *AmbiguousError) Error() string {
+	return fmt.Sprintf("task: ambiguous reference, matches %s", e.Candidates())
+}
+
+// Candidates names every task the reference matched, by the full id that
+// would have named it unambiguously and the title that identifies it. It is
+// how a caller says what to type instead, and the one place that list is
+// formatted.
+func (e *AmbiguousError) Candidates() string {
+	parts := make([]string, len(e.Matches))
+	for i, t := range e.Matches {
+		parts[i] = fmt.Sprintf("%s (%s)", t.ID, t.Title)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// Is lets errors.Is(err, ErrAmbiguous) recognise an *AmbiguousError.
+func (e *AmbiguousError) Is(target error) bool {
+	return target == ErrAmbiguous
+}
+
+// Resolve looks up ref as, in order: an alias, a full entity id, or an
+// unambiguous id prefix. An empty ref never matches.
+func (b *Board) Resolve(ref string) (*Task, error) {
+	if ref == "" {
+		return nil, ErrNotFound
+	}
+
+	for _, t := range b.Tasks {
+		if t.Alias == ref {
+			return t, nil
+		}
+	}
+
+	if t, ok := b.Tasks[ref]; ok {
+		return t, nil
+	}
+
+	ids := make([]string, 0, len(b.Tasks))
+	for id := range b.Tasks {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	var matches []*Task
+	for _, id := range ids {
+		if strings.HasPrefix(id, ref) {
+			matches = append(matches, b.Tasks[id])
+		}
+	}
+
+	switch len(matches) {
+	case 0:
+		return nil, ErrNotFound
+	case 1:
+		return matches[0], nil
+	default:
+		return nil, &AmbiguousError{Matches: matches}
+	}
+}

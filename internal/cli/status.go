@@ -1,0 +1,212 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/spf13/cobra"
+)
+
+// errRefused is the error a command returns when it has already printed the
+// whole refusal itself. Run recognises it, exits 1 and prints nothing more: the
+// one-line "tasker: ..." form cannot carry a list of subtasks, and printing
+// both would say the same thing twice.
+var errRefused = errors.New("tasker: refused")
+
+// verb is one of the five status commands: the status it sets, and the words it
+// reports with. Keeping them in one table is what keeps `tasker done` and
+// `tasker cancel` the same command with different vocabulary.
+type verb struct {
+	name  string
+	short string
+	// target is the status the named tasks end up in.
+	target task.Status
+	// changed is the action word for a task the command moved.
+	changed string
+	// fromDone is the action word for a task that was done; empty means
+	// changed. Restarting finished work is worth saying out loud.
+	fromDone string
+	// already is the action word for a task found in target already.
+	already string
+	// forcible is whether the command offers --force, which it needs when
+	// closing a task would close open subtasks with it.
+	forcible bool
+	// hint is what the refusal tells the reader to do with those subtasks
+	// first: "Finish" or "Cancel".
+	hint string
+}
+
+// action is the word the headline reads with for a task that was in from.
+func (v verb) action(from task.Status) string {
+	switch {
+	case from == v.target:
+		return v.already
+	case from == task.StatusDone && v.fromDone != "":
+		return v.fromDone
+	default:
+		return v.changed
+	}
+}
+
+var verbs = []verb{
+	{
+		name: "start", short: "Mark tasks as in progress",
+		target: task.StatusInProgress, changed: "started", fromDone: "restarted",
+		already: "was already started",
+	},
+	{
+		name: "review", short: "Mark tasks as awaiting review",
+		target: task.StatusInReview, changed: "marked for review",
+		already: "was already in review",
+	},
+	{
+		name: "reopen", short: "Reset tasks to pending",
+		target: task.StatusPending, changed: "reset to pending",
+		already: "was already pending",
+	},
+	{
+		name: "done", short: "Mark tasks as finished",
+		target: task.StatusDone, changed: "finished",
+		already: "was already finished", forcible: true, hint: "Finish",
+	},
+	{
+		name: "cancel", short: "Mark tasks as cancelled",
+		target: task.StatusCancelled, changed: "cancelled",
+		already: "was already cancelled", forcible: true, hint: "Cancel",
+	},
+}
+
+// newStatusCmds builds the five status commands, which differ only by the row
+// of the table above.
+func newStatusCmds(e *env) []*cobra.Command {
+	out := make([]*cobra.Command, 0, len(verbs))
+	for _, v := range verbs {
+		var force bool
+
+		long := v.short + ".\n\n" +
+			"Each <ref> is an alias, a task id, or an unambiguous id prefix. Closing a\n" +
+			"task closes the work above it once nothing else is outstanding; reopening\n" +
+			"one reopens the work above it."
+		if v.forcible {
+			long += "\n\nA task with open subtasks is refused unless --force is given, which\n" +
+				"carries those subtasks with it."
+		}
+
+		cmd := &cobra.Command{
+			Use:   v.name + " <ref>...",
+			Short: v.short,
+			Long:  long,
+			Args:  cobra.MinimumNArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runStatus(e, v, args, force)
+			},
+		}
+		if v.forcible {
+			cmd.Flags().BoolVar(&force, "force", false, "carry the open subtasks with it")
+		}
+		out = append(out, cmd)
+	}
+	return out
+}
+
+// runStatus is the body all five verbs share: validate every reference, apply
+// them one at a time, and print one headline per named task followed by a
+// single tree covering everything the run touched.
+func runStatus(e *env, v verb, refs []string, force bool) (err error) {
+	a, err := app.Open(e.dir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := a.Close(); err == nil {
+			err = cerr
+		}
+	}()
+
+	o := render.Options{Color: e.color()}
+
+	// Every reference is checked before the first write. A run that is going
+	// to be refused has to be refused whole: checking as it went would leave
+	// the references before the refusal already written.
+	ids := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		t, rerr := resolve(a.Board(), ref)
+		if rerr != nil {
+			return rerr
+		}
+		if cerr := a.CheckStatus(t.ID, v.target, force); cerr != nil {
+			var needsForce *app.NeedsForceError
+			if !errors.As(cerr, &needsForce) {
+				return cerr
+			}
+			// The refusal lands on stderr, so it is stderr that decides
+			// whether it is painted: the two streams are redirected apart.
+			refusal := render.Options{Color: e.colorFor(e.stderr)}
+			fmt.Fprint(e.stderr, render.OpenSubtasks(a.Board(), needsForce.Task, needsForce.Open, v.hint, refusal))
+			return errRefused
+		}
+		ids = append(ids, t.ID)
+	}
+
+	// named is every task the command was given, shown whether or not it
+	// moved; changed is what it actually wrote, which is what gets marked. A
+	// task found already in the asked-for status is reported and drawn, but
+	// not marked: "<<<" says this command changed that row.
+	var named, changed []string
+	var writeErr error
+	for _, id := range ids {
+		before := a.Board().Tasks[id]
+		action := v.action(before.Status)
+
+		touched, serr := a.SetStatus(id, v.target, force)
+		for _, t := range touched {
+			changed = append(changed, t.ID)
+		}
+		if serr != nil {
+			writeErr = serr
+			break
+		}
+
+		named = append(named, id)
+		fmt.Fprint(e.stdout, render.Headline(before, action, o))
+	}
+
+	// A run whose first write failed moved nothing and reported nothing, so
+	// there is no tree to draw: a tree of no tasks is still a leading blank
+	// line, which on an otherwise empty stdout reads as output where there is
+	// none. The refusal is on stderr, and stdout stays empty.
+	if len(named)+len(changed) > 0 {
+		o.Highlight = setOf(changed)
+		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
+	}
+	return writeErr
+}
+
+// tasksOf reads the given ids off the board once, in order and without
+// repeats. The board is the one left after the last write, so a task named by
+// two references, or changed as well as named, is one task here.
+func tasksOf(b *task.Board, ids ...[]string) []*task.Task {
+	seen := make(map[string]bool)
+
+	var out []*task.Task
+	for _, group := range ids {
+		for _, id := range group {
+			if t, ok := b.Tasks[id]; ok && !seen[id] {
+				seen[id] = true
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+func setOf(ids []string) map[string]bool {
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out
+}

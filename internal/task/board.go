@@ -1,0 +1,252 @@
+package task
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// Board is the hierarchy and sibling order built from a flat set of
+// snapshots: tasks addressed by id, nested under their t:parent: links and
+// ordered by their t:ord: keys.
+type Board struct {
+	// Tasks holds every task, addressed by id.
+	Tasks map[string]*Task
+	// Roots are the tasks with no (surviving) parent, sorted by (Ord, ID).
+	Roots []*Task
+	// Children maps a task id to its direct children, sorted by (Ord, ID).
+	Children map[string][]*Task
+	// Repairs is a human-readable line per dropped or broken parent link.
+	Repairs []string
+}
+
+// NewBoard builds a Board from a flat set of snapshots. A t:parent: link to
+// an id outside the set is dropped, and a parent cycle is broken at the
+// member with the greatest id; each such repair is recorded as a line in
+// Repairs.
+func NewBoard(snaps []Snapshot) *Board {
+	b := &Board{
+		Tasks:    make(map[string]*Task, len(snaps)),
+		Children: make(map[string][]*Task),
+	}
+
+	ids := make([]string, 0, len(snaps))
+	for _, s := range snaps {
+		m := ParseLabels(s.Labels)
+		b.Tasks[s.ID] = &Task{
+			ID:          s.ID,
+			Alias:       m.Alias,
+			Title:       s.Title,
+			Description: s.Description,
+			Status:      DeriveStatus(s.Closed, m.Status),
+			ParentID:    m.Parent,
+			Ord:         m.Ord,
+			Cat:         m.Cat,
+			Labels:      m.Labels,
+			Comments:    s.Comments,
+			CreatedAt:   s.CreatedAt,
+		}
+		ids = append(ids, s.ID)
+	}
+	// Every later pass walks ids in sorted order so the result (which
+	// repairs happen, and in what order they're reported) does not depend
+	// on map iteration order.
+	sort.Strings(ids)
+
+	resolveAliasDuplicates(b, ids)
+	dropUnknownParents(b, ids)
+	breakParentCycles(b, ids)
+	nestAndSort(b, ids)
+
+	return b
+}
+
+// resolveAliasDuplicates keeps an alias on the lowest-id task that claims
+// it and clears it from every other claimant, recording a repair line per
+// loser. ids is walked in ascending order, so the first claimant seen for
+// an alias is always its lowest id.
+func resolveAliasDuplicates(b *Board, ids []string) {
+	holder := make(map[string]string)
+	for _, id := range ids {
+		t := b.Tasks[id]
+		if t.Alias == "" {
+			continue
+		}
+		if winner, ok := holder[t.Alias]; ok {
+			b.Repairs = append(b.Repairs, fmt.Sprintf(
+				"task %s: alias %q already held by %s, cleared", t.ID, t.Alias, winner))
+			t.Alias = ""
+			continue
+		}
+		holder[t.Alias] = t.ID
+	}
+}
+
+// dropUnknownParents clears a ParentID that points outside the snapshot
+// set, recording a repair for each one.
+func dropUnknownParents(b *Board, ids []string) {
+	for _, id := range ids {
+		t := b.Tasks[id]
+		if t.ParentID == "" {
+			continue
+		}
+		if _, ok := b.Tasks[t.ParentID]; !ok {
+			b.Repairs = append(b.Repairs, fmt.Sprintf(
+				"task %s: parent %s does not exist, promoted to root", t.ID, t.ParentID))
+			t.ParentID = ""
+		}
+	}
+}
+
+// breakParentCycles walks each task's ancestor chain with a per-walk
+// visited set (path). A node seen twice in one walk closes a cycle, which
+// is broken by clearing ParentID on its greatest-id member. Once a walk
+// terminates (root or a previously resolved node), every node on its path
+// is marked resolved so later walks don't repeat the work.
+func breakParentCycles(b *Board, ids []string) {
+	resolved := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if resolved[id] {
+			continue
+		}
+		var path []string
+		cur := id
+		for cur != "" && !resolved[cur] {
+			if idx := indexOf(path, cur); idx >= 0 {
+				breakCycle(b, path[idx:])
+				break
+			}
+			path = append(path, cur)
+			cur = b.Tasks[cur].ParentID
+		}
+		for _, p := range path {
+			resolved[p] = true
+		}
+	}
+}
+
+// breakCycle clears ParentID on the greatest-id member of members, turning
+// it into a root, and records a repair line naming every member involved.
+func breakCycle(b *Board, members []string) {
+	worst := members[0]
+	for _, m := range members[1:] {
+		if m > worst {
+			worst = m
+		}
+	}
+	b.Tasks[worst].ParentID = ""
+
+	sorted := append([]string(nil), members...)
+	sort.Strings(sorted)
+	b.Repairs = append(b.Repairs, fmt.Sprintf(
+		"parent cycle broken among %s: %s promoted to root",
+		strings.Join(sorted, ", "), worst))
+}
+
+// nestAndSort places every task under its parent (or in Roots) and sorts
+// each resulting sibling list by (Ord, ID).
+func nestAndSort(b *Board, ids []string) {
+	for _, id := range ids {
+		t := b.Tasks[id]
+		if t.ParentID == "" {
+			b.Roots = append(b.Roots, t)
+		} else {
+			b.Children[t.ParentID] = append(b.Children[t.ParentID], t)
+		}
+	}
+	sortSiblings(b.Roots)
+	for _, kids := range b.Children {
+		sortSiblings(kids)
+	}
+}
+
+// sortSiblings sorts tasks by (Ord, ID) ascending, with an empty Ord
+// sorting after any non-empty one.
+func sortSiblings(ts []*Task) {
+	sort.Slice(ts, func(i, j int) bool {
+		oi, oj := ts[i].Ord, ts[j].Ord
+		switch {
+		case oi == "" && oj == "":
+			return ts[i].ID < ts[j].ID
+		case oi == "":
+			return false
+		case oj == "":
+			return true
+		case oi != oj:
+			return oi < oj
+		default:
+			return ts[i].ID < ts[j].ID
+		}
+	})
+}
+
+func indexOf(s []string, v string) int {
+	for i, x := range s {
+		if x == v {
+			return i
+		}
+	}
+	return -1
+}
+
+// Depth returns a task's depth in the hierarchy: 1 for a root story, 2 for
+// a task, 3 for a subtask, and so on. It returns 0 if id is not on the
+// board.
+func (b *Board) Depth(id string) int {
+	t, ok := b.Tasks[id]
+	if !ok {
+		return 0
+	}
+	depth := 1
+	for t.ParentID != "" {
+		depth++
+		t = b.Tasks[t.ParentID]
+	}
+	return depth
+}
+
+// Ancestors returns id's ancestor chain, nearest first and the root last.
+// It is nil for a root task or an unknown id.
+func (b *Board) Ancestors(id string) []*Task {
+	t, ok := b.Tasks[id]
+	if !ok {
+		return nil
+	}
+	var out []*Task
+	for t.ParentID != "" {
+		t = b.Tasks[t.ParentID]
+		out = append(out, t)
+	}
+	return out
+}
+
+// Descendants returns id's descendants in pre-order, excluding id itself.
+func (b *Board) Descendants(id string) []*Task {
+	var out []*Task
+	var walk func(string)
+	walk = func(id string) {
+		for _, c := range b.Children[id] {
+			out = append(out, c)
+			walk(c.ID)
+		}
+	}
+	walk(id)
+	return out
+}
+
+// Categories returns the sorted distinct Cat values across root tasks, the
+// empty category excluded.
+func (b *Board) Categories() []string {
+	set := make(map[string]bool)
+	for _, t := range b.Roots {
+		if t.Cat != "" {
+			set[t.Cat] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for c := range set {
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}

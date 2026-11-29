@@ -1,0 +1,178 @@
+# tasker
+
+tasker keeps a project's task list inside the project's own git repository.
+A task is a [git-bug](https://github.com/git-bug/git-bug) entity, so the list
+is versioned with the code, travels with a clone, and needs no server and no
+account.
+
+## Installing
+
+```
+go install github.com/greendwin/tasker/cmd/tasker@latest
+```
+
+tasker is a single binary and takes no configuration. It reads `user.name` and
+`user.email` out of git config the first time it writes, and remembers the
+identity it made from them.
+
+## Where the tasks live
+
+In the repository you run it from. Each task is one git-bug entity under
+`refs/bugs/`, which is ordinary git data: it is committed, it is pushed and
+fetched like any other ref, and `git bug` or any other git-bug client can read
+it. tasker finds the repository the way git does, so it works from a
+subdirectory and from a linked worktree.
+
+Everything tasker needs beyond a title and a description it stores in labels
+under the prefix `t:`:
+
+| label | what it holds |
+| --- | --- |
+| `t:alias:` | the short ref a task is addressed by |
+| `t:ord:` | where it sits among its siblings |
+| `t:parent:` | the task it belongs to |
+| `t:status:` | pending, in progress, in review, done or cancelled |
+| `t:cat:` | the category a story is grouped under |
+
+The whole `t:` prefix is reserved. Those labels are never shown to you, and
+`--cat` refuses a value beginning `t:` rather than writing one that would read
+back as tasker's own.
+
+## Three levels
+
+A story, a task beneath it, and a subtask beneath that. Nesting a fourth level
+is refused. Only a story carries a category; everything below one is grouped by
+the story it belongs to.
+
+## Five statuses
+
+| marker | status |
+| --- | --- |
+| `[ ]` | pending |
+| `[~]` | in progress |
+| `[~] **review**` | in review |
+| `[x]` | done |
+| `[x]` | cancelled, which also dims the whole row |
+
+`tasker list` hides closed tasks and leaves the marker column blank for pending
+ones; `tasker list --all` shows both.
+
+Closing and reopening carry upward. Finishing the last open task under a parent
+finishes the parent, and the story above it; picking a finished task back up
+puts the chain above it back to in progress, as far as the first ancestor that
+was already open. Closing a task that still has open work beneath it is refused
+unless `--force` is given, which carries that work with it.
+
+## Refs
+
+A task is addressed by its alias: a letter and a digit, like `j4`. There are
+260 of those, and when they are all in use a new task takes the alias of the
+oldest closed task that holds one — closed work is work you no longer address.
+A task that has lost its alias is addressed by the first seven characters of
+its id, which is also what every command accepts, along with any unambiguous
+prefix of one. Only when no closed task holds a short alias does tasker move
+into the three-character space, `aa1` to `zz0`, for 7020 in all.
+
+## A session
+
+```
+$ tasker new "Build authentication" --cat backend
+Task o7 created
+
+backend                                                  1 story
+  o7:     Build authentication                           <<<
+
+$ tasker add o7 "Implement JWT tokens"
+Task p7 added
+
+backend                                                  1 story
+  o7:     Build authentication
+    p7:     Implement JWT tokens                         <<<
+
+$ tasker add p7 "RS256 signing"
+Task o2 added
+
+backend                                                  1 story
+  o7:     Build authentication
+    p7:     Implement JWT tokens
+      o2:     RS256 signing                              <<<
+
+$ tasker add p7 "Key rotation"
+Task k5 added
+
+backend                                                  1 story
+  o7:     Build authentication
+    p7:     Implement JWT tokens
+      o2:     RS256 signing
+      k5:     Key rotation                               <<<
+
+$ tasker start o2
+Task o2 started
+
+backend                                                  1 story
+  o7:     Build authentication
+    p7:     Implement JWT tokens
+      o2: [~] RS256 signing                              <<<
+      k5:     Key rotation
+
+$ tasker done o2
+Task o2 finished
+
+backend                                                  1 story
+  o7:     Build authentication
+    p7:     Implement JWT tokens
+      o2: [x] RS256 signing                              <<<
+      k5:     Key rotation
+
+$ tasker done p7
+Task p7 has open subtasks
+Finish its open subtasks first, or use --force
+
+Open subtasks:
+  k5: [ ] Key rotation
+
+$ tasker edit p7 --desc "Tokens expire after an hour."
+Task p7 updated
+
+backend                                                  1 story
+  o7:     Build authentication                           (+3 subtasks)
+    p7:     Implement JWT tokens                         (+2 subtasks) <<<
+
+$ tasker view p7
+p7: [ ] Implement JWT tokens
+
+Tokens expire after an hour.
+
+Subtasks:
+  o2: [x] RS256 signing
+  k5:     Key rotation
+```
+
+Every command that writes says what it did in one headline, and then prints the
+part of the tree it touched, with `<<<` against the rows it changed. `(+N
+subtasks)` counts the work hidden beneath a row.
+
+## Commands
+
+| command | what it does |
+| --- | --- |
+| `tasker list [--all]` | print the tree, grouped by category |
+| `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
+| `tasker new <title> [--cat <slug>] [--desc <text>]` | create a story |
+| `tasker add <parent> <title> [--desc <text>]` | create a task beneath another |
+| `tasker edit <ref> [--title <text>] [--desc <text>]` | change a title or a description; `--desc ""` clears it |
+| `tasker cat <ref> [<slug>]` | set a story's category, or clear it with no slug |
+| `tasker start \| review \| reopen \| done \| cancel <ref>...` | move tasks between statuses |
+
+`done` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
+and `NO_COLOR` in the environment turns colour off whatever the terminal is.
+
+## Tasks tasker did not write
+
+A git-bug repository is shared with whatever else writes to it, so a board can
+hold a task with no order key, a `t:parent:` pointing at nothing, two tasks
+claiming one alias, or a parent cycle. tasker renders such a board rather than
+refusing it: it resolves the conflicts for display — the lowest id keeps a disputed
+alias, a task whose parent does not exist is shown as a story, a cycle is
+broken — and `tasker view` reports what it had to do. Nothing in the repository
+is changed by any of it.

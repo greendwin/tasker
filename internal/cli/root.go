@@ -1,0 +1,154 @@
+// Package cli assembles the tasker command tree.
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/mattn/go-isatty"
+	"github.com/spf13/cobra"
+)
+
+// version is the version tasker reports. It is a placeholder until releases
+// stamp it at build time.
+const version = "dev"
+
+// env is everything a command needs from the outside world: where to read the
+// repository from and where to write. Holding it per Run, rather than in
+// package-level variables, is what lets tests run commands concurrently and
+// without touching process globals.
+type env struct {
+	dir    string
+	stdout io.Writer
+	stderr io.Writer
+	// colorMode is the value of the --color flag: auto, always or never.
+	colorMode string
+}
+
+// isTerminal reports whether w is a terminal. It is a variable so that a test
+// can answer the question the other way: a test writes to a buffer, so the
+// terminal case is one no test could otherwise reach.
+var isTerminal = func(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && isatty.IsTerminal(f.Fd())
+}
+
+// colorFor reports whether this run paints what it writes to w. "auto" means w
+// is a terminal with NO_COLOR unset, which under test is never true: a test
+// writes to a buffer, so its expected bytes carry no escape sequence.
+//
+// The stream is the argument because stdout and stderr are redirected apart:
+// output piped into a file while the refusals stay on the screen is the usual
+// case, and each has to be painted for where it lands.
+func (e *env) colorFor(w io.Writer) bool {
+	switch e.colorMode {
+	case "always":
+		return true
+	case "never":
+		return false
+	}
+	if _, ok := os.LookupEnv("NO_COLOR"); ok {
+		return false
+	}
+	return isTerminal(w)
+}
+
+// color is colorFor the stream most output goes to.
+func (e *env) color() bool { return e.colorFor(e.stdout) }
+
+// Execute runs the tasker command tree against the real process and exits with
+// its status.
+func Execute() {
+	dir, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "tasker: %s\n", err)
+		os.Exit(1)
+	}
+	os.Exit(Run(os.Args[1:], os.Stdout, os.Stderr, dir))
+}
+
+// Run executes one tasker invocation with its streams and working directory
+// injected, and returns the process exit status. It is the entry point every
+// command test calls.
+func Run(args []string, stdout, stderr io.Writer, dir string) int {
+	e := &env{dir: dir, stdout: stdout, stderr: stderr}
+
+	cmd := newRootCmd(e)
+	cmd.SetArgs(args)
+	cmd.SetOut(stdout)
+	cmd.SetErr(stderr)
+
+	if err := cmd.Execute(); err != nil {
+		// A command that printed its own refusal has already said everything
+		// there is to say; the one-line form would only repeat part of it.
+		if errors.Is(err, errRefused) {
+			return 1
+		}
+		fmt.Fprintf(stderr, "tasker: %s\n", message(err))
+		return 1
+	}
+	return 0
+}
+
+// message is an error as tasker reports it. The lower layers already prefix
+// their errors with "tasker: " so that they read correctly when wrapped; the
+// prefix is stripped here because Run adds it back exactly once.
+func message(err error) string {
+	return strings.TrimPrefix(err.Error(), "tasker: ")
+}
+
+func newRootCmd(e *env) *cobra.Command {
+	var showVersion bool
+
+	cmd := &cobra.Command{
+		Use:   "tasker",
+		Short: "Track tasks as git-bug entities",
+		Long: "Track tasks in the repository you are working in.\n\n" +
+			"A task is a git-bug entity stored under refs/bugs, so the task list is\n" +
+			"versioned with the code and travels with a clone. Tasks nest three levels\n" +
+			"deep — a story, a task beneath it, a subtask beneath that — and a story can\n" +
+			"be grouped under a category.\n\n" +
+			"Each task is addressed by a short alias such as a1, by its id, or by any\n" +
+			"unambiguous prefix of its id. Labels beginning \"t:\" are tasker's own and\n" +
+			"are never shown.\n\n" +
+			"Finishing the last open task under a parent finishes the parent too, and\n" +
+			"picking finished work back up reopens the chain above it.",
+		SilenceUsage: true,
+		// Run prints errors itself, with the one prefix tasker uses.
+		SilenceErrors: true,
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			switch e.colorMode {
+			case "auto", "always", "never":
+				return nil
+			default:
+				return fmt.Errorf("invalid --color value %q: want \"auto\", \"always\" or \"never\"", e.colorMode)
+			}
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if showVersion {
+				fmt.Fprintf(e.stdout, "tasker %s\n", version)
+				return nil
+			}
+			return cmd.Help()
+		},
+	}
+
+	cmd.PersistentFlags().StringVar(&e.colorMode, "color", "auto",
+		`when to colorize output: "auto", "always" or "never"`)
+	cmd.Flags().BoolVar(&showVersion, "version", false, "print the tasker version and exit")
+
+	cmd.AddCommand(newListCmd(e))
+	cmd.AddCommand(newViewCmd(e))
+	cmd.AddCommand(newNewCmd(e))
+	cmd.AddCommand(newAddCmd(e))
+	cmd.AddCommand(newEditCmd(e))
+	cmd.AddCommand(newCatCmd(e))
+	for _, status := range newStatusCmds(e) {
+		cmd.AddCommand(status)
+	}
+
+	return cmd
+}
