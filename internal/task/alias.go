@@ -1,10 +1,17 @@
 package task
 
 import (
+	"errors"
 	"fmt"
 	"math/rand"
 	"regexp"
 )
+
+// ErrAliasSpaceExhausted reports that every alias in the space is held by an
+// open task, so there is none left to give out and none to reclaim. It takes
+// 7020 open tasks to reach, which is why a task without an alias is addressed
+// by its id prefix rather than refused.
+var ErrAliasSpaceExhausted = errors.New("tasker: every alias is in use")
 
 // AliasSpace2 is the exclusive end of the two-character alias space: 26
 // letters times 10 digits.
@@ -53,9 +60,10 @@ func AliasSeq(i int) string {
 // t:alias: label; the alias returned is the one that task held. Only when
 // no closed task holds a two-character alias does allocation move into
 // the three-character space, again chosen uniformly at random among its
-// free slots. r is supplied by the caller so allocation is deterministic
-// under test.
-func (b *Board) AllocateAlias(r *rand.Rand) (alias string, reclaimedFrom *Task) {
+// free slots. With every slot in that space held by an open task too, there
+// is nothing left to give out and the result is ErrAliasSpaceExhausted. r is
+// supplied by the caller so allocation is deterministic under test.
+func (b *Board) AllocateAlias(r *rand.Rand) (alias string, reclaimedFrom *Task, err error) {
 	taken := make(map[string]bool, len(b.Tasks))
 	for _, t := range b.Tasks {
 		if t.Alias != "" {
@@ -70,7 +78,7 @@ func (b *Board) AllocateAlias(r *rand.Rand) (alias string, reclaimedFrom *Task) 
 		}
 	}
 	if len(free2) > 0 {
-		return AliasSeq(free2[r.Intn(len(free2))]), nil
+		return AliasSeq(free2[r.Intn(len(free2))]), nil, nil
 	}
 
 	var oldest *Task
@@ -85,7 +93,7 @@ func (b *Board) AllocateAlias(r *rand.Rand) (alias string, reclaimedFrom *Task) 
 		}
 	}
 	if oldest != nil {
-		return oldest.Alias, oldest
+		return oldest.Alias, oldest, nil
 	}
 
 	var free3 []int
@@ -94,5 +102,8 @@ func (b *Board) AllocateAlias(r *rand.Rand) (alias string, reclaimedFrom *Task) 
 			free3 = append(free3, i)
 		}
 	}
-	return AliasSeq(free3[r.Intn(len(free3))]), nil
+	if len(free3) == 0 {
+		return "", nil, ErrAliasSpaceExhausted
+	}
+	return AliasSeq(free3[r.Intn(len(free3))]), nil, nil
 }

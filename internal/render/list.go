@@ -180,7 +180,7 @@ func groupRoots(b *task.Board, vis map[string]bool) []group {
 // header renders a category header line: the slug at column 0 and its story
 // count in the annotation column.
 func header(g group, st Styles) string {
-	name := g.cat
+	name := stripControl(g.cat)
 	if name == "" {
 		name = uncategorizedHeader
 	}
@@ -295,9 +295,13 @@ const reviewTag = "**review**"
 
 // ref is how a task is addressed on screen: its alias, or the first seven
 // characters of its id when reclamation has left it without one.
+//
+// An alias is a t:alias: label, and a label another git-bug client wrote is
+// one nothing validated, so it is filtered like any other stored text: a ref
+// reaches every row, every headline and every refusal block.
 func ref(t *task.Task) string {
 	if t.Alias != "" {
-		return t.Alias
+		return stripControl(t.Alias)
 	}
 	if len(t.ID) > 7 {
 		return t.ID[:7]
@@ -338,12 +342,14 @@ func annotate(plainText, styled string, annots []string) string {
 	return styled + strings.Join(annots, " ")
 }
 
-// stripControl removes C0 control characters and DEL from a title. Titles
-// are otherwise printed literally — there is no markup to escape — but a
-// title must never be able to emit an escape sequence of its own.
+// stripControl removes the control characters from a single-line field: the
+// C0 range and DEL, and the C1 range U+0080-U+009F with them, where U+009B is
+// a single-byte CSI that some terminals act on exactly as they act on
+// "ESC [". Such a field is otherwise printed literally — there is no markup
+// to escape — but it must never be able to emit an escape sequence of its own.
 func stripControl(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		if isControl(r) {
 			return -1
 		}
 		return r
@@ -359,9 +365,13 @@ func stripControlMultiline(s string) string {
 		if r == '\n' || r == '\t' {
 			return r
 		}
-		if r < 0x20 || r == 0x7f {
+		if isControl(r) {
 			return -1
 		}
 		return r
 	}, s)
 }
+
+// isControl reports whether r drives the terminal rather than printing on it:
+// C0 and DEL, and the C1 range that follows them.
+func isControl(r rune) bool { return r < 0x20 || (r >= 0x7f && r <= 0x9f) }

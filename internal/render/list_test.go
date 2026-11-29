@@ -445,6 +445,44 @@ func TestRowIsSharedWithViewAndContext(t *testing.T) {
 	}
 }
 
+// A title is not the only stored text on a row: the ref comes from a
+// t:alias: label and the header from a t:cat: one, and a label tasker did not
+// write is a label nobody validated. Every one of them is filtered, in a row,
+// in a headline and in a header — and the filter covers the C1 range too,
+// where U+009B is a single-byte CSI some terminals act on.
+func TestEveryStoredFieldOnARowIsFilteredOfControlCharacters(t *testing.T) {
+	b := task.NewBoard([]task.Snapshot{{
+		ID:    idAB1,
+		Title: "Build auth31mentication",
+		Labels: []string{
+			task.AliasPrefix + "a\x1bb1",
+			task.CatPrefix + "back31mend",
+		},
+	}})
+	ab1 := b.Roots[0]
+
+	for name, out := range map[string]string{
+		"List":     render.List(b, render.Options{}),
+		"Headline": render.Headline(ab1, "created", render.Options{}),
+		"Context":  render.Context(b, []*task.Task{ab1}, render.Options{}),
+		"View":     render.View(b, ab1, render.Options{}),
+	} {
+		if strings.ContainsAny(out, "\x1b") {
+			t.Errorf("%s carries a control character:\n%q", name, out)
+		}
+	}
+
+	// The visible text is what is left once they are gone, and the
+	// annotation column still counts from it.
+	list := render.List(b, render.Options{})
+	if !strings.Contains(list, pad("back31mend", "1 story")+"\n") {
+		t.Errorf("header is not the filtered category:\n%q", list)
+	}
+	if !strings.Contains(list, "  ab1:     Build auth31mentication\n") {
+		t.Errorf("row is not the filtered ref and title:\n%q", list)
+	}
+}
+
 func TestRowPushesAnnotationsPastALongTitle(t *testing.T) {
 	long := strings.Repeat("x", 60)
 	b := board(t, taskSpec{id: idAB1, alias: "ab1", title: long, status: task.StatusPending})

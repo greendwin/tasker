@@ -1,6 +1,7 @@
 package task
 
 import (
+	"errors"
 	"math/rand"
 	"strings"
 	"testing"
@@ -75,7 +76,10 @@ func TestAllocateAliasNeverCollidesAndSpreadsOut(t *testing.T) {
 	seen := map[string]bool{}
 	firstLetters := map[byte]bool{}
 	for i := 0; i < 50; i++ {
-		a, reclaimed := b.AllocateAlias(r)
+		a, reclaimed, err := b.AllocateAlias(r)
+		if err != nil {
+			t.Fatalf("AllocateAlias: %v", err)
+		}
 		if reclaimed != nil {
 			t.Fatalf("nothing to reclaim yet, got %v", reclaimed)
 		}
@@ -88,6 +92,30 @@ func TestAllocateAliasNeverCollidesAndSpreadsOut(t *testing.T) {
 	}
 	if len(firstLetters) <= 10 {
 		t.Errorf("allocation looks sequential: only %d distinct first letters across 50 allocations", len(firstLetters))
+	}
+}
+
+// The alias space is finite, and a board holding every one of its 7020 slots
+// has nothing left to hand out. That is not a board anyone has today, but a
+// command-line tool that panics is worse than one that says what happened, so
+// exhaustion is an error the caller can act on.
+func TestAllocateAliasReportsAnExhaustedSpace(t *testing.T) {
+	all := make(map[string]bool, AliasSpace3)
+	for i := 0; i < AliasSpace3; i++ {
+		all[AliasSeq(i)] = true
+	}
+	b := boardWithAliases(all)
+
+	alias, reclaimed, err := b.AllocateAlias(rand.New(rand.NewSource(1)))
+
+	if !errors.Is(err, ErrAliasSpaceExhausted) {
+		t.Fatalf("err = %v, want ErrAliasSpaceExhausted", err)
+	}
+	if alias != "" {
+		t.Errorf("alias = %q, want none", alias)
+	}
+	if reclaimed != nil {
+		t.Errorf("reclaimed = %v, want nil: every holder is open", reclaimed)
 	}
 }
 
@@ -133,7 +161,10 @@ func TestAllocateAliasReclaimsFromTheOldestClosedTask(t *testing.T) {
 	}
 	b := NewBoard(snapsWithAllTwoCharAliases(closed))
 
-	alias, reclaimed := b.AllocateAlias(rand.New(rand.NewSource(1)))
+	alias, reclaimed, err := b.AllocateAlias(rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatalf("AllocateAlias: %v", err)
+	}
 	if reclaimed == nil {
 		t.Fatalf("want a reclaimed task, got nil")
 	}
@@ -147,7 +178,10 @@ func TestAllocateAliasReclaimsFromTheOldestClosedTask(t *testing.T) {
 	// Rebuild as if a1's label had been stripped, and retry.
 	delete(closed, "a1")
 	b2 := NewBoard(snapsWithAllTwoCharAliases(closed))
-	alias2, reclaimed2 := b2.AllocateAlias(rand.New(rand.NewSource(1)))
+	alias2, reclaimed2, err := b2.AllocateAlias(rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatalf("AllocateAlias: %v", err)
+	}
 	if reclaimed2 == nil || reclaimed2.ID != "id-a2" {
 		t.Fatalf("second reclaim = %v, want id-a2", reclaimed2)
 	}
@@ -159,7 +193,10 @@ func TestAllocateAliasReclaimsFromTheOldestClosedTask(t *testing.T) {
 func TestAllocateAliasFallsBackToThreeCharactersWhenAllHoldersAreOpen(t *testing.T) {
 	b := NewBoard(snapsWithAllTwoCharAliases(nil))
 
-	alias, reclaimed := b.AllocateAlias(rand.New(rand.NewSource(1)))
+	alias, reclaimed, err := b.AllocateAlias(rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatalf("AllocateAlias: %v", err)
+	}
 	if reclaimed != nil {
 		t.Errorf("reclaimed = %v, want nil", reclaimed)
 	}
@@ -202,7 +239,7 @@ func TestDuplicateAliasLowestIDKeepsIt(t *testing.T) { // Review Focus 2
 	// c4 counts as taken, so AllocateAlias never returns it.
 	r := rand.New(rand.NewSource(1))
 	for i := 0; i < 500; i++ {
-		a, _ := b.AllocateAlias(r)
+		a, _, _ := b.AllocateAlias(r)
 		if a == "c4" {
 			t.Fatalf("AllocateAlias returned claimed alias %q", a)
 		}

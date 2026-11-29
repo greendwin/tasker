@@ -91,12 +91,21 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 		parent = p
 	}
 
-	alias, reclaimed := a.board.AllocateAlias(a.rand)
-
-	labels := []string{
-		task.AliasPrefix + alias,
-		task.OrdPrefix + ordAfter(a.board, parent),
+	// A board with all 7020 aliases held by open tasks has none to give. The
+	// task is still made: a task with no alias is addressed by its id prefix,
+	// which is what a reclaimed-from task falls back to as well, and refusing
+	// to record work because the short names ran out would be the worse
+	// answer of the two.
+	alias, reclaimed, err := a.board.AllocateAlias(a.rand)
+	if err != nil && !errors.Is(err, task.ErrAliasSpaceExhausted) {
+		return nil, err
 	}
+
+	var labels []string
+	if alias != "" {
+		labels = append(labels, task.AliasPrefix+alias)
+	}
+	labels = append(labels, task.OrdPrefix+ordAfter(a.board, parent))
 	if parent != nil {
 		labels = append(labels, task.ParentPrefix+parent.ID)
 	}
