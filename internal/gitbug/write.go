@@ -1,5 +1,5 @@
-// This file holds tasker's writes: creating a task, changing its labels, and
-// opening or closing it.
+// This file holds tasker's writes: creating a task, changing its labels,
+// opening or closing it, and rewriting its title or description.
 //
 // Creation is one commit, not two. git-bug's create API takes a title, a
 // message, files and operation metadata, with no label argument — but a
@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/git-bug/git-bug/cache"
 	"github.com/git-bug/git-bug/entities/common"
 	"github.com/git-bug/git-bug/entity"
 )
@@ -112,6 +113,61 @@ func labelsWhere(in []string, keep func(string) bool) []string {
 // this state plus a t:status: label, which is why the two writes are separate
 // calls — see task.DeriveStatus.
 func (r *Repo) SetClosed(id string, closed bool) error {
+	return r.change(id, "state", func(ctx context.Context, cached *cache.BugCache) (bool, error) {
+		if (cached.Snapshot().Status == common.ClosedStatus) == closed {
+			return false, nil
+		}
+		var err error
+		if closed {
+			_, err = cached.Close(ctx)
+		} else {
+			_, err = cached.Open(ctx)
+		}
+		if err != nil {
+			return false, err
+		}
+		return true, nil
+	})
+}
+
+// SetTitle renames one task.
+func (r *Repo) SetTitle(id, title string) error {
+	return r.change(id, "title", func(ctx context.Context, cached *cache.BugCache) (bool, error) {
+		if cached.Snapshot().Title == title {
+			return false, nil
+		}
+		if _, err := cached.SetTitle(ctx, title); err != nil {
+			return false, err
+		}
+		return true, nil
+	})
+}
+
+// SetDescription rewrites one task's description.
+//
+// A description is the message of the create operation — git-bug's
+// first-comment convention, the same place Create's message argument lands — so
+// editing it keeps the description's own edit history and shows up as the body
+// of the bug in any other git-bug client. It is emphatically not a new comment:
+// a task whose description has been rewritten still has none.
+func (r *Repo) SetDescription(id, body string) error {
+	return r.change(id, "description", func(ctx context.Context, cached *cache.BugCache) (bool, error) {
+		if comments := cached.Snapshot().Comments; len(comments) > 0 && comments[0].Message == body {
+			return false, nil
+		}
+		if _, _, err := cached.EditCreateComment(ctx, body); err != nil {
+			return false, err
+		}
+		return true, nil
+	})
+}
+
+// change applies one edit to a task and commits it. apply stages the edit and
+// reports whether it had anything to do; an edit with no effect writes nothing
+// at all — not even an operation recording that nothing happened, which git-bug
+// would otherwise keep in the entity's timeline for good. what names the field
+// being written, for the error a failure reads as.
+func (r *Repo) change(id, what string, apply func(context.Context, *cache.BugCache) (bool, error)) error {
 	if _, err := r.Identity(); err != nil {
 		return err
 	}
@@ -122,20 +178,16 @@ func (r *Repo) SetClosed(id string, closed bool) error {
 	if err != nil {
 		return fmt.Errorf("tasker: reading task %s: %w", id, err)
 	}
-	if (cached.Snapshot().Status == common.ClosedStatus) == closed {
+
+	changed, err := apply(ctx, cached)
+	if err != nil {
+		return fmt.Errorf("tasker: changing the %s of task %s: %w", what, id, err)
+	}
+	if !changed {
 		return nil
 	}
-
-	if closed {
-		_, err = cached.Close(ctx)
-	} else {
-		_, err = cached.Open(ctx)
-	}
-	if err != nil {
-		return fmt.Errorf("tasker: changing the state of task %s: %w", id, err)
-	}
 	if err := cached.Commit(ctx); err != nil {
-		return fmt.Errorf("tasker: writing the state of task %s: %w", id, err)
+		return fmt.Errorf("tasker: writing the %s of task %s: %w", what, id, err)
 	}
 	return nil
 }

@@ -120,6 +120,8 @@ func newRootCmd(e *env) *cobra.Command {
 	cmd.AddCommand(newViewCmd(e))
 	cmd.AddCommand(newNewCmd(e))
 	cmd.AddCommand(newAddCmd(e))
+	cmd.AddCommand(newEditCmd(e))
+	cmd.AddCommand(newCatCmd(e))
 	for _, status := range newStatusCmds(e) {
 		cmd.AddCommand(status)
 	}

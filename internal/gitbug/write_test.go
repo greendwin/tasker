@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
@@ -173,6 +174,107 @@ func TestSetClosedToleratesTheStateItIsAlreadyIn(t *testing.T) {
 	}
 }
 
+// TestSetTitleAndDescriptionEditTheTaskInPlace pins the two free-text writes.
+// The description is the create operation's message — git-bug's first-comment
+// convention — so editing it leaves the task with no comments at all, and the
+// text still reads back as the description rather than as a reply to itself.
+func TestSetTitleAndDescriptionEditTheTaskInPlace(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	id, err := r.Create("Build authentication", "JWT, RS256.", []string{"t:alias:ab1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.SetTitle(id, "Build authorization"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetDescription(id, "Ed25519 instead."); err != nil {
+		t.Fatal(err)
+	}
+
+	got := snapshotOf(t, r, id)
+	if got.Title != "Build authorization" {
+		t.Errorf("Title = %q, want %q", got.Title, "Build authorization")
+	}
+	if got.Description != "Ed25519 instead." {
+		t.Errorf("Description = %q, want %q", got.Description, "Ed25519 instead.")
+	}
+	if n := len(got.Comments); n != 0 {
+		t.Errorf("the task carries %d comments, want 0: a description is not a comment", n)
+	}
+	if want := []string{"t:alias:ab1"}; !equal(labelsOf(t, r, id), want) {
+		t.Errorf("labels = %v, want %v", labelsOf(t, r, id), want)
+	}
+}
+
+// Writing the title or the description a task already has writes nothing — the
+// same contract SetLabels and SetClosed keep, so a caller never has to read a
+// task before setting one.
+func TestSetTitleAndDescriptionTolerateTheTextTheyAlreadyHave(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	id, err := r.Create("Build authentication", "JWT, RS256.", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.SetTitle(id, "Build authentication"); err != nil {
+		t.Fatalf("redundant SetTitle: %v", err)
+	}
+	if err := r.SetDescription(id, "JWT, RS256."); err != nil {
+		t.Fatalf("redundant SetDescription: %v", err)
+	}
+
+	if got := commitCount(t, dir, id); got != 1 {
+		t.Errorf("the task took %d commits, want the 1 that created it", got)
+	}
+}
+
+func TestSetTitleOnAnUnknownTaskFails(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	err = r.SetTitle("0000000000000000000000000000000000000000", "Build authentication")
+	if err == nil {
+		t.Fatal("SetTitle on an unknown task succeeded, want an error")
+	}
+	if !strings.HasPrefix(err.Error(), "tasker: ") {
+		t.Errorf("error = %q, want it to carry the tasker prefix", err)
+	}
+}
+
+func TestSetDescriptionOnAnUnknownTaskFails(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	err = r.SetDescription("0000000000000000000000000000000000000000", "JWT, RS256.")
+	if err == nil {
+		t.Fatal("SetDescription on an unknown task succeeded, want an error")
+	}
+	if !strings.HasPrefix(err.Error(), "tasker: ") {
+		t.Errorf("error = %q, want it to carry the tasker prefix", err)
+	}
+}
+
 func TestSetClosedOnAnUnknownTaskFails(t *testing.T) {
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
@@ -214,9 +316,9 @@ func closeRepo(t *testing.T, r *gitbug.Repo) {
 	}
 }
 
-// labelsOf reads one task's labels back out of the repository, sorted so a
-// test compares sets rather than write order.
-func labelsOf(t *testing.T, r *gitbug.Repo, id string) []string {
+// snapshotOf reads one task back out of the repository, the way a later tasker
+// run would.
+func snapshotOf(t *testing.T, r *gitbug.Repo, id string) task.Snapshot {
 	t.Helper()
 
 	snaps, err := r.Snapshots()
@@ -225,30 +327,28 @@ func labelsOf(t *testing.T, r *gitbug.Repo, id string) []string {
 	}
 	for _, s := range snaps {
 		if s.ID == id {
-			out := append([]string(nil), s.Labels...)
-			sort.Strings(out)
-			return out
+			return s
 		}
 	}
 	t.Fatalf("task %s is not in the repository", id)
-	return nil
+	return task.Snapshot{}
+}
+
+// labelsOf reads one task's labels back out of the repository, sorted so a
+// test compares sets rather than write order.
+func labelsOf(t *testing.T, r *gitbug.Repo, id string) []string {
+	t.Helper()
+
+	out := append([]string(nil), snapshotOf(t, r, id).Labels...)
+	sort.Strings(out)
+	return out
 }
 
 // closedOf reads one task's open/closed state back out of the repository.
 func closedOf(t *testing.T, r *gitbug.Repo, id string) bool {
 	t.Helper()
 
-	snaps, err := r.Snapshots()
-	if err != nil {
-		t.Fatalf("Snapshots: %v", err)
-	}
-	for _, s := range snaps {
-		if s.ID == id {
-			return s.Closed
-		}
-	}
-	t.Fatalf("task %s is not in the repository", id)
-	return false
+	return snapshotOf(t, r, id).Closed
 }
 
 // commitCount is how many commits the entity's own ref carries, which is how

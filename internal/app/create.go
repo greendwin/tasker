@@ -54,20 +54,18 @@ type Creation struct {
 // task gets an alias, an order key placing it after its siblings, and the
 // parent or category link, all written with it in one commit.
 func (a *App) Create(title, parentRef, description, cat string) (*Creation, error) {
-	title = strings.TrimSpace(title)
-	cat = strings.TrimSpace(cat)
-
-	switch {
-	case title == "":
-		return nil, ErrEmptyTitle
-	case strings.ContainsAny(title, "\n\r"):
-		return nil, ErrMultilineTitle
-	case cat != "" && parentRef != "":
+	title, err := checkTitle(title)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(cat) != "" && parentRef != "" {
+		// Refused before the category itself is judged: what is wrong with it
+		// is where it was given, not what it says.
 		return nil, ErrCategoryOnChild
-	case cat != "" && task.IsReserved(cat):
-		return nil, ErrReservedCategory
-	case cat != "" && !safeOneLine(cat):
-		return nil, ErrUnsafeCategory
+	}
+	cat, err = checkCategory(cat)
+	if err != nil {
+		return nil, err
 	}
 
 	var parent *task.Task
@@ -121,6 +119,42 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 		out.ReclaimedFrom = a.board.Tasks[reclaimed.ID]
 	}
 	return out, nil
+}
+
+// checkTitle is title as it will be stored — trimmed of surrounding space — or
+// the refusal it earns. A title is the row a task is read as, so it has to be
+// one line with something on it.
+//
+// Create and Edit share it so that `tasker edit --title` refuses in the same
+// words `tasker new` does.
+func checkTitle(title string) (string, error) {
+	title = strings.TrimSpace(title)
+	switch {
+	case title == "":
+		return "", ErrEmptyTitle
+	case strings.ContainsAny(title, "\n\r"):
+		return "", ErrMultilineTitle
+	}
+	return title, nil
+}
+
+// checkCategory is cat as it will be stored, or the refusal it earns. An empty
+// cat is no category at all, which is always allowed: it is how a story is left
+// ungrouped, and how SetCategory clears one.
+//
+// Create and SetCategory share it so that a category is refused in the same
+// words wherever it is given.
+func checkCategory(cat string) (string, error) {
+	cat = strings.TrimSpace(cat)
+	switch {
+	case cat == "":
+		return "", nil
+	case task.IsReserved(cat):
+		return "", ErrReservedCategory
+	case !safeOneLine(cat):
+		return "", ErrUnsafeCategory
+	}
+	return cat, nil
 }
 
 // safeOneLine reports whether s is one line of printable text: no newline, no

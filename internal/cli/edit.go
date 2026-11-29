@@ -1,0 +1,120 @@
+package cli
+
+import (
+	"fmt"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/spf13/cobra"
+)
+
+func newEditCmd(e *env) *cobra.Command {
+	var title, desc string
+
+	cmd := &cobra.Command{
+		Use:   "edit <ref>",
+		Short: "Change a task's title or description",
+		Long: "Change the title or the description of a task and print it in context.\n\n" +
+			"<ref> is an alias, a task id, or an unambiguous id prefix. A flag that is\n" +
+			"not given leaves its field as it was; giving neither is an error.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runEdit(e, args[0], title, desc)
+		},
+	}
+
+	cmd.Flags().StringVar(&title, "title", "", "new title")
+	cmd.Flags().StringVar(&desc, "desc", "", "new description")
+
+	return cmd
+}
+
+func newCatCmd(e *env) *cobra.Command {
+	return &cobra.Command{
+		Use:   "cat <ref> [<slug>]",
+		Short: "Set or clear a story's category",
+		Long: "Group a story under a category and print it in context.\n\n" +
+			"<ref> is an alias, a task id, or an unambiguous id prefix. With no <slug>\n" +
+			"the story is ungrouped. Only a root story has a category: a task beneath\n" +
+			"one is grouped by the story above it.",
+		Args: cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cat := ""
+			if len(args) == 2 {
+				cat = args[1]
+			}
+			return runCat(e, args[0], cat)
+		},
+	}
+}
+
+func runEdit(e *env, ref, title, desc string) (err error) {
+	a, err := app.Open(e.dir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := a.Close(); err == nil {
+			err = cerr
+		}
+	}()
+
+	id, err := identify(a, ref)
+	if err != nil {
+		return err
+	}
+	if err := a.Edit(id, title, desc); err != nil {
+		return err
+	}
+	return printUpdated(e, a, id)
+}
+
+func runCat(e *env, ref, cat string) (err error) {
+	a, err := app.Open(e.dir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := a.Close(); err == nil {
+			err = cerr
+		}
+	}()
+
+	id, err := identify(a, ref)
+	if err != nil {
+		return err
+	}
+	if err := a.SetCategory(id, cat); err != nil {
+		return err
+	}
+	return printUpdated(e, a, id)
+}
+
+// identify is the id the reference settles on, so that the write and the tree
+// printed afterwards are about the same task. The reference is resolved here,
+// before the write, so that a mistyped one reads the way it reads everywhere
+// else; app is handed the id, which stays valid across the reload the write
+// makes.
+func identify(a *app.App, ref string) (string, error) {
+	t, err := resolve(a.Board(), ref)
+	if err != nil {
+		return "", err
+	}
+	return t.ID, nil
+}
+
+// printUpdated is what edit and cat report: the headline every mutating verb
+// opens with, then the task in context with its own row marked. The task is
+// read off the board the write left behind, so the tree shows the edit.
+func printUpdated(e *env, a *app.App, id string) error {
+	edited, ok := a.Board().Tasks[id]
+	if !ok {
+		return fmt.Errorf("tasker: the task %s is no longer in the repository it was written to", id)
+	}
+
+	o := render.Options{Color: e.color(), Highlight: map[string]bool{id: true}}
+	fmt.Fprint(e.stdout, render.Headline(edited, "updated", o))
+	fmt.Fprint(e.stdout, render.Context(a.Board(), []*task.Task{edited}, o))
+	return nil
+}
