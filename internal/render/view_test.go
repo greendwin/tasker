@@ -187,3 +187,92 @@ func TestViewColoredOutputStripsBackToThePlainOne(t *testing.T) {
 	}
 	diffLines(t, stripANSI(colored), plain)
 }
+
+// missingID is an id no fixture task has, so a t:parent: pointing at it is a
+// dangling link the board has to repair.
+const missingID = "0000000000000000000000000000000000000000"
+
+// A board tasker had to repair to display is a board that does not read back
+// the way it is stored: a dangling t:parent: silently promotes a subtask to a
+// story. The reader is told, rather than shown a different tree and left to
+// believe it is what the repository holds.
+func TestViewReportsTheRepairsTheBoardNeeded(t *testing.T) {
+	b := task.NewBoard([]task.Snapshot{
+		{ID: idAB1, Title: "Build authentication", Labels: []string{task.AliasPrefix + "ab1"}},
+		{ID: idAC3, Title: "Design login flow", Labels: []string{
+			task.AliasPrefix + "ac3", task.ParentPrefix + missingID}},
+	})
+	if len(b.Repairs) != 1 {
+		t.Fatalf("fixture produced %d repairs, want 1: %v", len(b.Repairs), b.Repairs)
+	}
+
+	got := render.View(b, mustResolve(t, b, "ab1"), render.Options{})
+
+	want := "ab1: [ ] Build authentication\n" +
+		"\n" +
+		"1 inconsistency repaired for display:\n" +
+		"  " + b.Repairs[0] + "\n"
+	diffLines(t, got, want)
+}
+
+// The count reads as a count: one repair is an inconsistency, several are
+// inconsistencies, and every one of them is named.
+func TestViewCountsAndNamesSeveralRepairs(t *testing.T) {
+	b := task.NewBoard([]task.Snapshot{
+		{ID: idAB1, Title: "Build authentication", Labels: []string{
+			task.AliasPrefix + "ab1", task.ParentPrefix + missingID}},
+		{ID: idAC3, Title: "Design login flow", Labels: []string{
+			task.AliasPrefix + "ab1", task.ParentPrefix + missingID}},
+	})
+	if len(b.Repairs) != 3 {
+		t.Fatalf("fixture produced %d repairs, want 3: %v", len(b.Repairs), b.Repairs)
+	}
+
+	got := render.View(b, mustResolve(t, b, "ab1"), render.Options{})
+
+	if !strings.Contains(got, "\n3 inconsistencies repaired for display:\n") {
+		t.Errorf("view does not count the repairs:\n%s", got)
+	}
+	for _, repair := range b.Repairs {
+		if !strings.Contains(got, "\n  "+repair+"\n") {
+			t.Errorf("view does not carry the repair %q:\n%s", repair, got)
+		}
+	}
+}
+
+// The aside is dimmed, like every other aside tasker prints, and the tree
+// renderings say nothing: a repair notice belongs where a task is read in
+// full, not on every row of every command.
+func TestViewRepairsAreDimmedAndTheTreeSaysNothing(t *testing.T) {
+	b := task.NewBoard([]task.Snapshot{
+		{ID: idAB1, Title: "Build authentication", Labels: []string{
+			task.AliasPrefix + "ab1", task.ParentPrefix + missingID}},
+	})
+
+	colored := render.View(b, mustResolve(t, b, "ab1"), render.Options{Color: true})
+	if !strings.Contains(colored, "\x1b[2m1 inconsistency repaired for display:\x1b[22m") {
+		t.Errorf("the repair heading is not dimmed:\n%q", colored)
+	}
+
+	for name, out := range map[string]string{
+		"List":    render.List(b, render.Options{}),
+		"ListAll": render.ListAll(b, render.Options{}),
+		"Context": render.Context(b, []*task.Task{mustResolve(t, b, "ab1")}, render.Options{}),
+	} {
+		if strings.Contains(out, "repaired for display") {
+			t.Errorf("%s carries the repair aside:\n%s", name, out)
+		}
+	}
+}
+
+// A board that needed no repair says nothing at all: the aside is a report of
+// something that happened, not a permanent footer.
+func TestViewOnAHealthyBoardHasNoRepairAside(t *testing.T) {
+	b := board(t, fixtureSpecs()...)
+
+	got := render.View(b, mustResolve(t, b, "ab1"), render.Options{})
+
+	if strings.Contains(got, "repaired for display") {
+		t.Errorf("view carries a repair aside for a board with no repairs:\n%s", got)
+	}
+}
