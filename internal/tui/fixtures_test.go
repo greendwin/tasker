@@ -20,19 +20,25 @@ type fakeSource struct {
 	reloads int
 
 	// calls logs every write, one line each. writeErr fails the write
-	// numbered failAfter+1 when failAfter is positive. Each successful write
+	// numbered failAfter+1 (the first, by default). Each successful write
 	// advances boards as Reload does.
 	calls      []string
 	writeErr   error
 	failAfter  int
 	writeCount int
+
+	// createdID is the task Create returns: it is looked up on the board the
+	// write advances to, so it exists there as after a real write.
+	// reclaimedFrom is what Create reports as having lost its alias.
+	createdID     string
+	reclaimedFrom *task.Task
 }
 
 // write logs line and applies the failure and board-advance rules.
 func (s *fakeSource) write(line string) error {
 	s.calls = append(s.calls, line)
 	s.writeCount++
-	if s.failAfter > 0 && s.writeCount == s.failAfter+1 {
+	if s.writeErr != nil && s.writeCount == s.failAfter+1 {
 		return s.writeErr
 	}
 	if len(s.boards) > 1 {
@@ -43,7 +49,10 @@ func (s *fakeSource) write(line string) error {
 
 func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Task, *task.Task, error) {
 	err := s.write(fmt.Sprintf("Create %q parent=%q cat=%q desc=%q", title, parentRef, cat, description))
-	return nil, nil, err
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.Board().Tasks[s.createdID], s.reclaimedFrom, nil
 }
 
 func (s *fakeSource) SetStatus(ref string, st task.Status, force bool) ([]*task.Task, error) {
@@ -201,7 +210,9 @@ func press(k string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
 	case "esc":
 		return tea.KeyPressMsg{Code: tea.KeyEscape}
-	case "ctrl+c", "ctrl+d", "ctrl+u":
+	case "backspace":
+		return tea.KeyPressMsg{Code: tea.KeyBackspace}
+	case "ctrl+c", "ctrl+d", "ctrl+u", "ctrl+e":
 		return tea.KeyPressMsg{Code: rune(k[len(k)-1]), Mod: tea.ModCtrl}
 	}
 	r := []rune(k)

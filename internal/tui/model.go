@@ -93,6 +93,9 @@ type Model struct {
 	mode     mode
 	question string
 	pending  func() tea.Cmd
+
+	// prompt is the open line prompt, while mode is modePrompt.
+	prompt *prompt
 }
 
 // New builds the model over src, with the cursor on the first task row.
@@ -114,7 +117,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case changedMsg:
 		return m, m.reload()
 	case tea.KeyPressMsg:
+		if m.mode == modePrompt {
+			m.msg = ""
+			return m, m.promptKey(msg)
+		}
 		return m, m.key(msg.String())
+	case tea.PasteMsg:
+		if m.mode == modePrompt {
+			m.prompt.input = append(m.prompt.input, promptText(msg.Content)...)
+		}
 	}
 	return m, nil
 }
@@ -182,6 +193,12 @@ func (m *Model) key(k string) tea.Cmd {
 		m.applyStatus(task.StatusCancelled)
 	case "o":
 		m.applyStatus(task.StatusPending)
+	case "c":
+		m.create(false)
+	case "C":
+		m.create(true)
+	case "e":
+		m.editTitle()
 	case "a":
 		m.all = !m.all
 		m.rebuild()

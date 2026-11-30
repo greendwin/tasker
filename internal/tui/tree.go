@@ -88,6 +88,9 @@ func (m *Model) statusBar() string {
 	if m.mode == modeConfirm {
 		return ansi.Truncate(m.question, m.width, "…")
 	}
+	if m.mode == modePrompt {
+		return m.promptBar()
+	}
 	right, rw := m.statusRight()
 	hints := m.hintText()
 	if rw == 0 {
