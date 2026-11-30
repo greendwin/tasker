@@ -27,12 +27,60 @@ const namespace = "git-bug"
 // Repo is an open handle on the task storage of one git repository.
 type Repo struct {
 	cache *cache.RepoCache
+	// changed and observer are set by OpenWatching alone.
+	changed  chan struct{}
+	observer *changeObserver
+}
+
+// changeObserver turns the cache's entity events into a coalescing signal.
+type changeObserver struct{ ch chan struct{} }
+
+// EntityEvent runs on the writer's or the sync worker's goroutine and must not
+// block, so a signal that is already pending absorbs this one.
+func (o *changeObserver) EntityEvent(cache.EntityEventType, string, string, entity.Id) {
+	select {
+	case o.ch <- struct{}{}:
+	default:
+	}
 }
 
 // Open discovers the git repository containing dir — searching dir and its
 // parents — and opens the git-bug cache on top of it. The caller must Close
 // the returned Repo.
 func Open(dir string) (*Repo, error) {
+	// A nil change source is what a one-shot command wants: the cache sees
+	// every change made before it loaded, and does not watch for more.
+	return open(dir, func(string) repository.ChangeSource { return nil })
+}
+
+// OpenWatching is Open for a long-lived reader: the cache follows the refs
+// other processes write, watching them where the filesystem allows and
+// polling every poll otherwise, and Changed signals each change it sees.
+// git-bug takes no lock, so other processes keep writing meanwhile.
+func OpenWatching(dir string, poll time.Duration) (*Repo, error) {
+	r, err := open(dir, func(gitDir string) repository.ChangeSource {
+		return repository.NewAutoSource(gitDir, poll)
+	})
+	if err != nil {
+		return nil, err
+	}
+	r.changed = make(chan struct{}, 1)
+	r.observer = &changeObserver{ch: r.changed}
+	r.cache.Bugs().RegisterObserver("", r.observer)
+	return r, nil
+}
+
+// Changed delivers a value after the tasks change, several changes in a row
+// coalescing into one. It is nil for a Repo from Open, and it is never
+// closed.
+func (r *Repo) Changed() <-chan struct{} {
+	if r.changed == nil {
+		return nil
+	}
+	return r.changed
+}
+
+func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
 	gitDir, err := repository.FindGitDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("tasker: %w", err)
@@ -43,9 +91,7 @@ func Open(dir string) (*Repo, error) {
 		return nil, fmt.Errorf("tasker: opening %s: %w", gitDir, err)
 	}
 
-	// A nil change source is what a one-shot command wants: the cache sees
-	// every change made before it loaded, and does not watch for more.
-	c, err := cache.NewRepoCacheNoEvents(repo, nil)
+	c, err := cache.NewRepoCacheNoEvents(repo, source(gitDir))
 	if err != nil {
 		_ = repo.Close()
 		return nil, fmt.Errorf("tasker: loading the task cache of %s: %w", gitDir, err)
@@ -56,6 +102,11 @@ func Open(dir string) (*Repo, error) {
 
 // Close releases the cache and the underlying git repository.
 func (r *Repo) Close() error {
+	if r.observer != nil {
+		// The channel stays open: the cache may still call the observer
+		// while it shuts down.
+		r.cache.Bugs().UnregisterObserver(r.observer)
+	}
 	return r.cache.Close()
 }
 

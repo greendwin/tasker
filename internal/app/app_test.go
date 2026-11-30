@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbug"
@@ -136,5 +137,40 @@ func closeApp(t *testing.T, a *app.App) {
 
 	if err := a.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
+	}
+}
+
+func TestOpenWatchingSeesAnotherProcessesCreate(t *testing.T) {
+	dir := testrepo.New(t)
+	a, err := app.OpenWatching(dir)
+	if err != nil {
+		t.Fatalf("OpenWatching: %v", err)
+	}
+	defer closeApp(t, a)
+
+	b, err := app.Open(dir)
+	if err != nil {
+		t.Fatalf("Open while watching: %v", err)
+	}
+	if _, err := b.Create("elsewhere", "", "", ""); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	closeApp(t, b)
+
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case <-a.Changed():
+		case <-deadline:
+			t.Fatal("no change signalled")
+		}
+		if err := a.Reload(); err != nil {
+			t.Fatal(err)
+		}
+		for _, tk := range a.Board().Tasks {
+			if tk.Title == "elsewhere" {
+				return
+			}
+		}
 	}
 }

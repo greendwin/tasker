@@ -45,6 +45,29 @@ func OpenWithRand(dir string, r *rand.Rand) (*App, error) {
 	return a, nil
 }
 
+// watchPoll is how often a watching App polls the refs on a filesystem where
+// they cannot be watched.
+const watchPoll = 2 * time.Second
+
+// OpenWatching is Open for a long-lived reader such as the TUI: Changed
+// signals when another process changes the tasks, after which Reload sees it.
+func OpenWatching(dir string) (*App, error) {
+	repo, err := gitbug.OpenWatching(dir, watchPoll)
+	if err != nil {
+		return nil, err
+	}
+	a := &App{repo: repo, rand: rand.New(rand.NewSource(time.Now().UnixNano()))}
+	if err := a.Reload(); err != nil {
+		_ = repo.Close()
+		return nil, err
+	}
+	return a, nil
+}
+
+// Changed delivers a value after the tasks change in the repository; it is
+// nil on an App from Open.
+func (a *App) Changed() <-chan struct{} { return a.repo.Changed() }
+
 // Close releases the repository.
 func (a *App) Close() error {
 	return a.repo.Close()
