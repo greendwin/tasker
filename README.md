@@ -15,6 +15,8 @@ tasker is a single binary and takes no configuration. It reads `user.name` and
 `user.email` out of git config the first time it writes, and remembers the
 identity it made from them.
 
+What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
+
 ## Coming from mcp-tasker
 
 This tool replaces [mcp-tasker](https://github.com/greendwin/mcp-tasker), and both
