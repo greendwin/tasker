@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — 2026-11-30
+
+- `tasker tui` shows the task tree full-screen, with folding categories and a detail panel beside the tree, and redraws on its own when the tasks change, including from another terminal or worktree.
+- In the TUI, mark rows with `space` and act on them together: change status, create tasks and edit titles from a one-line prompt, set a story's category, reparent with `m`, and reorder among visible siblings with `J`/`K`. Closing a task with open subtasks asks first.
+- Descriptions, and new tasks with `ctrl+e`, open in git's editor (`GIT_EDITOR`, `core.editor`, `VISUAL`, `EDITOR`), started without a shell.
+- README: a section on the TUI and its keys.
+
 ## 0.2.1 — 2026-11-30
 
 - `tasker --version` prints the release the binary was built from, taken from its git tag, instead of `dev`; a build off an untagged commit prints a Go pseudo-version.
