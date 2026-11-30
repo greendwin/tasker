@@ -4,6 +4,8 @@
 package tui
 
 import (
+	"os/exec"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/greendwin/tasker/internal/render"
@@ -45,6 +47,10 @@ type Source interface {
 type Options struct {
 	// Color turns the palette on, as it does for the CLI's output.
 	Color bool
+	// Editor is the editor argv from editor.Command; nil when it could not be
+	// resolved, and EditorErr says why.
+	Editor    []string
+	EditorErr error
 }
 
 // emptyBoard is the line an empty tree shows: the wording tasker list uses.
@@ -96,11 +102,15 @@ type Model struct {
 
 	// prompt is the open line prompt, while mode is modePrompt.
 	prompt *prompt
+
+	// exec runs a command with the terminal handed over to it. It is
+	// tea.ExecProcess unless a test replaces it.
+	exec func(c *exec.Cmd, fn tea.ExecCallback) tea.Cmd
 }
 
 // New builds the model over src, with the cursor on the first task row.
 func New(src Source, o Options) *Model {
-	m := &Model{src: src, opts: o, folded: map[string]bool{}, marked: map[string]bool{}}
+	m := &Model{src: src, opts: o, folded: map[string]bool{}, marked: map[string]bool{}, exec: tea.ExecProcess}
 	m.rebuild()
 	return m
 }
@@ -116,6 +126,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scroll()
 	case changedMsg:
 		return m, m.reload()
+	case editedMsg:
+		m.edited(msg)
 	case tea.KeyPressMsg:
 		if m.mode == modePrompt {
 			m.msg = ""
@@ -199,6 +211,8 @@ func (m *Model) key(k string) tea.Cmd {
 		m.create(true)
 	case "e":
 		m.editTitle()
+	case "E":
+		return m.editDescription()
 	case "#":
 		m.setCategory()
 	case "m":

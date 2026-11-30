@@ -29,3 +29,13 @@ func TestTUIRejectsArguments(t *testing.T) {
 		t.Errorf("stderr = %q, want cobra's argument error", errb.String())
 	}
 }
+
+func TestTUIHelpIsNoLongerReadOnly(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := Run([]string{"tui", "--help"}, &out, &errb, t.TempDir()); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if strings.Contains(out.String(), "read-only") {
+		t.Errorf("help still says read-only:\n%s", out.String())
+	}
+}

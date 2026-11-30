@@ -239,7 +239,7 @@ subtasks)` counts the work hidden beneath a row.
 | `tasker move <ref>... --parent <ref> \| --root` | reparent one or more tasks |
 | `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front |
 | `tasker start \| review \| reopen \| done \| cancel <ref>...` | move tasks between statuses |
-| `tasker tui` | browse the tree full-screen, refreshing as the tasks change |
+| `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 
 `done` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
 and `NO_COLOR` in the environment turns colour off whatever the terminal is.
@@ -247,10 +247,15 @@ and `NO_COLOR` in the environment turns colour off whatever the terminal is.
 
 ## The TUI
 
-`tasker tui` shows the same tree full-screen. It is read-only: it changes
-nothing, and it redraws on its own within a couple of seconds when the tasks
-change, including when an agent runs `tasker done` in another terminal or
-worktree.
+`tasker tui` shows the same tree full-screen and lets you work on it: mark
+rows, change status, create, edit, move and reorder tasks, with the same
+rules as the commands. It redraws on its own within a couple of seconds when
+the tasks change, including when an agent runs `tasker done` in another
+terminal or worktree.
+
+A key that changes tasks acts on the marked rows, or on the task under the
+cursor when nothing is marked. Marks are dropped for rows that leave the view,
+and `esc` clears them. Closing a task that has open subtasks asks first.
 
 | keys | what they do |
 | --- | --- |
@@ -262,11 +267,26 @@ worktree.
 | `tab` | show or hide the detail panel |
 | `ctrl+u` / `ctrl+d` | scroll the detail panel |
 | `a` | show closed tasks too, like `list --all` |
+| `space` | mark or unmark the task, then move down a line |
+| `esc` | clear the marks |
+| `s` `r` `d` `x` `o` | start / review / done / cancel / reopen |
+| `c` / `C` | new sibling / new child, asking for a title (`ctrl+e` there: the editor) |
+| `e` / `E` | edit the title (a prompt) / the description (the editor) |
+| `#` | set the category of the story (empty ungroups it) |
+| `m` | move under a parent (empty makes it a story) |
+| `J` / `K` | move down / up among the siblings you can see |
 | `q` `ctrl+c` | quit |
+
+In a prompt, `enter` accepts, `esc` cancels and `ctrl+u` clears the line.
 
 The detail panel is what `tasker view` prints for the task under the cursor.
 It sits beside the tree, or replaces it in a window narrower than 60 columns.
 When the board needed repairs to be drawn, the status bar says how many.
+
+Descriptions open in git's editor (`GIT_EDITOR`, `core.editor`, `VISUAL`,
+`EDITOR`, in git's order), started without a shell. The file for a new task
+reads like a commit message: the first line is the title, the rest the
+description. An editor that fails, or leaves the text as it was, changes nothing.
 
 ## Tasks tasker did not write
 
