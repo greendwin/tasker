@@ -12,10 +12,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// version is the version tasker reports. It is a placeholder until releases
-// stamp it at build time.
-const version = "dev"
-
 // env is everything a command needs from the outside world: where to read the
 // repository from and where to write. Holding it per Run, rather than in
 // package-level variables, is what lets tests run commands concurrently and
@@ -129,7 +125,7 @@ func newRootCmd(e *env) *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if showVersion {
-				fmt.Fprintf(e.stdout, "tasker %s\n", version)
+				fmt.Fprintf(e.stdout, "tasker %s\n", buildVersion())
 				return nil
 			}
 			return cmd.Help()

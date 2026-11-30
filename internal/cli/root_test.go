@@ -44,3 +44,18 @@ func TestRootHelpExplainsWhatTaskerIs(t *testing.T) {
 		}
 	}
 }
+
+// A test binary carries no version stamp from git tags (Go reports "(devel)"
+// or nothing), so --version falls back to "dev" here. Real builds are covered
+// by the mapping in TestDisplayVersion.
+func TestVersionFlag(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var out, errOut bytes.Buffer
+	if code := cli.Run([]string{"--version"}, &out, &errOut, dir); code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	if got, want := out.String(), "tasker dev\n"; got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
+	}
+}
