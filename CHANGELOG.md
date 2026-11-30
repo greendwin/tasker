@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 — 2026-11-30
+
+- `tasker --version` prints the release the binary was built from, taken from its git tag, instead of `dev`; a build off an untagged commit prints a Go pseudo-version.
+- `CHANGELOG.md` records what changed in each release, starting from 0.1.0.
+
 ## 0.2.0 — 2026-11-29
 
 - `tasker move <ref>... --parent <ref> | --root` reparents one or more tasks, or moves them to the root.
