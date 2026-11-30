@@ -27,7 +27,7 @@ func waitForChange(ch <-chan struct{}) tea.Cmd {
 // in the status bar; either way the model waits for the next change.
 func (m *Model) reload() tea.Cmd {
 	if err := m.src.Reload(); err != nil {
-		m.status = "reload failed: " + strings.TrimPrefix(err.Error(), "tasker: ")
+		m.status = "reload failed: " + oneLine(strings.TrimPrefix(err.Error(), "tasker: "))
 	} else {
 		m.status = ""
 		m.rebuild()
@@ -47,4 +47,18 @@ func (m *Model) statusRight() (text string, width int) {
 		return st.Count(s), len(s)
 	}
 	return "", 0
+}
+
+// oneLine makes an error fit the status bar: its lines joined with "; " and
+// every other control character removed, so it can neither add a screen line
+// nor emit an escape sequence.
+func oneLine(s string) string {
+	s = strings.Join(strings.Fields(strings.ReplaceAll(s, "\n", " ; ")), " ")
+	s = strings.ReplaceAll(s, " ; ", "; ")
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
+			return -1
+		}
+		return r
+	}, s)
 }

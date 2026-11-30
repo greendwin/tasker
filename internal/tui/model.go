@@ -176,7 +176,7 @@ func keyOf(l render.Line) lineKey { return lineKey{l.TaskID, l.Cat} }
 // stays on the line with the same key; if that line is gone, on the same
 // index, clamped. The first build puts it on the first task row.
 func (m *Model) rebuild() {
-	prev, had := keyOf(m.cursorLine()), len(m.lines) > 0
+	prev, had, old := keyOf(m.cursorLine()), len(m.lines) > 0, m.lines
 	b := m.src.Board()
 	m.lines = render.Lines(b, m.all, m.folded, render.Options{Color: m.opts.Color})
 	m.plain = render.Lines(b, m.all, m.folded, render.Options{})
@@ -193,8 +193,26 @@ func (m *Model) rebuild() {
 		}
 	case had && m.find(prev) >= 0:
 		m.cursor = m.find(prev)
+	case had:
+		m.cursor = m.nearestSurvivor(old)
 	}
 	m.moveTo(m.cursor)
+}
+
+// nearestSurvivor is where the cursor goes when its line is gone: the line
+// of old closest to the cursor, below first, that the new tree still has.
+// With none left it keeps the old index, which moveTo clamps.
+func (m *Model) nearestSurvivor(old []render.Line) int {
+	for d := 1; d < len(old); d++ {
+		for _, j := range []int{m.cursor + d, m.cursor - d} {
+			if j >= 0 && j < len(old) {
+				if i := m.find(keyOf(old[j])); i >= 0 {
+					return i
+				}
+			}
+		}
+	}
+	return m.cursor
 }
 
 func (m *Model) find(k lineKey) int {

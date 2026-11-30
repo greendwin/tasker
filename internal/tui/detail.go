@@ -11,6 +11,9 @@ import (
 // separator divides the tree pane from the detail panel.
 const separator = " │ "
 
+// tabSpaces is what a tab in a description becomes in the panel.
+const tabSpaces = "    "
+
 // minSplitWidth is the narrowest window that shows the tree and the panel
 // side by side; below it an open panel replaces the tree.
 const minSplitWidth = 60
@@ -41,6 +44,8 @@ func (m *Model) detailText(width int) []string {
 		return nil
 	}
 	text := strings.TrimRight(render.Detail(b, t, render.Options{Color: m.opts.Color}), "\n")
+	// The terminal renderer drops a tab, and width counts it as nothing.
+	text = strings.ReplaceAll(text, "\t", tabSpaces)
 	return strings.Split(ansi.Wrap(text, width, ""), "\n")
 }
 
