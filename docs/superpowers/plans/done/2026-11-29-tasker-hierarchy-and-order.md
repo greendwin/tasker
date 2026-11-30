@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-27-tasker-go-rework-design.md`
 
-**Preceding plan:** `docs/superpowers/plans/2026-11-28-tasker-core.md` (slices 1 and 2, complete and committed through `6f7a213`). Its Global Constraints and its "Deliberate differences" section still hold in full; this plan does not repeat them, and an implementer should read its header before starting.
+**Preceding plan:** `docs/superpowers/plans/done/2026-11-28-tasker-core.md` (slices 1 and 2, complete and committed through `6f7a213`). Its Global Constraints and its "Deliberate differences" section still hold in full; this plan does not repeat them, and an implementer should read its header before starting.
 
 **Scope:** Slice 3 of the spec's suggested slicing — fractional keys, `move`, reorder, renormalisation, and the self-healing validator as a *writer*. Out of scope, each getting its own plan: the TUI (4–5), sync and journal (6), MCP (7), search (8), migration (9), polish (10). `order_tasks` and `move_task` over MCP are slice 7 and will call the `App` methods this plan adds.
 
