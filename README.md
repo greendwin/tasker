@@ -239,10 +239,34 @@ subtasks)` counts the work hidden beneath a row.
 | `tasker move <ref>... --parent <ref> \| --root` | reparent one or more tasks |
 | `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front |
 | `tasker start \| review \| reopen \| done \| cancel <ref>...` | move tasks between statuses |
+| `tasker tui` | browse the tree full-screen, refreshing as the tasks change |
 
 `done` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
 and `NO_COLOR` in the environment turns colour off whatever the terminal is.
 `tasker --version` prints the release the binary was built from.
+
+## The TUI
+
+`tasker tui` shows the same tree full-screen. It is read-only: it changes
+nothing, and it redraws on its own within a couple of seconds when the tasks
+change, including when an agent runs `tasker done` in another terminal or
+worktree.
+
+| keys | what they do |
+| --- | --- |
+| `↑` `k` / `↓` `j` | move the cursor a line |
+| `home` `g` / `end` `G` | jump to the first or last line |
+| `pgup` / `pgdown` | move a screenful |
+| `enter` | fold or unfold a category; on a task, open the detail panel |
+| `←` `h` / `→` `l` | fold or unfold the category under the cursor |
+| `tab` | show or hide the detail panel |
+| `ctrl+u` / `ctrl+d` | scroll the detail panel |
+| `a` | show closed tasks too, like `list --all` |
+| `q` `ctrl+c` | quit |
+
+The detail panel is what `tasker view` prints for the task under the cursor.
+It sits beside the tree, or replaces it in a window narrower than 60 columns.
+When the board needed repairs to be drawn, the status bar says how many.
 
 ## Tasks tasker did not write
 
