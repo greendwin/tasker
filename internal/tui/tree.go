@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -9,7 +10,16 @@ import (
 )
 
 // hints is the left side of the status bar.
-const hints = "↑↓ move  ←→ fold  tab detail  a all  q quit"
+const hints = "space mark  s r d x o status  c C new  e E edit  # cat  m move  J K order  tab detail  q quit"
+
+// hintText is the status bar's left side: hints, prefixed with the mark count
+// while marks exist.
+func (m *Model) hintText() string {
+	if n := len(m.marked); n > 0 {
+		return fmt.Sprintf("%d marked  esc clear  ", n) + hints
+	}
+	return hints
+}
 
 // Reverse video on and off: the cursor row. It is not a colour, so it shows
 // with colour disabled too.
@@ -51,14 +61,21 @@ func (m *Model) treeLines(w int) []string {
 		}
 		return out
 	}
+	rw := max(w-len(gutterPlain), 0)
 	for i := range out {
 		idx := m.top + i
-		switch {
-		case idx >= len(m.lines):
-		case idx == m.cursor:
-			out[i] = reverseOn + pad(ansi.Truncate(m.plain[idx].Text, w, "…"), w) + reverseOff
-		default:
-			out[i] = ansi.Truncate(m.lines[idx].Text, w, "…")
+		if idx >= len(m.lines) {
+			continue
+		}
+		gutter := gutterPlain
+		if m.marked[m.lines[idx].TaskID] {
+			gutter = gutterMarked
+		}
+		if idx == m.cursor {
+			row := ansi.Truncate(gutter+ansi.Truncate(m.plain[idx].Text, rw, "…"), w, "")
+			out[i] = reverseOn + pad(row, w) + reverseOff
+		} else {
+			out[i] = ansi.Truncate(gutter+ansi.Truncate(m.lines[idx].Text, rw, "…"), w, "")
 		}
 	}
 	return out
@@ -69,6 +86,7 @@ func (m *Model) treeLines(w int) []string {
 // right-hand text, so the line is never wider than the window.
 func (m *Model) statusBar() string {
 	right, rw := m.statusRight()
+	hints := m.hintText()
 	if rw == 0 {
 		return ansi.Truncate(hints, m.width, "")
 	}

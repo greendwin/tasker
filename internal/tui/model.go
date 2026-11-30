@@ -10,7 +10,9 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
-// Source is where the TUI reads its board. *app.App satisfies it.
+// Source is where the TUI reads and writes its board. *app.App satisfies it,
+// through the adapter in internal/cli. Every write reloads the board before
+// it returns.
 type Source interface {
 	// Board is the board as of the last load.
 	Board() *task.Board
@@ -19,6 +21,24 @@ type Source interface {
 	// Changed delivers a value after the stored tasks change. A nil channel
 	// means the source never changes.
 	Changed() <-chan struct{}
+
+	// Create makes a task, as tasker new/add does. reclaimedFrom is the task
+	// that lost an alias the new task took, or nil.
+	Create(title, parentRef, description, cat string) (created, reclaimedFrom *task.Task, err error)
+	// SetStatus changes a task's status, returning the descendants it closed.
+	SetStatus(ref string, s task.Status, force bool) ([]*task.Task, error)
+	// Edit changes a title or description; nil leaves a field alone.
+	Edit(ref string, title, description *string) (bool, error)
+	// SetCategory sets a root story's category; empty ungroups it.
+	SetCategory(ref, cat string) (bool, error)
+	// CheckMove refuses a move without making it.
+	CheckMove(ref, parentRef string) error
+	// Move reparents a task; an empty parentRef makes it a root.
+	Move(ref, parentRef string) (bool, error)
+	// Order places movedRefs after the anchor among their siblings.
+	Order(anchorRef string, movedRefs []string) ([]*task.Task, error)
+	// OrderFront places refs before every sibling.
+	OrderFront(refs []string) ([]*task.Task, error)
 }
 
 // Options configures the TUI.
@@ -57,13 +77,21 @@ type Model struct {
 	detailTop int
 	detailKey lineKey
 
-	// status is the right-hand side of the status bar.
-	status string
+	// marked holds the ids of the marked tasks. It is never nil, and every
+	// rebuild prunes it to the tasks that have a line in the tree.
+	marked map[string]bool
+
+	// status is a reload error, shown on the right of the status bar until a
+	// reload succeeds. msg is a transient message (warn style when msgWarn)
+	// that the next key press clears; it shows in front of status.
+	status  string
+	msg     string
+	msgWarn bool
 }
 
 // New builds the model over src, with the cursor on the first task row.
 func New(src Source, o Options) *Model {
-	m := &Model{src: src, opts: o, folded: map[string]bool{}}
+	m := &Model{src: src, opts: o, folded: map[string]bool{}, marked: map[string]bool{}}
 	m.rebuild()
 	return m
 }
@@ -94,6 +122,7 @@ func (m *Model) View() tea.View {
 
 // key applies one key press.
 func (m *Model) key(k string) tea.Cmd {
+	m.msg = ""
 	switch k {
 	case "q", "ctrl+c":
 		return tea.Quit
@@ -129,6 +158,11 @@ func (m *Model) key(k string) tea.Cmd {
 		if l := m.cursorLine(); m.isHeader(l) {
 			m.fold(l.Cat, false)
 		}
+	case "space":
+		m.toggleMark()
+		m.moveTo(m.cursor + 1)
+	case "esc":
+		clear(m.marked)
 	case "a":
 		m.all = !m.all
 		m.rebuild()
@@ -180,6 +214,7 @@ func (m *Model) rebuild() {
 	b := m.src.Board()
 	m.lines = render.Lines(b, m.all, m.folded, render.Options{Color: m.opts.Color})
 	m.plain = render.Lines(b, m.all, m.folded, render.Options{})
+	m.pruneMarks()
 
 	switch {
 	case !m.built:

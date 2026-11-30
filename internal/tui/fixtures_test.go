@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -17,6 +18,70 @@ type fakeSource struct {
 	err     error
 	ch      chan struct{}
 	reloads int
+
+	// calls logs every write, one line each. writeErr fails the write
+	// numbered failAfter+1 when failAfter is positive. Each successful write
+	// advances boards as Reload does.
+	calls      []string
+	writeErr   error
+	failAfter  int
+	writeCount int
+}
+
+// write logs line and applies the failure and board-advance rules.
+func (s *fakeSource) write(line string) error {
+	s.calls = append(s.calls, line)
+	s.writeCount++
+	if s.failAfter > 0 && s.writeCount == s.failAfter+1 {
+		return s.writeErr
+	}
+	if len(s.boards) > 1 {
+		s.boards = s.boards[1:]
+	}
+	return nil
+}
+
+func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Task, *task.Task, error) {
+	err := s.write(fmt.Sprintf("Create %q parent=%q cat=%q desc=%q", title, parentRef, cat, description))
+	return nil, nil, err
+}
+
+func (s *fakeSource) SetStatus(ref string, st task.Status, force bool) ([]*task.Task, error) {
+	return nil, s.write(fmt.Sprintf("SetStatus %s %s force=%t", ref, st, force))
+}
+
+func (s *fakeSource) Edit(ref string, title, description *string) (bool, error) {
+	line := "Edit " + ref
+	if title != nil {
+		line += fmt.Sprintf(" title=%q", *title)
+	} else if description != nil {
+		line += fmt.Sprintf(" desc=%q", *description)
+	}
+	err := s.write(line)
+	return err == nil, err
+}
+
+func (s *fakeSource) SetCategory(ref, cat string) (bool, error) {
+	err := s.write(fmt.Sprintf("SetCategory %s %q", ref, cat))
+	return err == nil, err
+}
+
+func (s *fakeSource) CheckMove(ref, parentRef string) error {
+	s.calls = append(s.calls, fmt.Sprintf("CheckMove %s %s", ref, parentRef))
+	return nil
+}
+
+func (s *fakeSource) Move(ref, parentRef string) (bool, error) {
+	err := s.write(fmt.Sprintf("Move %s %q", ref, parentRef))
+	return err == nil, err
+}
+
+func (s *fakeSource) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) {
+	return nil, s.write(fmt.Sprintf("Order %s %v", anchorRef, movedRefs))
+}
+
+func (s *fakeSource) OrderFront(refs []string) ([]*task.Task, error) {
+	return nil, s.write(fmt.Sprintf("OrderFront %v", refs))
 }
 
 func (s *fakeSource) Board() *task.Board { return s.boards[0] }
@@ -132,6 +197,10 @@ func press(k string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyEnter}
 	case "tab":
 		return tea.KeyPressMsg{Code: tea.KeyTab}
+	case "space":
+		return tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+	case "esc":
+		return tea.KeyPressMsg{Code: tea.KeyEscape}
 	case "ctrl+c", "ctrl+d", "ctrl+u":
 		return tea.KeyPressMsg{Code: rune(k[len(k)-1]), Mod: tea.ModCtrl}
 	}

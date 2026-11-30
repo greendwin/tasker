@@ -12,18 +12,18 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
-const treeHints = "↑↓ move  ←→ fold  tab detail  a all  q quit"
+const treeHints = "space mark  s r d x o status  c C new  e E edit  # cat  m move  J K order  tab detail  q quit"
 
 func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
 	b := standardBoard(t)
-	m := sized(New(source(b), Options{}), 80, 12)
+	m := sized(New(source(b), Options{}), 120, 12)
 	got := plainScreen(m)
 	if len(got) != 12 {
 		t.Fatalf("screen has %d lines, want 12", len(got))
 	}
 	want := render.Lines(b, false, map[string]bool{}, render.Options{})
 	for i, l := range want {
-		if g := strings.TrimRight(got[i], " "); g != l.Text {
+		if g := strings.TrimRight(got[i], " "); g != "  "+l.Text {
 			t.Errorf("line %d = %q, want %q", i, g, l.Text)
 		}
 	}
@@ -109,7 +109,7 @@ func TestEnterOnAHeaderFoldsAndUnfolds(t *testing.T) {
 		m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
 		cursorTo(t, m, "", "backend")
 		send(m, keys[0])
-		if !strings.HasPrefix(plainScreen(m)[0], "▸ backend") {
+		if !strings.HasPrefix(plainScreen(m)[0], "  ▸ backend") {
 			t.Errorf("%s: header %q, want folded", keys[0], plainScreen(m)[0])
 		}
 		for _, a := range []string{"ab1", "ac3", "ad7", "ae2", "af9"} {
@@ -121,7 +121,7 @@ func TestEnterOnAHeaderFoldsAndUnfolds(t *testing.T) {
 			t.Errorf("%s: cursor moved to %+v", keys[0], l)
 		}
 		send(m, keys[1])
-		if !strings.HasPrefix(plainScreen(m)[0], "▾ backend") || !shows(m, "af9") {
+		if !strings.HasPrefix(plainScreen(m)[0], "  ▾ backend") || !shows(m, "af9") {
 			t.Errorf("%s: not unfolded", keys[1])
 		}
 	}

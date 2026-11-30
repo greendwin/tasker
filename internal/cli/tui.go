@@ -42,5 +42,5 @@ func runTUI(e *env) (err error) {
 			err = cerr
 		}
 	}()
-	return tui.Run(a, tui.Options{Color: e.color()}, stdin, e.stdout)
+	return tui.Run(tuiSource{a}, tui.Options{Color: e.color()}, stdin, e.stdout)
 }

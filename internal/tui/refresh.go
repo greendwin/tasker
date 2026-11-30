@@ -35,10 +35,16 @@ func (m *Model) reload() tea.Cmd {
 	return waitForChange(m.src.Changed())
 }
 
-// statusRight is the status bar's right-hand text, already styled: a reload
-// error, or else the count of repairs the board made for display.
+// statusRight is the status bar's right-hand text, already styled: a transient
+// message, a reload error, or else the count of repairs the board made for display.
 func (m *Model) statusRight() (text string, width int) {
 	st := m.styles()
+	if m.msg != "" {
+		if m.msgWarn {
+			return st.Warn(m.msg), ansi.StringWidth(m.msg)
+		}
+		return st.Count(m.msg), ansi.StringWidth(m.msg)
+	}
 	if m.status != "" {
 		return st.Warn(m.status), ansi.StringWidth(m.status)
 	}
