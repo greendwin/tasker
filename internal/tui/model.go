@@ -199,6 +199,10 @@ func (m *Model) key(k string) tea.Cmd {
 		m.create(true)
 	case "e":
 		m.editTitle()
+	case "#":
+		m.setCategory()
+	case "m":
+		m.reparent()
 	case "a":
 		m.all = !m.all
 		m.rebuild()

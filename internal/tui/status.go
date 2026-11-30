@@ -81,20 +81,10 @@ func (m *Model) openSubtasks(targets []*task.Task) int {
 	return len(seen)
 }
 
-// writeStatus writes each target in turn and stops at the first error. The
-// tree is rebuilt either way, so it shows what landed. Marks clear only when
-// the whole batch succeeded, so that a failed one can be retried.
+// writeStatus sets each target's status through writeBatch.
 func (m *Model) writeStatus(targets []*task.Task, s task.Status, force bool) {
-	var err error
-	for _, t := range targets {
-		if _, err = m.src.SetStatus(t.ID, s, force); err != nil {
-			break
-		}
-	}
-	m.rebuild()
-	if err != nil {
-		m.setError(err)
-		return
-	}
-	clear(m.marked)
+	m.writeBatch(targets, func(t *task.Task) error {
+		_, err := m.src.SetStatus(t.ID, s, force)
+		return err
+	})
 }

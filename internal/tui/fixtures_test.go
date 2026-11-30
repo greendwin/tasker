@@ -32,6 +32,9 @@ type fakeSource struct {
 	// reclaimedFrom is what Create reports as having lost its alias.
 	createdID     string
 	reclaimedFrom *task.Task
+
+	// checkMoveErr makes CheckMove refuse, keyed by the ref as passed.
+	checkMoveErr map[string]error
 }
 
 // write logs line and applies the failure and board-advance rules.
@@ -77,7 +80,7 @@ func (s *fakeSource) SetCategory(ref, cat string) (bool, error) {
 
 func (s *fakeSource) CheckMove(ref, parentRef string) error {
 	s.calls = append(s.calls, fmt.Sprintf("CheckMove %s %s", ref, parentRef))
-	return nil
+	return s.checkMoveErr[ref]
 }
 
 func (s *fakeSource) Move(ref, parentRef string) (bool, error) {
