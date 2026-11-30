@@ -3,12 +3,12 @@
 ## 0.2.0 — 2026-11-29
 
 - `tasker move <ref>... --parent <ref> | --root` reparents one or more tasks, or moves them to the root.
-- `tasker order <anchor> <ref>...` groups siblings directly after an anchor; `--front` leads them to the front. Naming tasks that are already in place says so instead of writing anything.
+- `tasker order <anchor> <ref>...` groups siblings directly after an anchor, and `tasker order --front <ref>...` leads them to the front of their siblings. Naming tasks that are already in place says so instead of writing anything.
 - Siblings keep a stable order that survives merges; tasker spreads the order keys out again when two neighbours leave no room between them.
 - Repairs: `view` names the labels that would fix a damaged task, and any command that writes repairs the board first, including filling in a missing order key.
 - A reserved label set twice now resolves to whichever operation set it last, the same on every clone.
 - README: a guide for moving over from mcp-tasker — uninstalling it, `PATH`, reading old `.tasker/` repositories with `uvx`, and agent setup.
-- Bug fixes: naming the same task twice in one `order` costs one write, an anchor that is also one of the moved tasks is refused by name, empty `t:` labels no longer displace real values, aliases printed by `move` and `order` are stripped of control characters.
+- Bug fixes: an empty `t:` label no longer displaces a task's real parent, category, alias or status.
 
 ## 0.1.0 — 2026-11-29
 

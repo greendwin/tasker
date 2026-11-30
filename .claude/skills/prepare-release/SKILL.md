@@ -40,7 +40,12 @@ Use only `git` and `go` commands, plus your own file reads and edits. Nothing sh
 
 If either fails, show the specific problem (the dirty files or the branch name) and ask `Proceed anyway? [y/N]`. The default is no. Proceed only on an explicit `y`. There is no `--force`.
 
-**Re-run detection.** The skill may be re-invoked after a failed check. If the newest `## X.Y.Z` section in `CHANGELOG.md` names a version greater than the highest stable tag (step 2), and no tag `vX.Y.Z` exists, a release is already in progress. In that case the dirty `CHANGELOG.md`/`README.md` are expected, so skip Check A for those two files. Announce: "Detected in-progress release X.Y.Z, resuming from checks." Then jump to step 7. The user can force a fresh run by reverting `CHANGELOG.md`.
+**Re-run detection.** The skill may be re-invoked after a failed check. If the newest `## X.Y.Z` section in `CHANGELOG.md` names a version greater than the highest stable tag (step 2), and no tag `vX.Y.Z` exists, a release is already in progress. There are two cases:
+
+- **Not committed yet** (`git diff --quiet HEAD -- CHANGELOG.md` exits non-zero): the dirty `CHANGELOG.md`/`README.md` are expected, so skip Check A for those two files. Announce: "Detected in-progress release X.Y.Z, resuming from checks." Run step 2 and step 3 again to rebuild the commit list for the summary, keep X.Y.Z as the version (skip step 4), then jump to step 7.
+- **Already committed but not tagged** (`CHANGELOG.md` matches HEAD): don't re-run anything. Print "Release X.Y.Z is committed but not tagged" and only the tag and push commands from step 8.
+
+The user can force a fresh run by reverting `CHANGELOG.md`.
 
 ## 2. Detect the baseline tag
 
@@ -157,9 +162,12 @@ Checks: go vet ok, go test ok
 Suggested next steps (run yourself):
   git add CHANGELOG.md README.md
   git commit -m "chore: release vX.Y.Z"
-  git tag vX.Y.Z
-  git push && git push --tags
+  git tag -a vX.Y.Z -m "tasker X.Y.Z"
+  git push
+  git push origin vX.Y.Z
 ```
+
+The commands go on separate lines, never joined with `&&` (Windows PowerShell 5.1 rejects it). The tag is annotated, like `v0.1.0` and `v0.2.0`, and only that one tag is pushed.
 
 Then add this reminder: **the tag must point at the release commit itself.** A build of that commit prints `tasker X.Y.Z`, and any later commit prints a pseudo-version such as `X.Y.(Z+1)-0.<timestamp>-<hash>`.
 

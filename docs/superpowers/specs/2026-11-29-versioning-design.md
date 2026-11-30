@@ -80,7 +80,7 @@ This is mcp-tasker's skill adapted to Go. Because the tag sets the version, a
    caused by the skill's own edits, otherwise stop.
 9. **Report:** commits, the chosen version and why, the notes written, and the
    commands to run yourself (`git add`, `git commit -m "chore: release vX.Y.Z"`,
-   `git tag vX.Y.Z`, `git push && git push --tags`).
+   `git tag -a vX.Y.Z -m "tasker X.Y.Z"`, `git push`, `git push origin vX.Y.Z`).
 
 **Resume on re-run:** if CHANGELOG already has a section newer than the highest tag,
 skip to step 8.
