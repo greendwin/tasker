@@ -203,6 +203,10 @@ func (m *Model) key(k string) tea.Cmd {
 		m.setCategory()
 	case "m":
 		m.reparent()
+	case "J":
+		m.reorder(true)
+	case "K":
+		m.reorder(false)
 	case "a":
 		m.all = !m.all
 		m.rebuild()
