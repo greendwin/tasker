@@ -12,7 +12,7 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
-const treeHints = "↑↓ move  ←→ fold  a all  q quit"
+const treeHints = "↑↓ move  ←→ fold  tab detail  a all  q quit"
 
 func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
 	b := standardBoard(t)

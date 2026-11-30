@@ -9,7 +9,7 @@ import (
 )
 
 // hints is the left side of the status bar.
-const hints = "↑↓ move  ←→ fold  a all  q quit"
+const hints = "↑↓ move  ←→ fold  tab detail  a all  q quit"
 
 // Reverse video on and off: the cursor row. It is not a colour, so it shows
 // with colour disabled too.
@@ -24,7 +24,19 @@ func (m *Model) screen() string {
 	if m.width <= 0 || m.height <= 0 {
 		return ""
 	}
-	out := m.treeLines(m.width)
+	var out []string
+	switch paneW, panelW := m.layout(); {
+	case !m.detail:
+		out = m.treeLines(m.width)
+	case paneW == 0:
+		out = m.panelLines(panelW)
+	default:
+		tree, panel := m.treeLines(paneW), m.panelLines(panelW)
+		for i := range tree {
+			tree[i] = pad(tree[i], paneW) + separator + panel[i]
+		}
+		out = tree
+	}
 	out = append(out, m.statusBar())
 	return strings.Join(out, "\n")
 }

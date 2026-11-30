@@ -51,6 +51,12 @@ type Model struct {
 
 	cursor, top int
 
+	// detail is whether the detail panel is open; detailTop is its scroll
+	// offset, reset whenever the cursor reaches another line (detailKey).
+	detail    bool
+	detailTop int
+	detailKey lineKey
+
 	// status is the right-hand side of the status bar.
 	status string
 }
@@ -104,7 +110,15 @@ func (m *Model) key(k string) tea.Cmd {
 	case "enter":
 		if l := m.cursorLine(); m.isHeader(l) {
 			m.fold(l.Cat, !m.folded[l.Cat])
+		} else if len(m.lines) > 0 {
+			m.detail = true
 		}
+	case "tab":
+		m.detail = !m.detail
+	case "ctrl+d":
+		m.scrollDetail(m.treeHeight() / 2)
+	case "ctrl+u":
+		m.scrollDetail(-m.treeHeight() / 2)
 	case "left", "h":
 		if l := m.cursorLine(); m.isHeader(l) {
 			m.fold(l.Cat, true)
@@ -134,6 +148,9 @@ func (m *Model) fold(cat string, folded bool) {
 // moveTo puts the cursor on line i, clamped to the tree.
 func (m *Model) moveTo(i int) {
 	m.cursor = clamp(i, 0, len(m.lines)-1)
+	if k := keyOf(m.cursorLine()); k != m.detailKey {
+		m.detailKey, m.detailTop = k, 0
+	}
 	m.scroll()
 }
 
