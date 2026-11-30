@@ -85,6 +85,9 @@ func (m *Model) treeLines(w int) []string {
 // right-aligned. When both do not fit the hints are cut first, then the
 // right-hand text, so the line is never wider than the window.
 func (m *Model) statusBar() string {
+	if m.mode == modeConfirm {
+		return ansi.Truncate(m.question, m.width, "…")
+	}
 	right, rw := m.statusRight()
 	hints := m.hintText()
 	if rw == 0 {

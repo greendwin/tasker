@@ -87,6 +87,12 @@ type Model struct {
 	status  string
 	msg     string
 	msgWarn bool
+
+	// mode says what keys mean. In modeConfirm the status row shows question
+	// and a y runs pending; see confirm.
+	mode     mode
+	question string
+	pending  func() tea.Cmd
 }
 
 // New builds the model over src, with the cursor on the first task row.
@@ -123,6 +129,9 @@ func (m *Model) View() tea.View {
 // key applies one key press.
 func (m *Model) key(k string) tea.Cmd {
 	m.msg = ""
+	if m.mode == modeConfirm {
+		return m.confirmKey(k)
+	}
 	switch k {
 	case "q", "ctrl+c":
 		return tea.Quit
@@ -163,6 +172,16 @@ func (m *Model) key(k string) tea.Cmd {
 		m.moveTo(m.cursor + 1)
 	case "esc":
 		clear(m.marked)
+	case "s":
+		m.applyStatus(task.StatusInProgress)
+	case "r":
+		m.applyStatus(task.StatusInReview)
+	case "d":
+		m.applyStatus(task.StatusDone)
+	case "x":
+		m.applyStatus(task.StatusCancelled)
+	case "o":
+		m.applyStatus(task.StatusPending)
 	case "a":
 		m.all = !m.all
 		m.rebuild()
