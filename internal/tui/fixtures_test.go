@@ -58,8 +58,19 @@ func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Ta
 	return s.Board().Tasks[s.createdID], s.reclaimedFrom, nil
 }
 
+// SetStatus refuses as app does: closing a task that has open descendants
+// on the current board needs force. A refusal is logged but is not a write.
 func (s *fakeSource) SetStatus(ref string, st task.Status, force bool) ([]*task.Task, error) {
-	return nil, s.write(fmt.Sprintf("SetStatus %s %s force=%t", ref, st, force))
+	line := fmt.Sprintf("SetStatus %s %s force=%t", ref, st, force)
+	if st.Closed() && !force {
+		for _, d := range s.Board().Descendants(ref) {
+			if !d.Status.Closed() {
+				s.calls = append(s.calls, line)
+				return nil, fmt.Errorf("tasker: task %s has open subtasks; use --force", ref)
+			}
+		}
+	}
+	return nil, s.write(line)
 }
 
 func (s *fakeSource) Edit(ref string, title, description *string) (bool, error) {

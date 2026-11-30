@@ -89,6 +89,12 @@ func (m *Model) statusBar() string {
 		return ansi.Truncate(m.question, m.width, "…")
 	}
 	if m.mode == modePrompt {
+		if m.msg != "" {
+			// A message from the prompt itself, such as an editor that would
+			// not start, stands in for the prompt until the next key.
+			right, _ := m.statusRight()
+			return ansi.Truncate(right, m.width, "…")
+		}
 		return m.promptBar()
 	}
 	right, rw := m.statusRight()

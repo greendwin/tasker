@@ -255,7 +255,8 @@ terminal or worktree.
 
 A key that changes tasks acts on the marked rows, or on the task under the
 cursor when nothing is marked. Marks are dropped for rows that leave the view,
-and `esc` clears them. Closing a task that has open subtasks asks first.
+and `esc` clears them. Closing a task that has open subtasks asks first,
+unless those subtasks are marked too.
 
 | keys | what they do |
 | --- | --- |
@@ -286,7 +287,10 @@ When the board needed repairs to be drawn, the status bar says how many.
 Descriptions open in git's editor (`GIT_EDITOR`, `core.editor`, `VISUAL`,
 `EDITOR`, in git's order), started without a shell. The file for a new task
 reads like a commit message: the first line is the title, the rest the
-description. An editor that fails, or leaves the text as it was, changes nothing.
+description. With `E`, an editor that fails, or leaves the text as it was,
+changes nothing. With `ctrl+e` on a new task, the task is made from what the
+editor leaves, so a title left as typed is still created; an editor that fails
+creates nothing, and with no editor at all the prompt stays open.
 
 ## Tasks tasker did not write
 

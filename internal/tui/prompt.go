@@ -16,7 +16,8 @@ type prompt struct {
 	// submit runs on enter with the typed text. The prompt is already closed.
 	submit func(string) tea.Cmd
 	// editor runs on ctrl+e with the typed text, for a value that wants a
-	// real editor. It is nil when the prompt has none.
+	// real editor. It is nil when the prompt has none. It returns nil when
+	// the editor could not start, and the prompt then stays open.
 	editor func(string) tea.Cmd
 }
 
@@ -44,9 +45,14 @@ func (m *Model) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 			return p.submit(string(p.input))
 		}
 	case "ctrl+e":
+		// The prompt closes only once the editor is on its way. When it
+		// cannot start, editor has shown why, and the prompt stays open with
+		// its text, so nothing typed is lost.
 		if p.editor != nil {
-			m.closePrompt()
-			return p.editor(string(p.input))
+			if cmd := p.editor(string(p.input)); cmd != nil {
+				m.closePrompt()
+				return cmd
+			}
 		}
 	case "ctrl+u":
 		p.input = nil

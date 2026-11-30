@@ -1,6 +1,7 @@
-// Package tui is tasker's full-screen, read-only view of the task tree. It is
-// a Bubble Tea model over a Source, so every behaviour is testable against a
-// hand-built board, with no repository and no terminal.
+// Package tui is tasker's full-screen, interactive view of the task tree. It is
+// a Bubble Tea model over a Source, which it reads and writes through, so every
+// behaviour is testable against a hand-built board, with no repository and no
+// terminal.
 package tui
 
 import (

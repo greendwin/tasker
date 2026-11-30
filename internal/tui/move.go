@@ -12,7 +12,8 @@ import (
 // is prefilled with the cursor story's category, which is empty when the
 // cursor is not on a root story; an empty answer ungroups. Only root stories
 // have a category, so a batch with any other task is refused before the
-// first write.
+// first write. Targets that left the view while the prompt was open are
+// skipped (see visible).
 func (m *Model) setCategory() {
 	targets := m.targets()
 	if len(targets) == 0 {
@@ -24,13 +25,17 @@ func (m *Model) setCategory() {
 	}
 	m.ask(prompt{label: "category: ", input: []rune(prefill), submit: func(cat string) tea.Cmd {
 		cat = strings.TrimSpace(cat)
-		for _, t := range targets {
+		live := m.visible(targets)
+		if len(live) == 0 {
+			return nil
+		}
+		for _, t := range live {
 			if t.ParentID != "" {
 				m.setStatus("only root stories have a category", true)
 				return nil
 			}
 		}
-		m.writeBatch(targets, func(t *task.Task) error {
+		m.writeBatch(live, func(t *task.Task) error {
 			_, err := m.src.SetCategory(t.ID, cat)
 			return err
 		})
@@ -42,6 +47,7 @@ func (m *Model) setCategory() {
 // answer makes the targets roots. The text is passed on as typed, apart from
 // surrounding whitespace, so the source resolves it as the CLI does. Every
 // target is checked before the first is moved, so a refusal writes nothing.
+// Targets that left the view while the prompt was open are skipped.
 func (m *Model) reparent() {
 	targets := m.targets()
 	if len(targets) == 0 {
@@ -49,13 +55,17 @@ func (m *Model) reparent() {
 	}
 	m.ask(prompt{label: "move under (empty for root): ", submit: func(parent string) tea.Cmd {
 		parent = strings.TrimSpace(parent)
-		for _, t := range targets {
+		live := m.visible(targets)
+		if len(live) == 0 {
+			return nil
+		}
+		for _, t := range live {
 			if err := m.src.CheckMove(t.ID, parent); err != nil {
 				m.setError(err)
 				return nil
 			}
 		}
-		m.writeBatch(targets, func(t *task.Task) error {
+		m.writeBatch(live, func(t *task.Task) error {
 			_, err := m.src.Move(t.ID, parent)
 			return err
 		})

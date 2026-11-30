@@ -36,7 +36,9 @@ func TestStatusKeysCallSetStatus(t *testing.T) {
 	m := sized(New(src, Options{}), 80, 12)
 	cursorTo(t, m, idZZ1, "")
 	send(m, "d")
-	wantCalls(t, src, "SetStatus "+idZZ1+" done force=false")
+	// A close past the confirm gate always forces; zz1 has no subtasks, so
+	// that changes nothing.
+	wantCalls(t, src, "SetStatus "+idZZ1+" done force=true")
 }
 
 func TestStatusAppliesToTheMarkedSetInTreeOrder(t *testing.T) {
@@ -86,9 +88,44 @@ func TestOpenSubtasksThatAreTargetsDoNotCount(t *testing.T) {
 	if m.mode != modeNormal {
 		t.Fatal("asked to confirm")
 	}
+	// Every open descendant is a target, so the batch closes them all: the
+	// parent goes first and needs force, as tasker would refuse it otherwise.
 	wantCalls(t, src,
-		"SetStatus "+idAE2+" cancelled force=false",
-		"SetStatus "+idAF9+" cancelled force=false")
+		"SetStatus "+idAE2+" cancelled force=true",
+		"SetStatus "+idAF9+" cancelled force=true")
+	if strings.Contains(statusRow(m), "force") {
+		t.Errorf("status row = %q", statusRow(m))
+	}
+}
+
+func TestClosingAParentWithAllItsOpenSubtasksMarkedSucceeds(t *testing.T) {
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 12)
+	cursorTo(t, m, idAB1, "")
+	send(m, "space")
+	cursorTo(t, m, idAD7, "")
+	send(m, "space", "space", "space", "d")
+	if m.mode != modeNormal {
+		t.Fatal("asked to confirm")
+	}
+	wantCalls(t, src,
+		"SetStatus "+idAB1+" done force=true",
+		"SetStatus "+idAD7+" done force=true",
+		"SetStatus "+idAE2+" done force=true",
+		"SetStatus "+idAF9+" done force=true")
+	if len(m.marked) != 0 {
+		t.Errorf("marks kept: %v", m.marked)
+	}
+}
+
+func TestNonClosingStatusNeverForces(t *testing.T) {
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 12)
+	cursorTo(t, m, idAE2, "")
+	send(m, "space", "space", "o")
+	wantCalls(t, src,
+		"SetStatus "+idAE2+" pending force=false",
+		"SetStatus "+idAF9+" pending force=false")
 }
 
 func TestConfirmSwallowsOtherKeys(t *testing.T) {

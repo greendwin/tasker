@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -18,25 +19,31 @@ type editedMsg struct {
 }
 
 // editExternally writes text to a temporary file and hands the terminal to the
-// editor. The result comes back as an editedMsg. Without an editor it shows
-// why and returns nil, so the caller can leave everything as it was.
+// editor. The result comes back as an editedMsg. When the editor cannot start
+// it shows why and returns nil, so the caller can leave everything as it was.
 func (m *Model) editExternally(text string, done func(text string)) tea.Cmd {
 	if m.opts.Editor == nil {
 		err := m.opts.EditorErr
 		if err == nil {
 			err = errors.New("no editor configured")
 		}
-		m.setError(err)
+		m.setError(editorFailed(err))
 		return nil
 	}
 	f, err := editor.NewFile(text)
 	if err != nil {
-		m.setError(err)
+		m.setError(editorFailed(err))
 		return nil
 	}
 	return m.exec(f.Cmd(m.opts.Editor), func(err error) tea.Msg {
 		return editedMsg{file: f, err: err, done: done}
 	})
+}
+
+// editorFailed is err as the status bar reports an editor that did not run or
+// failed: "editor failed: " and the cause, without its own "tasker: ".
+func editorFailed(err error) error {
+	return fmt.Errorf("editor failed: %s", strings.TrimPrefix(err.Error(), "tasker: "))
 }
 
 // edited finishes an editor session. The temporary file is removed on every
@@ -46,7 +53,7 @@ func (m *Model) editExternally(text string, done func(text string)) tea.Cmd {
 func (m *Model) edited(msg editedMsg) {
 	defer msg.file.Remove()
 	if msg.err != nil {
-		m.setError(fmt.Errorf("editor failed: %w", msg.err))
+		m.setError(editorFailed(msg.err))
 		return
 	}
 	text, err := msg.file.Read()

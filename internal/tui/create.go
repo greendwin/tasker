@@ -48,9 +48,25 @@ func (m *Model) create(child bool) {
 				m.setStatus("nothing created: the title was empty", false)
 				return
 			}
-			m.finishCreate(parentID, cat, title, strings.TrimSpace(description))
+			m.finishCreate(parentID, cat, title, dropBlankLines(description))
 		})
 	}})
+}
+
+// dropBlankLines removes the blank lines that open s, keeping the indent of
+// the first line with text: leading whitespace can be content, as in a code
+// block. The end of s was already trimmed by editor.Clean.
+func dropBlankLines(s string) string {
+	for {
+		line, rest, ok := strings.Cut(s, "\n")
+		if !ok || strings.TrimSpace(line) != "" {
+			if strings.TrimSpace(s) == "" {
+				return ""
+			}
+			return s
+		}
+		s = rest
+	}
 }
 
 // finishCreate writes the task, then puts the cursor on it. The board has
@@ -107,6 +123,9 @@ func (m *Model) editTitle() {
 		return
 	}
 	m.ask(prompt{label: "title: ", input: []rune(t.Title), submit: func(title string) tea.Cmd {
+		if m.lineOf(t.ID) < 0 {
+			return nil // it left the view while the prompt was open
+		}
 		_, err := m.src.Edit(t.ID, &title, nil)
 		m.rebuild()
 		if err != nil {

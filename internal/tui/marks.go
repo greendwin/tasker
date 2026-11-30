@@ -61,6 +61,24 @@ func (m *Model) targets() []*task.Task {
 	return nil
 }
 
+// visible is targets cut to those that still have a line in the tree, read
+// afresh from the current board. Targets are taken when a key is pressed; a
+// prompt or confirm answered later calls this first, because a reload in
+// between may have taken a task out of the view, and a task the user can no
+// longer see is not written.
+func (m *Model) visible(targets []*task.Task) []*task.Task {
+	b := m.src.Board()
+	var out []*task.Task
+	for _, t := range targets {
+		if m.lineOf(t.ID) >= 0 {
+			if cur := b.Tasks[t.ID]; cur != nil {
+				out = append(out, cur)
+			}
+		}
+	}
+	return out
+}
+
 // setStatus shows a transient message on the status bar, in warn style when
 // warn is set and dimmed otherwise. The next key press clears it.
 func (m *Model) setStatus(text string, warn bool) {

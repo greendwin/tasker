@@ -43,23 +43,29 @@ func (m *Model) setError(err error) {
 }
 
 // applyStatus sets every target's status. Closing tasks that have open
-// subtasks which are not targets themselves asks once for the whole batch,
-// and a yes writes with force, as tasker done --force does.
+// subtasks which are not targets themselves asks once for the whole batch.
+// A close that passes that gate writes with force, as tasker done --force
+// does: either the user said yes, or every open subtask is a target, and the
+// parent, written first, would be refused for them without it.
 func (m *Model) applyStatus(s task.Status) {
 	targets := m.targets()
 	if len(targets) == 0 {
 		return
 	}
-	if s.Closed() {
-		if n := m.openSubtasks(targets); n > 0 {
-			m.confirm(fmt.Sprintf("close %d open subtasks too? y/n", n), func() tea.Cmd {
-				m.writeStatus(targets, s, true)
-				return nil
-			})
-			return
-		}
+	if !s.Closed() {
+		m.writeStatus(targets, s, false)
+		return
 	}
-	m.writeStatus(targets, s, false)
+	if n := m.openSubtasks(targets); n > 0 {
+		m.confirm(fmt.Sprintf("close %d open subtasks too? y/n", n), func() tea.Cmd {
+			if live := m.visible(targets); len(live) > 0 {
+				m.writeStatus(live, s, true)
+			}
+			return nil
+		})
+		return
+	}
+	m.writeStatus(targets, s, true)
 }
 
 // openSubtasks counts the open descendants of targets, each once, leaving

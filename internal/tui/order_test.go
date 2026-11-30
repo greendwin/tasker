@@ -98,6 +98,55 @@ func TestMarkedBlockMovesTogether(t *testing.T) {
 	}
 }
 
+// A marked set with unmarked siblings between its members gathers into one
+// block: the call names the targets in tree order, and the anchor is found
+// past the outermost target, skipping the targets themselves.
+func TestNonContiguousMarksGatherIntoABlock(t *testing.T) {
+	const (
+		idAH5 = "bah5000000000000000000000000000000000ah5"
+		idAI6 = "cai6000000000000000000000000000000000ai6"
+	)
+	// Visible siblings under ab1: ad7, ae2, ag4, ah5, ai6 (ac3 is done).
+	build := func() (*Model, *fakeSource) {
+		specs := append(standardSpecs(),
+			taskSpec{id: idAG4, alias: "ag4", title: "Audit log", parent: idAB1, ord: "d"},
+			taskSpec{id: idAH5, alias: "ah5", title: "Rate limits", parent: idAB1, ord: "e"},
+			taskSpec{id: idAI6, alias: "ai6", title: "Lockout", parent: idAB1, ord: "f"},
+		)
+		src := source(board(t, specs...))
+		return sized(New(src, Options{}), 80, 20), src
+	}
+	mark := func(t *testing.T, m *Model, ids ...string) {
+		t.Helper()
+		for _, id := range ids {
+			cursorTo(t, m, id, "")
+			send(m, "space")
+		}
+	}
+
+	for _, tc := range []struct {
+		name, key string
+		marks     []string
+		want      []string
+	}{
+		{"J past the block", "J", []string{idAD7, idAG4}, []string{"Order " + idAH5 + " [" + idAD7 + " " + idAG4 + "]"}},
+		{"J at the bottom", "J", []string{idAG4, idAI6}, nil},
+		{"K to the front", "K", []string{idAE2, idAH5}, []string{"OrderFront [" + idAE2 + " " + idAH5 + "]"}},
+		{"K after the sibling two up", "K", []string{idAG4, idAI6}, []string{"Order " + idAD7 + " [" + idAG4 + " " + idAI6 + "]"}},
+		{"K at the top", "K", []string{idAD7, idAG4}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, src := build()
+			mark(t, m, tc.marks...)
+			send(m, tc.key)
+			wantCalls(t, src, tc.want...)
+			if m.msg != "" {
+				t.Errorf("status = %q", m.msg)
+			}
+		})
+	}
+}
+
 func TestMarkedNonSiblingsRefuse(t *testing.T) {
 	m, src := orderModel(t, false)
 	cursorTo(t, m, idAD7, "")

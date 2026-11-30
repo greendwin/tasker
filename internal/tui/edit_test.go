@@ -110,6 +110,31 @@ func TestNoEditorSaysWhy(t *testing.T) {
 	}
 }
 
+// ctrl+e with no editor keeps the prompt open with what was typed, so the
+// title is not lost; the error shows until the next key.
+func TestCtrlEWithoutAnEditorKeepsThePrompt(t *testing.T) {
+	src := afterCreate(t, newSpec(idAB1, ""))
+	m := sized(New(src, Options{EditorErr: errors.New("tasker: cannot find an editor: x")}), 80, 14)
+	cursorTo(t, m, idAD7, "")
+	send(m, "c")
+	typeText(m, "Draft")
+	if cmd := send(m, "ctrl+e"); cmd != nil {
+		t.Error("ctrl+e ran something without an editor")
+	}
+	if m.mode != modePrompt || string(m.prompt.input) != "Draft" {
+		t.Fatalf("mode %v, prompt %+v: the prompt should stay open", m.mode, m.prompt)
+	}
+	if row := statusRow(m); row != "editor failed: cannot find an editor: x" {
+		t.Errorf("status = %q", row)
+	}
+	send(m, "!")
+	if row := statusRow(m); !strings.HasSuffix(row, ": Draft!") {
+		t.Errorf("status after a key = %q", row)
+	}
+	send(m, "enter")
+	wantCalls(t, src, `Create "Draft!" parent="`+idAB1+`" cat="" desc=""`)
+}
+
 func TestCreateInEditor(t *testing.T) {
 	src := afterCreate(t, newSpec(idAB1, ""))
 	f := &fakeEditor{saved: "Real title\n\n\nBody line\n"}
@@ -128,6 +153,18 @@ func TestCreateInEditor(t *testing.T) {
 	if _, err := os.Stat(f.path); !os.IsNotExist(err) {
 		t.Errorf("temp file still there: %v", err)
 	}
+}
+
+// The blank lines between title and description go, but the description's
+// first line keeps its indent.
+func TestCreateInEditorKeepsTheFirstLinesIndent(t *testing.T) {
+	src := afterCreate(t, newSpec(idAB1, ""))
+	f := &fakeEditor{saved: "Title\n\n  \n\t\n    indented code\nmore\n"}
+	m := editorModel(t, src, f)
+	cursorTo(t, m, idAD7, "")
+	send(m, "c")
+	edited(t, m, send(m, "ctrl+e"))
+	wantCalls(t, src, `Create "Title" parent="`+idAB1+`" cat="" desc="    indented code\nmore"`)
 }
 
 func TestCreateInEditorWithEmptyTitleCreatesNothing(t *testing.T) {
