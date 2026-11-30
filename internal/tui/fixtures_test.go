@@ -1,0 +1,174 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/greendwin/tasker/internal/task"
+)
+
+// fakeSource is a Source over hand-built boards: Board returns the current
+// one, and each Reload moves on to the next of boards, or fails with err.
+type fakeSource struct {
+	boards  []*task.Board
+	err     error
+	ch      chan struct{}
+	reloads int
+}
+
+func (s *fakeSource) Board() *task.Board { return s.boards[0] }
+
+func (s *fakeSource) Reload() error {
+	s.reloads++
+	if s.err != nil {
+		return s.err
+	}
+	if len(s.boards) > 1 {
+		s.boards = s.boards[1:]
+	}
+	return nil
+}
+
+func (s *fakeSource) Changed() <-chan struct{} {
+	if s.ch == nil {
+		return nil
+	}
+	return s.ch
+}
+
+func source(boards ...*task.Board) *fakeSource { return &fakeSource{boards: boards} }
+
+// Entity ids: readable 40-character stand-ins with distinct 7-char prefixes.
+const (
+	idAB1 = "1ab1000000000000000000000000000000000ab1"
+	idAC3 = "2ac3000000000000000000000000000000000ac3"
+	idAD7 = "3ad7000000000000000000000000000000000ad7"
+	idAE2 = "4ae2000000000000000000000000000000000ae2"
+	idAF9 = "5af9000000000000000000000000000000000af9"
+	idCJ5 = "6cj5000000000000000000000000000000000cj5"
+	idZZ1 = "7zz1000000000000000000000000000000000zz1"
+)
+
+type taskSpec struct {
+	id, alias, title, parent, ord, cat, desc string
+	status                                   task.Status
+}
+
+// board builds a Board as internal/gitbug would; it fails the test if the
+// fixture needed repairs unless allowRepairs.
+func board(t *testing.T, specs ...taskSpec) *task.Board {
+	t.Helper()
+	b := boardWithRepairs(specs...)
+	if len(b.Repairs) != 0 {
+		t.Fatalf("fixture board needed repairs: %v", b.Repairs)
+	}
+	return b
+}
+
+func boardWithRepairs(specs ...taskSpec) *task.Board {
+	snaps := make([]task.Snapshot, 0, len(specs))
+	for _, s := range specs {
+		closed, statusLabel := task.StatusLabel(s.status)
+		var labels []string
+		if s.alias != "" {
+			labels = append(labels, task.AliasPrefix+s.alias)
+		}
+		if s.parent != "" {
+			labels = append(labels, task.ParentPrefix+s.parent)
+		}
+		if s.ord != "" {
+			labels = append(labels, task.OrdPrefix+s.ord)
+		}
+		if s.cat != "" {
+			labels = append(labels, task.CatPrefix+s.cat)
+		}
+		if statusLabel != "" {
+			labels = append(labels, task.StatusPrefix+statusLabel)
+		}
+		snaps = append(snaps, task.Snapshot{ID: s.id, Title: s.title, Closed: closed, Labels: labels, Description: s.desc})
+	}
+	return task.NewBoard(snaps)
+}
+
+// standardSpecs: backend story ab1 with ac3 (done), ad7 (in-review) and ae2
+// (pending) holding subtask af9; tooling story cj5; uncategorised story zz1.
+func standardSpecs() []taskSpec {
+	return []taskSpec{
+		{id: idAB1, alias: "ab1", title: "Build authentication", ord: "a", cat: "backend", status: task.StatusInProgress},
+		{id: idAC3, alias: "ac3", title: "Design login flow", parent: idAB1, ord: "a", status: task.StatusDone},
+		{id: idAD7, alias: "ad7", title: "Implement JWT tokens", parent: idAB1, ord: "b", status: task.StatusInReview, desc: "Sign with RS256 and rotate keys."},
+		{id: idAE2, alias: "ae2", title: "Refresh tokens", parent: idAB1, ord: "c", status: task.StatusPending},
+		{id: idAF9, alias: "af9", title: "Revoke on logout", parent: idAE2, ord: "a", status: task.StatusPending},
+		{id: idCJ5, alias: "cj5", title: "Lint config", ord: "b", cat: "tooling", status: task.StatusPending},
+		{id: idZZ1, alias: "zz1", title: "Loose ends", ord: "c", status: task.StatusPending},
+	}
+}
+
+func standardBoard(t *testing.T) *task.Board { return board(t, standardSpecs()...) }
+
+// press builds the key message Bubble Tea delivers for k.
+func press(k string) tea.KeyPressMsg {
+	switch k {
+	case "down":
+		return tea.KeyPressMsg{Code: tea.KeyDown}
+	case "up":
+		return tea.KeyPressMsg{Code: tea.KeyUp}
+	case "home":
+		return tea.KeyPressMsg{Code: tea.KeyHome}
+	case "end":
+		return tea.KeyPressMsg{Code: tea.KeyEnd}
+	case "pgup":
+		return tea.KeyPressMsg{Code: tea.KeyPgUp}
+	case "pgdown":
+		return tea.KeyPressMsg{Code: tea.KeyPgDown}
+	case "left":
+		return tea.KeyPressMsg{Code: tea.KeyLeft}
+	case "right":
+		return tea.KeyPressMsg{Code: tea.KeyRight}
+	case "enter":
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
+	case "tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab}
+	case "ctrl+c", "ctrl+d", "ctrl+u":
+		return tea.KeyPressMsg{Code: rune(k[len(k)-1]), Mod: tea.ModCtrl}
+	}
+	r := []rune(k)
+	if len(r) != 1 {
+		panic("press: unknown key " + k)
+	}
+	return tea.KeyPressMsg{Code: r[0], Text: k}
+}
+
+// send delivers each key in turn and returns the last command.
+func send(m *Model, keys ...string) tea.Cmd {
+	var cmd tea.Cmd
+	for _, k := range keys {
+		_, cmd = m.Update(press(k))
+	}
+	return cmd
+}
+
+func sized(m *Model, w, h int) *Model {
+	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	return m
+}
+
+func plainScreen(m *Model) []string { return strings.Split(ansi.Strip(m.screen()), "\n") }
+
+// cursorTo moves the cursor to the line whose task is id ("" with cat for a
+// header), failing the test if there is none.
+func cursorTo(t *testing.T, m *Model, id, cat string) {
+	t.Helper()
+	send(m, "home")
+	for i := 0; i < 200; i++ {
+		l := m.cursorLine()
+		if l.TaskID == id && (id != "" || l.Cat == cat) {
+			return
+		}
+		send(m, "down")
+	}
+	t.Fatalf("no line for task %q cat %q", id, cat)
+}

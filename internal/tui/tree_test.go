@@ -1,0 +1,248 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+)
+
+const treeHints = "↑↓ move  ←→ fold  a all  q quit"
+
+func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
+	b := standardBoard(t)
+	m := sized(New(source(b), Options{}), 80, 12)
+	got := plainScreen(m)
+	if len(got) != 12 {
+		t.Fatalf("screen has %d lines, want 12", len(got))
+	}
+	want := render.Lines(b, false, map[string]bool{}, render.Options{})
+	for i, l := range want {
+		if g := strings.TrimRight(got[i], " "); g != l.Text {
+			t.Errorf("line %d = %q, want %q", i, g, l.Text)
+		}
+	}
+	if !strings.HasPrefix(want[0].Text, "▾ backend") {
+		t.Errorf("header = %q, want a ▾ glyph", want[0].Text)
+	}
+	if g := strings.TrimRight(got[11], " "); g != treeHints {
+		t.Errorf("status bar = %q, want %q", g, treeHints)
+	}
+}
+
+func TestCursorStartsOnTheFirstTaskRow(t *testing.T) {
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
+	if id := m.cursorLine().TaskID; id != idAB1 {
+		t.Errorf("cursor on %q, want ab1", id)
+	}
+}
+
+func TestCursorMovesAndStopsAtTheEnds(t *testing.T) {
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
+	send(m, "up", "up")
+	if l := m.cursorLine(); l.TaskID != "" || l.Cat != "backend" {
+		t.Errorf("up twice: cursor on %+v, want the backend header", l)
+	}
+	send(m, "down")
+	if m.cursorLine().TaskID != idAB1 {
+		t.Error("down: not on ab1")
+	}
+	send(m, "j", "j")
+	if m.cursorLine().TaskID != idAE2 {
+		t.Error("j j: not on ae2")
+	}
+	send(m, "k")
+	if m.cursorLine().TaskID != idAD7 {
+		t.Error("k: not on ad7")
+	}
+	for _, k := range []string{"end", "G"} {
+		send(m, "home", k, "down")
+		if m.cursorLine().TaskID != idZZ1 {
+			t.Errorf("%s then down: cursor on %q, want zz1", k, m.cursorLine().TaskID)
+		}
+	}
+	send(m, "g")
+	if m.cursor != 0 {
+		t.Errorf("g: cursor %d, want 0", m.cursor)
+	}
+	send(m, "end", "home")
+	if m.cursor != 0 {
+		t.Errorf("home: cursor %d, want 0", m.cursor)
+	}
+}
+
+func TestCursorRowIsReverseVideo(t *testing.T) {
+	for _, color := range []bool{false, true} {
+		m := sized(New(source(standardBoard(t)), Options{Color: color}), 80, 12)
+		lines := strings.Split(m.screen(), "\n")
+		for i, l := range lines {
+			if i == m.cursor-m.top {
+				if !strings.HasPrefix(l, "\x1b[7m") || !strings.HasSuffix(l, "\x1b[27m") {
+					t.Errorf("color %v: cursor line %q not in reverse video", color, l)
+				}
+				if w := ansi.StringWidth(l); w != 80 {
+					t.Errorf("color %v: cursor line width %d, want 80", color, w)
+				}
+			} else if strings.Contains(l, "\x1b[7m") {
+				t.Errorf("color %v: line %d is also reverse video", color, i)
+			}
+		}
+	}
+}
+
+func shows(m *Model, alias string) bool {
+	for _, l := range plainScreen(m) {
+		if strings.Contains(l, alias+":") {
+			return true
+		}
+	}
+	return false
+}
+
+func TestEnterOnAHeaderFoldsAndUnfolds(t *testing.T) {
+	for _, keys := range [][2]string{{"enter", "enter"}, {"left", "right"}, {"h", "l"}} {
+		m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
+		cursorTo(t, m, "", "backend")
+		send(m, keys[0])
+		if !strings.HasPrefix(plainScreen(m)[0], "▸ backend") {
+			t.Errorf("%s: header %q, want folded", keys[0], plainScreen(m)[0])
+		}
+		for _, a := range []string{"ab1", "ac3", "ad7", "ae2", "af9"} {
+			if shows(m, a) {
+				t.Errorf("%s: %s still shown", keys[0], a)
+			}
+		}
+		if l := m.cursorLine(); l.TaskID != "" || l.Cat != "backend" {
+			t.Errorf("%s: cursor moved to %+v", keys[0], l)
+		}
+		send(m, keys[1])
+		if !strings.HasPrefix(plainScreen(m)[0], "▾ backend") || !shows(m, "af9") {
+			t.Errorf("%s: not unfolded", keys[1])
+		}
+	}
+}
+
+func TestATogglesClosedTasksAndKeepsTheCursorTask(t *testing.T) {
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
+	cursorTo(t, m, idAD7, "")
+	send(m, "a")
+	if m.cursorLine().TaskID != idAD7 {
+		t.Errorf("a: cursor on %q, want ad7", m.cursorLine().TaskID)
+	}
+	screen := strings.Join(plainScreen(m), "\n")
+	if !strings.Contains(screen, "ac3: [x]") || !strings.Contains(screen, "cj5: [ ]") {
+		t.Errorf("a: closed task or pending marker missing:\n%s", screen)
+	}
+
+	cursorTo(t, m, idAC3, "")
+	i := m.cursor
+	send(m, "a")
+	if shows(m, "ac3") {
+		t.Error("a again: ac3 still shown")
+	}
+	if m.cursor != i {
+		t.Errorf("cursor at %d, want %d (the line that took ac3's place)", m.cursor, i)
+	}
+}
+
+func TestTreeScrollsToKeepTheCursorVisible(t *testing.T) {
+	var specs []taskSpec
+	for i := 0; i < 30; i++ {
+		specs = append(specs, taskSpec{
+			id:    fmt.Sprintf("%07d", i) + strings.Repeat("0", 33),
+			title: "story " + string(rune('A'+i)),
+			ord:   string(rune('a'+i/26)) + string(rune('a'+i%26)),
+		})
+	}
+	m := sized(New(source(board(t, specs...)), Options{}), 80, 6)
+	for i := 0; i < 12; i++ {
+		send(m, "down")
+	}
+	if !strings.Contains(m.screen(), "\x1b[7m") {
+		t.Fatal("cursor row scrolled off screen")
+	}
+	if m.cursor != 12 {
+		t.Fatalf("cursor %d, want 12", m.cursor)
+	}
+	send(m, "pgup")
+	if m.cursor != 7 {
+		t.Errorf("pgup: cursor %d, want 7", m.cursor)
+	}
+	send(m, "pgdown", "pgdown")
+	if m.cursor != 17 {
+		t.Errorf("pgdown twice: cursor %d, want 17", m.cursor)
+	}
+	if !strings.Contains(m.screen(), "\x1b[7m") {
+		t.Error("cursor row off screen after pgdown")
+	}
+}
+
+func TestNoLineIsWiderThanTheWindow(t *testing.T) {
+	b := board(t,
+		taskSpec{id: idAB1, alias: "ab1", title: strings.Repeat("x", 100), ord: "a", cat: "backend"},
+		taskSpec{id: idAD7, alias: "ad7", title: strings.Repeat("漢字のタイトル", 10), ord: "b", cat: "backend"},
+	)
+	for _, color := range []bool{false, true} {
+		m := sized(New(source(b), Options{Color: color}), 30, 8)
+		for i, l := range strings.Split(m.screen(), "\n") {
+			if w := ansi.StringWidth(l); w > 30 {
+				t.Errorf("color %v: line %d width %d > 30: %q", color, i, w, l)
+			}
+		}
+		for _, l := range plainScreen(m)[1:3] {
+			if !strings.HasSuffix(strings.TrimRight(l, " "), "…") {
+				t.Errorf("color %v: truncated row %q has no ellipsis", color, l)
+			}
+		}
+	}
+}
+
+func TestEmptyBoardSaysNoTasks(t *testing.T) {
+	closed := board(t, taskSpec{id: idAB1, alias: "ab1", title: "Done", ord: "a", status: task.StatusDone})
+	for _, b := range []*task.Board{board(t), closed} {
+		m := sized(New(source(b), Options{}), 40, 5)
+		if got := strings.TrimRight(plainScreen(m)[0], " "); got != "No tasks to show." {
+			t.Errorf("line 0 = %q", got)
+		}
+		send(m, "down", "enter", "end", "a", "a", "up")
+	}
+}
+
+func TestDegenerateSizesDoNotPanic(t *testing.T) {
+	m := New(source(standardBoard(t)), Options{})
+	if s := m.screen(); s != "" {
+		t.Errorf("unsized screen = %q, want empty", s)
+	}
+	send(m, "down", "enter", "a")
+	for _, sz := range [][2]int{{1, 1}, {10, 2}, {5, 1}, {0, 0}} {
+		sized(m, sz[0], sz[1])
+		send(m, "down", "pgdown", "end", "enter")
+		s := m.screen()
+		if n := len(strings.Split(s, "\n")); s != "" && n > sz[1] {
+			t.Errorf("%dx%d: %d lines", sz[0], sz[1], n)
+		}
+		for _, l := range strings.Split(s, "\n") {
+			if ansi.StringWidth(l) > sz[0] {
+				t.Errorf("%dx%d: line %q too wide", sz[0], sz[1], l)
+			}
+		}
+	}
+}
+
+func TestQQuits(t *testing.T) {
+	for _, k := range []string{"q", "ctrl+c"} {
+		m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
+		cmd := send(m, k)
+		if cmd == nil {
+			t.Fatalf("%s: no command", k)
+		}
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Errorf("%s: command does not quit", k)
+		}
+	}
+}

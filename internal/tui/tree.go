@@ -1,0 +1,66 @@
+package tui
+
+import (
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/greendwin/tasker/internal/render"
+)
+
+// hints is the left side of the status bar.
+const hints = "↑↓ move  ←→ fold  a all  q quit"
+
+// Reverse video on and off: the cursor row. It is not a colour, so it shows
+// with colour disabled too.
+const (
+	reverseOn  = "\x1b[7m"
+	reverseOff = "\x1b[27m"
+)
+
+// screen is the whole screen: height lines, none wider than width. It is
+// empty before the first WindowSizeMsg.
+func (m *Model) screen() string {
+	if m.width <= 0 || m.height <= 0 {
+		return ""
+	}
+	out := m.treeLines(m.width)
+	out = append(out, m.statusBar())
+	return strings.Join(out, "\n")
+}
+
+// treeLines is the tree pane, treeHeight lines of width w at most.
+func (m *Model) treeLines(w int) []string {
+	th := m.treeHeight()
+	out := make([]string, th)
+	if len(m.lines) == 0 {
+		if th > 0 {
+			out[0] = render.NewStyles(m.opts.Color).Count(ansi.Truncate(emptyBoard, w, "…"))
+		}
+		return out
+	}
+	for i := range out {
+		idx := m.top + i
+		switch {
+		case idx >= len(m.lines):
+		case idx == m.cursor:
+			out[i] = reverseOn + pad(ansi.Truncate(m.plain[idx].Text, w, "…"), w) + reverseOff
+		default:
+			out[i] = ansi.Truncate(m.lines[idx].Text, w, "…")
+		}
+	}
+	return out
+}
+
+// statusBar is the bottom line.
+func (m *Model) statusBar() string {
+	return ansi.Truncate(hints, m.width, "")
+}
+
+// pad fills s with spaces to display width w.
+func pad(s string, w int) string {
+	if n := w - ansi.StringWidth(s); n > 0 {
+		return s + strings.Repeat(" ", n)
+	}
+	return s
+}
