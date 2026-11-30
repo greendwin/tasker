@@ -68,8 +68,8 @@ func New(src Source, o Options) *Model {
 	return m
 }
 
-// Init starts nothing yet.
-func (m *Model) Init() tea.Cmd { return nil }
+// Init waits for the first change to the stored tasks.
+func (m *Model) Init() tea.Cmd { return waitForChange(m.src.Changed()) }
 
 // Update handles one message.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -77,6 +77,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.scroll()
+	case changedMsg:
+		return m, m.reload()
 	case tea.KeyPressMsg:
 		return m, m.key(msg.String())
 	}
@@ -161,6 +163,8 @@ func (m *Model) cursorLine() render.Line {
 	}
 	return m.lines[m.cursor]
 }
+
+func (m *Model) styles() render.Styles { return render.NewStyles(m.opts.Color) }
 
 // lineKey identifies a line across rebuilds: its task, or its header's
 // category.

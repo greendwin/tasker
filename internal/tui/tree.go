@@ -64,9 +64,19 @@ func (m *Model) treeLines(w int) []string {
 	return out
 }
 
-// statusBar is the bottom line.
+// statusBar is the bottom line: the key hints on the left and statusRight
+// right-aligned. When both do not fit the hints are cut first, then the
+// right-hand text, so the line is never wider than the window.
 func (m *Model) statusBar() string {
-	return ansi.Truncate(hints, m.width, "")
+	right, rw := m.statusRight()
+	if rw == 0 {
+		return ansi.Truncate(hints, m.width, "")
+	}
+	if rw >= m.width {
+		return ansi.Truncate(right, m.width, "…")
+	}
+	left := ansi.Truncate(hints, max(m.width-rw-2, 0), "…")
+	return pad(left, m.width-rw) + right
 }
 
 // pad fills s with spaces to display width w.
