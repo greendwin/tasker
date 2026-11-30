@@ -1,0 +1,111 @@
+package editor
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"reflect"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+func TestSplit(t *testing.T) {
+	tests := []struct {
+		in   string
+		want []string
+		err  error
+	}{
+		{"vim", []string{"vim"}, nil},
+		{"  code   --wait ", []string{"code", "--wait"}, nil},
+		{`"C:\Program Files\Notepad++\notepad++.exe" -multiInst -nosession`,
+			[]string{`C:\Program Files\Notepad++\notepad++.exe`, "-multiInst", "-nosession"}, nil},
+		{`emacs -nw '+set ft=md'`, []string{"emacs", "-nw", "+set ft=md"}, nil},
+		{`a"b c"d`, []string{"ab cd"}, nil},
+		{"", nil, ErrEmptyCommand},
+		{"   ", nil, ErrEmptyCommand},
+		{`vim "x`, nil, ErrUnterminatedQuote},
+	}
+	for _, tt := range tests {
+		got, err := Split(tt.in)
+		if !errors.Is(err, tt.err) {
+			t.Errorf("Split(%q) error = %v, want %v", tt.in, err, tt.err)
+			continue
+		}
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("Split(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestClean(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"\uFEFFtitle\r\n\r\nbody\r\n\r\n", "title\n\nbody"},
+		{"a\rb", "a\nb"},
+		{"  keep leading\n\tand tabs \t\n", "  keep leading\n\tand tabs"},
+	}
+	for _, tt := range tests {
+		if got := Clean(tt.in); got != tt.want {
+			t.Errorf("Clean(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestCommandFollowsGitsOrder(t *testing.T) {
+	dir := testrepo.New(t) // also keeps global and system git config out
+	// git treats a set-but-empty GIT_EDITOR as "use nothing", so unset them.
+	for _, k := range []string{"GIT_EDITOR", "VISUAL"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	t.Setenv("EDITOR", "ed-from-env")
+
+	got, err := Command(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"ed-from-env"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Command = %q, want %q", got, want)
+	}
+
+	cfg := exec.Command("git", "config", "core.editor", "my-ed --flag")
+	cfg.Dir = dir
+	if out, err := cfg.CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v\n%s", err, out)
+	}
+	got, err = Command(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"my-ed", "--flag"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Command = %q, want %q", got, want)
+	}
+}
+
+func TestFileRoundTrip(t *testing.T) {
+	f, err := NewFile("hello\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Remove()
+
+	b, err := os.ReadFile(f.Path())
+	if err != nil || string(b) != "hello\n" {
+		t.Fatalf("file = %q, %v", b, err)
+	}
+	if err := os.WriteFile(f.Path(), []byte("bye\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.Read(); err != nil || got != "bye" {
+		t.Fatalf("Read = %q, %v", got, err)
+	}
+	if got, want := f.Cmd([]string{"ed", "-x"}).Args, []string{"ed", "-x", f.Path()}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Args = %q, want %q", got, want)
+	}
+	if err := f.Remove(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(f.Path()); !os.IsNotExist(err) {
+		t.Fatalf("file still exists: %v", err)
+	}
+}
