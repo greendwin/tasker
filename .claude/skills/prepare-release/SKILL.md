@@ -1,0 +1,190 @@
+---
+name: prepare-release
+description: Prepare a new tasker release - pick the next version from commits since the last tag, write its CHANGELOG.md section, sync README drift, run go vet and go test, and print the commit and tag commands. Use when the user says "prepare a release", "cut a release", "bump the version", or invokes /prepare-release.
+---
+
+# prepare-release
+
+A **tier-1** release skill: edit files, run checks, print next steps. Never run `git commit`, `git tag`, or `git push`. The user reviews the diff and ships it themselves.
+
+**The tag is the version.** tasker has no version constant. `tasker --version` prints whatever Go stamps into the binary from git tags (`internal/cli/version.go`). "Bumping the version" therefore means writing a `CHANGELOG.md` section and telling the user which tag to create. There is no version string to edit anywhere.
+
+Optional argument: `major`, `minor`, `patch`, or an explicit `X.Y.Z`. It sets the version directly. Without one, the skill works out the bump from the commits.
+
+---
+
+## Flow overview
+
+```
+1. Pre-flight checks (and re-run detection)
+2. Detect baseline tag
+3. Read commits since baseline
+4. Decide version
+5. Draft CHANGELOG section + check README drift
+6. Write CHANGELOG.md, README.md
+7. go vet ./... && go test ./...
+8. Print final output with suggested git commands
+```
+
+Every step has a stop condition. When one fires, leave whatever is already on disk, print why, and exit. Do not roll back. The user reviews with `git diff`.
+
+Use only `git` and `go` commands, plus your own file reads and edits. Nothing shell-specific (`sed -i`, `sort -V`, `grep -P`): the repo is worked on from Windows as well as Linux.
+
+---
+
+## 1. Pre-flight checks
+
+**Check A: tracked-file cleanliness.** Run `git status --porcelain`. Any line not starting with `??` means the tree is dirty.
+
+**Check B: on `main`.** Run `git rev-parse --abbrev-ref HEAD`.
+
+If either fails, show the specific problem (the dirty files or the branch name) and ask `Proceed anyway? [y/N]`. The default is no. Proceed only on an explicit `y`. There is no `--force`.
+
+**Re-run detection.** The skill may be re-invoked after a failed check. If the newest `## X.Y.Z` section in `CHANGELOG.md` names a version greater than the highest stable tag (step 2), and no tag `vX.Y.Z` exists, a release is already in progress. In that case the dirty `CHANGELOG.md`/`README.md` are expected, so skip Check A for those two files. Announce: "Detected in-progress release X.Y.Z, resuming from checks." Then jump to step 7. The user can force a fresh run by reverting `CHANGELOG.md`.
+
+## 2. Detect the baseline tag
+
+The baseline is the highest **stable** tag: `git tag --list "v*"`, keeping only names that are exactly `v<digits>.<digits>.<digits>`. Compare them **numerically, part by part**: `v0.10.0` is higher than `v0.9.0`. Never use string order.
+
+The baseline's version (without the `v`) is the **current version**.
+
+**Stop:** no stable tag at all. "No release tag found; prepare-release needs an existing release to diff from."
+
+## 3. Read commits since baseline
+
+`git log --no-merges --format="%H %s" <baseline>..HEAD`
+
+**Stop:** the list is empty. "Nothing to release since `<baseline>`."
+
+Keep the list. For vague subjects (`chore:`, `ref:`, `refactor:`, or no prefix), read the body or `git show --stat <hash>` to learn what actually changed.
+
+## 4. Decide version
+
+tasker is pre-1.0, so the semver rules are applied the 0.x way:
+
+- **minor**: any breaking change, or any new user-visible feature (`feat:`, a new command or flag, changed output, a changed `--help`).
+- **patch**: only fixes, docs, and internal work.
+- **major**: only when the user asks for it.
+
+**Hidden breaking changes.** Read past the prefix for these:
+- the `t:` label vocabulary (`internal/task/labels.go`): a renamed or reinterpreted label changes how existing boards read;
+- a removed or renamed command or flag;
+- changed output that agents parse (`list`, `view`, the one-line confirmations commands print);
+- a raised `go` line in `go.mod`.
+
+**Prefix tally** as a sanity check: count `feat:`/`fix:`/other. If the tally disagrees with the bump (say, several `feat:` but you propose patch), say so in the reasoning.
+
+**Explicit argument validation:**
+- Not greater than the current version: stop. "Cannot release X.Y.Z: not greater than current A.B.C."
+- `git rev-parse -q --verify refs/tags/vX.Y.Z` succeeds: stop. "vX.Y.Z already exists."
+- **Major 2 or above: stop** unless `go.mod`'s module path already ends in `/vN` for that major. Go ignores a `v2+` tag on a module path with no `/vN` suffix, so `--version` would print a pseudo-version. "A vN release needs the module path changed to …/vN first; that is a separate change."
+- Pre-release (`X.Y.Z-rc.N`): allowed. It gets a CHANGELOG section like any other.
+
+## 5. Draft the CHANGELOG section + check README drift
+
+Nothing is written yet.
+
+### CHANGELOG section
+
+**Learn the style.** Read the two newest sections of `CHANGELOG.md` and match their voice. At the time of writing, the house style is:
+
+- the heading is `## X.Y.Z — YYYY-MM-DD`, with an em dash and today's date;
+- a flat bullet list with no sub-headings. An intro sentence appears only on a first release; don't add one;
+- bullets phrased for users, never commit subjects copied verbatim. Commands and flags go in backticks, with their usage when it's new;
+- order: new commands and features → improvements → docs → one closing `Bug fixes:` bullet with comma-separated items.
+
+**Drafting rules:**
+- Curate, don't enumerate. Collapse related commits into one bullet.
+- Drop pure churn: plans, specs, sandbox and `.gitignore` chores, test-only commits, review-wave refactors with no visible effect.
+- A fix to something added in this same release isn't a bug fix for users. Fold it into that feature's bullet, or drop it.
+- One line per bullet is the norm.
+
+### README drift
+
+The README documents the user-facing surface. Check it only where this release's commits touched that surface:
+
+- **`## Commands` table**: compare with the cobra commands in `internal/cli/*.go` (each `newXxxCmd`, its `Use` and its flags), and with `go run ./cmd/tasker --help`.
+- **`## A session` transcript**: if a command's output format changed, the transcript must match what tasker prints now. Run the commands in a scratch repo to get real output rather than editing by hand.
+- **`## Installing`**: only if the install path or the Go requirement changed.
+
+If no commit touches these, report "README: no drift detected for this release." Otherwise make surgical edits: add a row, fix a flag, re-capture a transcript block. Don't rewrite sections, don't restyle prose that is merely dated, and don't audit areas this release didn't touch.
+
+## 6. Write the files
+
+No approval gate. Write immediately:
+
+1. Insert the new section in `CHANGELOG.md` directly under `# Changelog`, above the previous release.
+2. Apply the README edits, if any.
+
+## 7. Checks
+
+Run `go vet ./...`, then `go test ./...`. This is the acceptance gate.
+
+- **Pass**: go to step 8.
+- **Fail caused by this skill's edits** (rare, since it only touches Markdown; for example a test that pins README text): fix the edit and re-run **once**. If it still fails, stop.
+- **Fail not caused by this skill**: stop. "Check failure unrelated to release prep; fix it and re-run. Pre-existing failures are out of scope."
+
+Never skip or disable tests to get green.
+
+## 8. Final output
+
+Print one summary block:
+
+```
+Release prep complete: vX.Y.Z
+
+Commits since v<baseline> (<N>):
+  - <subject 1>
+  - <subject 2>
+
+Version: X.Y.Z (patch|minor|major)
+Reasoning: <why this bump, including uncertainty or a prefix-tally disagreement>
+
+=== CHANGELOG.md (written) ===
+
+## X.Y.Z — YYYY-MM-DD
+- <note 1>
+- <note 2>
+
+README: <edits applied, or "no drift detected for this release.">
+
+Changed files:
+  CHANGELOG.md   <N> +
+  README.md      <N> +, <M> -   (or: unchanged)
+
+Checks: go vet ok, go test ok
+
+Suggested next steps (run yourself):
+  git add CHANGELOG.md README.md
+  git commit -m "chore: release vX.Y.Z"
+  git tag vX.Y.Z
+  git push && git push --tags
+```
+
+Then add this reminder: **the tag must point at the release commit itself.** A build of that commit prints `tasker X.Y.Z`, and any later commit prints a pseudo-version such as `X.Y.(Z+1)-0.<timestamp>-<hash>`.
+
+If the user passed an explicit version that differs from what the commits suggest, add "User-specified X.Y.Z (commits suggest <bump>)."
+
+Do **not** run any of those git commands. Print them and stop.
+
+---
+
+## Stop conditions: quick reference
+
+| When | Action |
+|---|---|
+| Dirty tracked tree / not on `main`, user declines | Stop, report the files or branch |
+| No stable `vX.Y.Z` tag | Stop, "needs an existing release" |
+| Zero commits since baseline | Stop, "nothing to release" |
+| Explicit version ≤ current, or tag exists | Stop, report invalid version |
+| Major ≥ 2 without a `/vN` module path | Stop, "change the module path first" |
+| Checks fail, not skill-caused | Stop, "fix pre-existing and re-run" |
+| Checks still fail after one retry | Stop, report what remains |
+
+## What this skill never does
+
+- Never runs `git commit`, `git tag`, `git push`, or any other git command that changes history or refs.
+- Never edits `go.mod` or `go.sum`, and never adds a version constant or `-ldflags` build step. The tag is the only place the version lives.
+- Never touches CI configuration.
+- Never edits files other than `CHANGELOG.md` and `README.md`.
+- Never rewrites CHANGELOG sections of past releases, or README sections this release didn't touch.
