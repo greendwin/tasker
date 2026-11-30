@@ -277,3 +277,24 @@ func TestViewOnAHealthyBoardHasNoRepairAside(t *testing.T) {
 		t.Errorf("view carries a repair aside for a board with no repairs:\n%s", got)
 	}
 }
+
+func TestDetailIsViewWithoutTheRepairs(t *testing.T) {
+	b := task.NewBoard([]task.Snapshot{
+		{ID: idAB1, Title: "Build authentication", Labels: []string{
+			task.AliasPrefix + "ab1", task.OrdPrefix + "a"}},
+		{ID: idAC3, Title: "Design login flow", Labels: []string{
+			task.AliasPrefix + "ac3", task.ParentPrefix + missingID, task.OrdPrefix + "a"}},
+	})
+	x := mustResolve(t, b, "ab1")
+	o := render.Options{}
+	d := render.Detail(b, x, o)
+	if strings.Contains(d, "repaired") {
+		t.Errorf("Detail mentions repairs:\n%s", d)
+	}
+	want := d + "\n1 inconsistency repaired for display:\n  " + b.Repairs[0].Message + "\n"
+	diffLines(t, render.View(b, x, o), want)
+
+	healthy := fixtureBoard(t)
+	y := mustResolve(t, healthy, "ad7")
+	diffLines(t, render.View(healthy, y, o), render.Detail(healthy, y, o))
+}

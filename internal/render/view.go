@@ -23,6 +23,15 @@ const commentBodyIndent = "    "
 // blank line, and no grandchild — a child with descendants of its own says so
 // through its "(+N subtasks)" annotation instead.
 func View(b *task.Board, t *task.Task, o Options) string {
+	var out strings.Builder
+	out.WriteString(Detail(b, t, o))
+	writeRepairs(&out, b.Repairs, NewStyles(o.Color))
+	return out.String()
+}
+
+// Detail is View without the board-wide repairs aside: the task alone, for a
+// reader such as the TUI that reports the repairs somewhere else.
+func Detail(b *task.Board, t *task.Task, o Options) string {
 	st := NewStyles(o.Color)
 
 	var out strings.Builder
@@ -66,8 +75,6 @@ func View(b *task.Board, t *task.Task, o Options) string {
 			writeComment(&out, c)
 		}
 	}
-	writeRepairs(&out, b.Repairs, st)
-
 	return out.String()
 }
 

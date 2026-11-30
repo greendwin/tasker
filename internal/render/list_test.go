@@ -494,3 +494,90 @@ func TestRowPushesAnnotationsPastALongTitle(t *testing.T) {
 		t.Errorf("Row = %q, want %q", row, want)
 	}
 }
+
+// linesBoard is the fixture board plus a second category, so the line tests
+// see two headers and the uncategorised group.
+func linesBoard(t *testing.T) *task.Board {
+	t.Helper()
+	return board(t, append(fixtureSpecs(),
+		taskSpec{id: "8cj5jjj0000000000000000000000000000000cj", alias: "cj5", title: "Lint config", ord: "c", cat: "tooling"},
+	)...)
+}
+
+func joinLines(ls []render.Line) string {
+	texts := make([]string, len(ls))
+	for i, l := range ls {
+		texts[i] = l.Text
+	}
+	return "\n" + strings.Join(texts, "\n") + "\n"
+}
+
+func TestListIsALeadingBlankLineAndTheLines(t *testing.T) {
+	b := linesBoard(t)
+	for _, color := range []bool{false, true} {
+		o := render.Options{Color: color}
+		diffLines(t, render.List(b, o), joinLines(render.Lines(b, false, nil, o)))
+		diffLines(t, render.ListAll(b, o), joinLines(render.Lines(b, true, nil, o)))
+	}
+}
+
+func TestLinesCarryTaskIDAndCategory(t *testing.T) {
+	b := linesBoard(t)
+	ls := render.Lines(b, true, nil, render.Options{})
+	if ls[0].TaskID != "" || ls[0].Cat != "backend" {
+		t.Fatalf("line 0 = %+v, want the backend header", ls[0])
+	}
+	want := []string{idAB1, idAC3, idAD7, idAE2}
+	for i, id := range want {
+		l := ls[1+i]
+		if l.TaskID != id || l.Cat != "backend" {
+			t.Errorf("line %d = %+v, want TaskID %s Cat backend", 1+i, l, id)
+		}
+	}
+	last := ls[len(ls)-1]
+	if last.TaskID != idCG8 || last.Cat != "" {
+		t.Errorf("last line = %+v, want cg8 uncategorised", last)
+	}
+}
+
+func TestLinesWithoutFoldingHaveNoDisclosureGlyph(t *testing.T) {
+	for _, l := range render.Lines(linesBoard(t), true, nil, render.Options{}) {
+		if strings.ContainsAny(l.Text, "▾▸") {
+			t.Errorf("unexpected glyph in %q", l.Text)
+		}
+	}
+}
+
+func TestLinesFoldACategory(t *testing.T) {
+	b := linesBoard(t)
+	ls := render.Lines(b, false, map[string]bool{"backend": true}, render.Options{})
+	text := joinLines(ls)
+	if !strings.Contains(text, "▸ backend") {
+		t.Errorf("no folded backend header in:\n%s", text)
+	}
+	if !strings.Contains(text, "▾ tooling") || !strings.Contains(text, "cj5:") {
+		t.Errorf("tooling should be open in:\n%s", text)
+	}
+	for _, l := range ls {
+		if l.TaskID != "" && l.Cat == "backend" {
+			t.Errorf("backend row %q shown while folded", l.Text)
+		}
+	}
+
+	ls = render.Lines(b, false, map[string]bool{"": true}, render.Options{})
+	text = joinLines(ls)
+	if !strings.Contains(text, "▸ (uncategorized)") || strings.Contains(text, "bh2:") {
+		t.Errorf("uncategorised group not folded in:\n%s", text)
+	}
+}
+
+func TestLinesKeepTheStoryCountInTheAnnotationColumn(t *testing.T) {
+	ls := render.Lines(linesBoard(t), false, map[string]bool{}, render.Options{})
+	h := ls[0].Text
+	if !strings.HasPrefix(h, "▾ backend") {
+		t.Fatalf("header = %q", h)
+	}
+	if i := strings.Index(h, "1 story"); utf8.RuneCountInString(h[:i]) != 57 {
+		t.Errorf("story count at rune %d, want 57: %q", utf8.RuneCountInString(h[:i]), h)
+	}
+}

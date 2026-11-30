@@ -49,10 +49,43 @@ func Context(b *task.Board, affected []*task.Task, o Options) string {
 	return tree(b, contextOf(b, affected), false, o)
 }
 
+// Line is one line of the tree: a category header or a task row.
+type Line struct {
+	// TaskID is the row's task, or "" for a category header.
+	TaskID string
+	// Cat is the category of the group the line belongs to, "" for the
+	// uncategorised group. A subtask carries its group's category, not its
+	// own (empty) t:cat:.
+	Cat string
+	// Text is the line styled per Options.Color, without a newline.
+	Text string
+}
+
+// Lines is the tree List or ListAll draws, as one Line per output line and
+// without the leading blank line. folded names the categories whose rows are
+// left out; with folded nil the headers carry no disclosure glyph and the
+// lines are exactly the CLI's, and with it non-nil every header starts with
+// "▾ " or, when folded, "▸ ".
+func Lines(b *task.Board, all bool, folded map[string]bool, o Options) []Line {
+	return lines(b, visible(b, all), all, folded, o)
+}
+
 // tree renders the tasks in vis as one indented tree, grouped by category.
 // showPending mirrors --all's second effect: it opens the "[ ]" marker that a
 // pending row otherwise leaves blank.
 func tree(b *task.Board, vis map[string]bool, showPending bool, o Options) string {
+	var out strings.Builder
+	// The leading blank line the Python tool's print_parents_only emits.
+	out.WriteString("\n")
+	for _, l := range lines(b, vis, showPending, nil, o) {
+		out.WriteString(l.Text)
+		out.WriteString("\n")
+	}
+	return out.String()
+}
+
+// lines is tree's content, one Line per output line.
+func lines(b *task.Board, vis map[string]bool, showPending bool, folded map[string]bool, o Options) []Line {
 	st := NewStyles(o.Color)
 
 	groups := groupRoots(b, vis)
@@ -66,34 +99,44 @@ func tree(b *task.Board, vis map[string]bool, showPending bool, o Options) strin
 		}
 	}
 
-	var out strings.Builder
-	// The leading blank line the Python tool's print_parents_only emits.
-	out.WriteString("\n")
-
+	var out []Line
 	for _, g := range groups {
 		level := 0
 		if headers {
-			out.WriteString(header(g, st))
-			out.WriteString("\n")
+			glyph := ""
+			if folded != nil {
+				glyph = "▾ "
+				if folded[g.cat] {
+					glyph = "▸ "
+				}
+			}
+			out = append(out, Line{Cat: g.cat, Text: header(g, glyph, st)})
 			level = 1
 		}
+		if folded[g.cat] {
+			continue
+		}
 		for _, root := range g.roots {
-			writeTree(&out, b, root, level, vis, showPending, o, st)
+			out = appendTree(out, b, root, g.cat, level, vis, showPending, o, st)
 		}
 	}
-	return out.String()
+	return out
 }
 
-// writeTree emits t and its visible descendants in board order.
-func writeTree(out *strings.Builder, b *task.Board, t *task.Task, level int, vis map[string]bool, showPending bool, o Options, st Styles) {
+// appendTree appends t and its visible descendants in board order.
+func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, vis map[string]bool, showPending bool, o Options, st Styles) []Line {
 	if !vis[t.ID] {
-		return
+		return out
 	}
-	out.WriteString(Row(t, level, isSubtask(b, t), showPending, annotations(b, t, vis, o, st), st))
-	out.WriteString("\n")
+	out = append(out, Line{
+		TaskID: t.ID,
+		Cat:    cat,
+		Text:   Row(t, level, isSubtask(b, t), showPending, annotations(b, t, vis, o, st), st),
+	})
 	for _, c := range b.Children[t.ID] {
-		writeTree(out, b, c, level+1, vis, showPending, o, st)
+		out = appendTree(out, b, c, cat, level+1, vis, showPending, o, st)
 	}
+	return out
 }
 
 // contextOf is the set of tasks a context tree draws: every affected task,
@@ -177,9 +220,10 @@ func groupRoots(b *task.Board, vis map[string]bool) []group {
 	return out
 }
 
-// header renders a category header line: the slug at column 0 and its story
-// count in the annotation column.
-func header(g group, st Styles) string {
+// header renders a category header line: the glyph and the slug at column 0
+// and its story count in the annotation column. The glyph is plain text that
+// annotate pads from, so it never moves the count.
+func header(g group, glyph string, st Styles) string {
 	name := stripControl(g.cat)
 	if name == "" {
 		name = uncategorizedHeader
@@ -188,7 +232,7 @@ func header(g group, st Styles) string {
 	if len(g.roots) == 1 {
 		count = "1 story"
 	}
-	return annotate(name, st.Cat(name), []string{st.Count(count)})
+	return annotate(glyph+name, glyph+st.Cat(name), []string{st.Count(count)})
 }
 
 // annotations assembles a row's annotation column, already styled, in the
