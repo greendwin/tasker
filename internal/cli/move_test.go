@@ -127,3 +127,20 @@ func TestMoveValidatesEveryReferenceBeforeWriting(t *testing.T) {
 		t.Errorf("ParentID = %q, want it untouched at %q", got, before)
 	}
 }
+
+// j6: a task moved out to the root stays under its old story's category.
+func TestMoveToRootKeepsCategory(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication", "--cat", "features"), "created")
+	a1 := refOf(t, mustRun(t, dir, "add", story, "Design login flow"), "added")
+
+	out := mustRun(t, dir, "move", a1, "--root")
+
+	if !strings.Contains(out, "features") || strings.Contains(out, "(uncategorized)") {
+		t.Errorf("moved task left its category:\n%s", out)
+	}
+	if !strings.Contains(out, "\n  "+a1+": ") {
+		t.Errorf("moved task is not a root under the features header:\n%s", out)
+	}
+}

@@ -116,7 +116,8 @@ back as tasker's own.
 
 A story, a task beneath it, and a subtask beneath that. Nesting a fourth level
 is refused. Only a story carries a category; everything below one is grouped by
-the story it belongs to.
+the story it belongs to, and a task moved out to the root takes that story's
+category with it.
 
 ## Five statuses
 

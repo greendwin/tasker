@@ -21,7 +21,7 @@ func newMoveCmd(e *env) *cobra.Command {
 			"Each <ref> is an alias, a task id, or an unambiguous id prefix. Moving a\n" +
 			"task carries its own subtasks with it, so the new parent must leave room\n" +
 			"for the deepest one: tasks nest three levels deep at most. A task moved\n" +
-			"out from under a story loses the category only a root story may carry.",
+			"out to the root takes the category of the story it came from.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMove(e, args, parentRef, root)

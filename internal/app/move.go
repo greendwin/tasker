@@ -52,8 +52,9 @@ func (a *App) CheckMove(ref, parentRef string) error {
 // written and false is returned, the same promise SetStatus and Edit keep.
 // Otherwise one SetLabels call carries everything the move touches: the old
 // t:parent: and t:ord: come off, the new t:parent: (or none, for a move to
-// root) and a fresh ordAfter key go on, and — only a root story may carry a
-// category — any t:cat: the task no longer qualifies for comes off with them.
+// root) and a fresh ordAfter key go on. Only a root story may carry a
+// category: a task moved beneath another task loses its t:cat:, and a task
+// moved out to the root gains the t:cat: of the root story it came from.
 // Combining all of that into one write is what keeps a reparent one operation
 // against the task's history, not two.
 func (a *App) Move(ref, parentRef string) (bool, error) {
@@ -98,6 +99,12 @@ func (a *App) Move(ref, parentRef string) (bool, error) {
 			// Only a root story carries a category; a task moved beneath
 			// another task no longer qualifies for the one it had.
 			remove = append(remove, task.CatPrefix+t.Cat)
+		}
+	} else if anc := a.board.Ancestors(t.ID); len(anc) > 0 {
+		// A task moved out to the root takes the category of the story it
+		// came from, so it stays in the group it was listed under.
+		if root := anc[len(anc)-1]; root.Cat != "" {
+			add = append(add, task.CatPrefix+root.Cat)
 		}
 	}
 	add = append(add, task.OrdPrefix+ordAfter(a.board, parent))

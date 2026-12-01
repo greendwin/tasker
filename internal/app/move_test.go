@@ -322,3 +322,58 @@ func mustCreateCat(t *testing.T, a *app.App, title, cat string) string {
 	}
 	return c.Task.ID
 }
+
+// j6: a task moved out to the root takes the category of the story it came
+// from, so it stays in the group it was listed under.
+func TestMoveToRootTakesTheStorysCategory(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var moved string
+	withApp(t, dir, func(a *app.App) {
+		story := mustCreateCat(t, a, "Build authentication", "features")
+		moved = mustCreate(t, a, "Implement JWT tokens", story)
+		if _, err := a.Move(moved, ""); err != nil {
+			t.Fatalf("Move: %v", err)
+		}
+	})
+
+	m := boardOf(t, dir).Tasks[moved]
+	if m.ParentID != "" || m.Cat != "features" {
+		t.Errorf("ParentID = %q, Cat = %q; want a root in features", m.ParentID, m.Cat)
+	}
+}
+
+func TestMoveSubtaskToRootTakesTheRootStorysCategory(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var moved string
+	withApp(t, dir, func(a *app.App) {
+		story := mustCreateCat(t, a, "Build authentication", "features")
+		mid := mustCreate(t, a, "Implement JWT tokens", story)
+		moved = mustCreate(t, a, "RS256 signing", mid)
+		if _, err := a.Move(moved, ""); err != nil {
+			t.Fatalf("Move: %v", err)
+		}
+	})
+
+	if got := boardOf(t, dir).Tasks[moved].Cat; got != "features" {
+		t.Errorf("Cat = %q, want features", got)
+	}
+}
+
+func TestMoveToRootFromUncategorisedStoryHasNoCategory(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var moved string
+	withApp(t, dir, func(a *app.App) {
+		story := mustCreate(t, a, "Build authentication", "")
+		moved = mustCreate(t, a, "Implement JWT tokens", story)
+		if _, err := a.Move(moved, ""); err != nil {
+			t.Fatalf("Move: %v", err)
+		}
+	})
+
+	if got := boardOf(t, dir).Tasks[moved].Cat; got != "" {
+		t.Errorf("Cat = %q, want none", got)
+	}
+}
