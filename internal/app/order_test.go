@@ -191,25 +191,6 @@ func TestOrderPullsInATaskFromAnotherParent(t *testing.T) {
 	if got := operationCount(t, dir, taskUnderX) - before; got != 1 {
 		t.Errorf("pulling the task in took %d operations, want exactly 1", got)
 	}
-
-	// The depth rule still binds: a task whose own subtree would not fit
-	// beneath the anchor's parent is refused, just as Move refuses it.
-	story, parent, _, _ := seedTree(t, dir)
-	var otherStory, otherTask, otherSubtask string
-	withApp(t, dir, func(a *app.App) {
-		otherStory = mustCreate(t, a, "Ship something else", "")
-		otherTask = mustCreate(t, a, "Write the docs", otherStory)
-		otherSubtask = mustCreate(t, a, "Draft the README", otherTask)
-	})
-	withApp(t, dir, func(a *app.App) {
-		_, err := a.Order(otherSubtask, []string{parent})
-		if !errors.Is(err, app.ErrSubtreeTooDeep) {
-			t.Fatalf("Order err = %v, want ErrSubtreeTooDeep", err)
-		}
-	})
-	if got := boardOf(t, dir).Tasks[parent].ParentID; got != story {
-		t.Errorf("ParentID = %q after a refused Order, want it untouched at %q", got, story)
-	}
 }
 
 // Naming the same task twice — by repeating an alias, or by alias and by id

@@ -229,3 +229,18 @@ func aliasesWithSeed(t *testing.T, seed int64) []string {
 	}
 	return out
 }
+
+// i5: tasks nest without a depth limit.
+func TestCreateFourthLevel(t *testing.T) {
+	dir := testrepo.New(t)
+	_, _, subtask, _ := seedTree(t, dir)
+
+	var deep string
+	withApp(t, dir, func(a *app.App) {
+		deep = mustCreate(t, a, "Pick a key size", subtask)
+	})
+
+	if got := boardOf(t, dir).Depth(deep); got != 4 {
+		t.Errorf("Depth = %d, want 4", got)
+	}
+}

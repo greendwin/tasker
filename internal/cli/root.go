@@ -104,8 +104,8 @@ func newRootCmd(e *env) *cobra.Command {
 		Short: "Track tasks as git-bug entities",
 		Long: "Track tasks in the repository you are working in.\n\n" +
 			"A task is a git-bug entity stored under refs/bugs, so the task list is\n" +
-			"versioned with the code and travels with a clone. Tasks nest three levels\n" +
-			"deep — a story, a task beneath it, a subtask beneath that — and a story can\n" +
+			"versioned with the code and travels with a clone. Tasks nest as deep as you\n" +
+			"need — a story, a task beneath it, subtasks beneath that — and a story can\n" +
 			"be grouped under a category.\n\n" +
 			"Each task is addressed by a short alias such as a1, by its id, or by any\n" +
 			"unambiguous prefix of its id. Labels beginning \"t:\" are tasker's own and\n" +

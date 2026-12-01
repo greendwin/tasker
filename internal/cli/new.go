@@ -37,7 +37,7 @@ func newAddCmd(e *env) *cobra.Command {
 		Short: "Create a task beneath another",
 		Long: "Create a task beneath <parent> and print it in context.\n\n" +
 			"<parent> is an alias, a task id, or an unambiguous id prefix. Tasks nest\n" +
-			"three levels deep at most: story, task, subtask.",
+			"without a depth limit.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCreate(e, args[0], args[1], desc, "", "added")

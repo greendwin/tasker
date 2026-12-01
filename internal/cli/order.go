@@ -20,8 +20,8 @@ func newOrderCmd(e *env) *cobra.Command {
 			"print the run in context.\n\n" +
 			"Each <ref> is an alias, a task id, or an unambiguous id prefix. A task\n" +
 			"named from another parent is moved under the anchor's parent, in the\n" +
-			"same operation that places it, under the same depth and cycle rules a\n" +
-			"move applies. With --front, every <ref> (there is no separate anchor)\n" +
+			"same operation that places it, under the same cycle rule a move\n" +
+			"applies. With --front, every <ref> (there is no separate anchor)\n" +
 			"is led to the front of the first one's sibling set instead.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -132,48 +132,34 @@ func TestMoveToTheSameParentWritesNothing(t *testing.T) {
 	}
 }
 
-// A subtask is already as deep as the hierarchy goes; it cannot take a parent
-// that is itself at the same depth.
-func TestMoveRefusesToNestPastThreeLevels(t *testing.T) {
+// i5: there is no depth limit. A task with a child of its own moves under a
+// subtask, and the whole subtree nests below it.
+func TestMoveSubtreeBelowSubtask(t *testing.T) {
 	dir := testrepo.New(t)
 
-	_, _, subtask, _ := seedTree(t, dir)
-
-	var otherSubtask string
+	var moved, child, otherSubtask string
 	withApp(t, dir, func(a *app.App) {
+		story := mustCreate(t, a, "Build authentication", "")
+		moved = mustCreate(t, a, "Implement JWT tokens", story)
+		child = mustCreate(t, a, "RS256 signing", moved)
 		otherStory := mustCreate(t, a, "Ship the installer", "")
 		otherTask := mustCreate(t, a, "Write the docs", otherStory)
 		otherSubtask = mustCreate(t, a, "Draft the README", otherTask)
 	})
 
 	withApp(t, dir, func(a *app.App) {
-		_, err := a.Move(subtask, otherSubtask)
-		if !errors.Is(err, app.ErrTooDeep) {
-			t.Fatalf("Move err = %v, want ErrTooDeep", err)
+		if _, err := a.Move(moved, otherSubtask); err != nil {
+			t.Fatalf("Move: %v", err)
 		}
 	})
-}
 
-// The moved task itself would fit under the new parent, but a subtask of its
-// own would not: the whole subtree is what has to fit, not just the task
-// named.
-func TestMoveRefusesWhenTheMovedSubtreeWouldNotFit(t *testing.T) {
-	dir := testrepo.New(t)
-
-	var story, otherStory string
-	withApp(t, dir, func(a *app.App) {
-		story = mustCreate(t, a, "Build authentication", "")
-		child := mustCreate(t, a, "Implement JWT tokens", story)
-		_ = mustCreate(t, a, "RS256 signing", child)
-		otherStory = mustCreate(t, a, "Ship the installer", "")
-	})
-
-	withApp(t, dir, func(a *app.App) {
-		_, err := a.Move(story, otherStory)
-		if !errors.Is(err, app.ErrSubtreeTooDeep) {
-			t.Fatalf("Move err = %v, want ErrSubtreeTooDeep", err)
-		}
-	})
+	b := boardOf(t, dir)
+	if got := b.Depth(moved); got != 4 {
+		t.Errorf("Depth(moved) = %d, want 4", got)
+	}
+	if got := b.Depth(child); got != 5 {
+		t.Errorf("Depth(child) = %d, want 5", got)
+	}
 }
 
 // Moving a task under itself, under its direct child, or under a grandchild
@@ -247,14 +233,11 @@ func TestMovingAStoryUnderATaskDropsItsCategory(t *testing.T) {
 func TestCheckMoveAgreesWithMove(t *testing.T) {
 	dir := testrepo.New(t)
 
-	var story, task2, subtask, otherSubtask string
+	var story, task2, subtask string
 	withApp(t, dir, func(a *app.App) {
 		story = mustCreate(t, a, "Build authentication", "")
 		task2 = mustCreate(t, a, "Implement JWT tokens", story)
 		subtask = mustCreate(t, a, "RS256 signing", task2)
-		otherStory := mustCreate(t, a, "Ship the installer", "")
-		otherTask := mustCreate(t, a, "Write the docs", otherStory)
-		otherSubtask = mustCreate(t, a, "Draft the README", otherTask)
 	})
 
 	cases := []struct {
@@ -263,7 +246,6 @@ func TestCheckMoveAgreesWithMove(t *testing.T) {
 		parentRef string
 		want      error
 	}{
-		{"too deep", subtask, otherSubtask, app.ErrTooDeep},
 		{"under self", story, story, app.ErrMoveUnderSelf},
 		{"under child", story, task2, app.ErrMoveUnderSelf},
 		{"under grandchild", story, subtask, app.ErrMoveUnderSelf},

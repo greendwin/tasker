@@ -9,12 +9,6 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
-// maxDepth is the hierarchy cap: a story, a task beneath it, a subtask
-// beneath that, and no deeper. The model tolerates a deeper tree, because a
-// tree read from the repository has to be rendered whatever it holds; this is
-// where tasker refuses to make one.
-const maxDepth = 3
-
 var (
 	// ErrEmptyTitle reports a title that is empty or only whitespace.
 	ErrEmptyTitle = errors.New("tasker: a task title cannot be empty")
@@ -28,8 +22,6 @@ var (
 	// ErrUnsafeDescription reports a description carrying a control character
 	// other than the newline and tab it lays itself out with.
 	ErrUnsafeDescription = errors.New("tasker: --desc must be printable text")
-	// ErrTooDeep reports a creation that would nest past maxDepth.
-	ErrTooDeep = errors.New("tasker: tasks nest three levels deep at most (story, task, subtask)")
 	// ErrCategoryOnChild reports a category given to something that is not a
 	// root story. Categories group stories; a subtask is grouped by its
 	// parent.
@@ -88,9 +80,6 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 		p, err := a.board.Resolve(parentRef)
 		if err != nil {
 			return nil, err
-		}
-		if a.board.Depth(p.ID) >= maxDepth {
-			return nil, ErrTooDeep
 		}
 		parent = p
 	}

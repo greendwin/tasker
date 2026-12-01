@@ -7,6 +7,7 @@ import (
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/cli"
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -83,26 +84,24 @@ func TestAddCreatesChildrenInOrder(t *testing.T) {
 	}
 }
 
-func TestAddRefusesAFourthLevel(t *testing.T) {
+// i5: a fourth level nests like any other, and its ref is dimmed as a subtask.
+func TestAddNestsAFourthLevel(t *testing.T) {
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
 	task2 := refOf(t, mustRun(t, dir, "add", story, "Implement JWT tokens"), "added")
 	subtask := refOf(t, mustRun(t, dir, "add", task2, "RS256 signing"), "added")
 
-	out, errOut, code := run(t, dir, "add", subtask, "Pick a key size")
-	if code != 1 {
-		t.Fatalf("exit %d, want 1", code)
+	out := mustRun(t, dir, "add", subtask, "Pick a key size")
+	deep := refOf(t, out, "added")
+
+	if !strings.Contains(out, "\n      "+deep+": Pick a key size") {
+		t.Errorf("the new row is not nested one level below the subtask:\n%s", out)
 	}
-	if out != "" {
-		t.Errorf("stdout = %q, want empty", out)
-	}
-	want := "tasker: tasks nest three levels deep at most (story, task, subtask)\n"
-	if errOut != want {
-		t.Errorf("stderr = %q, want %q", errOut, want)
-	}
-	if n := len(boardOf(t, dir).Tasks); n != 3 {
-		t.Errorf("the repository holds %d tasks, want the 3 that were allowed", n)
+	colored := mustRun(t, dir, "list", "--color=always")
+	st := render.NewStyles(true)
+	if !strings.Contains(colored, st.RefDeep(deep)) {
+		t.Errorf("the fourth-level ref is not styled as a subtask:\n%q", colored)
 	}
 }
 

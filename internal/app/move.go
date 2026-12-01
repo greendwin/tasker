@@ -11,16 +11,11 @@ var (
 	// under itself, under a child, or under any other task beneath it. The
 	// hierarchy is a tree, and a cycle is the one shape a tree cannot hold.
 	ErrMoveUnderSelf = errors.New("tasker: a task cannot be moved under itself or its own subtask")
-	// ErrSubtreeTooDeep reports a move that the task itself would survive but
-	// its own subtask would not: moving nests what hangs beneath a task along
-	// with it, so the whole subtree has to fit within maxDepth, not just the
-	// task named.
-	ErrSubtreeTooDeep = errors.New("tasker: the moved task has subtasks of its own and would nest more than three levels deep")
 )
 
 // CheckMove reports what Move would refuse, without writing anything: a
-// reference that names no task, a destination under the task's own subtree,
-// or a depth the move or its subtree would not survive.
+// reference that names no task, or a destination under the task's own
+// subtree.
 //
 // It exists for the same reason CheckStatus does: a command that moves
 // several references at once has to refuse the whole run before the first one
@@ -133,32 +128,5 @@ func (a *App) checkMove(t, parent *task.Task) error {
 		}
 	}
 
-	depth := 0
-	if parent != nil {
-		depth = a.board.Depth(parent.ID)
-	}
-	height := subtreeHeight(a.board, t)
-	if depth+height > maxDepth {
-		if depth+1 > maxDepth {
-			return ErrTooDeep
-		}
-		return ErrSubtreeTooDeep
-	}
 	return nil
-}
-
-// subtreeHeight is how many levels t's own subtree spans: 1 for a leaf, and
-// one more for every level its deepest descendant sits below it. It is what
-// the depth rule checks against the new parent's depth, because moving a task
-// carries everything beneath it along with it — the subtree has to fit, not
-// just the task named.
-func subtreeHeight(b *task.Board, t *task.Task) int {
-	base := b.Depth(t.ID)
-	height := 1
-	for _, d := range b.Descendants(t.ID) {
-		if rel := b.Depth(d.ID) - base + 1; rel > height {
-			height = rel
-		}
-	}
-	return height
 }

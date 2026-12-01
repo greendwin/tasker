@@ -44,9 +44,9 @@ func (e *AnchorIsMovingError) Is(target error) bool {
 // by anchorRef among its siblings.
 //
 // A moved task that is not already a sibling of the anchor is reparented
-// under the anchor's own parent first — the same depth and cycle rules
-// CheckMove applies, and the same dropped category a root story loses once it
-// is no longer one — folded into the one SetLabels call that also carries its
+// under the anchor's own parent first — under the same cycle rule CheckMove
+// applies, and losing the category a root story drops once it is no longer
+// one — folded into the one SetLabels call that also carries its
 // new order key, so a task pulled in from another parent costs tasker one
 // operation, not two.
 //

@@ -112,10 +112,10 @@ The whole `t:` prefix is reserved. Those labels are never shown to you, and
 `--cat` refuses a value beginning `t:` rather than writing one that would read
 back as tasker's own.
 
-## Three levels
+## Nesting
 
-A story, a task beneath it, and a subtask beneath that. Nesting a fourth level
-is refused. Only a story carries a category; everything below one is grouped by
+A story, a task beneath it, a subtask beneath that, and as many levels below
+as the work needs. Only a story carries a category; everything below one is grouped by
 the story it belongs to, and a task moved out to the root takes that story's
 category with it.
 

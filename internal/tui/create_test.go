@@ -116,11 +116,11 @@ func TestCreateUnfoldsAFoldedCategory(t *testing.T) {
 
 func TestCreateErrorShows(t *testing.T) {
 	src := source(standardBoard(t))
-	src.writeErr = errors.New("tasker: tasks nest three levels deep at most\nhint")
+	src.writeErr = errors.New("tasker: the write was refused\nhint")
 	m := sized(New(src, Options{}), 100, 14)
 	cursorTo(t, m, idAF9, "")
 	send(m, "C", "t", "enter")
-	if row := statusRow(m); !strings.Contains(row, "tasks nest three levels deep at most; hint") || strings.Contains(row, "tasker:") {
+	if row := statusRow(m); !strings.Contains(row, "the write was refused; hint") || strings.Contains(row, "tasker:") {
 		t.Errorf("status row = %q", row)
 	}
 }
