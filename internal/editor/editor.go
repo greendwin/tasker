@@ -136,3 +136,19 @@ func (f *File) Read() (string, error) {
 
 // Remove deletes the temporary file once the edit is over.
 func (f *File) Remove() error { return os.Remove(f.path) }
+
+// DropBlankLines removes the blank lines that open s, keeping the indent of
+// the first line with text: leading whitespace can be content, as in a code
+// block. The end of s was already trimmed by Clean.
+func DropBlankLines(s string) string {
+	for {
+		line, rest, ok := strings.Cut(s, "\n")
+		if !ok || strings.TrimSpace(line) != "" {
+			if strings.TrimSpace(s) == "" {
+				return ""
+			}
+			return s
+		}
+		s = rest
+	}
+}

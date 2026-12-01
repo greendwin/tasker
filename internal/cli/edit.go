@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/spf13/cobra"
@@ -17,8 +18,9 @@ func newEditCmd(e *env) *cobra.Command {
 		Short: "Change a task's title or description",
 		Long: "Change the title or the description of a task and print it in context.\n\n" +
 			"<ref> is an alias, a task id, or an unambiguous id prefix. A flag that is\n" +
-			"not given leaves its field as it was; giving neither is an error. An empty\n" +
-			`--desc "" clears the description.`,
+			"not given leaves its field as it was. With neither flag, the task opens in\n" +
+			"git's editor: the first line is the title, the rest the description. An\n" +
+			`empty --desc "" clears the description.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runEdit(e, args[0], given(cmd, "title", title), given(cmd, "desc", desc))
@@ -77,11 +79,38 @@ func runEdit(e *env, ref string, title, desc *string) (err error) {
 	if err != nil {
 		return err
 	}
+	if title == nil && desc == nil && interactive() {
+		if title, desc, err = editInEditor(e, a.Board().Tasks[id]); err != nil {
+			return err
+		}
+		if title == nil && desc == nil {
+			return printUpdated(e, a, id, false)
+		}
+	}
 	changed, err := a.Edit(id, title, desc)
 	if err != nil {
 		return err
 	}
 	return printUpdated(e, a, id, changed)
+}
+
+// editInEditor opens t in the editor and returns the fields the reader
+// changed there, nil for one left as it was. Only a changed field is handed
+// on, so a field someone else rewrote while the editor was open is not put
+// back to what the editor started from.
+func editInEditor(e *env, t *task.Task) (title, desc *string, err error) {
+	text, err := runEditor(e.dir, editorText(t.Title, t.Description))
+	if err != nil {
+		return nil, nil, err
+	}
+	newTitle, newDesc := parseEditorText(text)
+	if newTitle != t.Title {
+		title = &newTitle
+	}
+	if newDesc != editor.Clean(t.Description) {
+		desc = &newDesc
+	}
+	return title, desc, nil
 }
 
 func runCat(e *env, ref, cat string) (err error) {

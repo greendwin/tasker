@@ -1,9 +1,11 @@
 package cli_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/cli"
 	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
@@ -61,8 +63,14 @@ func TestEditPrintsTheContextTreeWithTheTaskMarked(t *testing.T) {
 	}
 }
 
-func TestEditWithNoFlagsFails(t *testing.T) {
+// Review Focus 3: run by an agent or a script, with no terminal to hand an
+// editor to, `edit` with no flags keeps refusing rather than hanging.
+func TestEditWithNoFlagsNotInteractiveFails(t *testing.T) {
 	dir := testrepo.New(t)
+	cli.StubEditor(t, false, func(dir, text string) (string, error) {
+		t.Fatal("the editor was started without a terminal")
+		return "", nil
+	})
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
 
@@ -78,6 +86,86 @@ func TestEditWithNoFlagsFails(t *testing.T) {
 	}
 	if got := resolveTask(t, boardOf(t, dir), story).Title; got != "Build authentication" {
 		t.Errorf("Title = %q, want the story untouched", got)
+	}
+}
+
+// e9: with neither flag, the task opens in the editor like a commit message.
+func TestEditWithNoFlagsOpensTheEditor(t *testing.T) {
+	dir := testrepo.New(t)
+	var got string
+	cli.StubEditor(t, true, func(_, text string) (string, error) {
+		got = text
+		return "New title\n\nNew body", nil
+	})
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	out := mustRun(t, dir, "edit", story)
+
+	if want := "Build authentication\n\n"; got != want {
+		t.Errorf("editor got %q, want %q", got, want)
+	}
+	if want := "Task " + story + " updated"; !strings.HasPrefix(out, want+"\n") {
+		t.Errorf("first line of %q, want %q", out, want)
+	}
+	tk := resolveTask(t, boardOf(t, dir), story)
+	if tk.Title != "New title" || tk.Description != "New body" {
+		t.Errorf("Title, Description = %q, %q; want %q, %q", tk.Title, tk.Description, "New title", "New body")
+	}
+}
+
+func TestEditWithNoFlagsUnchangedTextChangesNothing(t *testing.T) {
+	dir := testrepo.New(t)
+	cli.StubEditor(t, true, func(_, text string) (string, error) { return text, nil })
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication", "--desc", "Tokens expire."), "created")
+	before := resolveTask(t, boardOf(t, dir), story)
+
+	out := mustRun(t, dir, "edit", story)
+
+	assertUnchanged(t, out, story, "Build authentication")
+	after := resolveTask(t, boardOf(t, dir), story)
+	if after.Title != before.Title || after.Description != before.Description {
+		t.Errorf("task changed: %q/%q, was %q/%q", after.Title, after.Description, before.Title, before.Description)
+	}
+}
+
+func TestEditWithNoFlagsEditorFailureChangesNothing(t *testing.T) {
+	dir := testrepo.New(t)
+	cli.StubEditor(t, true, func(_, _ string) (string, error) { return "", errors.New("tasker: boom") })
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+
+	out, errOut, code := run(t, dir, "edit", story)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if out != "" {
+		t.Errorf("stdout = %q, want empty", out)
+	}
+	if want := "tasker: boom\n"; errOut != want {
+		t.Errorf("stderr = %q, want %q", errOut, want)
+	}
+	if got := resolveTask(t, boardOf(t, dir), story).Title; got != "Build authentication" {
+		t.Errorf("Title = %q, want the story untouched", got)
+	}
+}
+
+func TestEditWithNoFlagsEmptyTitleIsRefused(t *testing.T) {
+	dir := testrepo.New(t)
+	cli.StubEditor(t, true, func(_, _ string) (string, error) { return "\n\nbody", nil })
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	_, wantErr, _ := run(t, dir, "new", "  ")
+
+	_, errOut, code := run(t, dir, "edit", story)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if errOut != wantErr {
+		t.Errorf("stderr = %q, want new's %q", errOut, wantErr)
+	}
+	if tk := resolveTask(t, boardOf(t, dir), story); tk.Title != "Build authentication" || tk.Description != "" {
+		t.Errorf("task changed: %q/%q", tk.Title, tk.Description)
 	}
 }
 

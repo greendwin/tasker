@@ -109,3 +109,19 @@ func TestFileRoundTrip(t *testing.T) {
 		t.Fatalf("file still exists: %v", err)
 	}
 }
+
+func TestDropBlankLines(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                  "",
+		"\n\n":              "",
+		"  \n\t\n":          "",
+		"body":              "body",
+		"\n\nbody":          "body",
+		"\n  \n    code\nx": "    code\nx",
+		"a\n\nb":            "a\n\nb",
+	} {
+		if got := DropBlankLines(in); got != want {
+			t.Errorf("DropBlankLines(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

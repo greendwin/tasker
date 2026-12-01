@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/render"
 )
 
@@ -48,25 +49,9 @@ func (m *Model) create(child bool) {
 				m.setStatus("nothing created: the title was empty", false)
 				return
 			}
-			m.finishCreate(parentID, cat, title, dropBlankLines(description))
+			m.finishCreate(parentID, cat, title, editor.DropBlankLines(description))
 		})
 	}})
-}
-
-// dropBlankLines removes the blank lines that open s, keeping the indent of
-// the first line with text: leading whitespace can be content, as in a code
-// block. The end of s was already trimmed by editor.Clean.
-func dropBlankLines(s string) string {
-	for {
-		line, rest, ok := strings.Cut(s, "\n")
-		if !ok || strings.TrimSpace(line) != "" {
-			if strings.TrimSpace(s) == "" {
-				return ""
-			}
-			return s
-		}
-		s = rest
-	}
 }
 
 // finishCreate writes the task, then puts the cursor on it. The board has
