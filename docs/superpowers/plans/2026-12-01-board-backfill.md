@@ -24,7 +24,7 @@
 - **Re-running a task duplicates stories.** Before each create, `$T list --all` and skip any title already present.
 - **`done` on a story with an open subtask is refused.** Close the plan subtask; auto-close finishes the story. Verify the story shows `[x]`.
 - **Wrong binary.** `$T --version` must print a Go version string, not a Python traceback.
-- **Summary drift from spec.** Every `§` section named must exist as a heading in the spec file (`grep -n '^## <section>' <spec>`).
+- **Summary drift from spec.** Every `§` section named must exist as a `##` or `###` heading in the spec file (`grep -nE '^#{2,3} <section>$' <spec>`).
 - **Polish's label subtask must stay open** while its story stays open; it is the hook that applies the convention later.
 
 ---
@@ -80,6 +80,6 @@ All paths are under `docs/superpowers/`; write them in full in the descriptions.
 
 ### Task 4: Final check
 
-- [ ] **Step 1:** `grep -n '^## \|^### ' docs/superpowers/specs/2026-11-27-tasker-go-rework-design.md` — every `§` name used in Tasks 2–3 appears.
+- [ ] **Step 1:** `grep -nE '^#{2,3} ' docs/superpowers/specs/2026-11-27-tasker-go-rework-design.md` — every `§` name used in Tasks 2–3 appears.
 - [ ] **Step 2:** `ls` each `Plan:` path — all exist.
 - [ ] **Step 3:** `git status` clean apart from refs (board data lives in `refs/bugs/`, not the working tree); `git log -1` shows Task 1's commit.

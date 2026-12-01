@@ -18,6 +18,8 @@ convention holds but is not yet on the board.
 ### Tasks created from specs and plans
 
 - A spec is a story; each of its implementation plans is a subtask under it.
+- Open stories for unbuilt specs go in category `features`; closed history stories for
+  finished work get no category.
 - The description is a short summary of the decisions, ending with the file it came from:
   `Spec: docs/superpowers/specs/<file>.md §<section>` or
   `Plan: docs/superpowers/plans/<file>.md`.
