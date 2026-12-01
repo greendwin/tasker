@@ -158,10 +158,10 @@ func TestListHidesClosedByDefault(t *testing.T) {
 	want := pad("backend", "1 story") + "\n" +
 		pad("  ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
 		pad("    ad7: [~] **review** Implement JWT tokens", "") + "\n" +
-		pad("      ae2:     RS256 signing", "") + "\n" +
+		pad("      ae2: RS256 signing", "") + "\n" +
 		"\n" +
 		pad("(uncategorized)", "1 story") + "\n" +
-		pad("  bh2:     Rate limiting", "(+2 subtasks)") + "\n"
+		pad("  bh2: Rate limiting", "(+2 subtasks)") + "\n"
 	diffLines(t, got, want)
 }
 
@@ -187,8 +187,8 @@ func TestListWithoutAnyCategoryHasNoHeadersAndStartsAtColumnZero(t *testing.T) {
 	got := render.List(board(t, specs...), render.Options{})
 	want := pad("ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
 		pad("  ad7: [~] **review** Implement JWT tokens", "") + "\n" +
-		pad("    ae2:     RS256 signing", "") + "\n" +
-		pad("bh2:     Rate limiting", "(+2 subtasks)") + "\n"
+		pad("    ae2: RS256 signing", "") + "\n" +
+		pad("bh2: Rate limiting", "(+2 subtasks)") + "\n"
 	diffLines(t, got, want)
 }
 
@@ -222,7 +222,7 @@ func TestListRendersATaskWithNoAliasByIDPrefix(t *testing.T) {
 	b := board(t, taskSpec{id: orphan, title: "Lost alias", ord: "a", status: task.StatusPending})
 
 	got := render.List(b, render.Options{})
-	want := pad("1f3c9ab:     Lost alias", "") + "\n"
+	want := pad("1f3c9ab: Lost alias", "") + "\n"
 	diffLines(t, got, want)
 }
 
@@ -239,7 +239,7 @@ func TestListStripsControlCharactersFromTitles(t *testing.T) {
 	if strings.ContainsAny(got, "\x1b\t") {
 		t.Errorf("control character survived rendering: %q", got)
 	}
-	want := pad("ab1:     Red [31malertnow", "") + "\n"
+	want := pad("ab1: Red [31malertnow", "") + "\n"
 	diffLines(t, got, want)
 }
 
@@ -362,7 +362,7 @@ func TestListHidesAClosedRootAndItsCategoryGroup(t *testing.T) {
 	)
 
 	got := render.List(b, render.Options{})
-	want := pad("bh2:     Rate limiting", "") + "\n"
+	want := pad("bh2: Rate limiting", "") + "\n"
 	diffLines(t, got, want)
 
 	// --all brings the root back, and with it the headers and the extra
@@ -406,7 +406,7 @@ func TestListHidesAClosedAncestorWithNoOpenDescendant(t *testing.T) {
 	)
 
 	got := render.List(b, render.Options{})
-	want := pad("bh2:     Rate limiting", "") + "\n"
+	want := pad("bh2: Rate limiting", "") + "\n"
 	diffLines(t, got, want)
 }
 
@@ -439,7 +439,7 @@ func TestRowIsSharedWithViewAndContext(t *testing.T) {
 	// still be a depth-3 subtask.
 	ae2 := mustResolve(t, b, "ae2")
 	if got, want := render.Row(ae2, 1, true, false, []string{"<<<"}, st),
-		pad("  ae2:     RS256 signing", "<<<"); got != want {
+		pad("  ae2: RS256 signing", "<<<"); got != want {
 		t.Errorf("Row(level 1, deep) = %q, want %q", got, want)
 	}
 }
@@ -477,7 +477,7 @@ func TestEveryStoredFieldOnARowIsFilteredOfControlCharacters(t *testing.T) {
 	if !strings.Contains(list, pad("back31mend", "1 story")+"\n") {
 		t.Errorf("header is not the filtered category:\n%q", list)
 	}
-	if !strings.Contains(list, "  ab1:     Build auth31mentication\n") {
+	if !strings.Contains(list, "  ab1: Build auth31mentication\n") {
 		t.Errorf("row is not the filtered ref and title:\n%q", list)
 	}
 }
@@ -487,7 +487,7 @@ func TestRowPushesAnnotationsPastALongTitle(t *testing.T) {
 	b := board(t, taskSpec{id: idAB1, alias: "ab1", title: long, ord: "a", status: task.StatusPending})
 	row := render.Row(mustResolve(t, b, "ab1"), 0, false, false, []string{"<<<"}, render.NewStyles(false))
 
-	want := "ab1:     " + long + " <<<"
+	want := "ab1: " + long + " <<<"
 	if row != want {
 		t.Errorf("Row = %q, want %q", row, want)
 	}
@@ -597,10 +597,10 @@ func TestListSeparatesCategoryGroupsWithOneBlankLine(t *testing.T) {
 		taskSpec{id: idBH2, alias: "bh2", title: "Beta", ord: "b", cat: "b"},
 	)
 	want := pad("a", "1 story") + "\n" +
-		pad("  ab1:     Alpha", "") + "\n" +
+		pad("  ab1: Alpha", "") + "\n" +
 		"\n" +
 		pad("b", "1 story") + "\n" +
-		pad("  bh2:     Beta", "") + "\n"
+		pad("  bh2: Beta", "") + "\n"
 	diffLines(t, render.List(b, render.Options{}), want)
 }
 
@@ -617,5 +617,40 @@ func TestLinesHasNoBlankLines(t *testing.T) {
 		if l.Text == "" {
 			t.Errorf("line %d is blank", i)
 		}
+	}
+}
+
+// rowOf renders a lone root task x5 with status s as Row would.
+func rowOf(t *testing.T, s task.Status, showPending bool, annots []string) string {
+	t.Helper()
+	b := board(t, taskSpec{id: idAB1, alias: "x5", title: "title", ord: "a", status: s})
+	return render.Row(mustResolve(t, b, "x5"), 0, false, showPending, annots, render.NewStyles(false))
+}
+
+func TestPendingRowHasNoMarkerGap(t *testing.T) {
+	if got, want := rowOf(t, task.StatusPending, false, nil), "x5: title"; got != want {
+		t.Errorf("row = %q, want %q", got, want)
+	}
+}
+
+func TestPendingRowWithAllKeepsMarker(t *testing.T) {
+	if got, want := rowOf(t, task.StatusPending, true, nil), "x5: [ ] title"; got != want {
+		t.Errorf("row = %q, want %q", got, want)
+	}
+}
+
+func TestInProgressRowUnchanged(t *testing.T) {
+	if got, want := rowOf(t, task.StatusInProgress, false, nil), "x5: [~] title"; got != want {
+		t.Errorf("row = %q, want %q", got, want)
+	}
+	if got, want := rowOf(t, task.StatusInReview, false, nil), "x5: [~] **review** title"; got != want {
+		t.Errorf("row = %q, want %q", got, want)
+	}
+}
+
+func TestPendingRowAnnotationStillAtColumn58(t *testing.T) {
+	got := rowOf(t, task.StatusPending, false, []string{"(+2 subtasks)"})
+	if i := strings.Index(got, "(+2"); utf8.RuneCountInString(got[:i]) != 57 {
+		t.Errorf("annotation at rune %d, want 57: %q", utf8.RuneCountInString(got[:i]), got)
 	}
 }

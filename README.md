@@ -128,8 +128,8 @@ the story it belongs to.
 | `[x]` | done |
 | `[x]` | cancelled, which also dims the whole row |
 
-`tasker list` hides closed tasks and leaves the marker column blank for pending
-ones; `tasker list --all` shows both.
+`tasker list` hides closed tasks and prints pending ones with no marker;
+`tasker list --all` shows both.
 
 Closing and reopening carry upward. Finishing the last open task under a parent
 finishes the parent, and the story above it; picking a finished task back up
@@ -154,49 +154,49 @@ $ tasker new "Build authentication" --cat backend
 Task o7 created
 
 backend                                                  1 story
-  o7:     Build authentication                           <<<
+  o7: Build authentication                               <<<
 
 $ tasker add o7 "Implement JWT tokens"
 Task p7 added
 
 backend                                                  1 story
-  o7:     Build authentication
-    p7:     Implement JWT tokens                         <<<
+  o7: Build authentication
+    p7: Implement JWT tokens                             <<<
 
 $ tasker add p7 "RS256 signing"
 Task o2 added
 
 backend                                                  1 story
-  o7:     Build authentication
-    p7:     Implement JWT tokens
-      o2:     RS256 signing                              <<<
+  o7: Build authentication
+    p7: Implement JWT tokens
+      o2: RS256 signing                                  <<<
 
 $ tasker add p7 "Key rotation"
 Task k5 added
 
 backend                                                  1 story
-  o7:     Build authentication
-    p7:     Implement JWT tokens
-      o2:     RS256 signing
-      k5:     Key rotation                               <<<
+  o7: Build authentication
+    p7: Implement JWT tokens
+      o2: RS256 signing
+      k5: Key rotation                                   <<<
 
 $ tasker start o2
 Task o2 started
 
 backend                                                  1 story
-  o7:     Build authentication
-    p7:     Implement JWT tokens
+  o7: Build authentication
+    p7: Implement JWT tokens
       o2: [~] RS256 signing                              <<<
-      k5:     Key rotation
+      k5: Key rotation
 
 $ tasker done o2
 Task o2 finished
 
 backend                                                  1 story
-  o7:     Build authentication
-    p7:     Implement JWT tokens
+  o7: Build authentication
+    p7: Implement JWT tokens
       o2: [x] RS256 signing                              <<<
-      k5:     Key rotation
+      k5: Key rotation
 
 $ tasker done p7
 Task p7 has open subtasks
@@ -209,8 +209,8 @@ $ tasker edit p7 --desc "Tokens expire after an hour."
 Task p7 updated
 
 backend                                                  1 story
-  o7:     Build authentication                           (+3 subtasks)
-    p7:     Implement JWT tokens                         (+2 subtasks) <<<
+  o7: Build authentication                               (+3 subtasks)
+    p7: Implement JWT tokens                             (+2 subtasks) <<<
 
 $ tasker view p7
 p7: [ ] Implement JWT tokens
@@ -219,7 +219,7 @@ Tokens expire after an hour.
 
 Subtasks:
   o2: [x] RS256 signing
-  k5:     Key rotation
+  k5: Key rotation
 ```
 
 Every command that writes says what it did in one headline, and then prints the

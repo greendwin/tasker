@@ -291,9 +291,8 @@ func hiddenAwareCount(b *task.Board, t *task.Task, vis map[string]bool) int {
 // right. deep carries the one thing indentation cannot: whether the task is
 // a subtask (board depth 3 or deeper), which dims its ref.
 //
-// showPending mirrors --all: with it false a pending task's marker is three
-// spaces instead of "[ ]", and the column is held open either way so titles
-// line up. annots are placed in the annotation column in the order given,
+// showPending mirrors --all: with it false a pending task has no marker at
+// all, and its title follows the ref directly. annots are placed in the annotation column in the order given,
 // separated by one space, already styled by the caller; with none the row
 // has no trailing whitespace.
 func Row(t *task.Task, level int, deep bool, showPending bool, annots []string, s Styles) string {
@@ -325,9 +324,10 @@ func Row(t *task.Task, level int, deep bool, showPending bool, annots []string, 
 	add(r, refStyle(r))
 	add(": ", ": ")
 
-	mark := marker(t.Status, showPending)
-	add(mark, markStyle(mark))
-	add(" ", " ")
+	if mark := marker(t.Status, showPending); mark != "" {
+		add(mark, markStyle(mark))
+		add(" ", " ")
+	}
 
 	if t.Status == task.StatusInReview {
 		add(reviewTag, s.Review(reviewTag))
@@ -360,9 +360,8 @@ func Ref(t *task.Task) string {
 	return t.ID
 }
 
-// marker is the three-column status field. A pending task's marker is
-// blank unless --all was given, which is the spec's "omitting the marker
-// for pending tasks".
+// marker is the three-column status field. A pending task has none unless
+// --all was given: marker returns "" and Row leaves the field out.
 func marker(s task.Status, showPending bool) string {
 	switch s {
 	case task.StatusInProgress, task.StatusInReview:
@@ -373,7 +372,7 @@ func marker(s task.Status, showPending bool) string {
 		if showPending {
 			return "[ ]"
 		}
-		return "   "
+		return ""
 	}
 }
 

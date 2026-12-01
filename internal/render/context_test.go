@@ -22,7 +22,7 @@ func TestContextShowsAncestorsAndMarksAffected(t *testing.T) {
 		pad("backend", "1 story") + "\n" +
 		pad("  ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
 		pad("    ad7: [~] **review** Implement JWT tokens", "") + "\n" +
-		pad("      ae2:     RS256 signing", "<<<") + "\n"
+		pad("      ae2: RS256 signing", "<<<") + "\n"
 	diffLines(t, got, want)
 }
 
@@ -39,9 +39,9 @@ func TestContextKeepsTheOpenChildrenOfAnAncestor(t *testing.T) {
 	want := "\n" +
 		pad("backend", "1 story") + "\n" +
 		pad("  ab1: [~] Build authentication", "") + "\n" +
-		pad("    ac3:     Design login flow", "") + "\n" +
+		pad("    ac3: Design login flow", "") + "\n" +
 		pad("    ad7: [~] **review** Implement JWT tokens", "") + "\n" +
-		pad("      ae2:     RS256 signing", "") + "\n"
+		pad("      ae2: RS256 signing", "") + "\n"
 	diffLines(t, got, want)
 }
 
@@ -79,10 +79,10 @@ func TestContextUnionsEveryAffectedTask(t *testing.T) {
 		pad("backend", "1 story") + "\n" +
 		pad("  ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
 		pad("    ad7: [~] **review** Implement JWT tokens", "") + "\n" +
-		pad("      ae2:     RS256 signing", "<<<") + "\n" +
+		pad("      ae2: RS256 signing", "<<<") + "\n" +
 		"\n" +
 		pad("(uncategorized)", "1 story") + "\n" +
-		pad("  bh2:     Rate limiting", "(+2 subtasks) <<<") + "\n"
+		pad("  bh2: Rate limiting", "(+2 subtasks) <<<") + "\n"
 	diffLines(t, got, want)
 }
 
