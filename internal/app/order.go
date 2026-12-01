@@ -45,8 +45,8 @@ func (e *AnchorIsMovingError) Is(target error) bool {
 //
 // A moved task that is not already a sibling of the anchor is reparented
 // under the anchor's own parent first — under the same cycle rule CheckMove
-// applies, and losing the category a root story drops once it is no longer
-// one — folded into the one SetLabels call that also carries its
+// applies, dropping the category of a story that is no longer a root, and
+// taking the anchor's category when it is pulled out to the root — folded into the one SetLabels call that also carries its
 // new order key, so a task pulled in from another parent costs tasker one
 // operation, not two.
 //
@@ -91,7 +91,7 @@ func (a *App) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) 
 		return nil, err
 	}
 
-	return a.writeOrder(moving, reparenting, anchor.ParentID, placements)
+	return a.writeOrder(moving, reparenting, anchor.ParentID, anchor.Cat, placements)
 }
 
 // OrderFront groups refs, in the order given, so that they lead every other
@@ -140,7 +140,7 @@ func (a *App) OrderFront(refs []string) ([]*task.Task, error) {
 		return nil, err
 	}
 
-	return a.writeOrder(moving, reparenting, lead.ParentID, placements)
+	return a.writeOrder(moving, reparenting, lead.ParentID, lead.Cat, placements)
 }
 
 // resolveAll resolves every ref in turn, refusing the whole batch at the
@@ -225,6 +225,8 @@ func memberOf(ts []*task.Task, id string) bool {
 // task's parent-and-category change combined, in one SetLabels call, with
 // the order-key change any Placement gives it, so a task that is both pulled
 // in and placed costs tasker exactly one operation against it, not two.
+// rootCat is the category a task pulled out to the root takes: the root it
+// is placed beside, so it stays in that group.
 //
 // On success it returns every task actually written, read off the board as
 // it stands after the last write, in the order each was written: Placement
@@ -242,7 +244,7 @@ func memberOf(ts []*task.Task, id string) bool {
 // runMove and runOrder agree: both re-read and draw the board as it now
 // stands before returning the error, rather than one of them inventing a
 // report from a slice the other had already discarded.
-func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newParentID string, placements []task.Placement) ([]*task.Task, error) {
+func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newParentID, rootCat string, placements []task.Placement) ([]*task.Task, error) {
 	type edit struct {
 		add, remove []string
 	}
@@ -271,6 +273,10 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 				// under another task no longer qualifies for the one it had.
 				e.remove = append(e.remove, task.CatPrefix+m.Cat)
 			}
+		} else if rootCat != "" {
+			// Pulled out to the root beside a story, a task joins that
+			// story's category, or it would leave the group it was placed in.
+			e.add = append(e.add, task.CatPrefix+rootCat)
 		}
 	}
 

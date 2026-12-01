@@ -464,3 +464,39 @@ func createBare(t *testing.T, dir, title string) string {
 	}
 	return id
 }
+
+// A task that Order pulls out to the root lands directly after its anchor,
+// so it joins the anchor's category group rather than (uncategorized).
+func TestOrderToRootTakesTheAnchorsCategory(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var child string
+	withApp(t, dir, func(a *app.App) {
+		story := mustCreateCat(t, a, "Build authentication", "features")
+		child = mustCreate(t, a, "Implement JWT tokens", story)
+		if _, err := a.Order(story, []string{child}); err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+	})
+
+	if c := boardOf(t, dir).Tasks[child]; c.ParentID != "" || c.Cat != "features" {
+		t.Errorf("ParentID = %q, Cat = %q; want a root in features", c.ParentID, c.Cat)
+	}
+}
+
+func TestOrderFrontToRootTakesTheLeadsCategory(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var child string
+	withApp(t, dir, func(a *app.App) {
+		story := mustCreateCat(t, a, "Build authentication", "features")
+		child = mustCreate(t, a, "Implement JWT tokens", story)
+		if _, err := a.OrderFront([]string{story, child}); err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+	})
+
+	if c := boardOf(t, dir).Tasks[child]; c.ParentID != "" || c.Cat != "features" {
+		t.Errorf("ParentID = %q, Cat = %q; want a root in features", c.ParentID, c.Cat)
+	}
+}
