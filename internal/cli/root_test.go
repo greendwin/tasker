@@ -59,3 +59,16 @@ func TestVersionFlag(t *testing.T) {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
 }
+
+// e8: -V is the short form of --version.
+func TestVersionShortFlag(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var out, errOut bytes.Buffer
+	if code := cli.Run([]string{"-V"}, &out, &errOut, dir); code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	if got, want := out.String(), "tasker dev\n"; got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
+	}
+}

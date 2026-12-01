@@ -134,7 +134,7 @@ func newRootCmd(e *env) *cobra.Command {
 
 	cmd.PersistentFlags().StringVar(&e.colorMode, "color", "auto",
 		`when to colorize output: "auto", "always" or "never"`)
-	cmd.Flags().BoolVar(&showVersion, "version", false, "print the tasker version and exit")
+	cmd.Flags().BoolVarP(&showVersion, "version", "V", false, "print the tasker version and exit")
 
 	cmd.AddCommand(newListCmd(e))
 	cmd.AddCommand(newViewCmd(e))

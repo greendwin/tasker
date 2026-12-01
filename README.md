@@ -243,7 +243,7 @@ subtasks)` counts the work hidden beneath a row.
 
 `done` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
 and `NO_COLOR` in the environment turns colour off whatever the terminal is.
-`tasker --version` prints the release the binary was built from.
+`tasker --version` (or `-V`) prints the release the binary was built from.
 
 ## The TUI
 
