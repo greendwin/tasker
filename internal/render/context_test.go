@@ -80,6 +80,7 @@ func TestContextUnionsEveryAffectedTask(t *testing.T) {
 		pad("  ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
 		pad("    ad7: [~] **review** Implement JWT tokens", "") + "\n" +
 		pad("      ae2:     RS256 signing", "<<<") + "\n" +
+		"\n" +
 		pad("(uncategorized)", "1 story") + "\n" +
 		pad("  bh2:     Rate limiting", "(+2 subtasks) <<<") + "\n"
 	diffLines(t, got, want)

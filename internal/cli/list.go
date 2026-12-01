@@ -11,10 +11,9 @@ import (
 )
 
 // emptyBoard is what tasker prints in place of a tree that would have no
-// rows in it. render.List opens with a blank line, which is right above a
-// tree and wrong above nothing — and "I have tasks, you showed me a blank
-// line" is the same defect whether the repository is empty or every task in
-// it is filtered out.
+// rows in it. A tree of no rows renders to nothing at all, and "I have tasks,
+// you showed me nothing" is the same defect whether the repository is empty
+// or every task in it is filtered out.
 const emptyBoard = "No tasks to show."
 
 func newListCmd(e *env) *cobra.Command {
@@ -60,9 +59,9 @@ func runList(e *env, all bool) (err error) {
 //
 // Emptiness is read off the rendering rather than off the board, because
 // which tasks reach the screen is the renderer's decision: without --all it
-// hides closed tasks, and a board of nothing but closed tasks renders to the
-// single leading blank line that render.List always opens with. Every row
-// carries a ref, so whitespace-only output means no row at all.
+// hides closed tasks, and a board of nothing but closed tasks renders to an
+// empty string. Every row carries a ref, so whitespace-only output means no
+// row at all.
 func listText(board *task.Board, all bool, opts render.Options) string {
 	// The tree is rendered once. Rendering List and then overwriting it with
 	// ListAll drew every row of a --all listing twice, the first time only to

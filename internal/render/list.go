@@ -28,11 +28,11 @@ type Options struct {
 }
 
 // List renders the whole tree with closed tasks hidden.
-func List(b *task.Board, o Options) string { return tree(b, visible(b, false), false, o) }
+func List(b *task.Board, o Options) string { return tree(b, visible(b, false), false, false, o) }
 
 // ListAll renders the whole tree with closed tasks included, which is also
 // what makes pending markers visible.
-func ListAll(b *task.Board, o Options) string { return tree(b, visible(b, true), true, o) }
+func ListAll(b *task.Board, o Options) string { return tree(b, visible(b, true), true, false, o) }
 
 // Context renders the surroundings of the tasks a command just changed: each
 // of them, the chain of ancestors that holds it, and those ancestors' open
@@ -46,7 +46,7 @@ func ListAll(b *task.Board, o Options) string { return tree(b, visible(b, true),
 // not change — a verb that found its task already in the asked-for status still
 // has to draw it, and must not mark it.
 func Context(b *task.Board, affected []*task.Task, o Options) string {
-	return tree(b, contextOf(b, affected), false, o)
+	return tree(b, contextOf(b, affected), false, true, o)
 }
 
 // Line is one line of the tree: a category header or a task row.
@@ -62,7 +62,8 @@ type Line struct {
 }
 
 // Lines is the tree List or ListAll draws, as one Line per output line and
-// without the leading blank line. folded names the categories whose rows are
+// without the blank lines between category groups: the TUI's cursor walks
+// these lines, and a blank one would be a row it could land on. folded names the categories whose rows are
 // left out; with folded nil the headers carry no disclosure glyph and the
 // lines are exactly the CLI's, and with it non-nil every header starts with
 // "▾ " or, when folded, "▸ ".
@@ -72,12 +73,18 @@ func Lines(b *task.Board, all bool, folded map[string]bool, o Options) []Line {
 
 // tree renders the tasks in vis as one indented tree, grouped by category.
 // showPending mirrors --all's second effect: it opens the "[ ]" marker that a
-// pending row otherwise leaves blank.
-func tree(b *task.Board, vis map[string]bool, showPending bool, o Options) string {
+// pending row otherwise leaves blank. lead opens the tree with a blank line,
+// which a context tree needs to stand apart from the headline above it and a
+// bare list does not. Category groups are separated by one blank line.
+func tree(b *task.Board, vis map[string]bool, showPending bool, lead bool, o Options) string {
 	var out strings.Builder
-	// The leading blank line the Python tool's print_parents_only emits.
-	out.WriteString("\n")
-	for _, l := range lines(b, vis, showPending, nil, o) {
+	if lead {
+		out.WriteString("\n")
+	}
+	for i, l := range lines(b, vis, showPending, nil, o) {
+		if i > 0 && l.TaskID == "" {
+			out.WriteString("\n")
+		}
 		out.WriteString(l.Text)
 		out.WriteString("\n")
 	}

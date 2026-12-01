@@ -204,3 +204,25 @@ func git(t *testing.T, dir string, args ...string) {
 		t.Fatalf("git %v in %s: %v\n%s", args, dir, err, out)
 	}
 }
+
+// k2: list opens with its first row, not a blank line.
+func TestListStartsWithTheTree(t *testing.T) {
+	dir := testrepo.New(t)
+	seedTasks(t, dir)
+
+	if out := listFrom(t, dir); strings.HasPrefix(out, "\n") {
+		t.Errorf("list opens with a blank line:\n%q", out)
+	}
+}
+
+// Review Focus 1: a verb's headline and its context tree stay one blank line
+// apart; only list lost its leading blank line.
+func TestVerbKeepsABlankLineBetweenHeadlineAndTree(t *testing.T) {
+	dir := testrepo.New(t)
+
+	out := mustRun(t, dir, "new", "Design the board")
+	head, rest, ok := strings.Cut(out, "\n")
+	if !ok || !strings.HasPrefix(rest, "\n") || strings.HasPrefix(rest, "\n\n") {
+		t.Errorf("want headline, one blank line, then the tree; got %q (headline %q)", out, head)
+	}
+}

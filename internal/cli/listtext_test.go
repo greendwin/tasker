@@ -26,8 +26,8 @@ func TestListTextOnEmptyBoard(t *testing.T) {
 	}
 }
 
-// With every task closed, list hides every row. A tree of nothing is a lone
-// blank line, which reads as a defect; the notice is what the empty board
+// With every task closed, list hides every row. A tree of nothing is empty
+// output, which reads as a defect; the notice is what the empty board
 // prints and it is what this must print too.
 func TestListTextWhenEveryTaskIsClosed(t *testing.T) {
 	board := task.NewBoard([]task.Snapshot{

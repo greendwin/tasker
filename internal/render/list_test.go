@@ -155,11 +155,11 @@ func stripANSI(s string) string { return ansiRE.ReplaceAllString(s, "") }
 
 func TestListHidesClosedByDefault(t *testing.T) {
 	got := render.List(fixtureBoard(t), render.Options{})
-	want := "\n" +
-		pad("backend", "1 story") + "\n" +
+	want := pad("backend", "1 story") + "\n" +
 		pad("  ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
 		pad("    ad7: [~] **review** Implement JWT tokens", "") + "\n" +
 		pad("      ae2:     RS256 signing", "") + "\n" +
+		"\n" +
 		pad("(uncategorized)", "1 story") + "\n" +
 		pad("  bh2:     Rate limiting", "(+2 subtasks)") + "\n"
 	diffLines(t, got, want)
@@ -167,12 +167,12 @@ func TestListHidesClosedByDefault(t *testing.T) {
 
 func TestListAllShowsClosedAndPendingMarkers(t *testing.T) {
 	got := render.ListAll(fixtureBoard(t), render.Options{})
-	want := "\n" +
-		pad("backend", "1 story") + "\n" +
+	want := pad("backend", "1 story") + "\n" +
 		pad("  ab1: [~] Build authentication", "") + "\n" +
 		pad("    ac3: [x] Design login flow", "") + "\n" +
 		pad("    ad7: [~] **review** Implement JWT tokens", "") + "\n" +
 		pad("      ae2: [ ] RS256 signing", "") + "\n" +
+		"\n" +
 		pad("(uncategorized)", "1 story") + "\n" +
 		pad("  bh2: [ ] Rate limiting", "") + "\n" +
 		pad("    cf1: [x] Write the rate limit docs", "") + "\n" +
@@ -185,8 +185,7 @@ func TestListWithoutAnyCategoryHasNoHeadersAndStartsAtColumnZero(t *testing.T) {
 	specs[0].cat = "" // ab1 loses its t:cat: label
 
 	got := render.List(board(t, specs...), render.Options{})
-	want := "\n" +
-		pad("ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
+	want := pad("ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
 		pad("  ad7: [~] **review** Implement JWT tokens", "") + "\n" +
 		pad("    ae2:     RS256 signing", "") + "\n" +
 		pad("bh2:     Rate limiting", "(+2 subtasks)") + "\n"
@@ -223,7 +222,7 @@ func TestListRendersATaskWithNoAliasByIDPrefix(t *testing.T) {
 	b := board(t, taskSpec{id: orphan, title: "Lost alias", ord: "a", status: task.StatusPending})
 
 	got := render.List(b, render.Options{})
-	want := "\n" + pad("1f3c9ab:     Lost alias", "") + "\n"
+	want := pad("1f3c9ab:     Lost alias", "") + "\n"
 	diffLines(t, got, want)
 }
 
@@ -240,7 +239,7 @@ func TestListStripsControlCharactersFromTitles(t *testing.T) {
 	if strings.ContainsAny(got, "\x1b\t") {
 		t.Errorf("control character survived rendering: %q", got)
 	}
-	want := "\n" + pad("ab1:     Red [31malertnow", "") + "\n"
+	want := pad("ab1:     Red [31malertnow", "") + "\n"
 	diffLines(t, got, want)
 }
 
@@ -363,16 +362,16 @@ func TestListHidesAClosedRootAndItsCategoryGroup(t *testing.T) {
 	)
 
 	got := render.List(b, render.Options{})
-	want := "\n" + pad("bh2:     Rate limiting", "") + "\n"
+	want := pad("bh2:     Rate limiting", "") + "\n"
 	diffLines(t, got, want)
 
 	// --all brings the root back, and with it the headers and the extra
 	// indent level — proving the headers follow visibility, not the raw
 	// set of roots.
 	all := render.ListAll(b, render.Options{})
-	wantAll := "\n" +
-		pad("backend", "1 story") + "\n" +
+	wantAll := pad("backend", "1 story") + "\n" +
 		pad("  ab1: [x] Build authentication", "") + "\n" +
+		"\n" +
 		pad("(uncategorized)", "1 story") + "\n" +
 		pad("  bh2: [ ] Rate limiting", "") + "\n"
 	diffLines(t, all, wantAll)
@@ -390,8 +389,7 @@ func TestListKeepsAClosedAncestorOfAnOpenTask(t *testing.T) {
 	)
 
 	got := render.List(b, render.Options{})
-	want := "\n" +
-		pad("backend", "1 story") + "\n" +
+	want := pad("backend", "1 story") + "\n" +
 		pad("  ab1: [x] Build authentication", "") + "\n" +
 		pad("    ad7: [~] Implement JWT tokens", "") + "\n"
 	diffLines(t, got, want)
@@ -408,7 +406,7 @@ func TestListHidesAClosedAncestorWithNoOpenDescendant(t *testing.T) {
 	)
 
 	got := render.List(b, render.Options{})
-	want := "\n" + pad("bh2:     Rate limiting", "") + "\n"
+	want := pad("bh2:     Rate limiting", "") + "\n"
 	diffLines(t, got, want)
 }
 
@@ -504,15 +502,20 @@ func linesBoard(t *testing.T) *task.Board {
 	)...)
 }
 
+// joinLines is what List prints for ls: one line each, with a blank line
+// before every category header but the first.
 func joinLines(ls []render.Line) string {
-	texts := make([]string, len(ls))
+	var out strings.Builder
 	for i, l := range ls {
-		texts[i] = l.Text
+		if i > 0 && l.TaskID == "" {
+			out.WriteString("\n")
+		}
+		out.WriteString(l.Text + "\n")
 	}
-	return "\n" + strings.Join(texts, "\n") + "\n"
+	return out.String()
 }
 
-func TestListIsALeadingBlankLineAndTheLines(t *testing.T) {
+func TestListIsTheLinesWithGroupsSpacedApart(t *testing.T) {
 	b := linesBoard(t)
 	for _, color := range []bool{false, true} {
 		o := render.Options{Color: color}
@@ -579,5 +582,40 @@ func TestLinesKeepTheStoryCountInTheAnnotationColumn(t *testing.T) {
 	}
 	if i := strings.Index(h, "1 story"); utf8.RuneCountInString(h[:i]) != 57 {
 		t.Errorf("story count at rune %d, want 57: %q", utf8.RuneCountInString(h[:i]), h)
+	}
+}
+
+func TestListHasNoLeadingBlankLine(t *testing.T) {
+	if got := render.List(fixtureBoard(t), render.Options{}); strings.HasPrefix(got, "\n") {
+		t.Errorf("List starts with a blank line: %q", got)
+	}
+}
+
+func TestListSeparatesCategoryGroupsWithOneBlankLine(t *testing.T) {
+	b := board(t,
+		taskSpec{id: idAB1, alias: "ab1", title: "Alpha", ord: "a", cat: "a"},
+		taskSpec{id: idBH2, alias: "bh2", title: "Beta", ord: "b", cat: "b"},
+	)
+	want := pad("a", "1 story") + "\n" +
+		pad("  ab1:     Alpha", "") + "\n" +
+		"\n" +
+		pad("b", "1 story") + "\n" +
+		pad("  bh2:     Beta", "") + "\n"
+	diffLines(t, render.List(b, render.Options{}), want)
+}
+
+func TestContextKeepsItsLeadingBlankLine(t *testing.T) {
+	b := fixtureBoard(t)
+	got := render.Context(b, []*task.Task{mustResolve(t, b, "ae2")}, render.Options{})
+	if !strings.HasPrefix(got, "\n") {
+		t.Errorf("Context lost its leading blank line: %q", got)
+	}
+}
+
+func TestLinesHasNoBlankLines(t *testing.T) {
+	for i, l := range render.Lines(linesBoard(t), false, nil, render.Options{}) {
+		if l.Text == "" {
+			t.Errorf("line %d is blank", i)
+		}
 	}
 }
