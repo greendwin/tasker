@@ -158,3 +158,36 @@ func TestCategoryDroppedLabelsAreRepaired(t *testing.T) {
 		t.Errorf("Ord = %q, want b", b.Categories[0].Ord)
 	}
 }
+
+func TestStoryInClosedCategoryFollowsLiveNamesake(t *testing.T) {
+	live, closed := hexID('a'), hexID('b')
+	b := NewBoard([]Snapshot{
+		catSnap(live, "Features", "a", false),
+		catSnap(closed, "features", "b", true),
+		{ID: "s", Labels: []string{"t:ord:a", "t:cat:" + closed}},
+	})
+	if got := b.Tasks["s"].CatID; got != live {
+		t.Errorf("CatID = %q, want %q", got, live)
+	}
+	r := repairFor(b, "s")
+	if r == nil || !reflect.DeepEqual(r.Remove, []string{"t:cat:" + closed}) ||
+		!reflect.DeepEqual(r.Add, []string{"t:cat:" + live}) {
+		t.Errorf("repair = %+v", r)
+	}
+}
+
+func TestStoryInClosedCategoryWithoutNamesakeIsUncategorized(t *testing.T) {
+	closed := hexID('b')
+	b := NewBoard([]Snapshot{
+		catSnap(hexID('a'), "Features", "a", false),
+		catSnap(closed, "Gone", "b", true),
+		{ID: "s", Labels: []string{"t:ord:a", "t:cat:" + closed}},
+	})
+	r := repairFor(b, "s")
+	if r == nil || !reflect.DeepEqual(r.Remove, []string{"t:cat:" + closed}) || len(r.Add) != 0 {
+		t.Errorf("repair = %+v", r)
+	}
+	if got := b.Tasks["s"].CatID; got != "" {
+		t.Errorf("CatID = %q, want empty", got)
+	}
+}

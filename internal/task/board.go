@@ -44,6 +44,9 @@ type Board struct {
 	CategoryByID map[string]*Category
 	// ClosedCategories holds the ids of deleted (closed) category bugs.
 	ClosedCategories map[string]bool
+	// closedNames is the name of each closed category, by id, so a story
+	// still filed under one can follow a live namesake.
+	closedNames map[string]string
 	// Conversions are the legacy categories still needing a category bug,
 	// in slug order.
 	Conversions []Conversion

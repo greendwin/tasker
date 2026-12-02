@@ -64,6 +64,7 @@ func IsIDShaped(v string) bool {
 func (b *Board) splitCategories(snaps []Snapshot) []Snapshot {
 	b.CategoryByID = make(map[string]*Category)
 	b.ClosedCategories = make(map[string]bool)
+	b.closedNames = make(map[string]string)
 	var rest []Snapshot
 	for _, s := range snaps {
 		m := ParseLabels(s.Labels)
@@ -81,6 +82,7 @@ func (b *Board) splitCategories(snaps []Snapshot) []Snapshot {
 		}
 		if s.Closed {
 			b.ClosedCategories[s.ID] = true
+			b.closedNames[s.ID] = s.Title
 			continue
 		}
 		c := &Category{ID: s.ID, Name: s.Title, Ord: m.Ord, CreatedAt: s.CreatedAt}
@@ -155,9 +157,15 @@ func healCategories(b *Board) {
 		})
 	}
 	b.Categories = live
-	// Pass 3: references to deleted categories are removed.
+	// Pass 3: references to closed categories follow a live namesake (a
+	// merge elsewhere closed the one the story was filed under), else are
+	// removed.
 	for _, t := range b.Roots {
 		if b.ClosedCategories[t.Cat] {
+			if w := winners[strings.ToLower(b.closedNames[t.Cat])]; w != nil {
+				repoint(t, w)
+				continue
+			}
 			b.Repairs = append(b.Repairs, Repair{
 				TaskID: t.ID,
 				Remove: []string{CatPrefix + t.Cat},
