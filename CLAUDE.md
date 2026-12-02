@@ -20,7 +20,7 @@ convention holds but is not yet on the board.
 - A spec is a story; each of its implementation plans is a subtask under it.
 - Open stories for unbuilt specs go in category `features`; closed history stories for
   finished work get no category.
-- The description is a short summary of the decisions, ending with the file it came from:
-  `Spec: docs/superpowers/specs/<file>.md §<section>` or
-  `Plan: docs/superpowers/plans/<file>.md`.
+- The description is a short summary of the decisions, ending with the file it came from,
+  by name only: `Spec: <file>.md §<section>` or `Plan: <file>.md`. File names are unique,
+  and a finished file moves into `done/` without the task changing.
 - Do not copy the full spec text in; the file stays the source of truth.
