@@ -14,9 +14,12 @@ import (
 // repaired task. Message is the human-readable line a view prints; it does
 // not change when Add and Remove are added alongside it.
 type Repair struct {
-	TaskID  string
-	Add     []string
-	Remove  []string
+	// TaskID is the entity repaired: a task or a category.
+	TaskID string
+	Add    []string
+	Remove []string
+	// Close asks Heal to close TaskID (a duplicate category being merged away).
+	Close   bool
 	Message string
 }
 
@@ -41,6 +44,9 @@ type Board struct {
 	CategoryByID map[string]*Category
 	// ClosedCategories holds the ids of deleted (closed) category bugs.
 	ClosedCategories map[string]bool
+	// Conversions are the legacy categories still needing a category bug,
+	// in slug order.
+	Conversions []Conversion
 }
 
 // NewBoard builds a Board from a flat set of snapshots. A reserved field a
@@ -98,7 +104,7 @@ func NewBoard(snaps []Snapshot) *Board {
 	breakParentCycles(b, ids)
 	nestAndSort(b, ids)
 	fillMissingOrderKeys(b)
-	resolveCategoryIDs(b)
+	healCategories(b)
 
 	return b
 }
@@ -244,21 +250,31 @@ func fillMissingOrderKeys(b *Board) {
 // key among its keyed siblings by the time the first unkeyed task is
 // reached, and the key just assigned for every unkeyed task after that.
 func fillSiblingOrderKeys(b *Board, ts []*Task) {
+	fillOrderKeys(b, "task", len(ts),
+		func(i int) (string, string) { return ts[i].ID, ts[i].Ord },
+		func(i int, key string) { ts[i].Ord = key })
+}
+
+// fillOrderKeys is the key repair shared by tasks and categories: over n
+// already-sorted entities it gives each unkeyed one KeyAfter the greatest
+// key so far, recording a repair that names the entity as noun.
+func fillOrderKeys(b *Board, noun string, n int, get func(i int) (id, ord string), set func(i int, key string)) {
 	greatest := ""
-	for _, t := range ts {
-		if t.Ord == "" {
+	for i := 0; i < n; i++ {
+		id, ord := get(i)
+		if ord == "" {
 			key := KeyAfter(greatest)
-			t.Ord = key
+			set(i, key)
 			greatest = key
 			b.Repairs = append(b.Repairs, Repair{
-				TaskID: t.ID,
+				TaskID: id,
 				Add:    []string{OrdPrefix + key},
 				Message: fmt.Sprintf(
-					"task %s: no order key, set to %s", t.ID, key),
+					"%s %s: no order key, set to %s", noun, id, key),
 			})
 			continue
 		}
-		greatest = t.Ord
+		greatest = ord
 	}
 }
 

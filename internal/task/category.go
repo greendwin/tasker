@@ -71,6 +71,14 @@ func (b *Board) splitCategories(snaps []Snapshot) []Snapshot {
 			rest = append(rest, s)
 			continue
 		}
+		for _, dropped := range m.Dropped {
+			b.Repairs = append(b.Repairs, Repair{
+				TaskID: s.ID,
+				Remove: []string{dropped},
+				Message: fmt.Sprintf(
+					"category %s: reserved field set more than once, dropped %s", s.ID, dropped),
+			})
+		}
 		if s.Closed {
 			b.ClosedCategories[s.ID] = true
 			continue
@@ -86,9 +94,105 @@ func (b *Board) splitCategories(snaps []Snapshot) []Snapshot {
 	return rest
 }
 
-// resolveCategoryIDs sets CatID on every root story, adding a legacy
-// category for each slug no real category claims.
-func resolveCategoryIDs(b *Board) {
+// Conversion is one legacy category still needing a category bug: Heal
+// creates it with Name and Ord and repoints StoryIDs from the slug label.
+type Conversion struct {
+	Slug, Name, Ord string
+	StoryIDs        []string
+}
+
+// healCategories sets CatID on every root story and records the category
+// repairs, in this order: legacy slugs matching a live name are repointed,
+// stories of a duplicate-name loser are repointed and the loser closed,
+// dangling references are removed, and categories missing an order key are
+// given one. Slugs no live category claims become legacy categories with a
+// Conversion each; an id-shaped unknown value is left alone.
+func healCategories(b *Board) {
+	winners := duplicateWinners(b) // lowercased name -> surviving category
+	loserOf := func(id string) bool {
+		c := b.CategoryByID[id]
+		return c != nil && winners[strings.ToLower(c.Name)] != c
+	}
+
+	repoint := func(t *Task, to *Category) {
+		b.Repairs = append(b.Repairs, Repair{
+			TaskID: t.ID,
+			Remove: []string{CatPrefix + t.Cat},
+			Add:    []string{CatPrefix + to.ID},
+			Message: fmt.Sprintf(
+				"task %s: category %s now points at %s (%s)", t.ID, t.Cat, to.ID, to.Name),
+		})
+		t.Cat, t.CatID = to.ID, to.ID
+	}
+
+	// Pass 1: a legacy slug naming a live category joins it.
+	for _, t := range b.Roots {
+		if t.Cat == "" || b.CategoryByID[t.Cat] != nil || b.ClosedCategories[t.Cat] || IsIDShaped(t.Cat) {
+			continue
+		}
+		if w := winners[strings.ToLower(t.Cat)]; w != nil {
+			repoint(t, w)
+		}
+	}
+	// Pass 2: stories of a duplicate loser follow the winner; losers close.
+	for _, t := range b.Roots {
+		if loserOf(t.Cat) {
+			repoint(t, winners[strings.ToLower(b.CategoryByID[t.Cat].Name)])
+		}
+	}
+	live := b.Categories[:0]
+	for _, c := range b.Categories {
+		if winners[strings.ToLower(c.Name)] == c {
+			live = append(live, c)
+			continue
+		}
+		delete(b.CategoryByID, c.ID)
+		b.Repairs = append(b.Repairs, Repair{
+			TaskID: c.ID,
+			Close:  true,
+			Message: fmt.Sprintf(
+				"category %s: duplicate of %q, merged and closed", c.ID, c.Name),
+		})
+	}
+	b.Categories = live
+	// Pass 3: references to deleted categories are removed.
+	for _, t := range b.Roots {
+		if b.ClosedCategories[t.Cat] {
+			b.Repairs = append(b.Repairs, Repair{
+				TaskID: t.ID,
+				Remove: []string{CatPrefix + t.Cat},
+				Message: fmt.Sprintf(
+					"task %s: category %s was deleted, now uncategorized", t.ID, t.Cat),
+			})
+		}
+	}
+	// Pass 4: categories without an order key get one.
+	fillOrderKeys(b, "category", len(b.Categories),
+		func(i int) (string, string) { return b.Categories[i].ID, b.Categories[i].Ord },
+		func(i int, key string) { b.Categories[i].Ord = key })
+
+	addLegacyCategories(b)
+}
+
+// duplicateWinners maps each lowercased live category name to the category
+// that survives a merge: the earliest CreatedAt, then the lowest id.
+func duplicateWinners(b *Board) map[string]*Category {
+	winners := make(map[string]*Category)
+	for _, c := range b.Categories {
+		key := strings.ToLower(c.Name)
+		w := winners[key]
+		if w == nil || c.CreatedAt.Before(w.CreatedAt) ||
+			(c.CreatedAt.Equal(w.CreatedAt) && c.ID < w.ID) {
+			winners[key] = c
+		}
+	}
+	return winners
+}
+
+// addLegacyCategories sets CatID on the stories still under a slug, adds an
+// in-memory legacy category per slug and records its Conversion, keyed
+// after the last live category and chained in slug order.
+func addLegacyCategories(b *Board) {
 	var slugs []string
 	seen := make(map[string]bool)
 	for _, t := range b.Roots {
@@ -107,10 +211,20 @@ func resolveCategoryIDs(b *Board) {
 		}
 	}
 	sort.Strings(slugs)
+	last := ""
+	for _, c := range b.Categories {
+		last = c.Ord
+	}
 	for _, slug := range slugs {
+		last = KeyAfter(last)
 		c := &Category{ID: legacyPrefix + slug, Name: slug, Legacy: true}
 		b.Categories = append(b.Categories, c)
 		b.CategoryByID[c.ID] = c
+		conv := Conversion{Slug: slug, Name: slug, Ord: last}
+		for _, t := range b.StoriesIn(c.ID) {
+			conv.StoryIDs = append(conv.StoryIDs, t.ID)
+		}
+		b.Conversions = append(b.Conversions, conv)
 	}
 }
 
