@@ -138,7 +138,8 @@ every category, an empty one marked `empty`.
 
 Older boards kept the category as a slug label, `t:cat:<slug>`. Those convert on
 the first command that writes: each slug becomes a category (an existing
-category with the same name is reused) and its stories are repointed. No action
+category with the same name is reused, and slugs that differ only in case
+become one) and its stories are repointed. No action
 is needed, but upgrade every clone: tasker 0.3 and earlier shows the category
 bugs as stray root tasks, and `tasker cat <ref> [<slug>]` is gone, replaced by
 the commands below.
