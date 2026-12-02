@@ -254,3 +254,30 @@ func TestQQuits(t *testing.T) {
 		}
 	}
 }
+
+// d9: pgup/pgdn move by screen rows; the blank row between categories counts.
+func TestPageKeysStepByScreenRows(t *testing.T) {
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 5) // tree height 4
+	cursorTo(t, m, idAD7, "")
+	start := m.cursor
+	rows := m.displayRows()
+	r := m.displayRow(start) + 4
+	if r >= len(rows) {
+		t.Fatalf("board too short: %d rows", len(rows))
+	}
+	want := rows[r]
+	if want < 0 {
+		want = rows[r+1]
+	}
+	if want == start+4 {
+		t.Fatalf("fixture has no blank row in the page; the test proves nothing")
+	}
+	send(m, "pgdown")
+	if m.cursor != want {
+		t.Errorf("pgdown: cursor on line %d, want %d", m.cursor, want)
+	}
+	send(m, "pgup")
+	if m.cursor != start {
+		t.Errorf("pgup: cursor on line %d, want %d", m.cursor, start)
+	}
+}

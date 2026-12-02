@@ -176,9 +176,9 @@ func (m *Model) key(k string) tea.Cmd {
 	case "end", "G":
 		m.moveTo(len(m.lines) - 1)
 	case "pgup":
-		m.moveTo(m.cursor - max(m.treeHeight(), 1))
+		m.moveTo(m.lineAtRow(m.displayRow(m.cursor)-max(m.treeHeight(), 1), false))
 	case "pgdown":
-		m.moveTo(m.cursor + max(m.treeHeight(), 1))
+		m.moveTo(m.lineAtRow(m.displayRow(m.cursor)+max(m.treeHeight(), 1), true))
 	case "enter":
 		if l := m.cursorLine(); m.isHeader(l) {
 			m.fold(l.Cat, !m.folded[l.Cat])
@@ -357,6 +357,29 @@ func (m *Model) displayRow(i int) int {
 		}
 	}
 	return 0
+}
+
+// lineAtRow is the line drawn on display row r, clamped to the tree. A blank
+// row has no line: it resolves to the line after it going down, the one
+// before it going up.
+func (m *Model) lineAtRow(r int, down bool) int {
+	rows := m.displayRows()
+	if len(rows) == 0 {
+		return 0
+	}
+	r = clamp(r, 0, len(rows)-1)
+	if down {
+		for r+1 < len(rows) && rows[r] < 0 {
+			r++
+		}
+	}
+	for r > 0 && rows[r] < 0 {
+		r--
+	}
+	for r+1 < len(rows) && rows[r] < 0 {
+		r++
+	}
+	return max(rows[r], 0)
 }
 
 // scroll moves top, a display row, so that the cursor is on screen.
