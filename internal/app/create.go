@@ -26,14 +26,9 @@ var (
 	// root story. Categories group stories; a subtask is grouped by its
 	// parent.
 	ErrCategoryOnChild = errors.New("tasker: only a story can have a category")
-	// ErrReservedCategory reports a category inside tasker's own label
-	// namespace. A category is written as "t:cat:<slug>", so a slug beginning
-	// "t:" would read back as a label tasker reserves for itself.
-	ErrReservedCategory = errors.New(`tasker: --cat cannot begin with "t:", which tasker reserves for its own labels`)
-	// ErrUnsafeCategory reports a category that is not one line of printable
-	// text. A category is a label and a header on screen; a control character
-	// in it belongs to neither.
-	ErrUnsafeCategory = errors.New("tasker: --cat must be a single line of printable text")
+	// ErrCategoryTwice reports a category named both as the parent and with
+	// --cat: one of them would be ignored, so neither is guessed at.
+	ErrCategoryTwice = errors.New("tasker: give the category once: as the parent or with --cat")
 )
 
 // Creation is what one Create did: the task it made, and — when every
@@ -49,7 +44,9 @@ type Creation struct {
 //
 // With parentRef empty the task is a root story, and cat may name the
 // category to group it under; with parentRef naming a task, the new task is
-// its child and cat is refused — only a story carries a category. The new
+// its child and cat is refused — only a story carries a category. A parentRef
+// that names no task but names a category makes a root story there; naming
+// the category both ways is ErrCategoryTwice. The new
 // task gets an alias, an order key placing it after its siblings, and the
 // parent or category link, all written with it in one commit.
 func (a *App) Create(title, parentRef, description, cat string) (*Creation, error) {
@@ -61,27 +58,36 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(cat) != "" && parentRef != "" {
-		// Refused before the category itself is judged: what is wrong with it
-		// is where it was given, not what it says.
-		return nil, ErrCategoryOnChild
-	}
-	cat, err = checkCategory(cat)
-	if err != nil {
-		return nil, err
-	}
-
 	if _, err := a.Heal(); err != nil {
 		return nil, err
 	}
 
+	cat = strings.TrimSpace(cat)
 	var parent *task.Task
+	var catID string
 	if parentRef != "" {
-		p, err := a.board.Resolve(parentRef)
+		p, c, err := a.resolveDestination(parentRef)
 		if err != nil {
 			return nil, err
 		}
-		parent = p
+		switch {
+		case p != nil && cat != "":
+			// Refused for where the category was given, not for what it says.
+			return nil, ErrCategoryOnChild
+		case c != nil && cat != "":
+			return nil, ErrCategoryTwice
+		case c != nil:
+			catID = c.ID
+		default:
+			parent = p
+		}
+	}
+	if cat != "" {
+		c, err := a.board.ResolveCategory(cat)
+		if err != nil {
+			return nil, err
+		}
+		catID = c.ID
 	}
 
 	// A board with all 7020 aliases held by open tasks has none to give. The
@@ -102,8 +108,8 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 	if parent != nil {
 		labels = append(labels, task.ParentPrefix+parent.ID)
 	}
-	if cat != "" {
-		labels = append(labels, task.CatPrefix+cat)
+	if catID != "" {
+		labels = append(labels, task.CatPrefix+catID)
 	}
 
 	// The alias is freed before it is claimed, so that a failure between the
@@ -196,25 +202,6 @@ func checkDescription(description string) (string, error) {
 		return "", ErrUnsafeDescription
 	}
 	return description, nil
-}
-
-// checkCategory is cat as it will be stored, or the refusal it earns. An empty
-// cat is no category at all, which is always allowed: it is how a story is left
-// ungrouped, and how SetCategory clears one.
-//
-// Create and SetCategory share it so that a category is refused in the same
-// words wherever it is given.
-func checkCategory(cat string) (string, error) {
-	cat = strings.TrimSpace(cat)
-	switch {
-	case cat == "":
-		return "", nil
-	case task.IsReserved(cat):
-		return "", ErrReservedCategory
-	case !safeOneLine(cat):
-		return "", ErrUnsafeCategory
-	}
-	return cat, nil
 }
 
 // safeOneLine reports whether s is one line of printable text: no newline, no

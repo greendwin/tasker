@@ -131,6 +131,7 @@ func TestMoveValidatesEveryReferenceBeforeWriting(t *testing.T) {
 // j6: a task moved out to the root stays under its old story's category.
 func TestMoveToRootKeepsCategory(t *testing.T) {
 	dir := testrepo.New(t)
+	seedCategories(t, dir, "features")
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication", "--cat", "features"), "created")
 	a1 := refOf(t, mustRun(t, dir, "add", story, "Design login flow"), "added")

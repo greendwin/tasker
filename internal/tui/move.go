@@ -36,7 +36,7 @@ func (m *Model) setCategory() {
 			}
 		}
 		m.writeBatch(live, func(t *task.Task) error {
-			_, err := m.src.SetCategory(t.ID, cat)
+			_, err := m.src.MoveToCategory(t.ID, cat)
 			return err
 		})
 		return nil

@@ -283,6 +283,7 @@ func TestEditRejectsAnUnsafeDescription(t *testing.T) {
 
 func TestCatSetsChangesAndClears(t *testing.T) {
 	dir := testrepo.New(t)
+	seedCategories(t, dir, "backend", "tooling")
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
 
@@ -293,9 +294,14 @@ func TestCatSetsChangesAndClears(t *testing.T) {
 		}
 		mustRun(t, dir, args...)
 
-		got := resolveTask(t, boardOf(t, dir), story)
-		if got.Cat != want {
-			t.Errorf("Cat = %q, want %q", got.Cat, want)
+		b := boardOf(t, dir)
+		got := resolveTask(t, b, story)
+		name := ""
+		if c := b.CategoryByID[got.CatID]; c != nil {
+			name = c.Name
+		}
+		if name != want {
+			t.Errorf("category = %q, want %q", name, want)
 		}
 
 		// A story carries the category it was last given and no other: the
@@ -311,29 +317,29 @@ func TestCatSetsChangesAndClears(t *testing.T) {
 	}
 }
 
-func TestCatOnNonRootFails(t *testing.T) {
+// A task given a category is moved out to the root in it, rather than refused.
+func TestCatOnNonRootMovesItToTheRoot(t *testing.T) {
 	dir := testrepo.New(t)
+	seedCategories(t, dir, "backend")
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
 	child := refOf(t, mustRun(t, dir, "add", story, "Session storage"), "added")
 
-	out, errOut, code := run(t, dir, "cat", child, "backend")
-	if code != 1 {
-		t.Fatalf("exit %d, want 1", code)
+	mustRun(t, dir, "cat", child, "backend")
+
+	b := boardOf(t, dir)
+	got := resolveTask(t, b, child)
+	if got.ParentID != "" {
+		t.Errorf("ParentID = %q, want a root", got.ParentID)
 	}
-	if out != "" {
-		t.Errorf("stdout = %q, want empty", out)
-	}
-	if want := "tasker: only root stories have a category\n"; errOut != want {
-		t.Errorf("stderr = %q, want %q", errOut, want)
-	}
-	if got := resolveTask(t, boardOf(t, dir), child).Cat; got != "" {
-		t.Errorf("Cat = %q, want the task untouched", got)
+	if c := b.CategoryByID[got.CatID]; c == nil || c.Name != "backend" {
+		t.Errorf("category = %v, want backend", c)
 	}
 }
 
 func TestCatMovesTheStoryUnderTheNewHeader(t *testing.T) {
 	dir := testrepo.New(t)
+	seedCategories(t, dir, "backend", "tooling")
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication", "--cat", "backend"), "created")
 
@@ -379,6 +385,7 @@ func TestCatToleratesTheCategoryItAlreadyHas(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			dir := testrepo.New(t)
+			seedCategories(t, dir, "backend")
 
 			args := []string{"new", "Build authentication"}
 			if c.cat != "" {
@@ -438,48 +445,6 @@ func assertUnchanged(t *testing.T, out, ref, title string) {
 	}
 	if !strings.Contains(out, title) {
 		t.Errorf("output does not draw the task:\n%s", out)
-	}
-}
-
-// A category tasker will not store is refused in tasker's own words — exactly
-// the words `new --cat` refuses one in, which is what pins the check as shared
-// rather than copied — and before anything is written.
-//
-// A category reaches a label and a group header, so the refusal has to name the
-// flag the user typed rather than report a git-bug label error, and a value
-// inside the reserved "t:" namespace must never become a "t:cat:t:status:done"
-// label whose header reads back as one of tasker's own fields.
-func TestCatRejectsAnInvalidCategory(t *testing.T) {
-	cases := map[string]string{
-		"control character": "back\x1b[31mend",
-		"reserved prefix":   "t:status:done",
-	}
-
-	for name, cat := range cases {
-		t.Run(name, func(t *testing.T) {
-			dir := testrepo.New(t)
-
-			story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
-
-			_, want, code := run(t, dir, "new", "Build billing", "--cat", cat)
-			if code != 1 {
-				t.Fatalf("tasker new --cat %q: exit %d, want 1", cat, code)
-			}
-
-			out, errOut, code := run(t, dir, "cat", story, cat)
-			if code != 1 {
-				t.Fatalf("exit %d, want 1", code)
-			}
-			if out != "" {
-				t.Errorf("stdout = %q, want empty", out)
-			}
-			if errOut != want {
-				t.Errorf("stderr = %q, want the words new refuses it in, %q", errOut, want)
-			}
-			if got := resolveTask(t, boardOf(t, dir), story).Cat; got != "" {
-				t.Errorf("Cat = %q, want the story untouched", got)
-			}
-		})
 	}
 }
 

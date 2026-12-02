@@ -128,7 +128,7 @@ func runCat(e *env, ref, cat string) (err error) {
 	if err != nil {
 		return err
 	}
-	changed, err := a.SetCategory(id, cat)
+	changed, err := a.MoveToCategory(id, cat)
 	if err != nil {
 		return err
 	}

@@ -22,13 +22,13 @@ func TestCategoryPrefillsAndApplies(t *testing.T) {
 	send(m, "ctrl+u")
 	typeText(m, "api")
 	send(m, "enter")
-	wantCalls(t, src, "SetCategory "+idAB1+` "api"`)
+	wantCalls(t, src, "MoveToCategory "+idAB1+` "api"`)
 
 	src = source(standardBoard(t))
 	m = sized(New(src, Options{}), 80, 12)
 	cursorTo(t, m, idAB1, "")
 	send(m, "#", "ctrl+u", "enter")
-	wantCalls(t, src, "SetCategory "+idAB1+` ""`)
+	wantCalls(t, src, "MoveToCategory "+idAB1+` ""`)
 }
 
 func TestCategoryRefusesABatchWithANonRoot(t *testing.T) {
@@ -54,7 +54,7 @@ func TestCategoryOnMarkedStories(t *testing.T) {
 	send(m, "space")
 	cursorTo(t, m, idZZ1, "")
 	send(m, "space", "#", "x", "enter")
-	wantCalls(t, src, "SetCategory "+idCJ5+` "x"`, "SetCategory "+idZZ1+` "x"`)
+	wantCalls(t, src, "MoveToCategory "+idCJ5+` "x"`, "MoveToCategory "+idZZ1+` "x"`)
 	if len(m.marked) != 0 {
 		t.Errorf("marks kept: %v", m.marked)
 	}

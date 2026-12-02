@@ -205,6 +205,7 @@ func TestMovingAStoryUnderATaskDropsItsCategory(t *testing.T) {
 	withApp(t, dir, func(a *app.App) {
 		otherStory = mustCreate(t, a, "Ship the installer", "")
 		task2 = mustCreate(t, a, "Write the docs", otherStory)
+		newCat(t, a, "backend")
 		story = mustCreateCat(t, a, "Build authentication", "backend")
 	})
 	moved := story
@@ -312,6 +313,7 @@ func TestMoveToRootTakesTheStorysCategory(t *testing.T) {
 
 	var moved string
 	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "features")
 		story := mustCreateCat(t, a, "Build authentication", "features")
 		moved = mustCreate(t, a, "Implement JWT tokens", story)
 		if _, err := a.Move(moved, ""); err != nil {
@@ -330,6 +332,7 @@ func TestMoveSubtaskToRootTakesTheRootStorysCategory(t *testing.T) {
 
 	var moved string
 	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "features")
 		story := mustCreateCat(t, a, "Build authentication", "features")
 		mid := mustCreate(t, a, "Implement JWT tokens", story)
 		moved = mustCreate(t, a, "RS256 signing", mid)

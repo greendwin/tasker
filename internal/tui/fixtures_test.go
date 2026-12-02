@@ -84,8 +84,8 @@ func (s *fakeSource) Edit(ref string, title, description *string) (bool, error) 
 	return err == nil, err
 }
 
-func (s *fakeSource) SetCategory(ref, cat string) (bool, error) {
-	err := s.write(fmt.Sprintf("SetCategory %s %q", ref, cat))
+func (s *fakeSource) MoveToCategory(ref, catRef string) (bool, error) {
+	err := s.write(fmt.Sprintf("MoveToCategory %s %q", ref, catRef))
 	return err == nil, err
 }
 

@@ -21,12 +21,16 @@ func TestTUISourceWritesThroughApp(t *testing.T) {
 	s := tuiSource{a}
 	var _ tui.Source = s
 
+	cat, err := a.NewCategory("backend")
+	if err != nil {
+		t.Fatal(err)
+	}
 	created, _, err := s.Create("story", "", "", "backend")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Cat != "backend" {
-		t.Errorf("Cat = %q", created.Cat)
+	if created.Cat != cat.ID {
+		t.Errorf("Cat = %q, want %q", created.Cat, cat.ID)
 	}
 	if s.Board().Tasks[created.ID] == nil {
 		t.Fatal("board lacks the new task")

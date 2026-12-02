@@ -32,8 +32,8 @@ type Source interface {
 	SetStatus(ref string, s task.Status, force bool) ([]*task.Task, error)
 	// Edit changes a title or description; nil leaves a field alone.
 	Edit(ref string, title, description *string) (bool, error)
-	// SetCategory sets a root story's category; empty ungroups it.
-	SetCategory(ref, cat string) (bool, error)
+	// MoveToCategory makes a story a root in the category catRef names; empty ungroups it.
+	MoveToCategory(ref, catRef string) (bool, error)
 	// CheckMove refuses a move without making it.
 	CheckMove(ref, parentRef string) error
 	// Move reparents a task; an empty parentRef makes it a root.

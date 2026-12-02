@@ -472,6 +472,7 @@ func TestOrderToRootTakesTheAnchorsCategory(t *testing.T) {
 
 	var child string
 	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "features")
 		story := mustCreateCat(t, a, "Build authentication", "features")
 		child = mustCreate(t, a, "Implement JWT tokens", story)
 		if _, err := a.Order(story, []string{child}); err != nil {
@@ -489,6 +490,7 @@ func TestOrderFrontToRootTakesTheLeadsCategory(t *testing.T) {
 
 	var child string
 	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "features")
 		story := mustCreateCat(t, a, "Build authentication", "features")
 		child = mustCreate(t, a, "Implement JWT tokens", story)
 		if _, err := a.OrderFront([]string{story, child}); err != nil {
