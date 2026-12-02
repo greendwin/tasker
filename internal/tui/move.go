@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -37,10 +38,12 @@ func (m *Model) setCategory() {
 				return nil
 			}
 		}
-		m.writeBatch(live, func(t *task.Task) error {
+		if m.writeBatch(live, func(t *task.Task) error {
 			_, err := m.src.MoveToCategory(t.ID, cat)
 			return err
-		})
+		}) {
+			m.follow(idsOf(live))
+		}
 		return nil
 	}})
 }
@@ -67,10 +70,12 @@ func (m *Model) reparent() {
 				return nil
 			}
 		}
-		m.writeBatch(live, func(t *task.Task) error {
+		if m.writeBatch(live, func(t *task.Task) error {
 			_, err := m.src.Move(t.ID, parent)
 			return err
-		})
+		}) {
+			m.follow(idsOf(live))
+		}
 		return nil
 	}})
 }
@@ -78,8 +83,8 @@ func (m *Model) reparent() {
 // writeBatch applies write to each target in turn and stops at the first
 // error. The tree is rebuilt either way, so it shows what landed. Marks
 // clear only when the whole batch succeeded, so that a failed one can be
-// retried.
-func (m *Model) writeBatch(targets []*task.Task, write func(*task.Task) error) {
+// retried. It reports whether the whole batch succeeded.
+func (m *Model) writeBatch(targets []*task.Task, write func(*task.Task) error) bool {
 	var err error
 	for _, t := range targets {
 		if err = write(t); err != nil {
@@ -89,7 +94,37 @@ func (m *Model) writeBatch(targets []*task.Task, write func(*task.Task) error) {
 	m.rebuild()
 	if err != nil {
 		m.setError(err)
-		return
+		return false
 	}
 	clear(m.marked)
+	return true
+}
+
+// follow puts the cursor on a task a move just placed: the cursor's own task
+// when it was among ids, else the first of them. A line's key carries its
+// category, so a task that changed category is not found again by rebuild;
+// follow looks it up by id. A folded destination is unfolded first. A task
+// with no row (a closed one, hidden) leaves the cursor where it is.
+func (m *Model) follow(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	id := ids[0]
+	if cur := m.cursorLine().TaskID; cur != "" && slices.Contains(ids, cur) {
+		id = cur
+	}
+	if cat := m.rootCat(id); m.folded[cat] {
+		m.fold(cat, false)
+	}
+	if i := m.lineOf(id); i >= 0 {
+		m.moveTo(i)
+	}
+}
+
+func idsOf(ts []*task.Task) []string {
+	ids := make([]string, len(ts))
+	for i, t := range ts {
+		ids[i] = t.ID
+	}
+	return ids
 }

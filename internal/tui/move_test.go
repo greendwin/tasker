@@ -3,6 +3,8 @@ package tui
 import (
 	"errors"
 	"testing"
+
+	"github.com/greendwin/tasker/internal/task"
 )
 
 func typeText(m *Model, s string) {
@@ -127,5 +129,72 @@ func TestReparentFailureMidBatch(t *testing.T) {
 	}
 	if len(m.marked) != 2 {
 		t.Errorf("marks = %v", m.marked)
+	}
+}
+
+// movedToTooling is standardSpecs with ab1 moved into tooling, after cj5.
+func movedToTooling(t *testing.T) *task.Board {
+	specs := standardSpecs()
+	specs[0].cat, specs[0].ord = "tooling", "d"
+	return board(t, specs...)
+}
+
+// q6: the cursor follows the task it was on to its new place.
+func TestCursorFollowsACategoryMove(t *testing.T) {
+	src := source(standardBoard(t), movedToTooling(t))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idAB1, "")
+	send(m, "#", "ctrl+u")
+	typeText(m, "tooling")
+	send(m, "enter")
+	if got := m.cursorLine().TaskID; got != idAB1 {
+		t.Errorf("cursor on %q, want %q", got, idAB1)
+	}
+}
+
+func TestCursorFollowsAReparent(t *testing.T) {
+	specs := standardSpecs()
+	specs[6].parent, specs[6].ord = idCJ5, "a"
+	src := source(standardBoard(t), board(t, specs...))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idZZ1, "")
+	send(m, "m")
+	typeText(m, "cj5")
+	send(m, "enter")
+	if got := m.cursorLine().TaskID; got != idZZ1 {
+		t.Errorf("cursor on %q, want %q", got, idZZ1)
+	}
+}
+
+func TestFollowUnfoldsTheDestination(t *testing.T) {
+	src := source(standardBoard(t), movedToTooling(t))
+	m := sized(New(src, Options{}), 80, 14)
+	m.fold("legacy:tooling", true)
+	cursorTo(t, m, idAB1, "")
+	send(m, "#", "ctrl+u")
+	typeText(m, "tooling")
+	send(m, "enter")
+	if m.folded["legacy:tooling"] {
+		t.Error("destination still folded")
+	}
+	if got := m.cursorLine().TaskID; got != idAB1 {
+		t.Errorf("cursor on %q, want %q", got, idAB1)
+	}
+}
+
+// A marked batch the cursor is not on: the cursor goes to the first moved task.
+func TestFollowAMarkedBatchFromElsewhere(t *testing.T) {
+	specs := standardSpecs()
+	specs[6].parent, specs[6].ord = idCJ5, "a"
+	src := source(standardBoard(t), board(t, specs...))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idZZ1, "")
+	send(m, "space")
+	cursorTo(t, m, idAD7, "")
+	send(m, "m")
+	typeText(m, "cj5")
+	send(m, "enter")
+	if got := m.cursorLine().TaskID; got != idZZ1 {
+		t.Errorf("cursor on %q, want %q", got, idZZ1)
 	}
 }
