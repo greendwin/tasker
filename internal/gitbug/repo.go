@@ -27,6 +27,9 @@ const namespace = "git-bug"
 // Repo is an open handle on the task storage of one git repository.
 type Repo struct {
 	cache *cache.RepoCache
+	// git is the repository under the cache, for what the cache does not
+	// expose: the remote-tracking refs.
+	git repository.Repo
 	// changed and observer are set by OpenWatching alone.
 	changed  chan struct{}
 	observer *changeObserver
@@ -97,7 +100,7 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		return nil, fmt.Errorf("tasker: loading the task cache of %s: %w", gitDir, err)
 	}
 
-	return &Repo{cache: c}, nil
+	return &Repo{cache: c, git: repo}, nil
 }
 
 // Close releases the cache and the underlying git repository.

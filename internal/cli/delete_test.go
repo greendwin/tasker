@@ -1,0 +1,65 @@
+package cli_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// n0: move --delete removes an accidentally created task.
+func TestMoveDeleteReportsAndRemoves(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "Story"), "created")
+	c := refOf(t, mustRun(t, dir, "add", s, "Oops"), "added")
+
+	out := mustRun(t, dir, "move", "--delete", c)
+
+	if want := "Task " + c + " deleted\n"; !strings.HasPrefix(out, want) {
+		t.Errorf("output = %q, want it to open with %q", out, want)
+	}
+	if !strings.Contains(out, "Story") {
+		t.Errorf("the surviving parent is not drawn:\n%s", out)
+	}
+	if all := mustRun(t, dir, "list", "--all"); strings.Contains(all, "Oops") {
+		t.Errorf("the task is still listed:\n%s", all)
+	}
+}
+
+func TestMoveDeleteWithADestinationFails(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "Story"), "created")
+	_, errOut, code := run(t, dir, "move", s, "--delete", "--root")
+	if want := "tasker: give exactly one of --parent, --root, --cat, --no-cat or --delete\n"; code != 1 || errOut != want {
+		t.Errorf("exit %d, stderr %q, want %q", code, errOut, want)
+	}
+}
+
+func TestMoveDeleteWithSubtasksNeedsForce(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "Story"), "created")
+	mustRun(t, dir, "add", s, "Child")
+	_, errOut, code := run(t, dir, "move", "--delete", s)
+	if want := "tasker: task " + s + " has 1 subtasks; use --force to delete them with it\n"; code != 1 || errOut != want {
+		t.Errorf("exit %d, stderr %q, want %q", code, errOut, want)
+	}
+}
+
+// Review Focus 4: the child goes with its forced parent; naming it too is
+// not an error.
+func TestMoveDeleteParentAndChildTogether(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "Story"), "created")
+	c := refOf(t, mustRun(t, dir, "add", s, "Child"), "added")
+	mustRun(t, dir, "new", "Other")
+
+	out := mustRun(t, dir, "move", "--delete", "--force", s, c)
+
+	if !strings.Contains(out, "Task "+s+" deleted\n") {
+		t.Errorf("no headline for the story:\n%s", out)
+	}
+	all := mustRun(t, dir, "list", "--all")
+	if strings.Contains(all, "Story") || strings.Contains(all, "Child") || !strings.Contains(all, "Other") {
+		t.Errorf("board after delete:\n%s", all)
+	}
+}

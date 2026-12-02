@@ -179,7 +179,7 @@ func TestMoveFlagsExclusive(t *testing.T) {
 		{"move", a, "--cat", "feat", "--parent", a},
 	} {
 		_, errOut, code := run(t, dir, args...)
-		want := "tasker: give exactly one of --parent, --root, --cat or --no-cat"
+		want := "tasker: give exactly one of --parent, --root, --cat, --no-cat or --delete"
 		if code == 0 || !strings.Contains(errOut, want) {
 			t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
 		}

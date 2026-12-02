@@ -222,7 +222,8 @@ func (a *App) settleAfterMove(movedID, oldParentID string, wasOpen bool) error {
 func (a *App) settleAfterMoves(moves []moveFrom) error {
 	var planned []change
 	for _, m := range moves {
-		if moved := a.board.Tasks[m.id]; m.wasOpen && moved.ParentID != "" {
+		// A deleted task is no longer on the board: it reopens nothing.
+		if moved := a.board.Tasks[m.id]; m.wasOpen && moved != nil && moved.ParentID != "" {
 			planned = append(planned, a.cascade(moved, moved.Status, planned)...)
 		}
 	}

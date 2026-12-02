@@ -272,7 +272,7 @@ subtasks)` counts the work hidden beneath a row.
 | `tasker cat rename <cat> <name>` | rename a category |
 | `tasker cat rm <cat>` | delete a category; refused while any story uses it |
 | `tasker cat list` | print the categories in order with their story counts |
-| `tasker move <ref>... --parent <ref> \| --root \| --cat <cat> \| --no-cat` | reparent one or more tasks, or make them root stories in a category or in none; `--parent` also takes a category |
+| `tasker move <ref>... --parent <ref> \| --root \| --cat <cat> \| --no-cat \| --delete [--force]` | reparent one or more tasks, or make them root stories in a category or in none; `--parent` also takes a category. `--delete` removes a task created by accident from this clone (`--force` takes its subtasks too); it is refused once a remote holds the task — cancel it instead — and is CLI only |
 | `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories |
 | `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional) |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |

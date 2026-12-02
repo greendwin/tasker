@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -13,7 +14,7 @@ func newMoveCmd(e *env) *cobra.Command {
 	var dest moveDest
 
 	cmd := &cobra.Command{
-		Use:   "move <ref>... (--parent <ref> | --root | --cat <cat> | --no-cat)",
+		Use:   "move <ref>... (--parent <ref> | --root | --cat <cat> | --no-cat | --delete)",
 		Short: "Reparent a task, move it to the root, or file it in a category",
 		Long: "Move one or more tasks under a new parent, out to the root, or into a\n" +
 			"category, and print the run in context.\n\n" +
@@ -22,7 +23,13 @@ func newMoveCmd(e *env) *cobra.Command {
 			"task carries its own subtasks with it, and a task cannot move beneath\n" +
 			"itself. A task moved out to the root takes the category of the story it\n" +
 			"came from; --cat makes it a root story in the given category and\n" +
-			"--no-cat a root story with none.",
+			"--no-cat a root story with none.\n\n" +
+			"--delete removes a task created by accident from this clone, for good; a\n" +
+			"task with subtasks needs --force, which removes them too. It is refused\n" +
+			"for a task a remote already holds: cancel that one instead. There is no\n" +
+			"delete in the TUI. A remote is known to hold a task once a fetch or push\n" +
+			"has recorded its tracking ref, so a task pushed by a plain `git push` and\n" +
+			"never fetched back can still be deleted here.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMove(e, args, dest)
@@ -33,19 +40,23 @@ func newMoveCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&dest.root, "root", false, "move the task(s) to the root")
 	cmd.Flags().StringVar(&dest.catRef, "cat", "", "category to make the task(s) root stories in")
 	cmd.Flags().BoolVar(&dest.noCat, "no-cat", false, "make the task(s) root stories with no category")
+	cmd.Flags().BoolVar(&dest.delete, "delete", false, "remove the task(s) from this clone, if not yet pushed")
+	cmd.Flags().BoolVar(&dest.force, "force", false, "with --delete, remove the subtasks too")
 
 	return cmd
 }
 
 // moveDest is where a move goes; exactly one field is set.
+// delete counts as one: it is where the task goes. force only goes with it.
 type moveDest struct {
-	parentRef, catRef string
-	root, noCat       bool
+	parentRef, catRef   string
+	root, noCat, delete bool
+	force               bool
 }
 
 func (d moveDest) count() int {
 	n := 0
-	for _, set := range []bool{d.parentRef != "", d.catRef != "", d.root, d.noCat} {
+	for _, set := range []bool{d.parentRef != "", d.catRef != "", d.root, d.noCat, d.delete} {
 		if set {
 			n++
 		}
@@ -59,7 +70,10 @@ func (d moveDest) count() int {
 // unwritten, then each task is moved in turn and drawn in one context tree.
 func runMove(e *env, refs []string, dest moveDest) (err error) {
 	if dest.count() != 1 {
-		return fmt.Errorf("tasker: give exactly one of --parent, --root, --cat or --no-cat")
+		return errors.New("tasker: give exactly one of --parent, --root, --cat, --no-cat or --delete")
+	}
+	if dest.force && !dest.delete {
+		return errors.New("tasker: --force goes with --delete")
 	}
 
 	a, err := app.Open(e.dir)
@@ -71,6 +85,10 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 			err = cerr
 		}
 	}()
+
+	if dest.delete {
+		return runDelete(e, a, refs, dest.force)
+	}
 
 	// --parent names a task, or else a category: a category destination is
 	// the same move as --cat.
@@ -161,6 +179,47 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 	if len(named) > 0 {
 		o.Highlight = setOf(changed)
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
+	}
+	return writeErr
+}
+
+// runDelete is `tasker move --delete`: every reference is checked before the
+// first removal, then each task is removed in turn. A task already removed
+// with a forced parent earlier in the run is skipped. Each named task gets a
+// "deleted" headline, and the parents left behind are drawn in context.
+func runDelete(e *env, a *app.App, refs []string, force bool) error {
+	ids := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		t, err := resolve(a.Board(), ref)
+		if err != nil {
+			return err
+		}
+		if err := a.CheckDelete(t.ID, force); err != nil {
+			return err
+		}
+		ids = append(ids, t.ID)
+	}
+
+	o := render.Options{Color: e.color()}
+	var parents []string
+	var writeErr error
+	for _, id := range ids {
+		before := a.Board().Tasks[id]
+		if before == nil {
+			continue
+		}
+		if _, err := a.Delete(id, force); err != nil {
+			writeErr = err
+			break
+		}
+		fmt.Fprint(e.stdout, render.Headline(before, "deleted", o))
+		if before.ParentID != "" {
+			parents = append(parents, before.ParentID)
+		}
+	}
+
+	if left := tasksOf(a.Board(), parents); len(left) > 0 {
+		fmt.Fprint(e.stdout, render.Context(a.Board(), left, o))
 	}
 	return writeErr
 }
