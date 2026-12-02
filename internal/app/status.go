@@ -173,6 +173,20 @@ func (a *App) cascade(t *task.Task, s task.Status, planned []change) []change {
 	return out
 }
 
+// applyChanges writes each change in order and reloads the board. An empty
+// plan writes and reloads nothing.
+func (a *App) applyChanges(changes []change) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	for _, c := range changes {
+		if err := a.write(c); err != nil {
+			return err
+		}
+	}
+	return a.Reload()
+}
+
 // write applies one planned change: the t:status: label first, then the
 // entity's open/closed state.
 //

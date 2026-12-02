@@ -48,7 +48,8 @@ type Creation struct {
 // that names no task but names a category makes a root story there; naming
 // the category both ways is ErrCategoryTwice. The new
 // task gets an alias, an order key placing it after its siblings, and the
-// parent or category link, all written with it in one commit.
+// parent or category link, all written with it in one commit. A closed parent
+// and the closed chain above it come back to in-progress, as their own writes.
 func (a *App) Create(title, parentRef, description, cat string) (*Creation, error) {
 	title, err := checkTitle(title)
 	if err != nil {
@@ -131,6 +132,15 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 	created, ok := a.board.Tasks[id]
 	if !ok {
 		return nil, fmt.Errorf("tasker: the new task %s is not in the repository it was written to", id)
+	}
+
+	// Open work beneath a closed task picks it back up, and the closed chain
+	// above it, exactly as reopening a finished child would.
+	if parent != nil {
+		if err := a.applyChanges(a.cascade(created, created.Status, nil)); err != nil {
+			return nil, err
+		}
+		created = a.board.Tasks[id]
 	}
 
 	out := &Creation{Task: created}

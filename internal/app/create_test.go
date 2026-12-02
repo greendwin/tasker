@@ -182,3 +182,67 @@ func TestCreateFourthLevel(t *testing.T) {
 		t.Errorf("Depth = %d, want 4", got)
 	}
 }
+
+// a3: adding open work beneath a closed task reopens the chain above it, the
+// same way picking a finished task back up does.
+func TestAddUnderClosedParentReopensTheChain(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, second := seedTree(t, dir)
+	setStatus(t, dir, story, task.StatusDone, true)
+
+	var added string
+	withApp(t, dir, func(a *app.App) { added = mustCreate(t, a, "Audit", parent) })
+
+	b := boardOf(t, dir)
+	if got := b.Tasks[added].Status; got != task.StatusPending {
+		t.Errorf("new task = %v, want pending", got)
+	}
+	for _, id := range []string{parent, story} {
+		if got := b.Tasks[id].Status; got != task.StatusInProgress {
+			t.Errorf("task %s = %v, want in-progress", id, got)
+		}
+	}
+	for _, id := range []string{first, second} {
+		if got := b.Tasks[id].Status; got != task.StatusDone {
+			t.Errorf("sibling %s = %v, want it left done", id, got)
+		}
+	}
+}
+
+func TestAddUnderClosedParentStopsAtFirstOpenAncestor(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var story, branch, sub string
+	withApp(t, dir, func(a *app.App) {
+		story = mustCreate(t, a, "Build authentication", "")
+		mustCreate(t, a, "Write the docs", story)
+		branch = mustCreate(t, a, "Implement JWT tokens", story)
+		sub = mustCreate(t, a, "RS256 signing", branch)
+	})
+	setStatus(t, dir, sub, task.StatusDone, false)
+
+	withApp(t, dir, func(a *app.App) { mustCreate(t, a, "Key rotation", branch) })
+
+	b := boardOf(t, dir)
+	if got := b.Tasks[branch].Status; got != task.StatusInProgress {
+		t.Errorf("branch = %v, want in-progress", got)
+	}
+	if got := b.Tasks[story].Status; got != task.StatusPending {
+		t.Errorf("story = %v, want it left pending", got)
+	}
+}
+
+func TestAddUnderOpenParentLeavesItAlone(t *testing.T) {
+	dir := testrepo.New(t)
+	_, parent, _, _ := seedTree(t, dir)
+	before := operationCount(t, dir, parent)
+
+	withApp(t, dir, func(a *app.App) { mustCreate(t, a, "Audit", parent) })
+
+	if after := operationCount(t, dir, parent); after != before {
+		t.Errorf("parent operations = %d, want %d: nothing to write", after, before)
+	}
+	if got := boardOf(t, dir).Tasks[parent].Status; got != task.StatusPending {
+		t.Errorf("parent = %v, want pending", got)
+	}
+}
