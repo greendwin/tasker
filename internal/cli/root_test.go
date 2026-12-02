@@ -37,7 +37,7 @@ func TestRootHelpExplainsWhatTaskerIs(t *testing.T) {
 
 	// And it is still a help listing: every command a reader can run is on it.
 	for _, name := range []string{"list", "view", "new", "add", "edit", "cat",
-		"start", "review", "reopen", "done", "cancel"} {
+		"start", "review", "reset", "done", "cancel"} {
 		if !strings.Contains(help, "\n  "+name+" ") {
 			t.Errorf("the help does not list the %s command:\n%s", name, help)
 		}

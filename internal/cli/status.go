@@ -22,6 +22,9 @@ var errRefused = errors.New("tasker: refused")
 type verb struct {
 	name  string
 	short string
+	// aliases are other names the command answers to, kept out of the
+	// command list: reopen is reset's old name.
+	aliases []string
 	// target is the status the named tasks end up in.
 	target task.Status
 	// changed is the action word for a task the command moved.
@@ -31,9 +34,13 @@ type verb struct {
 	fromDone string
 	// already is the action word for a task found in target already.
 	already string
-	// forcible is whether the command offers --force, which it needs when
-	// closing a task would close open subtasks with it.
+	// forcible is whether the command offers --force: closing a task with
+	// open subtasks needs it, and reset uses it to reset the subtasks too.
 	forcible bool
+	// forceHelp is the --force flag's help line.
+	forceHelp string
+	// forceLong is what the long help says --force does.
+	forceLong string
 	// hint is what the refusal tells the reader to do with those subtasks
 	// first: "Finish" or "Cancel".
 	hint string
@@ -63,21 +70,31 @@ var verbs = []verb{
 		already: "was already in review",
 	},
 	{
-		name: "reopen", short: "Reset tasks to pending",
+		name: "reset", aliases: []string{"reopen"}, short: "Reset tasks to pending",
 		target: task.StatusPending, changed: "reset to pending",
-		already: "was already pending",
+		already: "was already pending", forcible: true,
+		forceHelp: "reset the subtasks to pending too",
+		forceLong: "With --force the subtasks are reset to pending too.",
 	},
 	{
 		name: "done", short: "Mark tasks as finished",
 		target: task.StatusDone, changed: "finished",
 		already: "was already finished", forcible: true, hint: "Finish",
+		forceHelp: carryHelp, forceLong: carryLong,
 	},
 	{
 		name: "cancel", short: "Mark tasks as cancelled",
 		target: task.StatusCancelled, changed: "cancelled",
 		already: "was already cancelled", forcible: true, hint: "Cancel",
+		forceHelp: carryHelp, forceLong: carryLong,
 	},
 }
+
+const (
+	carryHelp = "carry the open subtasks with it"
+	carryLong = "A task with open subtasks is refused unless --force is given, which\n" +
+		"carries those subtasks with it."
+)
 
 // newStatusCmds builds the five status commands, which differ only by the row
 // of the table above.
@@ -91,21 +108,21 @@ func newStatusCmds(e *env) []*cobra.Command {
 			"task closes the work above it once nothing else is outstanding; reopening\n" +
 			"one reopens the work above it."
 		if v.forcible {
-			long += "\n\nA task with open subtasks is refused unless --force is given, which\n" +
-				"carries those subtasks with it."
+			long += "\n\n" + v.forceLong
 		}
 
 		cmd := &cobra.Command{
-			Use:   v.name + " <ref>...",
-			Short: v.short,
-			Long:  long,
-			Args:  cobra.MinimumNArgs(1),
+			Use:     v.name + " <ref>...",
+			Aliases: v.aliases,
+			Short:   v.short,
+			Long:    long,
+			Args:    cobra.MinimumNArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return runStatus(e, v, args, force)
 			},
 		}
 		if v.forcible {
-			cmd.Flags().BoolVar(&force, "force", false, "carry the open subtasks with it")
+			cmd.Flags().BoolVar(&force, "force", false, v.forceHelp)
 		}
 		out = append(out, cmd)
 	}

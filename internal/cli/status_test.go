@@ -187,8 +187,8 @@ func TestActionWordsForEveryVerb(t *testing.T) {
 		{[]string{"start"}, "restarted"},
 		{[]string{"cancel"}, "cancelled"},
 		{[]string{"cancel"}, "was already cancelled"},
-		{[]string{"reopen"}, "reset to pending"},
-		{[]string{"reopen"}, "was already pending"},
+		{[]string{"reset"}, "reset to pending"},
+		{[]string{"reset"}, "was already pending"},
 	}
 
 	for _, s := range steps {
@@ -337,4 +337,33 @@ func rowOf(t *testing.T, out, title string) string {
 		t.Fatalf("%q appears on %d lines, want 1:\n%s", title, len(found), out)
 	}
 	return found[0]
+}
+
+// p7: reset is the verb; reopen still works but is not listed.
+func TestResetIsTheVerbAndReopenStillWorks(t *testing.T) {
+	dir := testrepo.New(t)
+	ref := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+
+	for _, verb := range []string{"reset", "reopen"} {
+		mustRun(t, dir, "start", ref)
+		out := mustRun(t, dir, verb, ref)
+		if line, _, _ := strings.Cut(out, "\n"); line != "Task "+ref+" reset to pending" {
+			t.Errorf("tasker %s: first line = %q", verb, line)
+		}
+	}
+	help := mustRun(t, dir, "--help")
+	if !strings.Contains(help, "\n  reset ") || strings.Contains(help, "\n  reopen ") {
+		t.Errorf("help should list reset and not reopen:\n%s", help)
+	}
+}
+
+func TestResetForceResetsSubtasks(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
+	c := refOf(t, mustRun(t, dir, "add", s, "C"), "added")
+	mustRun(t, dir, "done", c)
+	mustRun(t, dir, "reset", "--force", s)
+	if got := resolveTask(t, boardOf(t, dir), c).Status; got != task.StatusPending {
+		t.Errorf("subtask is %v, want pending", got)
+	}
 }

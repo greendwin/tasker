@@ -99,8 +99,23 @@ func (a *App) SetStatus(ref string, s task.Status, force bool) ([]*task.Task, er
 
 // plan is every change one transition makes, in the order they are to be
 // written: the open descendants a close carries with it, then the named task,
-// then the ancestors that follow from it.
+// then the ancestors that follow from it. A forced reset to pending also
+// resets every descendant that is not pending, after the named task, and
+// does so even when the named task is pending already.
 func (a *App) plan(t *task.Task, s task.Status, force bool) ([]change, error) {
+	if s == task.StatusPending && force {
+		var out []change
+		if t.Status != s {
+			out = append(out, change{task: t, to: s})
+			out = append(out, a.cascade(t, s, out)...)
+		}
+		for _, d := range a.board.Descendants(t.ID) {
+			if d.Status != task.StatusPending {
+				out = append(out, change{task: d, to: s})
+			}
+		}
+		return out, nil
+	}
 	if t.Status == s {
 		return nil, nil
 	}

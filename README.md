@@ -274,7 +274,7 @@ subtasks)` counts the work hidden beneath a row.
 | `tasker cat list` | print the categories in order with their story counts |
 | `tasker move <ref>... --parent <ref> \| --root \| --cat <cat> \| --no-cat` | reparent one or more tasks, or make them root stories in a category or in none; `--parent` also takes a category |
 | `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories |
-| `tasker start \| review \| reopen \| done \| cancel <ref>...` | move tasks between statuses |
+| `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, and `reset --force` resets the subtasks too |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 
 `done` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
@@ -306,7 +306,7 @@ unless those subtasks are marked too.
 | `a` | show closed tasks too, like `list --all` |
 | `space` | mark or unmark the task, then move down a line |
 | `esc` | clear the marks |
-| `s` `r` `d` `x` `o` | start / review / done / cancel / reopen |
+| `s` `r` `d` `x` `o` | start / review / done / cancel / reset |
 | `c` / `C` | new sibling / new child, asking for a title (`ctrl+e` there: the editor) |
 | `e` / `E` | edit the title (a prompt; on a category header, rename the category) / the title and description (the editor) |
 | `N` | new category |
