@@ -32,6 +32,14 @@ type Source interface {
 	SetStatus(ref string, s task.Status, force bool) ([]*task.Task, error)
 	// Edit changes a title or description; nil leaves a field alone.
 	Edit(ref string, title, description *string) (bool, error)
+	// NewCategory creates a category and returns it.
+	NewCategory(name string) (*task.Category, error)
+	// RenameCategory renames the category ref names.
+	RenameCategory(ref, name string) (bool, error)
+	// OrderCategories places refs after the anchor among the categories.
+	OrderCategories(anchorRef string, refs []string) ([]*task.Category, error)
+	// OrderCategoriesFront places refs before every other category.
+	OrderCategoriesFront(refs []string) ([]*task.Category, error)
 	// MoveToCategory makes a story a root in the category catRef names; empty ungroups it.
 	MoveToCategory(ref, catRef string) (bool, error)
 	// CheckMove refuses a move without making it.
@@ -210,8 +218,14 @@ func (m *Model) key(k string) tea.Cmd {
 		m.create(false)
 	case "C":
 		m.create(true)
+	case "N":
+		m.newCategory()
 	case "e":
-		m.editTitle()
+		if l := m.cursorLine(); m.isHeader(l) {
+			m.renameCategory(l)
+		} else {
+			m.editTitle()
+		}
 	case "E":
 		return m.editDescription()
 	case "#":
@@ -321,14 +335,39 @@ func (m *Model) find(k lineKey) int {
 // treeHeight is the number of tree lines: the screen less the status bar.
 func (m *Model) treeHeight() int { return max(m.height-1, 0) }
 
-// scroll moves top so that the cursor is on screen.
+// displayRows maps each row of the tree pane to the index of its line, or -1
+// for the blank row that precedes every header but the first. Blank rows are
+// drawn only; they are not lines, so the cursor never stops on one.
+func (m *Model) displayRows() []int {
+	rows := make([]int, 0, len(m.lines)*2)
+	for i, l := range m.lines {
+		if i > 0 && m.isHeader(l) {
+			rows = append(rows, -1)
+		}
+		rows = append(rows, i)
+	}
+	return rows
+}
+
+// displayRow is the pane row that line i is drawn on.
+func (m *Model) displayRow(i int) int {
+	for r, idx := range m.displayRows() {
+		if idx == i {
+			return r
+		}
+	}
+	return 0
+}
+
+// scroll moves top, a display row, so that the cursor is on screen.
 func (m *Model) scroll() {
 	th := m.treeHeight()
-	if m.cursor < m.top {
-		m.top = m.cursor
+	row := m.displayRow(m.cursor)
+	if row < m.top {
+		m.top = row
 	}
-	if th > 0 && m.cursor >= m.top+th {
-		m.top = m.cursor - th + 1
+	if th > 0 && row >= m.top+th {
+		m.top = row - th + 1
 	}
 	m.top = max(m.top, 0)
 }

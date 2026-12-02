@@ -273,10 +273,11 @@ unless those subtasks are marked too.
 | `esc` | clear the marks |
 | `s` `r` `d` `x` `o` | start / review / done / cancel / reopen |
 | `c` / `C` | new sibling / new child, asking for a title (`ctrl+e` there: the editor) |
-| `e` / `E` | edit the title (a prompt) / the description (the editor) |
+| `e` / `E` | edit the title (a prompt; on a category header, rename the category) / the description (the editor) |
+| `N` | new category |
 | `#` | set the category of the story (empty ungroups it) |
 | `m` | move under a parent (empty makes it a story) |
-| `J` / `K` | move down / up among the siblings you can see |
+| `J` / `K` | move down / up among the siblings you can see; on a category header, swap the category with the next / previous one |
 | `q` `ctrl+c` | quit |
 
 In a prompt, `enter` accepts, `esc` cancels and `ctrl+u` clears the line.

@@ -47,9 +47,9 @@ func TestRowsHaveATwoColumnGutter(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
 	send(m, "space")
 	send(m, "end") // cursor off the marked row
-	for i, l := range plainScreen(m)[:len(m.lines)] {
-		if i == m.cursor {
-			continue
+	for i, l := range plainScreen(m)[:len(m.displayRows())] {
+		if i == m.displayRow(m.cursor) || l == "" {
+			continue // the cursor row, or a blank row between groups
 		}
 		if !strings.HasPrefix(l, "  ") && !strings.HasPrefix(l, "* ") {
 			t.Errorf("line %d = %q has no gutter", i, l)

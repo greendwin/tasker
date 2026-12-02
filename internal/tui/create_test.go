@@ -154,7 +154,13 @@ func TestEditTitlePrefills(t *testing.T) {
 	m = sized(New(src, Options{}), 80, 14)
 	cursorTo(t, m, "", "legacy:tooling")
 	send(m, "e")
+	if row := statusRow(m); row != "rename category: tooling" {
+		t.Errorf("e on a header: prompt = %q", row)
+	}
+	send(m, "esc")
+	cursorTo(t, m, "", "")
+	send(m, "e")
 	if m.mode != modeNormal {
-		t.Error("e on a header opened a prompt")
+		t.Error("e on the uncategorized header opened a prompt")
 	}
 }

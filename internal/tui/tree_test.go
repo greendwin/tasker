@@ -22,10 +22,18 @@ func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
 		t.Fatalf("screen has %d lines, want 12", len(got))
 	}
 	want := render.Lines(b, false, map[string]bool{}, render.Options{})
+	row := 0
 	for i, l := range want {
-		if g := strings.TrimRight(got[i], " "); g != "  "+l.Text {
-			t.Errorf("line %d = %q, want %q", i, g, l.Text)
+		if i > 0 && l.TaskID == "" {
+			if got[row] != "" {
+				t.Errorf("row %d = %q, want a blank row before the header", row, got[row])
+			}
+			row++
 		}
+		if g := strings.TrimRight(got[row], " "); g != "  "+l.Text {
+			t.Errorf("row %d = %q, want %q", row, g, l.Text)
+		}
+		row++
 	}
 	if !strings.HasPrefix(want[0].Text, "▾ backend") {
 		t.Errorf("header = %q, want a ▾ glyph", want[0].Text)
@@ -81,7 +89,7 @@ func TestCursorRowIsReverseVideo(t *testing.T) {
 		m := sized(New(source(standardBoard(t)), Options{Color: color}), 80, 12)
 		lines := strings.Split(m.screen(), "\n")
 		for i, l := range lines {
-			if i == m.cursor-m.top {
+			if i == m.displayRow(m.cursor)-m.top {
 				if !strings.HasPrefix(l, "\x1b[7m") || !strings.HasSuffix(l, "\x1b[27m") {
 					t.Errorf("color %v: cursor line %q not in reverse video", color, l)
 				}

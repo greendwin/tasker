@@ -62,10 +62,14 @@ func (m *Model) treeLines(w int) []string {
 		return out
 	}
 	rw := max(w-len(gutterPlain), 0)
+	rows := m.displayRows()
 	for i := range out {
-		idx := m.top + i
-		if idx >= len(m.lines) {
+		if m.top+i >= len(rows) {
 			continue
+		}
+		idx := rows[m.top+i]
+		if idx < 0 {
+			continue // the blank row between groups
 		}
 		gutter := gutterPlain
 		if m.marked[m.lines[idx].TaskID] {
