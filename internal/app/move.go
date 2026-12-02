@@ -65,8 +65,8 @@ func (a *App) resolveDestination(ref string) (*task.Task, *task.Category, error)
 // MoveToCategory makes the task a root story in the category catRef names, or
 // an uncategorized root when catRef is empty, and reports whether anything was
 // written. It is one SetLabels call: the parent link comes off, the category
-// label is swapped, and a task that was not a root is re-keyed after the last
-// root. A root already in that category is not a change.
+// label is swapped, and the task is re-keyed after the last root. A root
+// already in that category is not a change.
 func (a *App) MoveToCategory(ref, catRef string) (bool, error) {
 	if _, err := a.Heal(); err != nil {
 		return false, err
@@ -103,11 +103,13 @@ func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
 	}
 	if t.ParentID != "" {
 		remove = append(remove, task.ParentPrefix+t.ParentID)
-		if t.Ord != "" {
-			remove = append(remove, task.OrdPrefix+t.Ord)
-		}
-		add = append(add, task.OrdPrefix+ordAfter(a.board, nil))
 	}
+	// The story goes to the end of the category it joins, also when it was
+	// a root already: its old key placed it among different neighbours.
+	if t.Ord != "" {
+		remove = append(remove, task.OrdPrefix+t.Ord)
+	}
+	add = append(add, task.OrdPrefix+ordAfter(a.board, nil))
 
 	if err := a.repo.SetLabels(t.ID, add, remove); err != nil {
 		return false, err

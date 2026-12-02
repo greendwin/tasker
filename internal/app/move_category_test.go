@@ -187,3 +187,57 @@ func TestMoveParentFallsBackToCategory(t *testing.T) {
 		t.Errorf("ParentID=%q Cat=%q, want root in %q", got.ParentID, got.Cat, catID)
 	}
 }
+
+// a7: a root moved into a category goes after the roots already there, even
+// when its own key sorts before theirs.
+func TestMoveRootToCategoryAppendsAtTheEnd(t *testing.T) {
+	dir := testrepo.New(t)
+	var catID, x, aID, bID string
+	withApp(t, dir, func(a *app.App) {
+		catID = newCat(t, a, "Features")
+		x = mustCreate(t, a, "X", "")
+		aID = mustCreateCat(t, a, "A", "Features")
+		bID = mustCreateCat(t, a, "B", "Features")
+		if _, err := a.MoveToCategory(x, "Features"); err != nil {
+			t.Fatalf("MoveToCategory: %v", err)
+		}
+	})
+	var got []string
+	for _, r := range boardOf(t, dir).Roots {
+		if r.Cat == catID {
+			got = append(got, r.ID)
+		}
+	}
+	if want := []string{aID, bID, x}; !equalIDs(got, want) {
+		t.Errorf("roots in category = %v, want %v", got, want)
+	}
+}
+
+func TestMoveRootToItsOwnCategoryKeepsItsPlace(t *testing.T) {
+	dir := testrepo.New(t)
+	var id, ord string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "Features")
+		id = mustCreateCat(t, a, "A", "Features")
+		ord = a.Board().Tasks[id].Ord
+		changed, err := a.MoveToCategory(id, "Features")
+		if err != nil || changed {
+			t.Fatalf("MoveToCategory = %v, %v; want false, nil", changed, err)
+		}
+	})
+	if got := boardOf(t, dir).Tasks[id].Ord; got != ord {
+		t.Errorf("Ord = %q, want %q", got, ord)
+	}
+}
+
+func equalIDs(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
