@@ -106,11 +106,11 @@ under the prefix `t:`:
 | `t:ord:` | where it sits among its siblings |
 | `t:parent:` | the task it belongs to |
 | `t:status:` | pending, in progress, in review, done or cancelled |
-| `t:cat:` | the category a story is grouped under |
+| `t:kind:` | what a bug is: `t:kind:category` marks a category, which is a bug of its own |
+| `t:cat:<category id>` | the category a story is grouped under, by the id of the category's bug |
 
 The whole `t:` prefix is reserved. Those labels are never shown to you, and
-`--cat` refuses a value beginning `t:` rather than writing one that would read
-back as tasker's own.
+category names are plain display text, so a name never becomes a label.
 
 ## Nesting
 
@@ -118,6 +118,30 @@ A story, a task beneath it, a subtask beneath that, and as many levels below
 as the work needs. Only a story carries a category; everything below one is grouped by
 the story it belongs to, and a task moved out to the root takes that story's
 category with it.
+
+## Categories
+
+A category is a stored entity with a name, a place in the order and a stable id,
+not just a tag on a story. It is made explicitly with `tasker cat new`; a
+mistyped name on `new --cat` is refused rather than creating one. A category
+keeps its place when it is reordered and survives being empty, and it goes away
+only through `tasker cat rm`, which refuses while any story, open or closed,
+still uses it.
+
+Wherever a command takes a category, it resolves by exact name or by a unique
+prefix of at least three characters. Where a ref could be either a task or a
+category (`add`, `move --parent`, `order`), the task wins. `tasker list` hides a
+category with no visible stories unless `--all` is given; the TUI always shows
+every category, an empty one marked `empty`.
+
+### Upgrading to first-class categories
+
+Older boards kept the category as a slug label, `t:cat:<slug>`. Those convert on
+the first command that writes: each slug becomes a category (an existing
+category with the same name is reused) and its stories are repointed. No action
+is needed, but upgrade every clone: tasker 0.3 and earlier shows the category
+bugs as stray root tasks, and `tasker cat <ref> [<slug>]` is gone, replaced by
+the commands below.
 
 ## Five statuses
 
@@ -151,6 +175,9 @@ into the three-character space, `aa1` to `zz0`, for 7020 in all.
 ## A session
 
 ```
+$ tasker cat new backend
+Category backend created
+
 $ tasker new "Build authentication" --cat backend
 Task o7 created
 
@@ -231,14 +258,17 @@ subtasks)` counts the work hidden beneath a row.
 
 | command | what it does |
 | --- | --- |
-| `tasker list [--all]` | print the tree, grouped by category |
+| `tasker list [--all]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories |
 | `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
-| `tasker new <title> [--cat <slug>] [--desc <text>]` | create a story |
-| `tasker add <parent> <title> [--desc <text>]` | create a task beneath another |
+| `tasker new <title> [--cat <cat>] [--desc <text>]` | create a story, in an existing category |
+| `tasker add <parent> <title> [--desc <text>]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it |
 | `tasker edit <ref> [--title <text>] [--desc <text>]` | change a title or a description; `--desc ""` clears it, and with neither flag the task opens in git's editor |
-| `tasker cat <ref> [<slug>]` | set a story's category, or clear it with no slug |
-| `tasker move <ref>... --parent <ref> \| --root` | reparent one or more tasks |
-| `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front |
+| `tasker cat new <name>` | create a category, ordered last |
+| `tasker cat rename <cat> <name>` | rename a category |
+| `tasker cat rm <cat>` | delete a category; refused while any story uses it |
+| `tasker cat list` | print the categories in order with their story counts |
+| `tasker move <ref>... --parent <ref> \| --root \| --cat <cat> \| --no-cat` | reparent one or more tasks, or make them root stories in a category or in none; `--parent` also takes a category |
+| `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories |
 | `tasker start \| review \| reopen \| done \| cancel <ref>...` | move tasks between statuses |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 

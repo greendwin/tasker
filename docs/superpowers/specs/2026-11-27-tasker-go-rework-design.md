@@ -171,6 +171,8 @@ entry.
 
 ### Hierarchy
 
+Superseded for categories by `2026-12-01-categories-round-design.md`: a category is now an entity.
+
 Three real levels — story → task → subtask — plus a category grouping stories. The data
 model is a single parent pointer and could nest further; the CLI and TUI enforce the
 three-level cap when moving or creating.
