@@ -186,17 +186,9 @@ func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
 			return nil
 		}
 	}
-	// forced holds the tasks a --rev run finishes with their open subtasks:
-	// those whose open subtasks are every one of them in this run, so --force
-	// would carry nothing the run was not finishing anyway.
-	forced := map[string]bool{}
 	for _, id := range ids {
 		if cerr := a.CheckStatus(id, v.target, force); cerr != nil {
 			var needsForce *app.NeedsForceError
-			if rev && errors.As(cerr, &needsForce) && allIn(needsForce.Open, ids) {
-				forced[id] = true
-				continue
-			}
 			if !errors.As(cerr, &needsForce) {
 				return cerr
 			}
@@ -218,7 +210,7 @@ func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
 		before := a.Board().Tasks[id]
 		action := v.action(before.Status)
 
-		touched, serr := a.SetStatus(id, v.target, force || forced[id])
+		touched, serr := a.SetStatus(id, v.target, force)
 		for _, t := range touched {
 			changed = append(changed, t.ID)
 		}
@@ -240,16 +232,6 @@ func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
 	}
 	return writeErr
-}
-
-// allIn reports whether every task in ts is one of ids.
-func allIn(ts []*task.Task, ids []string) bool {
-	for _, t := range ts {
-		if !slices.Contains(ids, t.ID) {
-			return false
-		}
-	}
-	return true
 }
 
 // noReview is what --rev prints when no task awaits review.

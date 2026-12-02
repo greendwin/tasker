@@ -80,14 +80,14 @@ func board(t *testing.T, specs ...taskSpec) *task.Board {
 }
 
 // fixtureSpecs is the shared board: root ab1 (in-progress, t:cat:backend)
-// with children ac3 (done) and ad7 (in-review); ad7 has child ae2
-// (pending). Root bh2 (pending, no category) has two done children.
+// with children ac3 (done) and ad7 (in-progress); ad7 has child ae2
+// (in-review). Root bh2 (pending, no category) has two done children.
 func fixtureSpecs() []taskSpec {
 	return []taskSpec{
 		{id: idAB1, alias: "ab1", title: "Build authentication", ord: "a", cat: "backend", status: task.StatusInProgress},
 		{id: idAC3, alias: "ac3", title: "Design login flow", parent: idAB1, ord: "a", status: task.StatusDone},
-		{id: idAD7, alias: "ad7", title: "Implement JWT tokens", parent: idAB1, ord: "b", status: task.StatusInReview},
-		{id: idAE2, alias: "ae2", title: "RS256 signing", parent: idAD7, ord: "a", status: task.StatusPending},
+		{id: idAD7, alias: "ad7", title: "Implement JWT tokens", parent: idAB1, ord: "b", status: task.StatusInProgress},
+		{id: idAE2, alias: "ae2", title: "RS256 signing", parent: idAD7, ord: "a", status: task.StatusInReview},
 		{id: idBH2, alias: "bh2", title: "Rate limiting", ord: "b", status: task.StatusPending},
 		{id: idCF1, alias: "cf1", title: "Write the rate limit docs", parent: idBH2, ord: "a", status: task.StatusDone},
 		{id: idCG8, alias: "cg8", title: "Shed the burst allowance", parent: idBH2, ord: "b", status: task.StatusDone},
@@ -157,8 +157,8 @@ func TestListHidesClosedByDefault(t *testing.T) {
 	got := render.List(fixtureBoard(t), render.Options{})
 	want := pad("backend", "1 story") + "\n" +
 		pad("  ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
-		pad("    ad7: [~] **review** Implement JWT tokens", "") + "\n" +
-		pad("      ae2: RS256 signing", "") + "\n" +
+		pad("    ad7: [~] Implement JWT tokens", "") + "\n" +
+		pad("      ae2: [~] **review** RS256 signing", "") + "\n" +
 		"\n" +
 		pad("(uncategorized)", "1 story") + "\n" +
 		pad("  bh2: Rate limiting", "(+2 subtasks)") + "\n"
@@ -170,8 +170,8 @@ func TestListAllShowsClosedAndPendingMarkers(t *testing.T) {
 	want := pad("backend", "1 story") + "\n" +
 		pad("  ab1: [~] Build authentication", "") + "\n" +
 		pad("    ac3: [x] Design login flow", "") + "\n" +
-		pad("    ad7: [~] **review** Implement JWT tokens", "") + "\n" +
-		pad("      ae2: [ ] RS256 signing", "") + "\n" +
+		pad("    ad7: [~] Implement JWT tokens", "") + "\n" +
+		pad("      ae2: [~] **review** RS256 signing", "") + "\n" +
 		"\n" +
 		pad("(uncategorized)", "1 story") + "\n" +
 		pad("  bh2: [ ] Rate limiting", "") + "\n" +
@@ -186,8 +186,8 @@ func TestListWithoutAnyCategoryHasNoHeadersAndStartsAtColumnZero(t *testing.T) {
 
 	got := render.List(board(t, specs...), render.Options{})
 	want := pad("ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
-		pad("  ad7: [~] **review** Implement JWT tokens", "") + "\n" +
-		pad("    ae2: RS256 signing", "") + "\n" +
+		pad("  ad7: [~] Implement JWT tokens", "") + "\n" +
+		pad("    ae2: [~] **review** RS256 signing", "") + "\n" +
 		pad("bh2: Rate limiting", "(+2 subtasks)") + "\n"
 	diffLines(t, got, want)
 }
@@ -197,7 +197,7 @@ func TestListHighlightsAffectedRows(t *testing.T) {
 	o := render.Options{Highlight: map[string]bool{mustResolve(t, b, "ad7").ID: true}}
 	got := render.List(b, o)
 
-	wantRow := pad("    ad7: [~] **review** Implement JWT tokens", "<<<")
+	wantRow := pad("    ad7: [~] Implement JWT tokens", "<<<")
 	if !strings.Contains(got, wantRow+"\n") {
 		t.Errorf("highlighted row missing:\n got %q\nwant line %q", got, wantRow)
 	}
@@ -313,7 +313,7 @@ func TestListColorsEachElement(t *testing.T) {
 		{"in-progress marker bright blue", true, "\x1b[94m[~]"},
 		{"done marker green", true, "\x1b[32m[x]"},
 		{"done title green", true, "\x1b[32mDesign login flow"},
-		{"pending marker and title unstyled", true, "[ ] RS256 signing"},
+		{"pending marker and title unstyled", true, "[ ] Rate limiting"},
 		{"review bold cyan", true, "\x1b[1;36m**review**"},
 		{"cancelled ref dim and struck", true, "\x1b[2;9mdz4"},
 		{"cancelled marker dim and struck", true, "\x1b[2;9m[x]"},
@@ -432,14 +432,14 @@ func TestRowIsSharedWithViewAndContext(t *testing.T) {
 
 	// view's header line sits at level 0 even though ad7 is at depth 2.
 	if got, want := render.Row(ad7, 0, false, true, nil, st),
-		"ad7: [~] **review** Implement JWT tokens"; got != want {
+		"ad7: [~] Implement JWT tokens"; got != want {
 		t.Errorf("Row(level 0) = %q, want %q", got, want)
 	}
 	// Indentation and the deep-ref flag are independent: a level-1 row can
 	// still be a depth-3 subtask.
 	ae2 := mustResolve(t, b, "ae2")
 	if got, want := render.Row(ae2, 1, true, false, []string{"<<<"}, st),
-		pad("  ae2: RS256 signing", "<<<"); got != want {
+		pad("  ae2: [~] **review** RS256 signing", "<<<"); got != want {
 		t.Errorf("Row(level 1, deep) = %q, want %q", got, want)
 	}
 }

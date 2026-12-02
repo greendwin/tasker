@@ -107,6 +107,7 @@ func NewBoard(snaps []Snapshot) *Board {
 	breakParentCycles(b, ids)
 	nestAndSort(b, ids)
 	fillMissingOrderKeys(b)
+	healReviewParents(b, ids)
 	healCategories(b)
 
 	return b
@@ -357,4 +358,36 @@ func (b *Board) Descendants(id string) []*Task {
 	}
 	walk(id)
 	return out
+}
+
+// healReviewParents takes every parent found in review out of it: a parent's
+// status follows its children, so it is in progress while any of them is
+// open and done once all of them are done or cancelled. Only a task without
+// subtasks goes to review; a parent ends up there from older data, or when a
+// subtask is added under a task already in review.
+func healReviewParents(b *Board, ids []string) {
+	for _, id := range ids {
+		t := b.Tasks[id]
+		kids := b.Children[id]
+		if t.Status != StatusInReview || len(kids) == 0 {
+			continue
+		}
+		open := false
+		for _, c := range kids {
+			if !c.Status.Closed() {
+				open = true
+				break
+			}
+		}
+		r := Repair{TaskID: id, Remove: []string{StatusPrefix + "in-review"}}
+		if open {
+			t.Status = StatusInProgress
+			r.Add = []string{StatusPrefix + "in-progress"}
+		} else {
+			t.Status = StatusDone
+			r.Close = true
+		}
+		r.Message = fmt.Sprintf("task %s: a parent is never in review, set to %s", id, t.Status)
+		b.Repairs = append(b.Repairs, r)
+	}
 }

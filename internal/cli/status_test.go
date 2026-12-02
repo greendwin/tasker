@@ -440,14 +440,14 @@ func TestDoneWithoutRefsOrRevFails(t *testing.T) {
 	}
 }
 
-// Final review: a story in review whose open subtasks are all in review too
-// is finished with them, not refused.
+// A story is never reviewed: done --rev finishes its in-review subtasks and
+// the story closes with the last of them.
 func TestDoneRevFinishesAStoryWithItsReviewSubtasks(t *testing.T) {
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
 	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
 	b := refOf(t, mustRun(t, dir, "add", s, "B"), "added")
-	mustRun(t, dir, "review", a, b, s)
+	mustRun(t, dir, "review", a, b)
 
 	mustRun(t, dir, "done", "--rev")
 
@@ -459,18 +459,38 @@ func TestDoneRevFinishesAStoryWithItsReviewSubtasks(t *testing.T) {
 	}
 }
 
-// One open subtask outside review still refuses the run.
-func TestDoneRevStillRefusesAnOpenSubtaskNotInReview(t *testing.T) {
+// One open subtask outside review keeps the story open.
+func TestDoneRevLeavesAStoryWithAnOpenSubtaskOpen(t *testing.T) {
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
 	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
 	mustRun(t, dir, "add", s, "B")
-	mustRun(t, dir, "review", a, s)
+	mustRun(t, dir, "review", a)
 
-	if _, _, code := run(t, dir, "done", "--rev"); code != 1 {
+	mustRun(t, dir, "done", "--rev")
+	bd := boardOf(t, dir)
+	if got := resolveTask(t, bd, a).Status; got != task.StatusDone {
+		t.Errorf("A is %v, want done", got)
+	}
+	if got := resolveTask(t, bd, s).Status; got.Closed() {
+		t.Errorf("S is %v, want open", got)
+	}
+}
+
+// p4: review refuses a task with subtasks, and the whole run with it.
+func TestReviewOnAParentRefusesTheWholeRun(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
+	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
+
+	_, errOut, code := run(t, dir, "review", a, s)
+	if code != 1 {
 		t.Errorf("exit %d, want 1", code)
 	}
-	if got := resolveTask(t, boardOf(t, dir), a).Status; got != task.StatusInReview {
-		t.Errorf("A is %v, want still in review", got)
+	if want := "tasker: " + s + " has subtasks; only a task without subtasks goes to review"; !strings.Contains(errOut, want) {
+		t.Errorf("stderr = %q, want %q", errOut, want)
+	}
+	if got := resolveTask(t, boardOf(t, dir), a).Status; got != task.StatusPending {
+		t.Errorf("A is %v, want pending", got)
 	}
 }

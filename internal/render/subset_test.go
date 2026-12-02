@@ -29,7 +29,7 @@ func wantSet(t *testing.T, got map[string]bool, want ...string) {
 }
 
 func TestReviewSetHoldsReviewTasksAndAncestors(t *testing.T) {
-	wantSet(t, render.ReviewSet(fixtureBoard(t)), idAD7, idAB1)
+	wantSet(t, render.ReviewSet(fixtureBoard(t)), idAE2, idAD7, idAB1)
 }
 
 func TestSubtreeSetHidesClosedDescendantsUnlessAll(t *testing.T) {
@@ -48,12 +48,12 @@ func TestSubtreeSetKeepsANamedClosedTask(t *testing.T) {
 func TestSubsetDrawsOnlyTheSet(t *testing.T) {
 	b := fixtureBoard(t)
 	out := stripANSI(render.Subset(b, render.ReviewSet(b), false, render.Options{}))
-	for _, want := range []string{"Build authentication", "Implement JWT tokens"} {
+	for _, want := range []string{"Build authentication", "Implement JWT tokens", "RS256 signing"} {
 		if !contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
 	}
-	for _, not := range []string{"RS256 signing", "Rate limiting", "(uncategorized)"} {
+	for _, not := range []string{"Rate limiting", "(uncategorized)"} {
 		if contains(out, not) {
 			t.Errorf("has %q:\n%s", not, out)
 		}

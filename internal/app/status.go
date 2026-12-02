@@ -116,6 +116,9 @@ func (a *App) plan(t *task.Task, s task.Status, force bool) ([]change, error) {
 		}
 		return out, nil
 	}
+	if s == task.StatusInReview && len(a.board.Children[t.ID]) > 0 {
+		return nil, &ReviewParentError{Task: t}
+	}
 	if t.Status == s {
 		return nil, nil
 	}
@@ -137,6 +140,18 @@ func (a *App) plan(t *task.Task, s task.Status, force bool) ([]change, error) {
 	out = append(out, change{task: t, to: s})
 
 	return append(out, a.cascade(t, s, out)...), nil
+}
+
+// ReviewParentError refuses review on a task with subtasks: only a task
+// without subtasks goes to review, and a parent's status follows its
+// children — in progress while work is open beneath it, done once all of it
+// is finished.
+type ReviewParentError struct {
+	Task *task.Task
+}
+
+func (e *ReviewParentError) Error() string {
+	return fmt.Sprintf("tasker: %s has subtasks; only a task without subtasks goes to review", refOf(e.Task))
 }
 
 // cascade is what the ancestors do about a change: close as the last open work

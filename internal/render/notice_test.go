@@ -61,8 +61,8 @@ func TestOpenSubtasksListsTheWorkInTheWay(t *testing.T) {
 		"Finish its open subtasks first, or use --force",
 		"",
 		"Open subtasks:",
-		"  ad7: [~] **review** Implement JWT tokens",
-		"  ae2: [ ] RS256 signing",
+		"  ad7: [~] Implement JWT tokens",
+		"  ae2: [~] **review** RS256 signing",
 		"",
 	}, "\n")
 	if got != want {

@@ -311,3 +311,41 @@ func TestAKeyedBoardNeedsNoRepairs(t *testing.T) {
 		t.Errorf("len(Repairs) = %d, want 0: %+v", len(b.Repairs), b.Repairs)
 	}
 }
+
+// p4: a parent is never in review; one found there is repaired to in progress.
+func TestAParentInReviewIsRepaired(t *testing.T) {
+	b := NewBoard([]Snapshot{
+		{ID: "ppp", Labels: []string{"t:ord:a", "t:status:in-review"}},
+		{ID: "ccc", Labels: []string{"t:ord:a", "t:parent:ppp"}},
+	})
+	if got := b.Tasks["ppp"].Status; got != StatusInProgress {
+		t.Errorf("parent is %v, want in-progress", got)
+	}
+	if len(b.Repairs) != 1 {
+		t.Fatalf("repairs = %+v, want 1", b.Repairs)
+	}
+	r := b.Repairs[0]
+	if r.TaskID != "ppp" || !reflect.DeepEqual(r.Add, []string{"t:status:in-progress"}) ||
+		!reflect.DeepEqual(r.Remove, []string{"t:status:in-review"}) || r.Close {
+		t.Errorf("repair = %+v", r)
+	}
+}
+
+// Review Focus 2: over closed children only, the parent is done instead.
+func TestAParentInReviewOverClosedChildrenIsRepairedToDone(t *testing.T) {
+	b := NewBoard([]Snapshot{
+		{ID: "ppp", Labels: []string{"t:ord:a", "t:status:in-review"}},
+		{ID: "ccc", Closed: true, Labels: []string{"t:ord:a", "t:parent:ppp"}},
+	})
+	if got := b.Tasks["ppp"].Status; got != StatusDone {
+		t.Errorf("parent is %v, want done", got)
+	}
+	if len(b.Repairs) != 1 {
+		t.Fatalf("repairs = %+v, want 1", b.Repairs)
+	}
+	r := b.Repairs[0]
+	if r.TaskID != "ppp" || len(r.Add) != 0 ||
+		!reflect.DeepEqual(r.Remove, []string{"t:status:in-review"}) || !r.Close {
+		t.Errorf("repair = %+v", r)
+	}
+}

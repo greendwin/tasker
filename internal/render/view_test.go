@@ -36,6 +36,9 @@ func viewSpecs() []taskSpec {
 		taskSpec{id: idAH5, alias: "ah5", title: "Document the rotation", parent: idAG4, ord: "a", status: task.StatusPending},
 	)
 	for i := range specs {
+		if specs[i].id == idAE2 {
+			specs[i].status = task.StatusPending // a parent here: never in review
+		}
 		if specs[i].id != idAD7 {
 			continue
 		}
@@ -56,7 +59,7 @@ func TestViewFullTask(t *testing.T) {
 
 	got := render.View(b, mustResolve(t, b, "ad7"), render.Options{})
 
-	want := "ad7: [~] **review** Implement JWT tokens\n" +
+	want := "ad7: [~] Implement JWT tokens\n" +
 		"\n" +
 		"Use RS256 signing, keys from the vault.\n" +
 		"\n" +
