@@ -121,20 +121,6 @@ func TestBoardBreaksParentCycle(t *testing.T) { // Review Focus 1
 	}
 }
 
-func TestBoardCategoriesSortedAndDistinctExcludingEmpty(t *testing.T) {
-	b := NewBoard([]Snapshot{
-		{ID: "a", Labels: []string{"t:cat:backend"}},
-		{ID: "b", Labels: []string{"t:cat:frontend"}},
-		{ID: "c", Labels: []string{"t:cat:backend"}},
-		{ID: "d"}, // no category
-	})
-
-	want := []string{"backend", "frontend"}
-	if got := b.Categories(); !reflect.DeepEqual(got, want) {
-		t.Errorf("Categories() = %v, want %v", got, want)
-	}
-}
-
 // A board with a parent link to a missing id, a two-task cycle, and two
 // tasks claiming one alias. Each repair's Remove names the exact label
 // string that caused it — "t:parent:<missing id>", "t:parent:<id>",

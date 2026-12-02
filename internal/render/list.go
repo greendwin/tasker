@@ -2,7 +2,6 @@ package render
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -198,28 +197,23 @@ type group struct {
 	roots []*task.Task
 }
 
-// groupRoots buckets the visible roots by category, sorted by slug with the
-// category-less roots last. An empty category produces no group at all, so
-// a board whose only categorised stories are closed prints no headers.
+// groupRoots buckets the visible roots by category, in board category order
+// with the category-less roots last. A category with no visible story
+// produces no group, so a board whose only categorised stories are closed
+// prints no headers. The group is keyed and headed by the category name.
 func groupRoots(b *task.Board, vis map[string]bool) []group {
 	byCat := make(map[string][]*task.Task)
 	for _, t := range b.Roots {
 		if vis[t.ID] {
-			byCat[t.Cat] = append(byCat[t.Cat], t)
+			byCat[t.CatID] = append(byCat[t.CatID], t)
 		}
 	}
-
-	cats := make([]string, 0, len(byCat))
-	for c := range byCat {
-		if c != "" {
-			cats = append(cats, c)
-		}
-	}
-	sort.Strings(cats)
 
 	out := make([]group, 0, len(byCat))
-	for _, c := range cats {
-		out = append(out, group{cat: c, roots: byCat[c]})
+	for _, c := range b.Categories {
+		if roots, ok := byCat[c.ID]; ok {
+			out = append(out, group{cat: c.Name, roots: roots})
+		}
 	}
 	if rest, ok := byCat[""]; ok {
 		out = append(out, group{roots: rest})

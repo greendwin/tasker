@@ -34,6 +34,13 @@ type Board struct {
 	// set twice, a dropped parent link, a broken parent cycle, a cleared
 	// duplicate alias, or a filled-in missing order key.
 	Repairs []Repair
+	// Categories are the live categories in order: real ones by (Ord, ID),
+	// then legacy ones by slug.
+	Categories []*Category
+	// CategoryByID addresses live and legacy categories by id.
+	CategoryByID map[string]*Category
+	// ClosedCategories holds the ids of deleted (closed) category bugs.
+	ClosedCategories map[string]bool
 }
 
 // NewBoard builds a Board from a flat set of snapshots. A reserved field a
@@ -49,6 +56,7 @@ func NewBoard(snaps []Snapshot) *Board {
 		Tasks:    make(map[string]*Task, len(snaps)),
 		Children: make(map[string][]*Task),
 	}
+	snaps = b.splitCategories(snaps)
 
 	ids := make([]string, 0, len(snaps))
 	for _, s := range snaps {
@@ -90,6 +98,7 @@ func NewBoard(snaps []Snapshot) *Board {
 	breakParentCycles(b, ids)
 	nestAndSort(b, ids)
 	fillMissingOrderKeys(b)
+	resolveCategoryIDs(b)
 
 	return b
 }
@@ -257,20 +266,24 @@ func fillSiblingOrderKeys(b *Board, ts []*Task) {
 // sorting after any non-empty one.
 func sortSiblings(ts []*Task) {
 	sort.Slice(ts, func(i, j int) bool {
-		oi, oj := ts[i].Ord, ts[j].Ord
-		switch {
-		case oi == "" && oj == "":
-			return ts[i].ID < ts[j].ID
-		case oi == "":
-			return false
-		case oj == "":
-			return true
-		case oi != oj:
-			return oi < oj
-		default:
-			return ts[i].ID < ts[j].ID
-		}
+		return ordLess(ts[i].Ord, ts[i].ID, ts[j].Ord, ts[j].ID)
 	})
+}
+
+// ordLess is the (Ord, ID) sibling order, an empty Ord sorting last.
+func ordLess(oi, idI, oj, idJ string) bool {
+	switch {
+	case oi == "" && oj == "":
+		return idI < idJ
+	case oi == "":
+		return false
+	case oj == "":
+		return true
+	case oi != oj:
+		return oi < oj
+	default:
+		return idI < idJ
+	}
 }
 
 func indexOf(s []string, v string) int {
@@ -324,22 +337,5 @@ func (b *Board) Descendants(id string) []*Task {
 		}
 	}
 	walk(id)
-	return out
-}
-
-// Categories returns the sorted distinct Cat values across root tasks, the
-// empty category excluded.
-func (b *Board) Categories() []string {
-	set := make(map[string]bool)
-	for _, t := range b.Roots {
-		if t.Cat != "" {
-			set[t.Cat] = true
-		}
-	}
-	out := make([]string, 0, len(set))
-	for c := range set {
-		out = append(out, c)
-	}
-	sort.Strings(out)
 	return out
 }
