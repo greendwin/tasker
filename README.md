@@ -274,7 +274,7 @@ subtasks)` counts the work hidden beneath a row.
 | `tasker cat list` | print the categories in order with their story counts |
 | `tasker move <ref>... --parent <ref> \| --root \| --cat <cat> \| --no-cat` | reparent one or more tasks, or make them root stories in a category or in none; `--parent` also takes a category |
 | `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories |
-| `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, and `reset --force` resets the subtasks too |
+| `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional) |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 
 `done` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,

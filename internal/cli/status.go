@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
@@ -41,6 +42,9 @@ type verb struct {
 	forceHelp string
 	// forceLong is what the long help says --force does.
 	forceLong string
+	// rev is whether the command offers --rev, which adds every task
+	// awaiting review to the refs given.
+	rev bool
 	// hint is what the refusal tells the reader to do with those subtasks
 	// first: "Finish" or "Cancel".
 	hint string
@@ -79,7 +83,7 @@ var verbs = []verb{
 	{
 		name: "done", short: "Mark tasks as finished",
 		target: task.StatusDone, changed: "finished",
-		already: "was already finished", forcible: true, hint: "Finish",
+		already: "was already finished", forcible: true, hint: "Finish", rev: true,
 		forceHelp: carryHelp, forceLong: carryLong,
 	},
 	{
@@ -101,7 +105,7 @@ const (
 func newStatusCmds(e *env) []*cobra.Command {
 	out := make([]*cobra.Command, 0, len(verbs))
 	for _, v := range verbs {
-		var force bool
+		var force, rev bool
 
 		long := v.short + ".\n\n" +
 			"Each <ref> is an alias, a task id, or an unambiguous id prefix. Closing a\n" +
@@ -110,16 +114,30 @@ func newStatusCmds(e *env) []*cobra.Command {
 		if v.forcible {
 			long += "\n\n" + v.forceLong
 		}
+		args := cobra.MinimumNArgs(1)
+		if v.rev {
+			long += "\n\nWith --rev every task awaiting review is finished too, and <ref> may be\n" +
+				"left out."
+			args = func(cmd *cobra.Command, a []string) error {
+				if rev {
+					return nil
+				}
+				return cobra.MinimumNArgs(1)(cmd, a)
+			}
+		}
 
 		cmd := &cobra.Command{
 			Use:     v.name + " <ref>...",
 			Aliases: v.aliases,
 			Short:   v.short,
 			Long:    long,
-			Args:    cobra.MinimumNArgs(1),
+			Args:    args,
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return runStatus(e, v, args, force)
+				return runStatus(e, v, args, force, rev)
 			},
+		}
+		if v.rev {
+			cmd.Flags().BoolVar(&rev, "rev", false, "also finish every task awaiting review")
 		}
 		if v.forcible {
 			cmd.Flags().BoolVar(&force, "force", false, v.forceHelp)
@@ -131,8 +149,9 @@ func newStatusCmds(e *env) []*cobra.Command {
 
 // runStatus is the body all five verbs share: validate every reference, apply
 // them one at a time, and print one headline per named task followed by a
-// single tree covering everything the run touched.
-func runStatus(e *env, v verb, refs []string, force bool) (err error) {
+// single tree covering everything the run touched. With rev, every task in
+// review joins the named ones, after them and each once.
+func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
 	a, err := app.Open(e.dir)
 	if err != nil {
 		return err
@@ -154,7 +173,21 @@ func runStatus(e *env, v verb, refs []string, force bool) (err error) {
 		if rerr != nil {
 			return rerr
 		}
-		if cerr := a.CheckStatus(t.ID, v.target, force); cerr != nil {
+		ids = append(ids, t.ID)
+	}
+	if rev {
+		for _, t := range inReview(a.Board()) {
+			if !slices.Contains(ids, t.ID) {
+				ids = append(ids, t.ID)
+			}
+		}
+		if len(ids) == 0 {
+			fmt.Fprint(e.stdout, render.NewStyles(o.Color).Count(noReview)+"\n")
+			return nil
+		}
+	}
+	for _, id := range ids {
+		if cerr := a.CheckStatus(id, v.target, force); cerr != nil {
 			var needsForce *app.NeedsForceError
 			if !errors.As(cerr, &needsForce) {
 				return cerr
@@ -165,7 +198,6 @@ func runStatus(e *env, v verb, refs []string, force bool) (err error) {
 			fmt.Fprint(e.stderr, render.OpenSubtasks(a.Board(), needsForce.Task, needsForce.Open, v.hint, refusal))
 			return errRefused
 		}
-		ids = append(ids, t.ID)
 	}
 
 	// named is every task the command was given, shown whether or not it
@@ -200,6 +232,22 @@ func runStatus(e *env, v verb, refs []string, force bool) (err error) {
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
 	}
 	return writeErr
+}
+
+// noReview is what --rev prints when no task awaits review.
+const noReview = "No tasks awaiting review."
+
+// inReview is every task awaiting review, in tree order.
+func inReview(b *task.Board) []*task.Task {
+	var out []*task.Task
+	for _, r := range b.Roots {
+		for _, t := range append([]*task.Task{r}, b.Descendants(r.ID)...) {
+			if t.Status == task.StatusInReview {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
 }
 
 // tasksOf reads the given ids off the board once, in order and without

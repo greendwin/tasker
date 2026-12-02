@@ -367,3 +367,75 @@ func TestResetForceResetsSubtasks(t *testing.T) {
 		t.Errorf("subtask is %v, want pending", got)
 	}
 }
+
+// o8: done --rev finishes every task awaiting review.
+func TestDoneRevFinishesEveryTaskInReview(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
+	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
+	b := refOf(t, mustRun(t, dir, "add", s, "B"), "added")
+	c := refOf(t, mustRun(t, dir, "add", s, "C"), "added")
+	mustRun(t, dir, "review", a, b)
+	mustRun(t, dir, "start", c)
+
+	out := mustRun(t, dir, "done", "--rev")
+
+	for _, r := range []string{a, b} {
+		if !strings.Contains(out, "Task "+r+" finished\n") {
+			t.Errorf("no headline for %s:\n%s", r, out)
+		}
+	}
+	bd := boardOf(t, dir)
+	if got := resolveTask(t, bd, c).Status; got != task.StatusInProgress {
+		t.Errorf("C is %v, want in progress", got)
+	}
+	for _, r := range []string{a, b} {
+		if got := resolveTask(t, bd, r).Status; got != task.StatusDone {
+			t.Errorf("%s is %v, want done", r, got)
+		}
+	}
+}
+
+func TestDoneRevWithRefsFinishesBoth(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
+	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
+	b := refOf(t, mustRun(t, dir, "add", s, "B"), "added")
+	c := refOf(t, mustRun(t, dir, "add", s, "C"), "added")
+	mustRun(t, dir, "review", a)
+
+	out := mustRun(t, dir, "done", "--rev", b, a)
+
+	for _, r := range []string{a, b} {
+		if n := strings.Count(out, "Task "+r+" "); n != 1 {
+			t.Errorf("%d headlines for %s, want 1:\n%s", n, r, out)
+		}
+	}
+	if got := resolveTask(t, boardOf(t, dir), c).Status; got != task.StatusPending {
+		t.Errorf("C is %v, want pending", got)
+	}
+}
+
+// Review Focus 1.
+func TestDoneRevWithNothingInReview(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
+
+	out, errOut, code := run(t, dir, "done", "--rev")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if out != "No tasks awaiting review.\n" {
+		t.Errorf("stdout = %q", out)
+	}
+	if got := resolveTask(t, boardOf(t, dir), s).Status; got != task.StatusPending {
+		t.Errorf("S is %v, want pending", got)
+	}
+}
+
+func TestDoneWithoutRefsOrRevFails(t *testing.T) {
+	dir := testrepo.New(t)
+	if _, _, code := run(t, dir, "done"); code == 0 {
+		t.Error("done with no refs succeeded")
+	}
+}
