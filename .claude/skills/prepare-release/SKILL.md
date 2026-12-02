@@ -1,13 +1,13 @@
 ---
 name: prepare-release
-description: Prepare a new tasker release - pick the next version from commits since the last tag, write its CHANGELOG.md section, sync README drift, run go vet and go test, and print the commit and tag commands. Use when the user says "prepare a release", "cut a release", "bump the version", or invokes /prepare-release.
+description: Prepare a new tasker release - pick the next version from commits since the last tag, write its CHANGELOG.md section, sync README drift, run go vet and go test, commit the release and create its tag locally. Never pushes. Use when the user says "prepare a release", "cut a release", "bump the version", or invokes /prepare-release.
 ---
 
 # prepare-release
 
-A **tier-1** release skill: edit files, run checks, print next steps. Never run `git commit`, `git tag`, or `git push`. The user reviews the diff and ships it themselves.
+A **tier-2** release skill: edit files, run checks, commit the release, tag it — all local. Never `git push`. The user reviews the commit and the tag, and pushes them themselves.
 
-**The tag is the version.** tasker has no version constant. `tasker --version` prints whatever Go stamps into the binary from git tags (`internal/cli/version.go`). "Bumping the version" therefore means writing a `CHANGELOG.md` section and telling the user which tag to create. There is no version string to edit anywhere.
+**The tag is the version.** tasker has no version constant. `tasker --version` prints whatever Go stamps into the binary from git tags (`internal/cli/version.go`). "Bumping the version" therefore means writing a `CHANGELOG.md` section, committing it, and tagging that commit. There is no version string to edit anywhere.
 
 Optional argument: `major`, `minor`, `patch`, or an explicit `X.Y.Z`. It sets the version directly. Without one, the skill works out the bump from the commits.
 
@@ -23,10 +23,11 @@ Optional argument: `major`, `minor`, `patch`, or an explicit `X.Y.Z`. It sets th
 5. Draft CHANGELOG section + check README drift
 6. Write CHANGELOG.md, README.md
 7. go vet ./... && go test ./...
-8. Print final output with suggested git commands
+8. Commit the release and create its annotated tag (local only)
+9. Print final output with the push commands
 ```
 
-Every step has a stop condition. When one fires, leave whatever is already on disk, print why, and exit. Do not roll back. The user reviews with `git diff`.
+Every step has a stop condition. When one fires, leave whatever is already on disk, print why, and exit. Do not roll back: no `git reset`, no `git tag -d`, no `--amend`. The user reviews with `git diff` or `git show`.
 
 Use only `git` and `go` commands, plus your own file reads and edits. Nothing shell-specific (`sed -i`, `sort -V`, `grep -P`): the repo is worked on from Windows as well as Linux.
 
@@ -43,7 +44,7 @@ If either fails, show the specific problem (the dirty files or the branch name) 
 **Re-run detection.** The skill may be re-invoked after a failed check. If the newest `## X.Y.Z` section in `CHANGELOG.md` names a version greater than the highest stable tag (step 2), and no tag `vX.Y.Z` exists, a release is already in progress. There are two cases:
 
 - **Not committed yet** (`git diff --quiet HEAD -- CHANGELOG.md` exits non-zero): the dirty `CHANGELOG.md`/`README.md` are expected, so skip Check A for those two files. Announce: "Detected in-progress release X.Y.Z, resuming from checks." Run step 2 and step 3 again to rebuild the commit list for the summary, keep X.Y.Z as the version (skip step 4), then jump to step 7.
-- **Already committed but not tagged** (`CHANGELOG.md` matches HEAD): don't re-run anything. Print "Release X.Y.Z is committed but not tagged" and only the tag and push commands from step 8.
+- **Already committed but not tagged** (`CHANGELOG.md` matches HEAD): don't re-run steps 2–7. If HEAD's subject is the release commit subject from step 8, announce "Release X.Y.Z is committed but not tagged, tagging it", then create the tag (step 8b) and finish with step 9. If HEAD is some other commit, stop: "Release X.Y.Z was committed at an earlier commit; tag it by hand — the tag must point at the release commit."
 
 The user can force a fresh run by reverting `CHANGELOG.md`.
 
@@ -118,7 +119,7 @@ If no commit touches these, report "README: no drift detected for this release."
 
 No approval gate. Write immediately:
 
-1. Insert the new section in `CHANGELOG.md` directly under `# Changelog`, above the previous release.
+1. If `CHANGELOG.md` has a `## Unreleased` section, it is this release's notes so far: rename its heading to `## X.Y.Z — YYYY-MM-DD` and add the drafted bullets that it does not already cover. Otherwise insert the new section directly under `# Changelog`, above the previous release.
 2. Apply the README edits, if any.
 
 ## 7. Checks
@@ -131,7 +132,31 @@ Run `go vet ./...`, then `go test ./...`. This is the acceptance gate.
 
 Never skip or disable tests to get green.
 
-## 8. Final output
+## 8. Commit and tag (local only)
+
+Only after step 7 passed.
+
+**a. Commit.** Stage exactly the files this skill wrote — `git add CHANGELOG.md`, plus `git add README.md` if step 6 edited it. Never `git add -A` or `git add .`: anything else dirty in the tree (Check A override) stays out of the release commit. Then:
+
+```
+git commit -m 'chore: update version to `X.Y.Z`'
+```
+
+The subject is fixed, with the version in backticks, matching earlier release commits (for example the 0.3.0 one). Keep the single quotes: in double quotes a POSIX shell runs the backticks as a command, and PowerShell treats a backtick as its escape character. Add a trailer only if your harness requires one.
+
+If the commit fails (a hook rejects it, nothing staged): stop and print the error. Don't tag, don't retry with `--no-verify`.
+
+**b. Tag** the release commit — HEAD, right after step 8a:
+
+```
+git tag -a vX.Y.Z -m "tasker X.Y.Z"
+```
+
+Annotated, like every earlier tag. Never `-f`: if `vX.Y.Z` exists by now, stop and report it.
+
+**c. Verify.** `git describe --exact-match HEAD` must print `vX.Y.Z`. Then build into a scratch directory outside the repo (`go build -o <scratch>/tasker ./cmd/tasker`) and run `<scratch>/tasker --version`: it should print `tasker X.Y.Z`. A `+dirty` suffix means files outside the release were dirty in the tree — report it, it does not undo the release. Any other version (a pseudo-version, `dev`): report it and stop before step 9's push commands.
+
+## 9. Final output
 
 Print one summary block:
 
@@ -159,21 +184,25 @@ Changed files:
 
 Checks: go vet ok, go test ok
 
-Suggested next steps (run yourself):
-  git add CHANGELOG.md README.md
-  git commit -m "chore: release vX.Y.Z"
-  git tag -a vX.Y.Z -m "tasker X.Y.Z"
+Committed: <short sha> chore: update version to `X.Y.Z`
+Tagged:    vX.Y.Z (annotated) -> <short sha>
+Built:     tasker --version -> tasker X.Y.Z
+
+Review, then push (run yourself):
+  git show vX.Y.Z
   git push
   git push origin vX.Y.Z
+
+To undo instead (nothing has left this machine):
+  git tag -d vX.Y.Z
+  git reset --soft HEAD~1
 ```
 
-The commands go on separate lines, never joined with `&&` (Windows PowerShell 5.1 rejects it). The tag is annotated, like `v0.1.0` and `v0.2.0`, and only that one tag is pushed.
-
-Then add this reminder: **the tag must point at the release commit itself.** A build of that commit prints `tasker X.Y.Z`, and any later commit prints a pseudo-version such as `X.Y.(Z+1)-0.<timestamp>-<hash>`.
+The commands go on separate lines, never joined with `&&` (Windows PowerShell 5.1 rejects it). Only that one tag is pushed, never `--tags`.
 
 If the user passed an explicit version that differs from what the commits suggest, add "User-specified X.Y.Z (commits suggest <bump>)."
 
-Do **not** run any of those git commands. Print them and stop.
+Do **not** run the push or undo commands. Print them and stop.
 
 ---
 
@@ -188,10 +217,15 @@ Do **not** run any of those git commands. Print them and stop.
 | Major ≥ 2 without a `/vN` module path | Stop, "change the module path first" |
 | Checks fail, not skill-caused | Stop, "fix pre-existing and re-run" |
 | Checks still fail after one retry | Stop, report what remains |
+| Commit fails (hook, nothing staged) | Stop, report the error; no tag |
+| Tag `vX.Y.Z` exists at step 8b | Stop, report it; never `-f` |
+| Built binary does not print `tasker X.Y.Z` | Stop before the push commands, report what it printed |
 
 ## What this skill never does
 
-- Never runs `git commit`, `git tag`, `git push`, or any other git command that changes history or refs.
+- Never pushes — no `git push` of any kind, no `--tags`. Committing and tagging stop at the local repository.
+- Never commits anything but the files it wrote, never amends, resets, force-tags or deletes a tag, and never skips hooks (`--no-verify`).
+- Changes no refs other than the one release commit on `main` and the one new tag.
 - Never edits `go.mod` or `go.sum`, and never adds a version constant or `-ldflags` build step. The tag is the only place the version lives.
 - Never touches CI configuration.
 - Never edits files other than `CHANGELOG.md` and `README.md`.
