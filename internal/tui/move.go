@@ -28,6 +28,7 @@ func (m *Model) setCategory() {
 	}
 	m.ask(prompt{label: "category: ", input: []rune(prefill), submit: func(cat string) tea.Cmd {
 		cat = strings.TrimSpace(cat)
+		cur := m.cursorLine().TaskID
 		live := m.visible(targets)
 		if len(live) == 0 {
 			return nil
@@ -42,7 +43,7 @@ func (m *Model) setCategory() {
 			_, err := m.src.MoveToCategory(t.ID, cat)
 			return err
 		}) {
-			m.follow(idsOf(live))
+			m.follow(idsOf(live), cur)
 		}
 		return nil
 	}})
@@ -60,6 +61,7 @@ func (m *Model) reparent() {
 	}
 	m.ask(prompt{label: "move under (empty for root): ", submit: func(parent string) tea.Cmd {
 		parent = strings.TrimSpace(parent)
+		cur := m.cursorLine().TaskID
 		live := m.visible(targets)
 		if len(live) == 0 {
 			return nil
@@ -74,7 +76,7 @@ func (m *Model) reparent() {
 			_, err := m.src.Move(t.ID, parent)
 			return err
 		}) {
-			m.follow(idsOf(live))
+			m.follow(idsOf(live), cur)
 		}
 		return nil
 	}})
@@ -100,17 +102,19 @@ func (m *Model) writeBatch(targets []*task.Task, write func(*task.Task) error) b
 	return true
 }
 
-// follow puts the cursor on a task a move just placed: the cursor's own task
-// when it was among ids, else the first of them. A line's key carries its
+// follow puts the cursor on a task a move just placed: cur, the cursor's own
+// task taken before the write, when it was among ids, else the first of them.
+// It is taken before the write because the rebuild after it has already moved
+// the cursor off a task whose line went away. A line's key carries its
 // category, so a task that changed category is not found again by rebuild;
 // follow looks it up by id. A folded destination is unfolded first. A task
 // with no row (a closed one, hidden) leaves the cursor where it is.
-func (m *Model) follow(ids []string) {
+func (m *Model) follow(ids []string, cur string) {
 	if len(ids) == 0 {
 		return
 	}
 	id := ids[0]
-	if cur := m.cursorLine().TaskID; cur != "" && slices.Contains(ids, cur) {
+	if cur != "" && slices.Contains(ids, cur) {
 		id = cur
 	}
 	if cat := m.rootCat(id); m.folded[cat] {

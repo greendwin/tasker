@@ -198,3 +198,23 @@ func TestFollowAMarkedBatchFromElsewhere(t *testing.T) {
 		t.Errorf("cursor on %q, want %q", got, idZZ1)
 	}
 }
+
+// i7: in a marked batch that holds the cursor's task, the cursor stays on it.
+func TestFollowKeepsTheCursorsOwnTaskInABatch(t *testing.T) {
+	specs := standardSpecs()
+	specs[0].cat, specs[0].ord = "tooling", "d"
+	specs[6].cat, specs[6].ord = "tooling", "e"
+	src := source(standardBoard(t), board(t, specs...))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idAB1, "")
+	send(m, "space")
+	cursorTo(t, m, idZZ1, "")
+	send(m, "space")
+	cursorTo(t, m, idZZ1, "")
+	send(m, "#", "ctrl+u")
+	typeText(m, "tooling")
+	send(m, "enter")
+	if got := m.cursorLine().TaskID; got != idZZ1 {
+		t.Errorf("cursor on %q, want %q", got, idZZ1)
+	}
+}
