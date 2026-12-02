@@ -2,6 +2,7 @@ package task
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ type Category struct {
 	Ord       string
 	CreatedAt time.Time
 	// Legacy marks an in-memory category for an unconverted slug; its ID is
-	// "legacy:" + slug and its Name the slug.
+	// "legacy:" + the lowercased slug and its Name the slug.
 	Legacy bool
 }
 
@@ -96,11 +97,16 @@ func (b *Board) splitCategories(snaps []Snapshot) []Snapshot {
 	return rest
 }
 
+// StorySlug is one story under a legacy slug, with the slug spelled as the
+// story carries it.
+type StorySlug struct{ ID, Slug string }
+
 // Conversion is one legacy category still needing a category bug: Heal
-// creates it with Name and Ord and repoints StoryIDs from the slug label.
+// creates it with Name and Ord and repoints Stories from their slug labels.
+// Slugs that differ only in case are one Conversion.
 type Conversion struct {
-	Slug, Name, Ord string
-	StoryIDs        []string
+	Name, Ord string
+	Stories   []StorySlug
 }
 
 // healCategories sets CatID on every root story and records the category
@@ -199,10 +205,11 @@ func duplicateWinners(b *Board) map[string]*Category {
 
 // addLegacyCategories sets CatID on the stories still under a slug, adds an
 // in-memory legacy category per slug and records its Conversion, keyed
-// after the last live category and chained in slug order.
+// after the last live category and chained in slug order. Slugs that differ
+// only in case are one category, named by the spelling that sorts first.
 func addLegacyCategories(b *Board) {
-	var slugs []string
-	seen := make(map[string]bool)
+	var keys []string
+	spellings := make(map[string][]string) // lowercased slug -> spellings seen
 	for _, t := range b.Roots {
 		switch c := t.Cat; {
 		case c == "":
@@ -211,26 +218,30 @@ func addLegacyCategories(b *Board) {
 		case b.ClosedCategories[c], IsIDShaped(c):
 			// Dangling or deleted category: uncategorized.
 		default:
-			t.CatID = legacyPrefix + c
-			if !seen[c] {
-				seen[c] = true
-				slugs = append(slugs, c)
+			key := strings.ToLower(c)
+			t.CatID = legacyPrefix + key
+			if _, ok := spellings[key]; !ok {
+				keys = append(keys, key)
+			}
+			if !slices.Contains(spellings[key], c) {
+				spellings[key] = append(spellings[key], c)
 			}
 		}
 	}
-	sort.Strings(slugs)
+	sort.Strings(keys)
 	last := ""
 	for _, c := range b.Categories {
 		last = c.Ord
 	}
-	for _, slug := range slugs {
+	for _, key := range keys {
 		last = KeyAfter(last)
-		c := &Category{ID: legacyPrefix + slug, Name: slug, Legacy: true}
+		name := slices.Min(spellings[key])
+		c := &Category{ID: legacyPrefix + key, Name: name, Legacy: true}
 		b.Categories = append(b.Categories, c)
 		b.CategoryByID[c.ID] = c
-		conv := Conversion{Slug: slug, Name: slug, Ord: last}
+		conv := Conversion{Name: name, Ord: last}
 		for _, t := range b.StoriesIn(c.ID) {
-			conv.StoryIDs = append(conv.StoryIDs, t.ID)
+			conv.Stories = append(conv.Stories, StorySlug{ID: t.ID, Slug: t.Cat})
 		}
 		b.Conversions = append(b.Conversions, conv)
 	}

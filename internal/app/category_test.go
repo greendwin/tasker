@@ -153,6 +153,39 @@ func TestHealFinishesConversionInterruptedMidRepoint(t *testing.T) {
 	assertConvergedOnto(t, dir, cat, s1, s2)
 }
 
+func TestHealConvertsCaseVariantSlugsToOneCategory(t *testing.T) {
+	dir := testrepo.New(t)
+	s1 := createRaw(t, dir, "One", task.OrdPrefix+"a", task.CatPrefix+"bugs")
+	s2 := createRaw(t, dir, "Two", task.OrdPrefix+"b", task.CatPrefix+"Bugs")
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Heal(); err != nil {
+			t.Fatalf("Heal: %v", err)
+		}
+		b := a.Board()
+		if got := categoryNames(b.Categories); !slices.Equal(got, []string{"Bugs"}) {
+			t.Fatalf("categories = %v, want [Bugs]", got)
+		}
+		// A second category bug would only show as a pending merge.
+		if len(b.Repairs) != 0 {
+			t.Errorf("repairs after Heal = %+v, want none", b.Repairs)
+		}
+		cat := b.Categories[0].ID
+		for _, id := range []string{s1, s2} {
+			if got := b.Tasks[id].Cat; got != cat {
+				t.Errorf("story %s Cat = %q, want %q", id, got, cat)
+			}
+		}
+	})
+	for _, id := range []string{s1, s2} {
+		for _, l := range rawLabels(t, dir, id) {
+			if l == task.CatPrefix+"bugs" || l == task.CatPrefix+"Bugs" {
+				t.Errorf("story %s still carries %s", id, l)
+			}
+		}
+	}
+}
+
 func TestHealDoesNotTouchUnknownCategoryReference(t *testing.T) {
 	dir := testrepo.New(t)
 	unknown := strings.Repeat("ab", 32)

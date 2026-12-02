@@ -44,12 +44,37 @@ func TestLegacySlugWithoutMatchNeedsConversion(t *testing.T) {
 		{ID: "s1", Labels: []string{"t:ord:a", "t:cat:backend"}},
 		{ID: "s2", Labels: []string{"t:ord:b", "t:cat:backend"}},
 	})
-	want := []Conversion{{Slug: "backend", Name: "backend", Ord: KeyAfter("a"), StoryIDs: []string{"s1", "s2"}}}
+	want := []Conversion{{Name: "backend", Ord: KeyAfter("a"), Stories: []StorySlug{{"s1", "backend"}, {"s2", "backend"}}}}
 	if !reflect.DeepEqual(b.Conversions, want) {
 		t.Errorf("Conversions = %+v, want %+v", b.Conversions, want)
 	}
 	if b.CategoryByID["legacy:backend"] == nil {
 		t.Errorf("legacy category missing from Categories")
+	}
+}
+
+// Slugs that differ only in case are one category: the stories convert
+// together, each keeping its own spelling for the label to remove.
+func TestLegacySlugsDifferingInCaseConvertTogether(t *testing.T) {
+	b := NewBoard([]Snapshot{
+		{ID: "s1", Labels: []string{"t:ord:a", "t:cat:bugs"}},
+		{ID: "s2", Labels: []string{"t:ord:b", "t:cat:Bugs"}},
+	})
+	want := []Conversion{{Name: "Bugs", Ord: KeyAfter(""), Stories: []StorySlug{{"s1", "bugs"}, {"s2", "Bugs"}}}}
+	if !reflect.DeepEqual(b.Conversions, want) {
+		t.Errorf("Conversions = %+v, want %+v", b.Conversions, want)
+	}
+	if b.Tasks["s1"].CatID != b.Tasks["s2"].CatID {
+		t.Errorf("CatIDs differ: %q, %q", b.Tasks["s1"].CatID, b.Tasks["s2"].CatID)
+	}
+	legacy := 0
+	for _, c := range b.Categories {
+		if c.Legacy {
+			legacy++
+		}
+	}
+	if legacy != 1 {
+		t.Errorf("legacy categories = %v, want one", names(b.Categories))
 	}
 }
 
@@ -60,8 +85,8 @@ func TestConversionsChainKeysInSlugOrder(t *testing.T) {
 	})
 	k1 := KeyAfter("")
 	k2 := KeyAfter(k1)
-	if len(b.Conversions) != 2 || b.Conversions[0].Slug != "alpha" || b.Conversions[0].Ord != k1 ||
-		b.Conversions[1].Slug != "zeta" || b.Conversions[1].Ord != k2 {
+	if len(b.Conversions) != 2 || b.Conversions[0].Name != "alpha" || b.Conversions[0].Ord != k1 ||
+		b.Conversions[1].Name != "zeta" || b.Conversions[1].Ord != k2 {
 		t.Errorf("Conversions = %+v", b.Conversions)
 	}
 }

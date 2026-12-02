@@ -103,7 +103,7 @@ func (a *App) Heal() ([]task.Repair, error) {
 }
 
 // convert writes one legacy category as a category bug and repoints every
-// story still carrying the slug label at it.
+// story still carrying one of its slug labels at it.
 func (a *App) convert(c task.Conversion) error {
 	id, err := a.repo.Create(c.Name, "", []string{
 		task.KindPrefix + task.KindCategory,
@@ -112,10 +112,10 @@ func (a *App) convert(c task.Conversion) error {
 	if err != nil {
 		return err
 	}
-	for _, storyID := range c.StoryIDs {
-		err := a.repo.SetLabels(storyID,
+	for _, s := range c.Stories {
+		err := a.repo.SetLabels(s.ID,
 			[]string{task.CatPrefix + id},
-			[]string{task.CatPrefix + c.Slug})
+			[]string{task.CatPrefix + s.Slug})
 		if err != nil {
 			return err
 		}
