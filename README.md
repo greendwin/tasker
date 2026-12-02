@@ -167,6 +167,12 @@ parent left with no subtasks keeps its status. Closing a task that still has
 open work beneath it is refused unless `--force` is given, which carries that
 work with it.
 
+Review is for leaves: only a task without subtasks goes to review, and
+`review` refuses a parent. A parent's status follows its subtasks — in
+progress while work is open beneath it, done once all of it is done or
+cancelled — so `done --rev` finishes the leaves and their parents close with
+them.
+
 ## Refs
 
 A task is addressed by its alias: a letter and a digit, like `j4`. There are
@@ -274,7 +280,7 @@ subtasks)` counts the work hidden beneath a row.
 | `tasker cat list` | print the categories in order with their story counts |
 | `tasker move <ref>... --parent <ref> \| --root \| --cat <cat> \| --no-cat \| --delete [--force]` | reparent one or more tasks, or make them root stories in a category or in none; `--parent` also takes a category. `--delete` removes a task created by accident from this clone (`--force` takes its subtasks too); it is refused once a remote holds the task — cancel it instead — and is CLI only |
 | `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories |
-| `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional) |
+| `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional); `review` refuses a task with subtasks |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 
 `done` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
@@ -333,8 +339,9 @@ creates nothing, and with no editor at all the prompt stays open.
 
 A git-bug repository is shared with whatever else writes to it, so a board can
 hold a task with no order key, a `t:parent:` pointing at nothing, two tasks
-claiming one alias, or a parent cycle. tasker renders such a board rather than
+claiming one alias, a parent cycle, or a parent in review (from older data,
+or a subtask added under a task in review). tasker renders such a board rather than
 refusing it: it resolves the conflicts for display — the lowest id keeps a disputed
 alias, a task whose parent does not exist is shown as a story, a cycle is
-broken — and `tasker view` reports what it had to do. Nothing in the repository
+broken, a parent in review is shown in progress (done when all its subtasks are) — and `tasker view` reports what it had to do. Nothing in the repository
 is changed by any of it.
