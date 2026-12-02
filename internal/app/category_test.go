@@ -101,6 +101,58 @@ func TestHealConvertsLegacySlugs(t *testing.T) {
 	}
 }
 
+// assertConvergedOnto heals dir once and checks every story ends up in the
+// single category catID, then that a second Heal writes nothing.
+func assertConvergedOnto(t *testing.T, dir, catID string, stories ...string) {
+	t.Helper()
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Heal(); err != nil {
+			t.Fatalf("Heal: %v", err)
+		}
+		b := a.Board()
+		if got := categoryNames(b.Categories); !slices.Equal(got, []string{"backend"}) {
+			t.Errorf("categories = %v, want [backend]", got)
+		}
+		if len(b.Conversions) != 0 {
+			t.Errorf("Conversions after Heal = %v", b.Conversions)
+		}
+		for _, id := range stories {
+			if got := b.Tasks[id].Cat; got != catID {
+				t.Errorf("story %s Cat = %q, want %q", id, got, catID)
+			}
+		}
+	})
+	withApp(t, dir, func(a *app.App) {
+		repairs, err := a.Heal()
+		if err != nil || repairs != nil {
+			t.Fatalf("second Heal = %v, %v; want nil, nil", repairs, err)
+		}
+	})
+}
+
+// A conversion that crashed right after creating the category bug: the next
+// Heal reuses that bug rather than creating a second one.
+func TestHealFinishesConversionInterruptedAfterCreate(t *testing.T) {
+	dir := testrepo.New(t)
+	s1 := createRaw(t, dir, "One", task.OrdPrefix+"a", task.CatPrefix+"backend")
+	s2 := createRaw(t, dir, "Two", task.OrdPrefix+"b", task.CatPrefix+"backend")
+	cat := createRaw(t, dir, "backend", task.KindPrefix+task.KindCategory, task.OrdPrefix+"a")
+
+	assertConvergedOnto(t, dir, cat, s1, s2)
+}
+
+// A conversion that crashed after repointing some stories: the rest join
+// the same category.
+func TestHealFinishesConversionInterruptedMidRepoint(t *testing.T) {
+	dir := testrepo.New(t)
+	cat := createRaw(t, dir, "backend", task.KindPrefix+task.KindCategory, task.OrdPrefix+"a")
+	s1 := createRaw(t, dir, "One", task.OrdPrefix+"a", task.CatPrefix+cat)
+	s2 := createRaw(t, dir, "Two", task.OrdPrefix+"b", task.CatPrefix+"backend")
+
+	assertConvergedOnto(t, dir, cat, s1, s2)
+}
+
 func TestHealDoesNotTouchUnknownCategoryReference(t *testing.T) {
 	dir := testrepo.New(t)
 	unknown := strings.Repeat("ab", 32)
