@@ -439,3 +439,38 @@ func TestDoneWithoutRefsOrRevFails(t *testing.T) {
 		t.Error("done with no refs succeeded")
 	}
 }
+
+// Final review: a story in review whose open subtasks are all in review too
+// is finished with them, not refused.
+func TestDoneRevFinishesAStoryWithItsReviewSubtasks(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
+	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
+	b := refOf(t, mustRun(t, dir, "add", s, "B"), "added")
+	mustRun(t, dir, "review", a, b, s)
+
+	mustRun(t, dir, "done", "--rev")
+
+	bd := boardOf(t, dir)
+	for _, r := range []string{s, a, b} {
+		if got := resolveTask(t, bd, r).Status; got != task.StatusDone {
+			t.Errorf("%s is %v, want done", r, got)
+		}
+	}
+}
+
+// One open subtask outside review still refuses the run.
+func TestDoneRevStillRefusesAnOpenSubtaskNotInReview(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
+	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
+	mustRun(t, dir, "add", s, "B")
+	mustRun(t, dir, "review", a, s)
+
+	if _, _, code := run(t, dir, "done", "--rev"); code != 1 {
+		t.Errorf("exit %d, want 1", code)
+	}
+	if got := resolveTask(t, boardOf(t, dir), a).Status; got != task.StatusInReview {
+		t.Errorf("A is %v, want still in review", got)
+	}
+}
