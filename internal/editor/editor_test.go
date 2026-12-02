@@ -158,3 +158,16 @@ func TestTaskTextRoundTrips(t *testing.T) {
 		t.Errorf("round trip = %q, %v, %q", title, has, desc)
 	}
 }
+
+// d1: only an unindented '#' first line is a title.
+func TestAnIndentedHashLineIsNotATitle(t *testing.T) {
+	in := "    #include <x>\nbody"
+	if title, has, desc := ParseTaskText(in); has || title != "" || desc != in {
+		t.Errorf("ParseTaskText(%q) = %q, %t, %q", in, title, has, desc)
+	}
+	for in, want := range map[string]string{"# T\n\nbody": "T", "#T\nbody": "T", "# T\r\n\r\nbody": "T"} {
+		if title, has, _ := ParseTaskText(in); !has || title != want {
+			t.Errorf("ParseTaskText(%q) = %q, %t; want %q", in, title, has, want)
+		}
+	}
+}

@@ -167,9 +167,10 @@ func TaskText(title, desc string) string { return "# " + title + "\n\n" + desc }
 func ParseTaskText(s string) (title string, hasTitle bool, desc string) {
 	s = DropBlankLines(s)
 	line, rest, _ := strings.Cut(s, "\n")
-	head := strings.TrimSpace(line)
-	if !strings.HasPrefix(head, "#") || strings.HasPrefix(head, "##") {
+	// The heading is judged on the line as written: an indented "#..." is
+	// description text (code, say), not a title.
+	if !strings.HasPrefix(line, "#") || strings.HasPrefix(line, "##") {
 		return "", false, s
 	}
-	return strings.TrimSpace(strings.TrimPrefix(head, "#")), true, DropBlankLines(rest)
+	return strings.TrimSpace(strings.TrimPrefix(line, "#")), true, DropBlankLines(rest)
 }
