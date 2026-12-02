@@ -2,6 +2,7 @@ package task
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -365,29 +366,52 @@ func (b *Board) Descendants(id string) []*Task {
 // open and done once all of them are done or cancelled. Only a task without
 // subtasks goes to review; a parent ends up there from older data, or when a
 // subtask is added under a task already in review.
+//
+// Parents are judged deepest first, so a parent is settled before the one
+// above it looks at it, whatever the ids. A parent healed to done closes the
+// open ancestors it leaves with only closed work beneath them, as a close does.
 func healReviewParents(b *Board, ids []string) {
-	for _, id := range ids {
+	order := slices.Clone(ids)
+	slices.SortStableFunc(order, func(x, y string) int { return b.Depth(y) - b.Depth(x) })
+
+	for _, id := range order {
 		t := b.Tasks[id]
-		kids := b.Children[id]
-		if t.Status != StatusInReview || len(kids) == 0 {
+		if t.Status != StatusInReview || len(b.Children[id]) == 0 {
 			continue
 		}
-		open := false
-		for _, c := range kids {
-			if !c.Status.Closed() {
-				open = true
-				break
-			}
-		}
-		r := Repair{TaskID: id, Remove: []string{StatusPrefix + "in-review"}}
-		if open {
+		if !allClosed(b.Children[id]) {
 			t.Status = StatusInProgress
-			r.Add = []string{StatusPrefix + "in-progress"}
-		} else {
-			t.Status = StatusDone
-			r.Close = true
+			b.Repairs = append(b.Repairs, Repair{
+				TaskID:  id,
+				Add:     []string{StatusPrefix + "in-progress"},
+				Remove:  []string{StatusPrefix + "in-review"},
+				Message: fmt.Sprintf("task %s: a parent is never in review, set to in-progress", id),
+			})
+			continue
 		}
-		r.Message = fmt.Sprintf("task %s: a parent is never in review, set to %s", id, t.Status)
-		b.Repairs = append(b.Repairs, r)
+		closeHealed(b, t, "a parent is never in review, set to done")
+		for anc := b.Tasks[t.ParentID]; anc != nil && !anc.Status.Closed() && allClosed(b.Children[anc.ID]); anc = b.Tasks[anc.ParentID] {
+			closeHealed(b, anc, "all of its subtasks are closed, set to done")
+		}
 	}
+}
+
+// closeHealed marks t done in memory and records the repair that closes it,
+// dropping the open-state label it carried.
+func closeHealed(b *Board, t *Task, why string) {
+	r := Repair{TaskID: t.ID, Close: true, Message: fmt.Sprintf("task %s: %s", t.ID, why)}
+	if _, label := StatusLabel(t.Status); label != "" {
+		r.Remove = []string{StatusPrefix + label}
+	}
+	t.Status = StatusDone
+	b.Repairs = append(b.Repairs, r)
+}
+
+func allClosed(ts []*Task) bool {
+	for _, t := range ts {
+		if !t.Status.Closed() {
+			return false
+		}
+	}
+	return true
 }

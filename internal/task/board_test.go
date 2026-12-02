@@ -349,3 +349,40 @@ func TestAParentInReviewOverClosedChildrenIsRepairedToDone(t *testing.T) {
 		t.Errorf("repair = %+v", r)
 	}
 }
+
+// Final review: the result does not depend on ids — a grandparent in review
+// over a parent in review over closed work heals to done either way.
+func TestReviewHealIsBottomUp(t *testing.T) {
+	for _, g := range []string{"aaa", "zzz"} {
+		b := NewBoard([]Snapshot{
+			{ID: g, Labels: []string{"t:ord:a", "t:status:in-review"}},
+			{ID: "mmm", Labels: []string{"t:ord:a", "t:parent:" + g, "t:status:in-review"}},
+			{ID: "ccc", Closed: true, Labels: []string{"t:ord:a", "t:parent:mmm"}},
+		})
+		if got := b.Tasks[g].Status; got != StatusDone {
+			t.Errorf("grandparent %s is %v, want done", g, got)
+		}
+	}
+}
+
+// Final review: a parent healed to done closes an open ancestor left with
+// only closed work beneath it, as a close does.
+func TestReviewHealClosesAFinishedAncestor(t *testing.T) {
+	b := NewBoard([]Snapshot{
+		{ID: "ggg", Labels: []string{"t:ord:a", "t:status:in-progress"}},
+		{ID: "ppp", Labels: []string{"t:ord:a", "t:parent:ggg", "t:status:in-review"}},
+		{ID: "ccc", Closed: true, Labels: []string{"t:ord:a", "t:parent:ppp"}},
+	})
+	if got := b.Tasks["ggg"].Status; got != StatusDone {
+		t.Fatalf("grandparent is %v, want done", got)
+	}
+	var r *Repair
+	for i := range b.Repairs {
+		if b.Repairs[i].TaskID == "ggg" {
+			r = &b.Repairs[i]
+		}
+	}
+	if r == nil || !r.Close || !reflect.DeepEqual(r.Remove, []string{"t:status:in-progress"}) {
+		t.Errorf("grandparent repair = %+v", r)
+	}
+}

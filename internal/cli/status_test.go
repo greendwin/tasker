@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -517,5 +518,37 @@ func TestDoneUsageShowsRefsOptional(t *testing.T) {
 	}
 	if help := mustRun(t, dir, "review", "--help"); !strings.Contains(help, "review <ref>...") {
 		t.Errorf("review --help:\n%s", help)
+	}
+}
+
+// Review Focus 5: a story left in review by older data, over leaves in
+// review, is finished by done --rev with them.
+func TestDoneRevFinishesARawStoryInReview(t *testing.T) {
+	dir := testrepo.New(t)
+	g := refOf(t, mustRun(t, dir, "new", "G"), "created")
+	s := refOf(t, mustRun(t, dir, "add", g, "S"), "added")
+	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
+	mustRun(t, dir, "review", a)
+	bd := boardOf(t, dir)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{g, s} {
+		if err := r.SetLabels(resolveTask(t, bd, ref).ID, []string{task.StatusPrefix + "in-review"}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	mustRun(t, dir, "done", "--rev")
+
+	bd = boardOf(t, dir)
+	for _, ref := range []string{g, s, a} {
+		if got := resolveTask(t, bd, ref).Status; got != task.StatusDone {
+			t.Errorf("%s is %v, want done", ref, got)
+		}
 	}
 }
