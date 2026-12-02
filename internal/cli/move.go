@@ -72,6 +72,21 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 		}
 	}()
 
+	// --parent names a task, or else a category: a category destination is
+	// the same move as --cat.
+	var resolvedParent string
+	if dest.parentRef != "" {
+		id, rerr := parentOrCategory(a.Board(), dest.parentRef)
+		if rerr != nil {
+			return rerr
+		}
+		if a.Board().Tasks[id] == nil {
+			dest.parentRef, dest.catRef = "", id
+		} else {
+			resolvedParent = id
+		}
+	}
+
 	// check, move and verb are the destination's three parts: the pre-write
 	// refusal for one task, the write, and the headline word for it.
 	var check func(id string) error
@@ -101,11 +116,7 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 	} else {
 		var parentID string
 		if dest.parentRef != "" {
-			parent, rerr := resolve(a.Board(), dest.parentRef)
-			if rerr != nil {
-				return rerr
-			}
-			parentID = parent.ID
+			parentID = resolvedParent
 		}
 		check = func(id string) error { return a.CheckMove(id, parentID) }
 		move = func(id string) (bool, error) { return a.Move(id, parentID) }
