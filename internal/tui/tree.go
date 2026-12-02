@@ -10,7 +10,7 @@ import (
 )
 
 // hints is the left side of the status bar.
-const hints = "space mark  s r d x o status  c C new  e E edit  # cat  m move  J K order  tab detail  q quit"
+const hints = "space mark  s r d x o status  c C N new  e E edit  # cat  m move  J K order  tab detail  q quit"
 
 // hintText is the status bar's left side: hints, prefixed with the mark count
 // while marks exist.
@@ -62,10 +62,14 @@ func (m *Model) treeLines(w int) []string {
 		return out
 	}
 	rw := max(w-len(gutterPlain), 0)
+	rows := m.displayRows()
 	for i := range out {
-		idx := m.top + i
-		if idx >= len(m.lines) {
+		if m.top+i >= len(rows) {
 			continue
+		}
+		idx := rows[m.top+i]
+		if idx < 0 {
+			continue // the blank row between groups
 		}
 		gutter := gutterPlain
 		if m.marked[m.lines[idx].TaskID] {

@@ -47,9 +47,9 @@ func TestRowsHaveATwoColumnGutter(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
 	send(m, "space")
 	send(m, "end") // cursor off the marked row
-	for i, l := range plainScreen(m)[:len(m.lines)] {
-		if i == m.cursor {
-			continue
+	for i, l := range plainScreen(m)[:len(m.displayRows())] {
+		if i == m.displayRow(m.cursor) || l == "" {
+			continue // the cursor row, or a blank row between groups
 		}
 		if !strings.HasPrefix(l, "  ") && !strings.HasPrefix(l, "* ") {
 			t.Errorf("line %d = %q has no gutter", i, l)
@@ -79,7 +79,7 @@ func TestTargetsAreMarksInTreeOrderElseTheCursor(t *testing.T) {
 	if got := targetIDs(m); !sameIDs(got, []string{idCJ5}) {
 		t.Errorf("targets = %v", got)
 	}
-	cursorTo(t, m, "", "tooling")
+	cursorTo(t, m, "", "legacy:tooling")
 	if got := m.targets(); got != nil {
 		t.Errorf("targets on a header = %v", got)
 	}
@@ -91,7 +91,7 @@ func TestMarksOutsideTheTreeAreDropped(t *testing.T) {
 	send(m, "space")
 	cursorTo(t, m, idCJ5, "")
 	send(m, "space")
-	cursorTo(t, m, "", "backend")
+	cursorTo(t, m, "", "legacy:backend")
 	send(m, "left")
 	if got := targetIDs(m); !sameIDs(got, []string{idCJ5}) {
 		t.Errorf("targets = %v", got)

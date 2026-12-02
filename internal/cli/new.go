@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -36,8 +37,9 @@ func newAddCmd(e *env) *cobra.Command {
 		Use:   "add <parent> <title>",
 		Short: "Create a task beneath another",
 		Long: "Create a task beneath <parent> and print it in context.\n\n" +
-			"<parent> is an alias, a task id, or an unambiguous id prefix. Tasks nest\n" +
-			"without a depth limit.",
+			"<parent> is an alias, a task id, or an unambiguous id prefix. A category\n" +
+			"is accepted too, when <parent> names no task: the new task is then a root\n" +
+			"story in it. Tasks nest without a depth limit.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCreate(e, args[0], args[1], desc, "", "added")
@@ -68,11 +70,11 @@ func runCreate(e *env, parentRef, title, desc, cat, verb string) (err error) {
 	}()
 
 	if parentRef != "" {
-		parent, err := resolve(a.Board(), parentRef)
+		id, err := parentOrCategory(a.Board(), parentRef)
 		if err != nil {
 			return err
 		}
-		parentRef = parent.ID
+		parentRef = id
 	}
 
 	created, err := a.Create(title, parentRef, desc, cat)
@@ -87,4 +89,27 @@ func runCreate(e *env, parentRef, title, desc, cat, verb string) (err error) {
 	}
 	fmt.Fprint(e.stdout, render.Context(a.Board(), []*task.Task{created.Task}, o))
 	return nil
+}
+
+// parentOrCategory is the id of the task ref names, or, when it names no task
+// but does name a category, the category's id: a task always wins. A ref that
+// is neither reads as an unknown task, the common case, while an ambiguous
+// category is reported as such.
+func parentOrCategory(b *task.Board, ref string) (string, error) {
+	t, terr := resolve(b, ref)
+	if terr == nil {
+		return t.ID, nil
+	}
+	if _, err := b.Resolve(ref); !errors.Is(err, task.ErrNotFound) {
+		return "", terr
+	}
+	c, cerr := resolveCategory(b, ref)
+	if cerr == nil {
+		return c.ID, nil
+	}
+	var missing *task.CategoryNotFoundError
+	if errors.As(cerr, &missing) {
+		return "", terr
+	}
+	return "", cerr
 }

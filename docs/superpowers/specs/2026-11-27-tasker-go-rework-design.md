@@ -171,13 +171,11 @@ entry.
 
 ### Hierarchy
 
+Superseded for categories by `2026-12-01-categories-round-design.md`: a category is now an entity.
+
 Three real levels — story → task → subtask — plus a category grouping stories. The data
 model is a single parent pointer and could nest further; the CLI and TUI enforce the
 three-level cap when moving or creating.
-
-**Category is an attribute, not a node.** It is a label on a root story. A story can be
-recategorised without a move, a category with no stories simply stops existing, and a
-plain git-bug user sees a legible `t:cat:backend` rather than a phantom parent entity.
 
 ### Ordering
 

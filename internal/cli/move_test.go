@@ -131,6 +131,7 @@ func TestMoveValidatesEveryReferenceBeforeWriting(t *testing.T) {
 // j6: a task moved out to the root stays under its old story's category.
 func TestMoveToRootKeepsCategory(t *testing.T) {
 	dir := testrepo.New(t)
+	seedCategories(t, dir, "features")
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication", "--cat", "features"), "created")
 	a1 := refOf(t, mustRun(t, dir, "add", story, "Design login flow"), "added")
@@ -142,5 +143,42 @@ func TestMoveToRootKeepsCategory(t *testing.T) {
 	}
 	if !strings.Contains(out, "\n  "+a1+": ") {
 		t.Errorf("moved task is not a root under the features header:\n%s", out)
+	}
+}
+
+// --parent accepts a category when no task matches; the moved tasks become
+// root stories of it.
+func TestMoveParentAcceptsCategory(t *testing.T) {
+	dir := testrepo.New(t)
+
+	mustRun(t, dir, "cat", "new", "Features")
+	story := refOf(t, mustRun(t, dir, "new", "Parent"), "created")
+	a := refOf(t, mustRun(t, dir, "add", story, "Child A"), "added")
+	b := refOf(t, mustRun(t, dir, "new", "Other"), "created")
+
+	mustRun(t, dir, "move", a, b, "--parent", "feat")
+
+	bd := boardOf(t, dir)
+	for _, ref := range []string{a, b} {
+		tk := resolveTask(t, bd, ref)
+		if tk.ParentID != "" || tk.CatID == "" || bd.CategoryByID[tk.CatID].Name != "Features" {
+			t.Errorf("task %s: parent %q, cat %q; want root story in Features", ref, tk.ParentID, tk.CatID)
+		}
+	}
+}
+
+// A task matching the ref wins over a category of the same name.
+func TestMoveParentPrefersTaskOverCategory(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Parent"), "created")
+	other := refOf(t, mustRun(t, dir, "new", "Other"), "created")
+	mustRun(t, dir, "cat", "new", story)
+
+	mustRun(t, dir, "move", other, "--parent", story)
+
+	bd := boardOf(t, dir)
+	if got := resolveTask(t, bd, other).ParentID; got != resolveTask(t, bd, story).ID {
+		t.Errorf("ParentID = %q, want the task %s", got, story)
 	}
 }

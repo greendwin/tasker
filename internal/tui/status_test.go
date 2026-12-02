@@ -157,7 +157,7 @@ func TestConfirmRowFitsTheWidth(t *testing.T) {
 func TestStatusOnAHeaderWithNoMarksDoesNothing(t *testing.T) {
 	src := source(standardBoard(t))
 	m := sized(New(src, Options{}), 80, 12)
-	cursorTo(t, m, "", "backend")
+	cursorTo(t, m, "", "legacy:backend")
 	send(m, "s", "d", "x", "r", "o")
 	wantCalls(t, src)
 	if m.mode != modeNormal {

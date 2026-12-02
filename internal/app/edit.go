@@ -2,8 +2,6 @@ package app
 
 import (
 	"errors"
-
-	"github.com/greendwin/tasker/internal/task"
 )
 
 var (
@@ -12,9 +10,6 @@ var (
 	// nothing and reports a task updated is indistinguishable from one whose
 	// flag was spelled wrong.
 	ErrNothingToEdit = errors.New("tasker: nothing to edit: pass --title or --desc")
-	// ErrNotRoot reports a category given to a task that is not a root story.
-	// Categories group stories; a task is grouped by the story above it.
-	ErrNotRoot = errors.New("tasker: only root stories have a category")
 )
 
 // Edit changes a task's title, its description, or both, and reports whether
@@ -83,57 +78,6 @@ func (a *App) Edit(ref string, title, description *string) (bool, error) {
 	}
 	if !changed {
 		return false, nil
-	}
-	return true, a.Reload()
-}
-
-// SetCategory groups a root story under a category, or — with cat empty —
-// ungroups it, and reports whether anything was written. A task that is not a
-// root is ErrNotRoot: what groups it is the story above it, and a category of
-// its own would never be read.
-//
-// The category a story already has is not a change: nothing is written and
-// false is returned, so the caller does not report a move that never happened.
-// It also cannot be written as one, since naming the same label as both the
-// addition and the removal would take it off — SetLabels drops the redundant
-// add and keeps the removal that has an effect.
-//
-// Otherwise the old category is taken off in the same write that puts the new
-// one on, so a story is never under two headers at once, and the board is
-// reloaded before SetCategory returns.
-func (a *App) SetCategory(ref, cat string) (bool, error) {
-	if _, err := a.Heal(); err != nil {
-		return false, err
-	}
-
-	t, err := a.board.Resolve(ref)
-	if err != nil {
-		return false, err
-	}
-	// Where the category was given is judged before what it says, as Create
-	// judges it: a category on something that is not a story is refused for
-	// being there at all, and a better value would not make it belong.
-	if t.ParentID != "" {
-		return false, ErrNotRoot
-	}
-
-	cat, err = checkCategory(cat)
-	if err != nil {
-		return false, err
-	}
-	if t.Cat == cat {
-		return false, nil
-	}
-
-	var add, remove []string
-	if cat != "" {
-		add = []string{task.CatPrefix + cat}
-	}
-	if t.Cat != "" {
-		remove = []string{task.CatPrefix + t.Cat}
-	}
-	if err := a.repo.SetLabels(t.ID, add, remove); err != nil {
-		return false, err
 	}
 	return true, a.Reload()
 }

@@ -21,7 +21,9 @@ func (m *Model) setCategory() {
 	}
 	var prefill string
 	if t := m.src.Board().Tasks[m.cursorLine().TaskID]; t != nil && t.ParentID == "" {
-		prefill = t.Cat
+		if c := m.src.Board().CategoryByID[t.CatID]; c != nil {
+			prefill = c.Name
+		}
 	}
 	m.ask(prompt{label: "category: ", input: []rune(prefill), submit: func(cat string) tea.Cmd {
 		cat = strings.TrimSpace(cat)
@@ -36,7 +38,7 @@ func (m *Model) setCategory() {
 			}
 		}
 		m.writeBatch(live, func(t *task.Task) error {
-			_, err := m.src.SetCategory(t.ID, cat)
+			_, err := m.src.MoveToCategory(t.ID, cat)
 			return err
 		})
 		return nil

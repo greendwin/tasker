@@ -10,37 +10,56 @@ import (
 )
 
 func newMoveCmd(e *env) *cobra.Command {
-	var parentRef string
-	var root bool
+	var dest moveDest
 
 	cmd := &cobra.Command{
-		Use:   "move <ref>... (--parent <ref> | --root)",
-		Short: "Reparent a task, or move it to the root",
-		Long: "Move one or more tasks under a new parent, or out to the root, and\n" +
-			"print the run in context.\n\n" +
-			"Each <ref> is an alias, a task id, or an unambiguous id prefix. Moving a\n" +
+		Use:   "move <ref>... (--parent <ref> | --root | --cat <cat> | --no-cat)",
+		Short: "Reparent a task, move it to the root, or file it in a category",
+		Long: "Move one or more tasks under a new parent, out to the root, or into a\n" +
+			"category, and print the run in context.\n\n" +
+			"Each <ref> is an alias, a task id, or an unambiguous id prefix. Give\n" +
+			"exactly one destination: --parent, --root, --cat or --no-cat. Moving a\n" +
 			"task carries its own subtasks with it, and a task cannot move beneath\n" +
 			"itself. A task moved out to the root takes the category of the story it\n" +
-			"came from.",
+			"came from; --cat makes it a root story in the given category and\n" +
+			"--no-cat a root story with none.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runMove(e, args, parentRef, root)
+			return runMove(e, args, dest)
 		},
 	}
 
-	cmd.Flags().StringVarP(&parentRef, "parent", "p", "", "new parent to move the task(s) under")
-	cmd.Flags().BoolVar(&root, "root", false, "move the task(s) to the root")
+	cmd.Flags().StringVarP(&dest.parentRef, "parent", "p", "", "new parent to move the task(s) under")
+	cmd.Flags().BoolVar(&dest.root, "root", false, "move the task(s) to the root")
+	cmd.Flags().StringVar(&dest.catRef, "cat", "", "category to make the task(s) root stories in")
+	cmd.Flags().BoolVar(&dest.noCat, "no-cat", false, "make the task(s) root stories with no category")
 
 	return cmd
+}
+
+// moveDest is where a move goes; exactly one field is set.
+type moveDest struct {
+	parentRef, catRef string
+	root, noCat       bool
+}
+
+func (d moveDest) count() int {
+	n := 0
+	for _, set := range []bool{d.parentRef != "", d.catRef != "", d.root, d.noCat} {
+		if set {
+			n++
+		}
+	}
+	return n
 }
 
 // runMove is the body of `tasker move`, following runStatus's shape: every
 // reference — the tasks named and the destination — is resolved and checked
 // before the first write, so a refusal over one of them leaves the whole run
 // unwritten, then each task is moved in turn and drawn in one context tree.
-func runMove(e *env, refs []string, parentRef string, root bool) (err error) {
-	if (parentRef != "") == root {
-		return fmt.Errorf("tasker: give exactly one of --parent or --root")
+func runMove(e *env, refs []string, dest moveDest) (err error) {
+	if dest.count() != 1 {
+		return fmt.Errorf("tasker: give exactly one of --parent, --root, --cat or --no-cat")
 	}
 
 	a, err := app.Open(e.dir)
@@ -53,13 +72,57 @@ func runMove(e *env, refs []string, parentRef string, root bool) (err error) {
 		}
 	}()
 
-	var parentID string
-	if parentRef != "" {
-		parent, rerr := resolve(a.Board(), parentRef)
+	// --parent names a task, or else a category: a category destination is
+	// the same move as --cat.
+	var resolvedParent string
+	if dest.parentRef != "" {
+		id, rerr := parentOrCategory(a.Board(), dest.parentRef)
 		if rerr != nil {
 			return rerr
 		}
-		parentID = parent.ID
+		if a.Board().Tasks[id] == nil {
+			dest.parentRef, dest.catRef = "", id
+		} else {
+			resolvedParent = id
+		}
+	}
+
+	// check, move and verb are the destination's three parts: the pre-write
+	// refusal for one task, the write, and the headline word for it.
+	var check func(id string) error
+	var move func(id string) (bool, error)
+	var verb func(before *task.Task, moved bool) string
+
+	if dest.catRef != "" || dest.noCat {
+		catID, catName := "", ""
+		if dest.catRef != "" {
+			c, rerr := resolveCategory(a.Board(), dest.catRef)
+			if rerr != nil {
+				return rerr
+			}
+			catID, catName = c.ID, c.Name
+		}
+		check = func(string) error { return nil }
+		move = func(id string) (bool, error) { return a.MoveToCategory(id, catID) }
+		verb = func(_ *task.Task, moved bool) string {
+			switch {
+			case !moved:
+				return "was already there"
+			case catID == "":
+				return "moved out of its category"
+			}
+			return "moved to " + catName
+		}
+	} else {
+		var parentID string
+		if dest.parentRef != "" {
+			parentID = resolvedParent
+		}
+		check = func(id string) error { return a.CheckMove(id, parentID) }
+		move = func(id string) (bool, error) { return a.Move(id, parentID) }
+		verb = func(before *task.Task, _ bool) string {
+			return moveVerb(a.Board(), before, parentID, dest.root)
+		}
 	}
 
 	o := render.Options{Color: e.color()}
@@ -70,7 +133,7 @@ func runMove(e *env, refs []string, parentRef string, root bool) (err error) {
 		if rerr != nil {
 			return rerr
 		}
-		if cerr := a.CheckMove(t.ID, parentID); cerr != nil {
+		if cerr := check(t.ID); cerr != nil {
 			return cerr
 		}
 		ids = append(ids, t.ID)
@@ -79,10 +142,11 @@ func runMove(e *env, refs []string, parentRef string, root bool) (err error) {
 	var named, changed []string
 	var writeErr error
 	for _, id := range ids {
+		// before is the task as it stood ahead of the write; the write reloads
+		// the board but leaves this value as it was.
 		before := a.Board().Tasks[id]
-		verb := moveVerb(a.Board(), before, parentID, root)
 
-		moved, merr := a.Move(id, parentID)
+		moved, merr := move(id)
 		if merr != nil {
 			writeErr = merr
 			break
@@ -91,7 +155,7 @@ func runMove(e *env, refs []string, parentRef string, root bool) (err error) {
 			changed = append(changed, id)
 		}
 		named = append(named, id)
-		fmt.Fprint(e.stdout, render.Headline(before, verb, o))
+		fmt.Fprint(e.stdout, render.Headline(before, verb(before, moved), o))
 	}
 
 	if len(named) > 0 {

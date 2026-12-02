@@ -7,6 +7,14 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
+// resolveCategory is (*task.Board).ResolveCategory. The model's category
+// errors already quote the reference and say what to type instead, so they
+// pass through unchanged; it exists so every command reaches categories the
+// way it reaches tasks, through this file.
+func resolveCategory(b *task.Board, ref string) (*task.Category, error) {
+	return b.ResolveCategory(ref)
+}
+
 // resolve is (*task.Board).Resolve with the message a person reads. The model
 // reports what went wrong but not what was typed, and a reference failure is
 // only actionable when it quotes the reference back and, when it was

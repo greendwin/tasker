@@ -44,6 +44,9 @@ func TestCreateRefusesACategoryOnAChild(t *testing.T) {
 	}
 	defer closeApp(t, a)
 
+	if _, err := a.NewCategory("Backend"); err != nil {
+		t.Fatalf("NewCategory: %v", err)
+	}
 	story, err := a.Create("Build authentication", "", "", "backend")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -54,41 +57,6 @@ func TestCreateRefusesACategoryOnAChild(t *testing.T) {
 	}
 	if n := len(a.Board().Tasks); n != 1 {
 		t.Errorf("the board holds %d tasks, want only the story", n)
-	}
-}
-
-// A category is written as a "t:cat:" label and printed as a group header, so
-// it has to be one line of printable text outside tasker's own namespace.
-// git-bug would refuse the unsafe label too, but only after the write was
-// attempted and in its own wording; these are tasker's refusals, before it.
-func TestCreateRefusesAnInvalidCategory(t *testing.T) {
-	cases := map[string]struct {
-		cat  string
-		want error
-	}{
-		"control character": {"back\x1b[31mend", app.ErrUnsafeCategory},
-		"newline":           {"back\nend", app.ErrUnsafeCategory},
-		"reserved prefix":   {"t:status:done", app.ErrReservedCategory},
-		"reserved alone":    {"t:", app.ErrReservedCategory},
-	}
-
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			dir := testrepo.New(t)
-
-			a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
-			if err != nil {
-				t.Fatalf("OpenWithRand: %v", err)
-			}
-			defer closeApp(t, a)
-
-			if _, err := a.Create("Build authentication", "", "", c.cat); !errors.Is(err, c.want) {
-				t.Fatalf("Create with --cat %q: err = %v, want %v", c.cat, err, c.want)
-			}
-			if n := len(a.Board().Tasks); n != 0 {
-				t.Errorf("the board holds %d tasks, want none written", n)
-			}
-		})
 	}
 }
 
@@ -170,36 +138,6 @@ func TestCreateJudgesTheDescriptionBeforeItWrites(t *testing.T) {
 				t.Errorf("the board holds %d tasks, want none written", n)
 			}
 		})
-	}
-}
-
-// A category on a child is refused for where it was given, whatever it says,
-// and SetCategory judges placement first for the same reason: a flag that
-// does not belong on this task is not improved by a better value. The two
-// orders have to agree, or the same mistake reads two ways.
-func TestCategoryPlacementIsJudgedBeforeTheValue(t *testing.T) {
-	dir := testrepo.New(t)
-
-	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
-	if err != nil {
-		t.Fatalf("OpenWithRand: %v", err)
-	}
-	defer closeApp(t, a)
-
-	story, err := a.Create("Build authentication", "", "", "")
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	child, err := a.Create("Design login flow", story.Task.ID, "", "")
-	if err != nil {
-		t.Fatalf("Create child: %v", err)
-	}
-
-	if _, err := a.Create("Implement JWT", story.Task.ID, "", "t:status:done"); !errors.Is(err, app.ErrCategoryOnChild) {
-		t.Errorf("Create with a reserved category on a child: err = %v, want ErrCategoryOnChild", err)
-	}
-	if _, err := a.SetCategory(child.Task.ID, "t:status:done"); !errors.Is(err, app.ErrNotRoot) {
-		t.Errorf("SetCategory with a reserved category on a child: err = %v, want ErrNotRoot", err)
 	}
 }
 

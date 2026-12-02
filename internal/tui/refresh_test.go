@@ -99,12 +99,12 @@ func TestCursorStaysNearWhenItsTaskDisappears(t *testing.T) {
 func TestFoldsAndPanelSurviveAReload(t *testing.T) {
 	src := watched(standardBoard(t), standardBoard(t))
 	m := sized(New(src, Options{}), 100, 20)
-	cursorTo(t, m, "", "tooling")
+	cursorTo(t, m, "", "legacy:tooling")
 	send(m, "left")
 	cursorTo(t, m, idAD7, "")
 	send(m, "tab")
 	m.Update(changedMsg{})
-	if !m.folded["tooling"] || !m.detail || m.cursorLine().TaskID != idAD7 {
+	if !m.folded["legacy:tooling"] || !m.detail || m.cursorLine().TaskID != idAD7 {
 		t.Errorf("after reload: folded %v, detail %v, cursor %q", m.folded, m.detail, m.cursorLine().TaskID)
 	}
 	if !strings.Contains(m.screen(), "▸ tooling") {

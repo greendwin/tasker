@@ -12,8 +12,11 @@ type Task struct {
 	Status      Status
 	ParentID    string
 	Ord         string
-	Cat         string
-	Labels      []string
-	Comments    []Comment
-	CreatedAt   time.Time
+	// Cat is the raw t:cat: label value (what writes remove); CatID is the
+	// effective category id the story is drawn under, "" if uncategorized.
+	Cat       string
+	CatID     string
+	Labels    []string
+	Comments  []Comment
+	CreatedAt time.Time
 }

@@ -13,7 +13,11 @@ const (
 	StatusPrefix = "t:status:"
 	CatPrefix    = "t:cat:"
 	AliasPrefix  = "t:alias:"
+	KindPrefix   = "t:kind:"
 )
+
+// KindCategory is the t:kind: value that marks a bug as a category.
+const KindCategory = "category"
 
 // reservedNamespace is the prefix shared by every reserved label, known or
 // not. A label under this namespace that tasker doesn't recognise (e.g. one
@@ -29,6 +33,7 @@ type Meta struct {
 	Status string
 	Cat    string
 	Alias  string
+	Kind   string
 	Labels []string
 	// Dropped are the whole reserved labels that lost when a field was set
 	// more than once, in the order they appeared. They are whole labels, not
@@ -108,6 +113,8 @@ func ParseLabels(raw []string) Meta {
 			set(&m.Cat, CatPrefix, strings.TrimPrefix(label, CatPrefix))
 		case strings.HasPrefix(label, AliasPrefix):
 			set(&m.Alias, AliasPrefix, strings.TrimPrefix(label, AliasPrefix))
+		case strings.HasPrefix(label, KindPrefix):
+			set(&m.Kind, KindPrefix, strings.TrimPrefix(label, KindPrefix))
 		case IsReserved(label):
 			// Unknown reserved label: hidden, not surfaced as a plain label.
 		default:

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Categories are their own entities, with a name, a place in the order and a stable id: `tasker cat new`, `cat rename`, `cat rm` (refused while any story uses one) and `cat list`. A category is addressed by its exact name or a unique prefix of at least three characters, and `tasker order` reorders categories when given only categories.
+- **Breaking:** `tasker cat <ref> [<slug>]` is removed. File stories with `tasker move <ref>... --cat <cat>` and ungroup them with `--no-cat`; `new --cat` takes only an existing category.
+- `tasker add <category> <title>` creates a story in that category; where a ref could be a task or a category, the task wins.
+- In the TUI, `N` creates a category, `e` on a category header renames it and `J`/`K` there reorder categories; every category is shown, an empty one marked `empty`.
+- Old `t:cat:<slug>` labels convert to categories on the first command that writes; slugs that differ only in case become one category. tasker 0.3 and older show a converted board's categories as stray root tasks, so upgrade every clone that shares the board.
+
 ## 0.3.0 — 2026-11-30
 
 - `tasker tui` shows the task tree full-screen, with folding categories and a detail panel beside the tree, and redraws on its own when the tasks change, including from another terminal or worktree.

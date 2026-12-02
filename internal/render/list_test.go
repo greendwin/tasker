@@ -527,14 +527,14 @@ func TestListIsTheLinesWithGroupsSpacedApart(t *testing.T) {
 func TestLinesCarryTaskIDAndCategory(t *testing.T) {
 	b := linesBoard(t)
 	ls := render.Lines(b, true, nil, render.Options{})
-	if ls[0].TaskID != "" || ls[0].Cat != "backend" {
+	if ls[0].TaskID != "" || ls[0].Cat != "legacy:backend" {
 		t.Fatalf("line 0 = %+v, want the backend header", ls[0])
 	}
 	want := []string{idAB1, idAC3, idAD7, idAE2}
 	for i, id := range want {
 		l := ls[1+i]
-		if l.TaskID != id || l.Cat != "backend" {
-			t.Errorf("line %d = %+v, want TaskID %s Cat backend", 1+i, l, id)
+		if l.TaskID != id || l.Cat != "legacy:backend" {
+			t.Errorf("line %d = %+v, want TaskID %s Cat legacy:backend", 1+i, l, id)
 		}
 	}
 	last := ls[len(ls)-1]
@@ -553,16 +553,16 @@ func TestLinesWithoutFoldingHaveNoDisclosureGlyph(t *testing.T) {
 
 func TestLinesFoldACategory(t *testing.T) {
 	b := linesBoard(t)
-	ls := render.Lines(b, false, map[string]bool{"backend": true}, render.Options{})
+	ls := render.Lines(b, false, map[string]bool{"legacy:backend": true}, render.Options{})
 	text := joinLines(ls)
-	if !strings.Contains(text, "▸ backend") {
+	if !strings.Contains(text, "▸ backend (1 story)") {
 		t.Errorf("no folded backend header in:\n%s", text)
 	}
 	if !strings.Contains(text, "▾ tooling") || !strings.Contains(text, "cj5:") {
 		t.Errorf("tooling should be open in:\n%s", text)
 	}
 	for _, l := range ls {
-		if l.TaskID != "" && l.Cat == "backend" {
+		if l.TaskID != "" && l.Cat == "legacy:backend" {
 			t.Errorf("backend row %q shown while folded", l.Text)
 		}
 	}
@@ -574,10 +574,9 @@ func TestLinesFoldACategory(t *testing.T) {
 	}
 }
 
-func TestLinesKeepTheStoryCountInTheAnnotationColumn(t *testing.T) {
-	ls := render.Lines(linesBoard(t), false, map[string]bool{}, render.Options{})
-	h := ls[0].Text
-	if !strings.HasPrefix(h, "▾ backend") {
+func TestListKeepsTheStoryCountInTheAnnotationColumn(t *testing.T) {
+	h := strings.Split(render.List(linesBoard(t), render.Options{}), "\n")[0]
+	if !strings.HasPrefix(h, "backend") {
 		t.Fatalf("header = %q", h)
 	}
 	if i := strings.Index(h, "1 story"); utf8.RuneCountInString(h[:i]) != 57 {
@@ -652,5 +651,104 @@ func TestPendingRowAnnotationStillAtColumn58(t *testing.T) {
 	got := rowOf(t, task.StatusPending, false, []string{"(+2 subtasks)"})
 	if i := strings.Index(got, "(+2"); utf8.RuneCountInString(got[:i]) != 57 {
 		t.Errorf("annotation at rune %d, want 57: %q", utf8.RuneCountInString(got[:i]), got)
+	}
+}
+
+// catID is a 64-hex stand-in for a category bug id.
+func catID(c string) string { return strings.Repeat(c, 64) }
+
+// catSpec is a live category bug.
+func catSpec(id, name, ord string) taskSpec {
+	return taskSpec{id: id, title: name, ord: ord, labels: []string{task.KindPrefix + task.KindCategory}}
+}
+
+func TestListOrdersGroupsByCategoryOrder(t *testing.T) {
+	zeta, alpha := catID("a"), catID("b")
+	b := board(t,
+		catSpec(alpha, "Alpha", "b"), catSpec(zeta, "Zeta", "a"),
+		taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a", cat: alpha},
+		taskSpec{id: idBH2, alias: "bh2", title: "Two", ord: "b", cat: zeta},
+	)
+	out := render.List(b, render.Options{})
+	if !strings.Contains(out, "Zeta") || strings.Index(out, "Zeta") > strings.Index(out, "Alpha") {
+		t.Fatalf("want Zeta before Alpha:\n%s", out)
+	}
+}
+
+func TestListHidesEmptyCategory(t *testing.T) {
+	e, f := catID("a"), catID("b")
+	b := board(t, catSpec(e, "Empty", "a"), catSpec(f, "Full", "b"),
+		taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a", cat: f})
+	if out := render.List(b, render.Options{}); strings.Contains(out, "Empty") {
+		t.Fatalf("empty category shown:\n%s", out)
+	}
+}
+
+func TestListAllShowsEmptyCategoryHeader(t *testing.T) {
+	e, f := catID("a"), catID("b")
+	b := board(t, catSpec(e, "Empty", "a"), catSpec(f, "Full", "b"),
+		taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a", cat: f})
+	out := render.ListAll(b, render.Options{})
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if lines[0] != "Empty" {
+		t.Fatalf("want bare Empty header first, got:\n%s", out)
+	}
+	if lines[1] != "" || !strings.HasPrefix(lines[2], "Full") {
+		t.Fatalf("want blank then Full header:\n%s", out)
+	}
+}
+
+func TestLinesShowEmptyCategoryMarked(t *testing.T) {
+	e := catID("a")
+	b := board(t, catSpec(e, "Empty", "a"))
+	ls := render.Lines(b, false, map[string]bool{}, render.Options{})
+	if len(ls) != 1 || !strings.Contains(ls[0].Text, "Empty") || !strings.Contains(ls[0].Text, "empty") {
+		t.Fatalf("lines = %+v", ls)
+	}
+}
+
+func TestLinesOpenHeaderHasNoCount(t *testing.T) {
+	f := catID("a")
+	b := board(t, catSpec(f, "Features", "a"),
+		taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a", cat: f})
+	ls := render.Lines(b, false, map[string]bool{}, render.Options{})
+	if strings.Contains(ls[0].Text, "stor") {
+		t.Fatalf("open header = %q", ls[0].Text)
+	}
+}
+
+func TestLinesFoldedHeaderShowsCount(t *testing.T) {
+	f := catID("a")
+	b := board(t, catSpec(f, "Features", "a"),
+		taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a", cat: f},
+		taskSpec{id: idBH2, alias: "bh2", title: "Two", ord: "b", cat: f})
+	ls := render.Lines(b, false, map[string]bool{f: true}, render.Options{})
+	if len(ls) != 1 || ls[0].Text != "▸ Features (2 stories)" {
+		t.Fatalf("lines = %+v", ls)
+	}
+	b = board(t, catSpec(f, "Features", "a"),
+		taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a", cat: f})
+	ls = render.Lines(b, false, map[string]bool{f: true}, render.Options{})
+	if ls[0].Text != "▸ Features (1 story)" {
+		t.Fatalf("lines = %+v", ls)
+	}
+}
+
+func TestLineCatIsCategoryID(t *testing.T) {
+	f := catID("a")
+	b := board(t, catSpec(f, "Features", "a"),
+		taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a", cat: f},
+		taskSpec{id: idBH2, alias: "bh2", title: "Loose", ord: "b"})
+	ls := render.Lines(b, false, nil, render.Options{})
+	for _, l := range ls {
+		if l.TaskID == idAB1 && l.Cat != f {
+			t.Errorf("story Cat = %q", l.Cat)
+		}
+		if l.TaskID == idBH2 && l.Cat != "" {
+			t.Errorf("loose Cat = %q", l.Cat)
+		}
+	}
+	if ls[0].Cat != f {
+		t.Errorf("header Cat = %q", ls[0].Cat)
 	}
 }

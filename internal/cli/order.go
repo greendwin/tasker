@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -17,7 +18,8 @@ func newOrderCmd(e *env) *cobra.Command {
 		Use:   "order <anchor> <ref>...",
 		Short: "Group siblings after an anchor",
 		Long: "Group one or more tasks directly after an anchor among its siblings, and\n" +
-			"print the run in context.\n\n" +
+			"print the run in context. Given only categories, order reorders\n" +
+			"categories the same way; mixing tasks and categories is refused.\n\n" +
 			"Each <ref> is an alias, a task id, or an unambiguous id prefix. A task\n" +
 			"named from another parent is moved under the anchor's parent, in the\n" +
 			"same operation that places it, under the same cycle rule a move\n" +
@@ -53,11 +55,24 @@ func runOrder(e *env, args []string, front bool) (err error) {
 	o := render.Options{Color: e.color()}
 
 	if front {
+		if names, cerr := namesCategory(a.Board(), args[0]); cerr != nil || names {
+			if cerr != nil {
+				return cerr
+			}
+			return runOrderCategories(e, a, "", args, o)
+		}
 		return runOrderFront(e, a, args, o)
 	}
 
 	if len(args) < 2 {
 		return app.ErrNothingToOrder
+	}
+
+	if names, cerr := namesCategory(a.Board(), args[0]); cerr != nil || names {
+		if cerr != nil {
+			return cerr
+		}
+		return runOrderCategories(e, a, args[0], args[1:], o)
 	}
 
 	anchor, rerr := resolve(a.Board(), args[0])
@@ -72,7 +87,7 @@ func runOrder(e *env, args []string, front bool) (err error) {
 
 	moved := make([]*task.Task, 0, len(args)-1)
 	for _, ref := range args[1:] {
-		t, rerr := resolve(a.Board(), ref)
+		t, rerr := resolveOrderTask(a.Board(), ref)
 		if rerr != nil {
 			return rerr
 		}
@@ -107,6 +122,98 @@ func runOrder(e *env, args []string, front bool) (err error) {
 	return nil
 }
 
+// namesCategory reports whether ref, the first thing an order names, is a
+// category rather than a task: it resolves to no task but does resolve to a
+// category. A task ref always wins. A ref that is neither is left to the task
+// path to report; an ambiguous category is reported as such.
+func namesCategory(b *task.Board, ref string) (bool, error) {
+	if _, err := b.Resolve(ref); !errors.Is(err, task.ErrNotFound) {
+		return false, nil
+	}
+	_, err := resolveCategory(b, ref)
+	var missing *task.CategoryNotFoundError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &missing):
+		return false, nil
+	}
+	return false, err
+}
+
+// resolveOrderTask is resolve for a ref an order takes as a task: a ref that
+// is no task but names a category is the mix of tasks and categories order
+// refuses, and one matching several categories is that ambiguity, not an
+// unknown task.
+func resolveOrderTask(b *task.Board, ref string) (*task.Task, error) {
+	t, err := resolve(b, ref)
+	if err == nil {
+		return t, nil
+	}
+	names, cerr := namesCategory(b, ref)
+	if cerr != nil {
+		return nil, cerr
+	}
+	if names {
+		return nil, errOrderMix
+	}
+	return nil, err
+}
+
+var errOrderMix = errors.New("tasker: order takes tasks or categories, not both")
+
+// runOrderCategories is runOrder for categories: anchor is empty with --front.
+// Every ref must be a category, checked before the first write; a ref that
+// names a task counts as a task, and a run mixing the two is refused.
+func runOrderCategories(e *env, a *app.App, anchor string, refs []string, o render.Options) error {
+	if err := checkCategoryRefs(a.Board(), append([]string{anchor}, refs...)); err != nil {
+		return err
+	}
+
+	var written []*task.Category
+	var err error
+	if anchor == "" {
+		written, err = a.OrderCategoriesFront(refs)
+	} else {
+		written, err = a.OrderCategories(anchor, refs)
+	}
+	if err != nil {
+		return err
+	}
+
+	if written == nil {
+		fmt.Fprintln(e.stdout, "Categories already in that order")
+	} else {
+		fmt.Fprintln(e.stdout, "Categories reordered")
+	}
+	fmt.Fprint(e.stdout, render.Categories(a.Board(), o))
+	return nil
+}
+
+// checkCategoryRefs checks, before the first write, that every ref of a
+// category order is a category; an empty ref (the --front anchor) is
+// skipped.
+func checkCategoryRefs(b *task.Board, refs []string) error {
+	for _, ref := range refs {
+		if ref == "" {
+			continue
+		}
+		_, err := b.Resolve(ref)
+		switch {
+		case err == nil:
+			return errOrderMix
+		case !errors.Is(err, task.ErrNotFound):
+			// An ambiguous task prefix is still a task ref (a task wins).
+			_, err = resolve(b, ref)
+			return err
+		}
+		if _, err := resolveCategory(b, ref); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // refsOf reads refs off a slice of tasks, in order, exactly as a row would
 // print them.
 func refsOf(ts []*task.Task) []string {
@@ -124,7 +231,7 @@ func refsOf(ts []*task.Task) []string {
 func runOrderFront(e *env, a *app.App, args []string, o render.Options) error {
 	moved := make([]*task.Task, 0, len(args))
 	for _, ref := range args {
-		t, rerr := resolve(a.Board(), ref)
+		t, rerr := resolveOrderTask(a.Board(), ref)
 		if rerr != nil {
 			return rerr
 		}

@@ -18,7 +18,7 @@ func (m *Model) visibleSiblings(t *task.Task) []*task.Task {
 		if s == nil || s.ParentID != t.ParentID {
 			continue
 		}
-		if t.ParentID == "" && s.Cat != t.Cat {
+		if t.ParentID == "" && s.CatID != t.CatID {
 			continue
 		}
 		out = append(out, s)
@@ -33,6 +33,9 @@ func (m *Model) visibleSiblings(t *task.Task) []*task.Task {
 func (m *Model) reorder(down bool) {
 	targets := m.targets()
 	if len(targets) == 0 {
+		if m.isHeader(m.cursorLine()) {
+			m.reorderCategory(down)
+		}
 		return
 	}
 	sibs := m.visibleSiblings(targets[0])

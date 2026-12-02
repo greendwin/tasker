@@ -91,7 +91,7 @@ func (a *App) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) 
 		return nil, err
 	}
 
-	return a.writeOrder(moving, reparenting, anchor.ParentID, anchor.Cat, placements)
+	return a.writeOrder(moving, reparenting, anchor.ParentID, anchor.CatID, placements)
 }
 
 // OrderFront groups refs, in the order given, so that they lead every other
@@ -140,7 +140,7 @@ func (a *App) OrderFront(refs []string) ([]*task.Task, error) {
 		return nil, err
 	}
 
-	return a.writeOrder(moving, reparenting, lead.ParentID, lead.Cat, placements)
+	return a.writeOrder(moving, reparenting, lead.ParentID, lead.CatID, placements)
 }
 
 // resolveAll resolves every ref in turn, refusing the whole batch at the

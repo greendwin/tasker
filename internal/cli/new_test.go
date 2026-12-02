@@ -14,6 +14,7 @@ import (
 
 func TestNewCreatesRootStoryWithAliasAndOrder(t *testing.T) {
 	dir := testrepo.New(t)
+	seedCategories(t, dir, "backend")
 
 	out := mustRun(t, dir, "new", "Build authentication", "--cat", "backend", "--desc", "JWT, RS256.")
 	alias := refOf(t, out, "created")
@@ -32,8 +33,8 @@ func TestNewCreatesRootStoryWithAliasAndOrder(t *testing.T) {
 	if root.Title != "Build authentication" {
 		t.Errorf("Title = %q", root.Title)
 	}
-	if root.Cat != "backend" {
-		t.Errorf("Cat = %q, want %q", root.Cat, "backend")
+	if c := b.CategoryByID[root.CatID]; c == nil || c.Name != "backend" {
+		t.Errorf("category = %v, want backend", c)
 	}
 	if root.Description != "JWT, RS256." {
 		t.Errorf("Description = %q", root.Description)
@@ -127,12 +128,12 @@ func TestNewRejectsEmptyAndMultilineTitle(t *testing.T) {
 	}
 }
 
-// A --cat value reaches a label and a group header, so tasker checks it
-// itself: the refusal has to name the flag the user typed, and a value inside
-// the reserved "t:" namespace must never become a "t:cat:t:status:done" label
-// whose header reads back as one of tasker's own fields.
-func TestNewRejectsAnInvalidCategory(t *testing.T) {
+// A --cat value must name an existing category: a typo no longer creates one,
+// and a value that is no category (a reserved "t:" label, a control character)
+// is refused the same way, with nothing written.
+func TestNewRejectsAnUnknownCategory(t *testing.T) {
 	cases := map[string]string{
+		"typo":              "backnd",
 		"control character": "back\x1b[31mend",
 		"reserved prefix":   "t:status:done",
 	}
@@ -148,8 +149,8 @@ func TestNewRejectsAnInvalidCategory(t *testing.T) {
 			if out != "" {
 				t.Errorf("stdout = %q, want empty", out)
 			}
-			if !strings.Contains(errOut, "--cat") {
-				t.Errorf("stderr = %q, want tasker's own wording naming --cat", errOut)
+			if !strings.Contains(errOut, "no category") {
+				t.Errorf("stderr = %q, want the unknown-category refusal", errOut)
 			}
 			if n := len(boardOf(t, dir).Tasks); n != 0 {
 				t.Errorf("the repository holds %d tasks, want none", n)
@@ -234,6 +235,26 @@ func refOf(t *testing.T, out, verb string) string {
 }
 
 // boardOf reads the repository back, the way a second tasker run would.
+// seedCategories creates the named categories through the app.
+func seedCategories(t *testing.T, dir string, names ...string) {
+	t.Helper()
+
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatalf("app.Open: %v", err)
+	}
+	defer func() {
+		if err := a.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+	for _, n := range names {
+		if _, err := a.NewCategory(n); err != nil {
+			t.Fatalf("NewCategory(%q): %v", n, err)
+		}
+	}
+}
+
 func boardOf(t *testing.T, dir string) *task.Board {
 	t.Helper()
 

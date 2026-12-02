@@ -12,7 +12,7 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
-const treeHints = "space mark  s r d x o status  c C new  e E edit  # cat  m move  J K order  tab detail  q quit"
+const treeHints = "space mark  s r d x o status  c C N new  e E edit  # cat  m move  J K order  tab detail  q quit"
 
 func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
 	b := standardBoard(t)
@@ -22,10 +22,18 @@ func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
 		t.Fatalf("screen has %d lines, want 12", len(got))
 	}
 	want := render.Lines(b, false, map[string]bool{}, render.Options{})
+	row := 0
 	for i, l := range want {
-		if g := strings.TrimRight(got[i], " "); g != "  "+l.Text {
-			t.Errorf("line %d = %q, want %q", i, g, l.Text)
+		if i > 0 && l.TaskID == "" {
+			if got[row] != "" {
+				t.Errorf("row %d = %q, want a blank row before the header", row, got[row])
+			}
+			row++
 		}
+		if g := strings.TrimRight(got[row], " "); g != "  "+l.Text {
+			t.Errorf("row %d = %q, want %q", row, g, l.Text)
+		}
+		row++
 	}
 	if !strings.HasPrefix(want[0].Text, "▾ backend") {
 		t.Errorf("header = %q, want a ▾ glyph", want[0].Text)
@@ -45,7 +53,7 @@ func TestCursorStartsOnTheFirstTaskRow(t *testing.T) {
 func TestCursorMovesAndStopsAtTheEnds(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
 	send(m, "up", "up")
-	if l := m.cursorLine(); l.TaskID != "" || l.Cat != "backend" {
+	if l := m.cursorLine(); l.TaskID != "" || l.Cat != "legacy:backend" {
 		t.Errorf("up twice: cursor on %+v, want the backend header", l)
 	}
 	send(m, "down")
@@ -81,7 +89,7 @@ func TestCursorRowIsReverseVideo(t *testing.T) {
 		m := sized(New(source(standardBoard(t)), Options{Color: color}), 80, 12)
 		lines := strings.Split(m.screen(), "\n")
 		for i, l := range lines {
-			if i == m.cursor-m.top {
+			if i == m.displayRow(m.cursor)-m.top {
 				if !strings.HasPrefix(l, "\x1b[7m") || !strings.HasSuffix(l, "\x1b[27m") {
 					t.Errorf("color %v: cursor line %q not in reverse video", color, l)
 				}
@@ -107,7 +115,7 @@ func shows(m *Model, alias string) bool {
 func TestEnterOnAHeaderFoldsAndUnfolds(t *testing.T) {
 	for _, keys := range [][2]string{{"enter", "enter"}, {"left", "right"}, {"h", "l"}} {
 		m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
-		cursorTo(t, m, "", "backend")
+		cursorTo(t, m, "", "legacy:backend")
 		send(m, keys[0])
 		if !strings.HasPrefix(plainScreen(m)[0], "  ▸ backend") {
 			t.Errorf("%s: header %q, want folded", keys[0], plainScreen(m)[0])
@@ -117,7 +125,7 @@ func TestEnterOnAHeaderFoldsAndUnfolds(t *testing.T) {
 				t.Errorf("%s: %s still shown", keys[0], a)
 			}
 		}
-		if l := m.cursorLine(); l.TaskID != "" || l.Cat != "backend" {
+		if l := m.cursorLine(); l.TaskID != "" || l.Cat != "legacy:backend" {
 			t.Errorf("%s: cursor moved to %+v", keys[0], l)
 		}
 		send(m, keys[1])

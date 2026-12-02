@@ -205,6 +205,7 @@ func TestMovingAStoryUnderATaskDropsItsCategory(t *testing.T) {
 	withApp(t, dir, func(a *app.App) {
 		otherStory = mustCreate(t, a, "Ship the installer", "")
 		task2 = mustCreate(t, a, "Write the docs", otherStory)
+		newCat(t, a, "backend")
 		story = mustCreateCat(t, a, "Build authentication", "backend")
 	})
 	moved := story
@@ -312,6 +313,7 @@ func TestMoveToRootTakesTheStorysCategory(t *testing.T) {
 
 	var moved string
 	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "features")
 		story := mustCreateCat(t, a, "Build authentication", "features")
 		moved = mustCreate(t, a, "Implement JWT tokens", story)
 		if _, err := a.Move(moved, ""); err != nil {
@@ -320,8 +322,8 @@ func TestMoveToRootTakesTheStorysCategory(t *testing.T) {
 	})
 
 	m := boardOf(t, dir).Tasks[moved]
-	if m.ParentID != "" || m.Cat != "features" {
-		t.Errorf("ParentID = %q, Cat = %q; want a root in features", m.ParentID, m.Cat)
+	if m.ParentID != "" || catNameOf(boardOf(t, dir), m) != "features" {
+		t.Errorf("ParentID = %q, category = %q; want a root in features", m.ParentID, catNameOf(boardOf(t, dir), m))
 	}
 }
 
@@ -330,6 +332,7 @@ func TestMoveSubtaskToRootTakesTheRootStorysCategory(t *testing.T) {
 
 	var moved string
 	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "features")
 		story := mustCreateCat(t, a, "Build authentication", "features")
 		mid := mustCreate(t, a, "Implement JWT tokens", story)
 		moved = mustCreate(t, a, "RS256 signing", mid)
@@ -338,7 +341,7 @@ func TestMoveSubtaskToRootTakesTheRootStorysCategory(t *testing.T) {
 		}
 	})
 
-	if got := boardOf(t, dir).Tasks[moved].Cat; got != "features" {
+	if got := catNameOf(boardOf(t, dir), boardOf(t, dir).Tasks[moved]); got != "features" {
 		t.Errorf("Cat = %q, want features", got)
 	}
 }

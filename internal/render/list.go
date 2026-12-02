@@ -2,7 +2,6 @@ package render
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -28,11 +27,15 @@ type Options struct {
 }
 
 // List renders the whole tree with closed tasks hidden.
-func List(b *task.Board, o Options) string { return tree(b, visible(b, false), false, false, o) }
+func List(b *task.Board, o Options) string {
+	return tree(b, visible(b, false), false, false, false, o)
+}
 
 // ListAll renders the whole tree with closed tasks included, which is also
 // what makes pending markers visible.
-func ListAll(b *task.Board, o Options) string { return tree(b, visible(b, true), true, false, o) }
+func ListAll(b *task.Board, o Options) string {
+	return tree(b, visible(b, true), true, false, true, o)
+}
 
 // Context renders the surroundings of the tasks a command just changed: each
 // of them, the chain of ancestors that holds it, and those ancestors' open
@@ -46,7 +49,7 @@ func ListAll(b *task.Board, o Options) string { return tree(b, visible(b, true),
 // not change — a verb that found its task already in the asked-for status still
 // has to draw it, and must not mark it.
 func Context(b *task.Board, affected []*task.Task, o Options) string {
-	return tree(b, contextOf(b, affected), false, true, o)
+	return tree(b, contextOf(b, affected), false, true, false, o)
 }
 
 // Line is one line of the tree: a category header or a task row.
@@ -63,12 +66,13 @@ type Line struct {
 
 // Lines is the tree List or ListAll draws, as one Line per output line and
 // without the blank lines between category groups: the TUI's cursor walks
-// these lines, and a blank one would be a row it could land on. folded names the categories whose rows are
-// left out; with folded nil the headers carry no disclosure glyph and the
-// lines are exactly the CLI's, and with it non-nil every header starts with
+// these lines, and a blank one would be a row it could land on. Unlike the
+// CLI's list, Lines also draws a header for every empty category. folded
+// names the categories whose rows are left out; with folded nil the headers
+// carry no disclosure glyph, and with it non-nil every header starts with
 // "▾ " or, when folded, "▸ ".
 func Lines(b *task.Board, all bool, folded map[string]bool, o Options) []Line {
-	return lines(b, visible(b, all), all, folded, o)
+	return lines(b, visible(b, all), all, true, folded, o)
 }
 
 // tree renders the tasks in vis as one indented tree, grouped by category.
@@ -76,12 +80,13 @@ func Lines(b *task.Board, all bool, folded map[string]bool, o Options) []Line {
 // pending row otherwise leaves blank. lead opens the tree with a blank line,
 // which a context tree needs to stand apart from the headline above it and a
 // bare list does not. Category groups are separated by one blank line.
-func tree(b *task.Board, vis map[string]bool, showPending bool, lead bool, o Options) string {
+// empties shows the categories that have no visible story, as bare headers.
+func tree(b *task.Board, vis map[string]bool, showPending bool, lead bool, empties bool, o Options) string {
 	var out strings.Builder
 	if lead {
 		out.WriteString("\n")
 	}
-	for i, l := range lines(b, vis, showPending, nil, o) {
+	for i, l := range lines(b, vis, showPending, empties, nil, o) {
 		if i > 0 && l.TaskID == "" {
 			out.WriteString("\n")
 		}
@@ -92,10 +97,10 @@ func tree(b *task.Board, vis map[string]bool, showPending bool, lead bool, o Opt
 }
 
 // lines is tree's content, one Line per output line.
-func lines(b *task.Board, vis map[string]bool, showPending bool, folded map[string]bool, o Options) []Line {
+func lines(b *task.Board, vis map[string]bool, showPending bool, empties bool, folded map[string]bool, o Options) []Line {
 	st := NewStyles(o.Color)
 
-	groups := groupRoots(b, vis)
+	groups := groupRoots(b, vis, empties)
 	// Category headers shift the whole tree one level right, so a story
 	// sits at column 2 beneath its header.
 	headers := false
@@ -117,7 +122,7 @@ func lines(b *task.Board, vis map[string]bool, showPending bool, folded map[stri
 					glyph = "▸ "
 				}
 			}
-			out = append(out, Line{Cat: g.cat, Text: header(g, glyph, st)})
+			out = append(out, Line{Cat: g.cat, Text: header(g, glyph, folded != nil, folded[g.cat], st)})
 			level = 1
 		}
 		if folded[g.cat] {
@@ -194,32 +199,28 @@ func visible(b *task.Board, all bool) map[string]bool {
 
 // group is one category's worth of rendered roots.
 type group struct {
-	cat   string
+	cat   string // category id, "" for the uncategorised group
+	name  string
 	roots []*task.Task
 }
 
-// groupRoots buckets the visible roots by category, sorted by slug with the
-// category-less roots last. An empty category produces no group at all, so
-// a board whose only categorised stories are closed prints no headers.
-func groupRoots(b *task.Board, vis map[string]bool) []group {
+// groupRoots buckets the visible roots by category, in board category order
+// with the category-less roots last. A category with no visible story
+// produces a group only with empties; without it a board whose only
+// categorised stories are closed prints no headers.
+func groupRoots(b *task.Board, vis map[string]bool, empties bool) []group {
 	byCat := make(map[string][]*task.Task)
 	for _, t := range b.Roots {
 		if vis[t.ID] {
-			byCat[t.Cat] = append(byCat[t.Cat], t)
+			byCat[t.CatID] = append(byCat[t.CatID], t)
 		}
 	}
-
-	cats := make([]string, 0, len(byCat))
-	for c := range byCat {
-		if c != "" {
-			cats = append(cats, c)
-		}
-	}
-	sort.Strings(cats)
 
 	out := make([]group, 0, len(byCat))
-	for _, c := range cats {
-		out = append(out, group{cat: c, roots: byCat[c]})
+	for _, c := range b.Categories {
+		if roots, ok := byCat[c.ID]; ok || empties {
+			out = append(out, group{cat: c.ID, name: c.Name, roots: roots})
+		}
 	}
 	if rest, ok := byCat[""]; ok {
 		out = append(out, group{roots: rest})
@@ -227,19 +228,36 @@ func groupRoots(b *task.Board, vis map[string]bool) []group {
 	return out
 }
 
-// header renders a category header line: the glyph and the slug at column 0
-// and its story count in the annotation column. The glyph is plain text that
-// annotate pads from, so it never moves the count.
-func header(g group, glyph string, st Styles) string {
-	name := stripControl(g.cat)
-	if name == "" {
+// storyCount is "N stories", or "1 story".
+func storyCount(n int) string {
+	if n == 1 {
+		return "1 story"
+	}
+	return fmt.Sprintf("%d stories", n)
+}
+
+// header renders a category header line: the glyph and the name at column 0.
+// The glyph is plain text that annotate pads from, so it never moves the
+// annotation. A tui header is the name alone when open, "Name (N stories)"
+// when folded and annotated "empty" with no story; a list header carries
+// its story count in the annotation column, and an empty one is bare.
+func header(g group, glyph string, tui, folded bool, st Styles) string {
+	name := stripControl(g.name)
+	if g.cat == "" {
 		name = uncategorizedHeader
 	}
-	count := fmt.Sprintf("%d stories", len(g.roots))
-	if len(g.roots) == 1 {
-		count = "1 story"
+	n := len(g.roots)
+	switch {
+	case n == 0 && tui:
+		return annotate(glyph+name, glyph+st.Cat(name), []string{st.Count("empty")})
+	case n == 0:
+		return glyph + st.Cat(name)
+	case tui && folded:
+		return glyph + st.Cat(name) + st.Count(" ("+storyCount(n)+")")
+	case tui:
+		return glyph + st.Cat(name)
 	}
-	return annotate(glyph+name, glyph+st.Cat(name), []string{st.Count(count)})
+	return annotate(glyph+name, glyph+st.Cat(name), []string{st.Count(storyCount(n))})
 }
 
 // annotations assembles a row's annotation column, already styled, in the

@@ -32,7 +32,7 @@ func TestPromptSkipsATargetThatLeftTheView(t *testing.T) {
 	send(m, "space", "#")
 	m.Update(changedMsg{})
 	send(m, "x", "enter")
-	wantCalls(t, src, "SetCategory "+idZZ1+` "x"`)
+	wantCalls(t, src, "MoveToCategory "+idZZ1+` "x"`)
 
 	src = watched(standardBoard(t), closedElsewhere(t, idCJ5))
 	m = sized(New(src, Options{}), 80, 12)

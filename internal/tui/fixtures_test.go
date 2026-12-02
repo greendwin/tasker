@@ -33,6 +33,10 @@ type fakeSource struct {
 	createdID     string
 	reclaimedFrom *task.Task
 
+	// newCategory is what NewCategory returns; it should exist on the board
+	// the write advances to.
+	newCategory *task.Category
+
 	// checkMoveErr makes CheckMove refuse, keyed by the ref as passed.
 	checkMoveErr map[string]error
 }
@@ -84,9 +88,29 @@ func (s *fakeSource) Edit(ref string, title, description *string) (bool, error) 
 	return err == nil, err
 }
 
-func (s *fakeSource) SetCategory(ref, cat string) (bool, error) {
-	err := s.write(fmt.Sprintf("SetCategory %s %q", ref, cat))
+func (s *fakeSource) MoveToCategory(ref, catRef string) (bool, error) {
+	err := s.write(fmt.Sprintf("MoveToCategory %s %q", ref, catRef))
 	return err == nil, err
+}
+
+func (s *fakeSource) NewCategory(name string) (*task.Category, error) {
+	if err := s.write(fmt.Sprintf("NewCategory %q", name)); err != nil {
+		return nil, err
+	}
+	return s.newCategory, nil
+}
+
+func (s *fakeSource) RenameCategory(ref, name string) (bool, error) {
+	err := s.write(fmt.Sprintf("RenameCategory %s %q", ref, name))
+	return err == nil, err
+}
+
+func (s *fakeSource) OrderCategories(anchorRef string, refs []string) ([]*task.Category, error) {
+	return nil, s.write(fmt.Sprintf("OrderCategories %s %v", anchorRef, refs))
+}
+
+func (s *fakeSource) OrderCategoriesFront(refs []string) ([]*task.Category, error) {
+	return nil, s.write(fmt.Sprintf("OrderCategoriesFront %v", refs))
 }
 
 func (s *fakeSource) CheckMove(ref, parentRef string) error {

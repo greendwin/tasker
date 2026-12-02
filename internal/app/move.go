@@ -29,7 +29,7 @@ func (a *App) CheckMove(ref, parentRef string) error {
 
 	var parent *task.Task
 	if parentRef != "" {
-		p, err := a.board.Resolve(parentRef)
+		p, _, err := a.resolveDestination(parentRef)
 		if err != nil {
 			return err
 		}
@@ -39,9 +39,89 @@ func (a *App) CheckMove(ref, parentRef string) error {
 	return a.checkMove(t, parent)
 }
 
+// resolveDestination resolves ref as a task, and only when it names no task
+// as a category: a task ref always wins. Exactly one of the results is set on
+// success. A ref that is neither reports the task lookup's own error; one that
+// is an ambiguous category reports that.
+func (a *App) resolveDestination(ref string) (*task.Task, *task.Category, error) {
+	t, err := a.board.Resolve(ref)
+	if err == nil {
+		return t, nil, nil
+	}
+	if !errors.Is(err, task.ErrNotFound) {
+		return nil, nil, err
+	}
+	c, cerr := a.board.ResolveCategory(ref)
+	if cerr != nil {
+		var notFound *task.CategoryNotFoundError
+		if errors.As(cerr, &notFound) {
+			return nil, nil, err
+		}
+		return nil, nil, cerr
+	}
+	return nil, c, nil
+}
+
+// MoveToCategory makes the task a root story in the category catRef names, or
+// an uncategorized root when catRef is empty, and reports whether anything was
+// written. It is one SetLabels call: the parent link comes off, the category
+// label is swapped, and a task that was not a root is re-keyed after the last
+// root. A root already in that category is not a change.
+func (a *App) MoveToCategory(ref, catRef string) (bool, error) {
+	if _, err := a.Heal(); err != nil {
+		return false, err
+	}
+	t, err := a.board.Resolve(ref)
+	if err != nil {
+		return false, err
+	}
+	var catID string
+	if catRef != "" {
+		c, err := a.board.ResolveCategory(catRef)
+		if err != nil {
+			return false, err
+		}
+		catID = c.ID
+	}
+	return a.moveToCategory(t, catID)
+}
+
+func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
+	if err := a.checkMove(t, nil); err != nil {
+		return false, err
+	}
+	if t.ParentID == "" && t.Cat == catID {
+		return false, nil
+	}
+
+	var add, remove []string
+	if t.Cat != "" {
+		remove = append(remove, task.CatPrefix+t.Cat)
+	}
+	if catID != "" {
+		add = append(add, task.CatPrefix+catID)
+	}
+	if t.ParentID != "" {
+		remove = append(remove, task.ParentPrefix+t.ParentID)
+		if t.Ord != "" {
+			remove = append(remove, task.OrdPrefix+t.Ord)
+		}
+		add = append(add, task.OrdPrefix+ordAfter(a.board, nil))
+	}
+
+	if err := a.repo.SetLabels(t.ID, add, remove); err != nil {
+		return false, err
+	}
+	if err := a.Reload(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // Move reparents a task — and the subtree hanging off it — under a new
 // parent, or out to the root when parentRef is empty, and reports whether
-// anything was written.
+// anything was written. A parentRef that names no task but a category is
+// MoveToCategory.
 //
 // A task already under the asked-for parent is not a change: nothing is
 // written and false is returned, the same promise SetStatus and Edit keep.
@@ -64,9 +144,12 @@ func (a *App) Move(ref, parentRef string) (bool, error) {
 
 	var parent *task.Task
 	if parentRef != "" {
-		p, err := a.board.Resolve(parentRef)
+		p, c, err := a.resolveDestination(parentRef)
 		if err != nil {
 			return false, err
+		}
+		if c != nil {
+			return a.moveToCategory(t, c.ID)
 		}
 		parent = p
 	}
@@ -98,8 +181,8 @@ func (a *App) Move(ref, parentRef string) (bool, error) {
 	} else if anc := a.board.Ancestors(t.ID); len(anc) > 0 {
 		// A task moved out to the root takes the category of the story it
 		// came from, so it stays in the group it was listed under.
-		if root := anc[len(anc)-1]; root.Cat != "" {
-			add = append(add, task.CatPrefix+root.Cat)
+		if root := anc[len(anc)-1]; root.CatID != "" {
+			add = append(add, task.CatPrefix+root.CatID)
 		}
 	}
 	add = append(add, task.OrdPrefix+ordAfter(a.board, parent))

@@ -33,25 +33,6 @@ func newEditCmd(e *env) *cobra.Command {
 	return cmd
 }
 
-func newCatCmd(e *env) *cobra.Command {
-	return &cobra.Command{
-		Use:   "cat <ref> [<slug>]",
-		Short: "Set or clear a story's category",
-		Long: "Group a story under a category and print it in context.\n\n" +
-			"<ref> is an alias, a task id, or an unambiguous id prefix. With no <slug>\n" +
-			"the story is ungrouped. Only a root story has a category: a task beneath\n" +
-			"one is grouped by the story above it.",
-		Args: cobra.RangeArgs(1, 2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cat := ""
-			if len(args) == 2 {
-				cat = args[1]
-			}
-			return runCat(e, args[0], cat)
-		},
-	}
-}
-
 // given is the value of a string flag the reader actually typed, or nil when
 // the flag was not given at all. It is what tells `--desc ""`, which empties a
 // description, apart from a run that named no description: a flag's value
@@ -113,28 +94,6 @@ func editInEditor(e *env, t *task.Task) (title, desc *string, err error) {
 	return title, desc, nil
 }
 
-func runCat(e *env, ref, cat string) (err error) {
-	a, err := app.Open(e.dir)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if cerr := a.Close(); err == nil {
-			err = cerr
-		}
-	}()
-
-	id, err := identify(a, ref)
-	if err != nil {
-		return err
-	}
-	changed, err := a.SetCategory(id, cat)
-	if err != nil {
-		return err
-	}
-	return printUpdated(e, a, id, changed)
-}
-
 // identify is the id the reference settles on, so that the write and the tree
 // printed afterwards are about the same task. The reference is resolved here,
 // before the write, so that a mistyped one reads the way it reads everywhere
@@ -148,7 +107,7 @@ func identify(a *app.App, ref string) (string, error) {
 	return t.ID, nil
 }
 
-// printUpdated is what edit and cat report: the headline every mutating verb
+// printUpdated is what edit reports: the headline every mutating verb
 // opens with, then the task in context. The task is read off the board the
 // write left behind, so the tree shows the edit.
 //

@@ -14,9 +14,12 @@ import (
 // repaired task. Message is the human-readable line a view prints; it does
 // not change when Add and Remove are added alongside it.
 type Repair struct {
-	TaskID  string
-	Add     []string
-	Remove  []string
+	// TaskID is the entity repaired: a task or a category.
+	TaskID string
+	Add    []string
+	Remove []string
+	// Close asks Heal to close TaskID (a duplicate category being merged away).
+	Close   bool
 	Message string
 }
 
@@ -34,6 +37,19 @@ type Board struct {
 	// set twice, a dropped parent link, a broken parent cycle, a cleared
 	// duplicate alias, or a filled-in missing order key.
 	Repairs []Repair
+	// Categories are the live categories in order: real ones by (Ord, ID),
+	// then legacy ones by slug.
+	Categories []*Category
+	// CategoryByID addresses live and legacy categories by id.
+	CategoryByID map[string]*Category
+	// ClosedCategories holds the ids of deleted (closed) category bugs.
+	ClosedCategories map[string]bool
+	// closedNames is the name of each closed category, by id, so a story
+	// still filed under one can follow a live namesake.
+	closedNames map[string]string
+	// Conversions are the legacy categories still needing a category bug,
+	// in slug order.
+	Conversions []Conversion
 }
 
 // NewBoard builds a Board from a flat set of snapshots. A reserved field a
@@ -49,6 +65,7 @@ func NewBoard(snaps []Snapshot) *Board {
 		Tasks:    make(map[string]*Task, len(snaps)),
 		Children: make(map[string][]*Task),
 	}
+	snaps = b.splitCategories(snaps)
 
 	ids := make([]string, 0, len(snaps))
 	for _, s := range snaps {
@@ -90,6 +107,7 @@ func NewBoard(snaps []Snapshot) *Board {
 	breakParentCycles(b, ids)
 	nestAndSort(b, ids)
 	fillMissingOrderKeys(b)
+	healCategories(b)
 
 	return b
 }
@@ -235,21 +253,31 @@ func fillMissingOrderKeys(b *Board) {
 // key among its keyed siblings by the time the first unkeyed task is
 // reached, and the key just assigned for every unkeyed task after that.
 func fillSiblingOrderKeys(b *Board, ts []*Task) {
+	fillOrderKeys(b, "task", len(ts),
+		func(i int) (string, string) { return ts[i].ID, ts[i].Ord },
+		func(i int, key string) { ts[i].Ord = key })
+}
+
+// fillOrderKeys is the key repair shared by tasks and categories: over n
+// already-sorted entities it gives each unkeyed one KeyAfter the greatest
+// key so far, recording a repair that names the entity as noun.
+func fillOrderKeys(b *Board, noun string, n int, get func(i int) (id, ord string), set func(i int, key string)) {
 	greatest := ""
-	for _, t := range ts {
-		if t.Ord == "" {
+	for i := 0; i < n; i++ {
+		id, ord := get(i)
+		if ord == "" {
 			key := KeyAfter(greatest)
-			t.Ord = key
+			set(i, key)
 			greatest = key
 			b.Repairs = append(b.Repairs, Repair{
-				TaskID: t.ID,
+				TaskID: id,
 				Add:    []string{OrdPrefix + key},
 				Message: fmt.Sprintf(
-					"task %s: no order key, set to %s", t.ID, key),
+					"%s %s: no order key, set to %s", noun, id, key),
 			})
 			continue
 		}
-		greatest = t.Ord
+		greatest = ord
 	}
 }
 
@@ -257,20 +285,24 @@ func fillSiblingOrderKeys(b *Board, ts []*Task) {
 // sorting after any non-empty one.
 func sortSiblings(ts []*Task) {
 	sort.Slice(ts, func(i, j int) bool {
-		oi, oj := ts[i].Ord, ts[j].Ord
-		switch {
-		case oi == "" && oj == "":
-			return ts[i].ID < ts[j].ID
-		case oi == "":
-			return false
-		case oj == "":
-			return true
-		case oi != oj:
-			return oi < oj
-		default:
-			return ts[i].ID < ts[j].ID
-		}
+		return ordLess(ts[i].Ord, ts[i].ID, ts[j].Ord, ts[j].ID)
 	})
+}
+
+// ordLess is the (Ord, ID) sibling order, an empty Ord sorting last.
+func ordLess(oi, idI, oj, idJ string) bool {
+	switch {
+	case oi == "" && oj == "":
+		return idI < idJ
+	case oi == "":
+		return false
+	case oj == "":
+		return true
+	case oi != oj:
+		return oi < oj
+	default:
+		return idI < idJ
+	}
 }
 
 func indexOf(s []string, v string) int {
@@ -324,22 +356,5 @@ func (b *Board) Descendants(id string) []*Task {
 		}
 	}
 	walk(id)
-	return out
-}
-
-// Categories returns the sorted distinct Cat values across root tasks, the
-// empty category excluded.
-func (b *Board) Categories() []string {
-	set := make(map[string]bool)
-	for _, t := range b.Roots {
-		if t.Cat != "" {
-			set[t.Cat] = true
-		}
-	}
-	out := make([]string, 0, len(set))
-	for c := range set {
-		out = append(out, c)
-	}
-	sort.Strings(out)
 	return out
 }
