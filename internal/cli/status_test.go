@@ -494,3 +494,17 @@ func TestReviewOnAParentRefusesTheWholeRun(t *testing.T) {
 		t.Errorf("A is %v, want pending", got)
 	}
 }
+
+// p5: a forced reset of a pending task whose subtasks it reset says so.
+func TestResetForceOnAPendingTaskSaysTheSubtasksWereReset(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
+	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
+	mustRun(t, dir, "add", s, "B")
+	mustRun(t, dir, "done", a)
+
+	out := mustRun(t, dir, "reset", "--force", s)
+	if line, _, _ := strings.Cut(out, "\n"); line != "Task "+s+" subtasks reset to pending" {
+		t.Errorf("first line = %q", line)
+	}
+}

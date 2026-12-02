@@ -218,6 +218,11 @@ func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
 			writeErr = serr
 			break
 		}
+		// A forced reset of a task already pending still resets its
+		// subtasks; "was already pending" would undersell the run.
+		if before.Status == v.target && len(touched) > 0 {
+			action = "subtasks " + v.changed
+		}
 
 		named = append(named, id)
 		fmt.Fprint(e.stdout, render.Headline(before, action, o))
