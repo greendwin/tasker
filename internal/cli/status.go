@@ -126,8 +126,12 @@ func newStatusCmds(e *env) []*cobra.Command {
 			}
 		}
 
+		use := v.name + " <ref>..."
+		if v.rev {
+			use = v.name + " [<ref>...] [--rev]"
+		}
 		cmd := &cobra.Command{
-			Use:     v.name + " <ref>...",
+			Use:     use,
 			Aliases: v.aliases,
 			Short:   v.short,
 			Long:    long,

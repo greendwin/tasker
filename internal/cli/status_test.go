@@ -508,3 +508,14 @@ func TestResetForceOnAPendingTaskSaysTheSubtasksWereReset(t *testing.T) {
 		t.Errorf("first line = %q", line)
 	}
 }
+
+// d6: with --rev, <ref> is optional, and done's usage line says so.
+func TestDoneUsageShowsRefsOptional(t *testing.T) {
+	dir := testrepo.New(t)
+	if help := mustRun(t, dir, "done", "--help"); !strings.Contains(help, "done [<ref>...] [--rev]") {
+		t.Errorf("done --help:\n%s", help)
+	}
+	if help := mustRun(t, dir, "review", "--help"); !strings.Contains(help, "review <ref>...") {
+		t.Errorf("review --help:\n%s", help)
+	}
+}
