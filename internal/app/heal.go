@@ -2,7 +2,11 @@
 // becomes a commit.
 package app
 
-import "github.com/greendwin/tasker/internal/task"
+import (
+	"slices"
+
+	"github.com/greendwin/tasker/internal/task"
+)
 
 // Heal writes every repair the current board carries back to the repository,
 // reloads, and returns the repairs it wrote.
@@ -71,6 +75,11 @@ func (a *App) Heal() ([]task.Repair, error) {
 
 	for _, id := range order {
 		c := byTask[id]
+		// Repairs of one entity can contradict each other (one drops a
+		// label another adds); the label ends up held, not removed.
+		c.Remove = slices.DeleteFunc(c.Remove, func(l string) bool {
+			return slices.Contains(c.Add, l)
+		})
 		if len(c.Add) == 0 && len(c.Remove) == 0 {
 			continue
 		}

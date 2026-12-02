@@ -361,3 +361,52 @@ func catNameOf(b *task.Board, t *task.Task) string {
 	}
 	return ""
 }
+
+// A story carrying both ids of a duplicate pair keeps the winner's label:
+// the repairs of one story must not remove a label another one adds.
+func TestHealKeepsCategoryOfStoryCarryingBothDuplicateIds(t *testing.T) {
+	dir := testrepo.New(t)
+	winner := createRaw(t, dir, "Features", task.KindPrefix+task.KindCategory, task.OrdPrefix+"a")
+	time.Sleep(1100 * time.Millisecond)
+	loser := createRaw(t, dir, "features", task.KindPrefix+task.KindCategory, task.OrdPrefix+"b")
+	story := createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+winner)
+	setRawLabels(t, dir, story, []string{task.CatPrefix + loser}, nil)
+
+	assertStoryInWinner(t, dir, story, winner)
+}
+
+// The same story carrying the legacy slug plus the converted id.
+func TestHealKeepsCategoryOfStoryCarryingSlugAndId(t *testing.T) {
+	dir := testrepo.New(t)
+	live := createRaw(t, dir, "Features", task.KindPrefix+task.KindCategory, task.OrdPrefix+"a")
+	story := createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+live)
+	setRawLabels(t, dir, story, []string{task.CatPrefix + "features"}, nil)
+
+	assertStoryInWinner(t, dir, story, live)
+}
+
+func assertStoryInWinner(t *testing.T, dir, story, winner string) {
+	t.Helper()
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Heal(); err != nil {
+			t.Fatalf("Heal: %v", err)
+		}
+		if got := a.Board().Tasks[story].CatID; got != winner {
+			t.Errorf("CatID = %q, want %q", got, winner)
+		}
+	})
+	var cats []string
+	for _, l := range rawLabels(t, dir, story) {
+		if strings.HasPrefix(l, task.CatPrefix) {
+			cats = append(cats, l)
+		}
+	}
+	if !slices.Equal(cats, []string{task.CatPrefix + winner}) {
+		t.Errorf("cat labels = %v, want only the winner's", cats)
+	}
+	withApp(t, dir, func(a *app.App) {
+		if repairs, err := a.Heal(); err != nil || repairs != nil {
+			t.Errorf("second Heal = %v, %v; want nil, nil", repairs, err)
+		}
+	})
+}
