@@ -22,6 +22,13 @@ func TestStatusKeysCallSetStatus(t *testing.T) {
 	for key, status := range map[string]string{"s": "in-progress", "r": "in-review", "o": "pending", "x": "cancelled"} {
 		src := source(standardBoard(t))
 		m := sized(New(src, Options{}), 80, 12)
+		if key == "r" {
+			// ae2 is a parent, and only a task without subtasks goes to review.
+			cursorTo(t, m, idAF9, "")
+			send(m, key)
+			wantCalls(t, src, "SetStatus "+idAF9+" "+status+" force=false")
+			continue
+		}
 		cursorTo(t, m, idAE2, "")
 		send(m, key)
 		// ae2 has an open subtask, so x asks first; the others write at once.
@@ -193,5 +200,28 @@ func TestBatchFailureStopsShowsTheErrorAndKeepsMarks(t *testing.T) {
 	}
 	if m.src.Board() != src.boards[0] || m.src.Board().Tasks[idCJ5].Status == 0 {
 		t.Error("tree did not pick up the first write")
+	}
+}
+
+// p4: the review key refuses a task with subtasks, and a batch holding one.
+func TestReviewKeyRefusesAParent(t *testing.T) {
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 12)
+	cursorTo(t, m, idAB1, "")
+	send(m, "r")
+	wantCalls(t, src)
+	if m.msg != "ab1 has subtasks; only a task without subtasks goes to review" || !m.msgWarn {
+		t.Errorf("status = %q warn=%t", m.msg, m.msgWarn)
+	}
+
+	src = source(standardBoard(t))
+	m = sized(New(src, Options{}), 80, 12)
+	cursorTo(t, m, idAD7, "")
+	send(m, "space")
+	cursorTo(t, m, idAB1, "")
+	send(m, "space", "r")
+	wantCalls(t, src)
+	if len(m.marked) != 2 {
+		t.Errorf("marks = %v", m.marked)
 	}
 }

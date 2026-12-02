@@ -52,6 +52,18 @@ func (m *Model) applyStatus(s task.Status) {
 	if len(targets) == 0 {
 		return
 	}
+	if s == task.StatusInReview {
+		// Only a task without subtasks goes to review; the source would
+		// refuse a parent too, but only after the targets before it were
+		// written, so the whole batch is judged here first.
+		b := m.src.Board()
+		for _, t := range targets {
+			if len(b.Children[t.ID]) > 0 {
+				m.setStatus(refOf(t)+" has subtasks; only a task without subtasks goes to review", true)
+				return
+			}
+		}
+	}
 	if !s.Closed() {
 		m.writeStatus(targets, s, false)
 		return
@@ -93,4 +105,12 @@ func (m *Model) writeStatus(targets []*task.Task, s task.Status, force bool) {
 		_, err := m.src.SetStatus(t.ID, s, force)
 		return err
 	})
+}
+
+// refOf is how a status message names a task: its alias, or its short id.
+func refOf(t *task.Task) string {
+	if t.Alias != "" {
+		return t.Alias
+	}
+	return t.ID[:7]
 }
