@@ -27,8 +27,8 @@ func newEditCmd(e *env) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&title, "title", "", "new title")
-	cmd.Flags().StringVar(&desc, "desc", "", "new description")
+	cmd.Flags().StringVarP(&title, "title", "t", "", "new title")
+	descFlag(cmd, &desc, "new description")
 
 	return cmd
 }

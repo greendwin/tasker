@@ -8,10 +8,12 @@ import (
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 func newNewCmd(e *env) *cobra.Command {
 	var cat, desc string
+	var edit bool
 
 	cmd := &cobra.Command{
 		Use:   "new <title>",
@@ -20,18 +22,20 @@ func newNewCmd(e *env) *cobra.Command {
 			"A story is the top of the tree; use `tasker add` to put tasks beneath it.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCreate(e, "", args[0], desc, cat, "created")
+			return runCreate(e, "", args[0], desc, cat, "created", edit)
 		},
 	}
 
 	cmd.Flags().StringVar(&cat, "cat", "", "category to group the story under")
-	cmd.Flags().StringVar(&desc, "desc", "", "description of the story")
+	descFlag(cmd, &desc, "description of the story")
+	editorFlag(cmd, &edit)
 
 	return cmd
 }
 
 func newAddCmd(e *env) *cobra.Command {
 	var desc string
+	var edit bool
 
 	cmd := &cobra.Command{
 		Use:   "add <parent> <title>",
@@ -42,14 +46,38 @@ func newAddCmd(e *env) *cobra.Command {
 			"story in it. Tasks nest without a depth limit.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCreate(e, args[0], args[1], desc, "", "added")
+			return runCreate(e, args[0], args[1], desc, "", "added", edit)
 		},
 	}
 
-	cmd.Flags().StringVar(&desc, "desc", "", "description of the task")
+	descFlag(cmd, &desc, "description of the task")
+	editorFlag(cmd, &edit)
 
 	return cmd
 }
+
+// descFlag is --desc with its short -d, and --details, the old tasker's name
+// for it, accepted as a hidden spelling: the flag set normalises it to desc,
+// so it never shows in help.
+func descFlag(cmd *cobra.Command, desc *string, usage string) {
+	cmd.Flags().StringVarP(desc, "desc", "d", "", usage)
+	cmd.Flags().SetNormalizeFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
+		if name == "details" {
+			name = "desc"
+		}
+		return pflag.NormalizedName(name)
+	})
+}
+
+// editorFlag is -e/--editor on new and add: create the task, then open it in
+// git's editor.
+func editorFlag(cmd *cobra.Command, edit *bool) {
+	cmd.Flags().BoolVarP(edit, "editor", "e", false, "open the new task in git's editor")
+}
+
+// errNoTerminal refuses -e when no one is at a terminal to work the editor,
+// before anything is created.
+var errNoTerminal = errors.New("tasker: -e needs a terminal to run the editor")
 
 // runCreate is the body both new and add share: they differ only in whether a
 // parent was named, whether a category may be given, and the verb the headline
@@ -58,7 +86,13 @@ func newAddCmd(e *env) *cobra.Command {
 // The parent reference is resolved here rather than in app, so that a mistyped
 // ref gets the same message it gets from every other command; app is handed the
 // id that resolution settled on.
-func runCreate(e *env, parentRef, title, desc, cat, verb string) (err error) {
+//
+// With edit the task opens in the editor once it exists, and the fields
+// changed there are written before it is printed.
+func runCreate(e *env, parentRef, title, desc, cat, verb string, edit bool) (err error) {
+	if edit && !interactive() {
+		return errNoTerminal
+	}
 	a, err := app.Open(e.dir)
 	if err != nil {
 		return err
@@ -83,6 +117,12 @@ func runCreate(e *env, parentRef, title, desc, cat, verb string) (err error) {
 	}
 	// From here err is a failure after the task was made: it is reported
 	// with the task, not instead of it.
+	if err == nil && edit {
+		err = editCreated(e, a, created.Task.ID)
+	}
+	if t := a.Board().Tasks[created.Task.ID]; t != nil {
+		created.Task = t
+	}
 
 	o := render.Options{Color: e.color(), Highlight: map[string]bool{created.Task.ID: true}}
 	fmt.Fprint(e.stdout, render.Headline(created.Task, verb, o))
@@ -90,6 +130,16 @@ func runCreate(e *env, parentRef, title, desc, cat, verb string) (err error) {
 		fmt.Fprint(e.stdout, render.Reclaimed(created.Task.Alias, created.ReclaimedFrom, o))
 	}
 	fmt.Fprint(e.stdout, render.Context(a.Board(), []*task.Task{created.Task}, o))
+	return err
+}
+
+// editCreated opens the task just made in the editor and writes what changed.
+func editCreated(e *env, a *app.App, id string) error {
+	title, desc, err := editInEditor(e, a.Board().Tasks[id])
+	if err != nil || (title == nil && desc == nil) {
+		return err
+	}
+	_, err = a.Edit(id, title, desc)
 	return err
 }
 

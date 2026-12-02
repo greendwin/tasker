@@ -265,9 +265,9 @@ subtasks)` counts the work hidden beneath a row.
 | --- | --- |
 | `tasker list [--all]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories |
 | `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
-| `tasker new <title> [--cat <cat>] [--desc <text>]` | create a story, in an existing category |
-| `tasker add <parent> <title> [--desc <text>]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it |
-| `tasker edit <ref> [--title <text>] [--desc <text>]` | change a title or a description; `--desc ""` clears it, and with neither flag the task opens in git's editor as `# title`, a blank line, then the description (deleting the `# ` line keeps the title) |
+| `tasker new <title> [--cat <cat>] [-d/--desc <text>] [-e]` | create a story, in an existing category; `-e` then opens it in git's editor |
+| `tasker add <parent> <title> [-d/--desc <text>] [-e]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it; `-e` then opens it in git's editor |
+| `tasker edit <ref> [-t/--title <text>] [-d/--desc <text>]` | change a title or a description; `--desc ""` clears it, and with neither flag the task opens in git's editor as `# title`, a blank line, then the description (deleting the `# ` line keeps the title) |
 | `tasker cat new <name>` | create a category, ordered last |
 | `tasker cat rename <cat> <name>` | rename a category |
 | `tasker cat rm <cat>` | delete a category; refused while any story uses it |
