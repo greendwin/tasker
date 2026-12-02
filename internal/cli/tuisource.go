@@ -14,8 +14,8 @@ type tuiSource struct{ *app.App }
 // alias to it, if any.
 func (s tuiSource) Create(title, parentRef, description, cat string) (created, reclaimedFrom *task.Task, err error) {
 	c, err := s.App.Create(title, parentRef, description, cat)
-	if err != nil {
+	if c == nil {
 		return nil, nil, err
 	}
-	return c.Task, c.ReclaimedFrom, nil
+	return c.Task, c.ReclaimedFrom, err
 }

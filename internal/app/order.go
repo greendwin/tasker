@@ -305,6 +305,13 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 		return nil, nil
 	}
 
+	var settle []moveFrom
+	for _, m := range moving {
+		if reparenting[m.ID] {
+			settle = append(settle, moveFrom{m.ID, m.ParentID, !m.Status.Closed()})
+		}
+	}
+
 	var writtenIDs []string
 	var writeErr error
 	for _, id := range order {
@@ -328,6 +335,10 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 	}
 	if writeErr != nil {
 		return nil, writeErr
+	}
+	// The parents a reparent touched follow their children, as Move's do.
+	if err := a.settleAfterMoves(settle); err != nil {
+		return nil, err
 	}
 
 	out := make([]*task.Task, 0, len(writtenIDs))

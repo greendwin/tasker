@@ -164,18 +164,23 @@ func (a *App) cascade(t *task.Task, s task.Status, planned []change) []change {
 	return out
 }
 
-// applyChanges writes each change in order and reloads the board. An empty
-// plan writes and reloads nothing.
+// applyChanges writes each change in order and reloads the board, also after
+// a failed write, so the board shows whatever landed. An empty plan writes and
+// reloads nothing.
 func (a *App) applyChanges(changes []change) error {
 	if len(changes) == 0 {
 		return nil
 	}
+	var writeErr error
 	for _, c := range changes {
-		if err := a.write(c); err != nil {
-			return err
+		if writeErr = a.write(c); writeErr != nil {
+			break
 		}
 	}
-	return a.Reload()
+	if err := a.Reload(); writeErr == nil {
+		return err
+	}
+	return writeErr
 }
 
 // statusAfter reads a task's status as it will be once planned is written.

@@ -189,3 +189,47 @@ func TestMoveToCategoryClosesTheOldParent(t *testing.T) {
 		})
 	}
 }
+
+// order pulls a task in under the anchor's parent: the same parent rules
+// apply as for move.
+func TestOrderPullingOpenWorkUnderClosedParentReopensIt(t *testing.T) {
+	dir := testrepo.New(t)
+	var s1, d, x, p2 string
+	withApp(t, dir, func(a *app.App) {
+		s1 = mustCreate(t, a, "Build authentication", "")
+		d = mustCreate(t, a, "Implement JWT tokens", s1)
+		p2 = mustCreate(t, a, "Ship the installer", "")
+		mustCreate(t, a, "Write the docs", p2)
+		x = mustCreate(t, a, "Key rotation", p2)
+	})
+	setStatus(t, dir, d, task.StatusDone, false)
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Order(d, []string{x}); err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+	})
+
+	wantStatus(t, boardOf(t, dir), "anchor's parent", s1, task.StatusInProgress)
+}
+
+func TestOrderPullingLastOpenWorkOutClosesOldParent(t *testing.T) {
+	dir := testrepo.New(t)
+	var p, o, c, anchor string
+	withApp(t, dir, func(a *app.App) {
+		p = mustCreate(t, a, "Build authentication", "")
+		o = mustCreate(t, a, "Implement JWT tokens", p)
+		c = mustCreate(t, a, "Write the docs", p)
+		s2 := mustCreate(t, a, "Ship the installer", "")
+		anchor = mustCreate(t, a, "Draft the README", s2)
+	})
+	setStatus(t, dir, c, task.StatusDone, false)
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Order(anchor, []string{o}); err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+	})
+
+	wantStatus(t, boardOf(t, dir), "old parent", p, task.StatusDone)
+}

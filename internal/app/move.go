@@ -197,27 +197,44 @@ func (a *App) Move(ref, parentRef string) (bool, error) {
 	return true, a.settleAfterMove(t.ID, t.ParentID, !t.Status.Closed())
 }
 
-// settleAfterMove brings the parents a move touched in line with their
-// children, on the board as it stands after the move. Open work arriving under
-// a closed task reopens the chain above it; an old parent whose last open
-// work left is finished, and that close carries upward. The new chain is
-// planned first, so the old parent is judged with it already reopened. A
-// parent left with no children keeps its status, and a closed task moving
-// changes no parent.
+// moveFrom is one task a move or order reparented: where it came from and
+// whether it was open work.
+type moveFrom struct {
+	id, oldParentID string
+	wasOpen         bool
+}
+
+// settleAfterMove is settleAfterMoves for a single task.
 func (a *App) settleAfterMove(movedID, oldParentID string, wasOpen bool) error {
-	if !wasOpen {
-		return nil
-	}
-	moved := a.board.Tasks[movedID]
+	return a.settleAfterMoves([]moveFrom{{movedID, oldParentID, wasOpen}})
+}
+
+// settleAfterMoves brings the parents a batch of moves touched in line with
+// their children, on the board as it stands after the moves. Open work
+// arriving under a closed task reopens the chain above it; an old parent whose
+// last open work left is finished, and that close carries upward. The new
+// chains are planned first, so an old parent is judged with them already
+// reopened, and each parent is judged once for the whole batch. A parent left
+// with no children keeps its status, and a closed task moving changes no
+// parent.
+func (a *App) settleAfterMoves(moves []moveFrom) error {
 	var planned []change
-	if moved.ParentID != "" {
-		planned = a.cascade(moved, moved.Status, nil)
+	for _, m := range moves {
+		if moved := a.board.Tasks[m.id]; m.wasOpen && moved.ParentID != "" {
+			planned = append(planned, a.cascade(moved, moved.Status, planned)...)
+		}
 	}
-	_, status := statusAfter(planned)
-	if old := a.board.Tasks[oldParentID]; old != nil && !status(old).Closed() &&
-		len(a.board.Children[old.ID]) > 0 && allChildrenClosed(a.board, old, status) {
-		planned = append(planned, change{task: old, to: task.StatusDone})
-		planned = append(planned, a.cascade(old, task.StatusDone, planned)...)
+	for _, m := range moves {
+		old := a.board.Tasks[m.oldParentID]
+		if !m.wasOpen || old == nil {
+			continue
+		}
+		_, status := statusAfter(planned)
+		if !status(old).Closed() && len(a.board.Children[old.ID]) > 0 &&
+			allChildrenClosed(a.board, old, status) {
+			planned = append(planned, change{task: old, to: task.StatusDone})
+			planned = append(planned, a.cascade(old, task.StatusDone, planned)...)
+		}
 	}
 	return a.applyChanges(planned)
 }

@@ -49,7 +49,8 @@ type Creation struct {
 // the category both ways is ErrCategoryTwice. The new
 // task gets an alias, an order key placing it after its siblings, and the
 // parent or category link, all written with it in one commit. A closed parent
-// and the closed chain above it come back to in-progress, as their own writes.
+// and the closed chain above it come back to in-progress, as their own writes;
+// if one of those fails, the created task is returned with the error.
 func (a *App) Create(title, parentRef, description, cat string) (*Creation, error) {
 	title, err := checkTitle(title)
 	if err != nil {
@@ -136,10 +137,12 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 
 	// Open work beneath a closed task picks it back up, and the closed chain
 	// above it, exactly as reopening a finished child would.
+	// The task already exists by then, so a failure there is reported
+	// alongside it rather than instead of it: dropping it would leave the
+	// caller retrying into a duplicate.
+	var settleErr error
 	if parent != nil {
-		if err := a.applyChanges(a.cascade(created, created.Status, nil)); err != nil {
-			return nil, err
-		}
+		settleErr = a.applyChanges(a.cascade(created, created.Status, nil))
 		created = a.board.Tasks[id]
 	}
 
@@ -147,7 +150,7 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 	if reclaimed != nil {
 		out.ReclaimedFrom = a.board.Tasks[reclaimed.ID]
 	}
-	return out, nil
+	return out, settleErr
 }
 
 // releasedAliasError is what a failed creation reports when it had already

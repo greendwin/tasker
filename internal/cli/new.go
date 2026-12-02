@@ -78,9 +78,11 @@ func runCreate(e *env, parentRef, title, desc, cat, verb string) (err error) {
 	}
 
 	created, err := a.Create(title, parentRef, desc, cat)
-	if err != nil {
+	if created == nil {
 		return err
 	}
+	// From here err is a failure after the task was made: it is reported
+	// with the task, not instead of it.
 
 	o := render.Options{Color: e.color(), Highlight: map[string]bool{created.Task.ID: true}}
 	fmt.Fprint(e.stdout, render.Headline(created.Task, verb, o))
@@ -88,7 +90,7 @@ func runCreate(e *env, parentRef, title, desc, cat, verb string) (err error) {
 		fmt.Fprint(e.stdout, render.Reclaimed(created.Task.Alias, created.ReclaimedFrom, o))
 	}
 	fmt.Fprint(e.stdout, render.Context(a.Board(), []*task.Task{created.Task}, o))
-	return nil
+	return err
 }
 
 // parentOrCategory is the id of the task ref names, or, when it names no task
