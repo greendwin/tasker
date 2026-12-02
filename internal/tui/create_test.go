@@ -33,7 +33,7 @@ func TestCreateSiblingStoryKeepsTheCategory(t *testing.T) {
 		t.Errorf("prompt = %q", row)
 	}
 	send(m, "N", "e", "w", " ", "s", "t", "o", "r", "y", "enter")
-	wantCalls(t, src, `Create "New story" parent="" cat="backend" desc=""`)
+	wantCalls(t, src, `Create "New story" parent="" cat="legacy:backend" desc=""`)
 	if m.cursorLine().TaskID != idNW1 {
 		t.Errorf("cursor on %+v, want the created task", m.cursorLine())
 	}
@@ -45,9 +45,9 @@ func TestCreateSiblingStoryKeepsTheCategory(t *testing.T) {
 func TestCreateOnAHeaderUsesItsCategory(t *testing.T) {
 	src := afterCreate(t, newSpec("", "tooling"))
 	m := sized(New(src, Options{}), 80, 14)
-	cursorTo(t, m, "", "tooling")
+	cursorTo(t, m, "", "legacy:tooling")
 	send(m, "c", "t", "enter")
-	wantCalls(t, src, `Create "t" parent="" cat="tooling" desc=""`)
+	wantCalls(t, src, `Create "t" parent="" cat="legacy:tooling" desc=""`)
 }
 
 func TestCreateSiblingTask(t *testing.T) {
@@ -100,13 +100,13 @@ func TestCreateWithAnEmptyTitleWritesNothing(t *testing.T) {
 func TestCreateUnfoldsAFoldedCategory(t *testing.T) {
 	src := afterCreate(t, newSpec("", "backend"))
 	m := sized(New(src, Options{}), 80, 14)
-	cursorTo(t, m, "", "backend")
+	cursorTo(t, m, "", "legacy:backend")
 	send(m, "left")
-	if !m.folded["backend"] {
+	if !m.folded["legacy:backend"] {
 		t.Fatal("backend did not fold")
 	}
 	send(m, "c", "t", "enter")
-	if m.folded["backend"] {
+	if m.folded["legacy:backend"] {
 		t.Error("backend is still folded")
 	}
 	if m.cursorLine().TaskID != idNW1 {
@@ -152,7 +152,7 @@ func TestEditTitlePrefills(t *testing.T) {
 
 	src = source(standardBoard(t))
 	m = sized(New(src, Options{}), 80, 14)
-	cursorTo(t, m, "", "tooling")
+	cursorTo(t, m, "", "legacy:tooling")
 	send(m, "e")
 	if m.mode != modeNormal {
 		t.Error("e on a header opened a prompt")

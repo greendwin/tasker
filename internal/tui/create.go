@@ -26,7 +26,7 @@ func (m *Model) create(child bool) {
 	case t != nil && t.ParentID != "":
 		parentID = t.ParentID
 	case t != nil:
-		cat = t.Cat
+		cat = t.CatID
 	default:
 		cat = l.Cat // a header's category; "" on an empty tree
 	}
@@ -88,7 +88,7 @@ func (m *Model) rootCat(id string) string {
 	if t == nil {
 		return ""
 	}
-	return t.Cat
+	return t.CatID
 }
 
 // lineOf is the index of the line for task id, or -1.

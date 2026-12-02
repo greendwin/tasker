@@ -18,7 +18,7 @@ func (m *Model) visibleSiblings(t *task.Task) []*task.Task {
 		if s == nil || s.ParentID != t.ParentID {
 			continue
 		}
-		if t.ParentID == "" && s.Cat != t.Cat {
+		if t.ParentID == "" && s.CatID != t.CatID {
 			continue
 		}
 		out = append(out, s)

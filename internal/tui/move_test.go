@@ -63,7 +63,7 @@ func TestCategoryOnMarkedStories(t *testing.T) {
 func TestCategoryOnHeaderDoesNothing(t *testing.T) {
 	src := source(standardBoard(t))
 	m := sized(New(src, Options{}), 80, 12)
-	cursorTo(t, m, "", "backend")
+	cursorTo(t, m, "", "legacy:backend")
 	send(m, "#")
 	if m.mode != modeNormal {
 		t.Error("prompt opened on a header")

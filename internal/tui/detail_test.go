@@ -75,7 +75,7 @@ func TestPanelFollowsTheCursor(t *testing.T) {
 func TestPanelOnAHeaderShowsTheHeaderLine(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 100, 20)
 	send(m, "tab")
-	cursorTo(t, m, "", "tooling")
+	cursorTo(t, m, "", "legacy:tooling")
 	if got := strings.SplitN(panelText(m), "\n", 2)[0]; !strings.HasPrefix(got, "▾ tooling") {
 		t.Errorf("panel line 0 = %q, want the tooling header", got)
 	}

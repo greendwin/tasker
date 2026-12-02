@@ -79,7 +79,7 @@ func TestTargetsAreMarksInTreeOrderElseTheCursor(t *testing.T) {
 	if got := targetIDs(m); !sameIDs(got, []string{idCJ5}) {
 		t.Errorf("targets = %v", got)
 	}
-	cursorTo(t, m, "", "tooling")
+	cursorTo(t, m, "", "legacy:tooling")
 	if got := m.targets(); got != nil {
 		t.Errorf("targets on a header = %v", got)
 	}
@@ -91,7 +91,7 @@ func TestMarksOutsideTheTreeAreDropped(t *testing.T) {
 	send(m, "space")
 	cursorTo(t, m, idCJ5, "")
 	send(m, "space")
-	cursorTo(t, m, "", "backend")
+	cursorTo(t, m, "", "legacy:backend")
 	send(m, "left")
 	if got := targetIDs(m); !sameIDs(got, []string{idCJ5}) {
 		t.Errorf("targets = %v", got)
