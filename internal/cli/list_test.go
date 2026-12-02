@@ -226,3 +226,88 @@ func TestVerbKeepsABlankLineBetweenHeadlineAndTree(t *testing.T) {
 		t.Errorf("want headline, one blank line, then the tree; got %q (headline %q)", out, head)
 	}
 }
+
+// z5: list --rev shows the tasks awaiting review, in context.
+func TestListRevShowsOnlyTasksInReview(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "Story one"), "created")
+	r := refOf(t, mustRun(t, dir, "add", s, "Under review"), "added")
+	mustRun(t, dir, "add", s, "Still pending")
+	mustRun(t, dir, "new", "Story two")
+	mustRun(t, dir, "review", r)
+
+	out := mustRun(t, dir, "list", "--rev")
+	for _, want := range []string{"Story one", "Under review"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	for _, not := range []string{"Still pending", "Story two"} {
+		if strings.Contains(out, not) {
+			t.Errorf("has %q:\n%s", not, out)
+		}
+	}
+}
+
+func TestListRevWithNothingInReview(t *testing.T) {
+	dir := testrepo.New(t)
+	mustRun(t, dir, "new", "Story one")
+	if out := mustRun(t, dir, "list", "--rev"); out != "No tasks awaiting review.\n" {
+		t.Errorf("stdout = %q", out)
+	}
+}
+
+// x7: list <ref>... shows only those subtrees.
+func TestListRefsShowsOnlyThoseSubtrees(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "Story one"), "created")
+	mustRun(t, dir, "add", s, "Child one")
+	s2 := refOf(t, mustRun(t, dir, "new", "Story two"), "created")
+	mustRun(t, dir, "add", s2, "Child two")
+
+	out := mustRun(t, dir, "list", s)
+	for _, want := range []string{"Story one", "Child one"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	for _, not := range []string{"Story two", "Child two"} {
+		if strings.Contains(out, not) {
+			t.Errorf("has %q:\n%s", not, out)
+		}
+	}
+}
+
+func TestListRefsHonoursAll(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "Story one"), "created")
+	c := refOf(t, mustRun(t, dir, "add", s, "Done child"), "added")
+	mustRun(t, dir, "add", s, "Open child")
+	mustRun(t, dir, "done", c)
+
+	if out := mustRun(t, dir, "list", s); strings.Contains(out, "Done child") {
+		t.Errorf("closed child shown without --all:\n%s", out)
+	}
+	if out := mustRun(t, dir, "list", s, "--all"); !strings.Contains(out, "Done child") {
+		t.Errorf("closed child hidden with --all:\n%s", out)
+	}
+}
+
+func TestListRefsAndRevTogetherFail(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "Story one"), "created")
+	_, errOut, code := run(t, dir, "list", s, "--rev")
+	if code != 1 || errOut != "tasker: give either <ref>... or --rev, not both\n" {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+func TestListUnknownRefFails(t *testing.T) {
+	dir := testrepo.New(t)
+	mustRun(t, dir, "new", "Story one")
+	_, want, _ := run(t, dir, "view", "zz9")
+	_, errOut, code := run(t, dir, "list", "zz9")
+	if code != 1 || errOut != want {
+		t.Errorf("exit %d, stderr %q, want %q", code, errOut, want)
+	}
+}

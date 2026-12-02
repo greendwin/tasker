@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -16,20 +17,30 @@ import (
 // or every task in it is filtered out.
 const emptyBoard = "No tasks to show."
 
+// errRefsAndRev refuses a list given both refs and --rev: each picks what is
+// shown, and the two would disagree.
+var errRefsAndRev = errors.New("tasker: give either <ref>... or --rev, not both")
+
 func newListCmd(e *env) *cobra.Command {
-	var all bool
+	var all, rev bool
 
 	cmd := &cobra.Command{
-		Use:   "list",
+		Use:   "list [<ref>...]",
 		Short: "Print the task tree",
 		Long: "Print every open task as a tree, grouped by category.\n\n" +
-			"Closed tasks are hidden unless --all is given.",
-		Args: cobra.NoArgs,
+			"Closed tasks are hidden unless --all is given. With <ref>... only those\n" +
+			"tasks are shown, with their subtasks and the tasks above them. With --rev\n" +
+			"only the tasks awaiting review are shown, with the tasks above them.",
+		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runList(e, all)
+			if len(args) > 0 && rev {
+				return errRefsAndRev
+			}
+			return runList(e, args, all, rev)
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "include closed tasks, and mark pending ones")
+	cmd.Flags().BoolVar(&rev, "rev", false, "show only the tasks awaiting review")
 
 	return cmd
 }
@@ -39,7 +50,7 @@ func newListCmd(e *env) *cobra.Command {
 // persists git-bug's on-disk cache index, so a dropped error here would exit
 // 0 over a stale index — harmless to lose for a read, and not for a write.
 // The named return is what lets Close speak without displacing a real error.
-func runList(e *env, all bool) (err error) {
+func runList(e *env, refs []string, all, rev bool) (err error) {
 	a, err := app.Open(e.dir)
 	if err != nil {
 		return err
@@ -50,8 +61,32 @@ func runList(e *env, all bool) (err error) {
 		}
 	}()
 
-	fmt.Fprint(e.stdout, listText(a.Board(), all, render.Options{Color: e.color()}))
+	b, o := a.Board(), render.Options{Color: e.color()}
+	switch {
+	case rev:
+		fmt.Fprint(e.stdout, subsetText(b, render.ReviewSet(b), false, noReview, o))
+	case len(refs) > 0:
+		roots := make([]*task.Task, 0, len(refs))
+		for _, ref := range refs {
+			t, err := resolve(b, ref)
+			if err != nil {
+				return err
+			}
+			roots = append(roots, t)
+		}
+		fmt.Fprint(e.stdout, subsetText(b, render.SubtreeSet(b, roots, all), all, emptyBoard, o))
+	default:
+		fmt.Fprint(e.stdout, listText(b, all, o))
+	}
 	return nil
+}
+
+// subsetText is the tree of vis, or empty, dimmed, when vis draws no row.
+func subsetText(b *task.Board, vis map[string]bool, all bool, empty string, o render.Options) string {
+	if out := render.Subset(b, vis, all, o); strings.TrimSpace(out) != "" {
+		return out
+	}
+	return render.NewStyles(o.Color).Count(empty) + "\n"
 }
 
 // listText is the whole output of one `tasker list`: the tree, or the empty

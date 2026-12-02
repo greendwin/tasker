@@ -263,7 +263,7 @@ subtasks)` counts the work hidden beneath a row.
 
 | command | what it does |
 | --- | --- |
-| `tasker list [--all]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories |
+| `tasker list [<ref>...] [--all] [--rev]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them |
 | `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
 | `tasker new <title> [--cat <cat>] [-d/--desc <text>] [-e]` | create a story, in an existing category; `-e` then opens it in git's editor |
 | `tasker add <parent> <title> [-d/--desc <text>] [-e]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it; `-e` then opens it in git's editor |
