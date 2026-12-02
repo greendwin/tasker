@@ -143,13 +143,18 @@ func namesCategory(b *task.Board, ref string) (bool, error) {
 
 // resolveOrderTask is resolve for a ref an order takes as a task: a ref that
 // is no task but names a category is the mix of tasks and categories order
-// refuses, not an unknown task.
+// refuses, and one matching several categories is that ambiguity, not an
+// unknown task.
 func resolveOrderTask(b *task.Board, ref string) (*task.Task, error) {
 	t, err := resolve(b, ref)
 	if err == nil {
 		return t, nil
 	}
-	if names, _ := namesCategory(b, ref); names {
+	names, cerr := namesCategory(b, ref)
+	if cerr != nil {
+		return nil, cerr
+	}
+	if names {
 		return nil, errOrderMix
 	}
 	return nil, err
@@ -161,16 +166,8 @@ var errOrderMix = errors.New("tasker: order takes tasks or categories, not both"
 // Every ref must be a category, checked before the first write; a ref that
 // names a task counts as a task, and a run mixing the two is refused.
 func runOrderCategories(e *env, a *app.App, anchor string, refs []string, o render.Options) error {
-	for _, ref := range append([]string{anchor}, refs...) {
-		if ref == "" {
-			continue
-		}
-		if _, err := a.Board().Resolve(ref); !errors.Is(err, task.ErrNotFound) {
-			return errOrderMix
-		}
-		if _, err := resolveCategory(a.Board(), ref); err != nil {
-			return err
-		}
+	if err := checkCategoryRefs(a.Board(), append([]string{anchor}, refs...)); err != nil {
+		return err
 	}
 
 	var written []*task.Category
@@ -190,6 +187,30 @@ func runOrderCategories(e *env, a *app.App, anchor string, refs []string, o rend
 		fmt.Fprintln(e.stdout, "Categories reordered")
 	}
 	fmt.Fprint(e.stdout, render.Categories(a.Board(), o))
+	return nil
+}
+
+// checkCategoryRefs checks, before the first write, that every ref of a
+// category order is a category; an empty ref (the --front anchor) is
+// skipped.
+func checkCategoryRefs(b *task.Board, refs []string) error {
+	for _, ref := range refs {
+		if ref == "" {
+			continue
+		}
+		_, err := b.Resolve(ref)
+		switch {
+		case err == nil:
+			return errOrderMix
+		case !errors.Is(err, task.ErrNotFound):
+			// An ambiguous task prefix is still a task ref (a task wins).
+			_, err = resolve(b, ref)
+			return err
+		}
+		if _, err := resolveCategory(b, ref); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
