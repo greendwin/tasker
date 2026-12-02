@@ -201,22 +201,43 @@ func runDelete(e *env, a *app.App, refs []string, force bool) error {
 	}
 
 	o := render.Options{Color: e.color()}
+	// named holds each named task as it was before the first write: a task
+	// removed along with a parent named before it is gone from the board by
+	// the time its turn comes, and is still reported.
+	named := make([]*task.Task, len(ids))
+	for i, id := range ids {
+		named[i] = a.Board().Tasks[id]
+	}
+	gone := map[string]bool{}
+	reported := map[string]bool{}
+	report := func() {
+		for _, t := range named {
+			if gone[t.ID] && !reported[t.ID] {
+				reported[t.ID] = true
+				fmt.Fprint(e.stdout, render.Headline(t, "deleted", o))
+			}
+		}
+	}
+
 	var parents []string
 	var writeErr error
-	for _, id := range ids {
-		before := a.Board().Tasks[id]
-		if before == nil {
+	for _, t := range named {
+		if gone[t.ID] {
 			continue
 		}
-		if _, err := a.Delete(id, force); err != nil {
+		removed, err := a.Delete(t.ID, force)
+		for _, r := range removed {
+			gone[r.ID] = true
+		}
+		if t.ParentID != "" && gone[t.ID] {
+			parents = append(parents, t.ParentID)
+		}
+		if err != nil {
 			writeErr = err
 			break
 		}
-		fmt.Fprint(e.stdout, render.Headline(before, "deleted", o))
-		if before.ParentID != "" {
-			parents = append(parents, before.ParentID)
-		}
 	}
+	report()
 
 	if left := tasksOf(a.Board(), parents); len(left) > 0 {
 		fmt.Fprint(e.stdout, render.Context(a.Board(), left, o))

@@ -40,8 +40,13 @@ func TestMoveDeleteWithSubtasksNeedsForce(t *testing.T) {
 	s := refOf(t, mustRun(t, dir, "new", "Story"), "created")
 	mustRun(t, dir, "add", s, "Child")
 	_, errOut, code := run(t, dir, "move", "--delete", s)
-	if want := "tasker: task " + s + " has 1 subtasks; use --force to delete them with it\n"; code != 1 || errOut != want {
+	if want := "tasker: task " + s + " has 1 subtask; use --force to delete it too\n"; code != 1 || errOut != want {
 		t.Errorf("exit %d, stderr %q, want %q", code, errOut, want)
+	}
+	mustRun(t, dir, "add", s, "Second")
+	_, errOut, _ = run(t, dir, "move", "--delete", s)
+	if want := "tasker: task " + s + " has 2 subtasks; use --force to delete them with it\n"; errOut != want {
+		t.Errorf("stderr %q, want %q", errOut, want)
 	}
 }
 
@@ -55,8 +60,9 @@ func TestMoveDeleteParentAndChildTogether(t *testing.T) {
 
 	out := mustRun(t, dir, "move", "--delete", "--force", s, c)
 
-	if !strings.Contains(out, "Task "+s+" deleted\n") {
-		t.Errorf("no headline for the story:\n%s", out)
+	// u4: the child named alongside is reported too, after its parent.
+	if want := "Task " + s + " deleted\nTask " + c + " deleted\n"; !strings.HasPrefix(out, want) {
+		t.Errorf("output = %q, want it to open with %q", out, want)
 	}
 	all := mustRun(t, dir, "list", "--all")
 	if strings.Contains(all, "Story") || strings.Contains(all, "Child") || !strings.Contains(all, "Other") {

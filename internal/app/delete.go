@@ -32,6 +32,9 @@ type deleteNeedsForce struct {
 }
 
 func (e *deleteNeedsForce) Error() string {
+	if e.n == 1 {
+		return fmt.Sprintf("tasker: task %s has 1 subtask; use --force to delete it too", refOf(e.t))
+	}
 	return fmt.Sprintf("tasker: task %s has %d subtasks; use --force to delete them with it", refOf(e.t), e.n)
 }
 
