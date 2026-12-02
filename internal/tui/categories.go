@@ -25,10 +25,18 @@ func (m *Model) newCategory() {
 	}})
 }
 
+// notACategory is why a category action does nothing on the
+// (uncategorized) group: it is where stories without one are shown.
+const notACategory = "(uncategorized) is not a category"
+
 // renameCategory asks for the name of the category the cursor's header
 // stands for, prefilled with the current one. The uncategorized group has no
 // category to rename.
 func (m *Model) renameCategory(l render.Line) {
+	if l.Cat == "" {
+		m.setStatus(notACategory, true)
+		return
+	}
 	c := m.src.Board().CategoryByID[l.Cat]
 	if c == nil {
 		return
@@ -59,6 +67,9 @@ func (m *Model) reorderCategory(down bool) {
 		}
 	}
 	if at < 0 {
+		if l := m.cursorLine(); m.isHeader(l) && l.Cat == "" {
+			m.setStatus(notACategory, true)
+		}
 		return
 	}
 	var err error

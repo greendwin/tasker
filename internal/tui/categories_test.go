@@ -206,3 +206,20 @@ func TestEmptyCategoryAlwaysShown(t *testing.T) {
 	}
 	t.Errorf("empty category not shown:\n%s", strings.Join(plainScreen(m), "\n"))
 }
+
+// h8: category actions on the (uncategorized) group say why they do nothing.
+func TestCategoryActionsOnUncategorizedSayWhy(t *testing.T) {
+	for _, key := range []string{"e", "J", "K"} {
+		src := source(standardBoard(t))
+		m := sized(New(src, Options{}), 80, 14)
+		cursorTo(t, m, "", "")
+		send(m, key)
+		if m.mode != modeNormal {
+			t.Errorf("%s opened a prompt", key)
+		}
+		wantCalls(t, src)
+		if m.msg != "(uncategorized) is not a category" || !m.msgWarn {
+			t.Errorf("%s: status = %q warn=%t", key, m.msg, m.msgWarn)
+		}
+	}
+}
