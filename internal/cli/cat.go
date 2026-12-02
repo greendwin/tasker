@@ -1,0 +1,114 @@
+package cli
+
+import (
+	"fmt"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/spf13/cobra"
+)
+
+func newCatCmd(e *env) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "cat",
+		Short: "Create, rename, remove and list categories",
+		Long: "Manage the categories that group root stories.\n\n" +
+			"A <cat> is a category's name, any unambiguous prefix of it of three or\n" +
+			"more characters, or its id. Assign stories with `tasker new --cat`,\n" +
+			"`tasker add <cat> <title>` or `tasker move --cat`, and order categories\n" +
+			"with `tasker order`.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmd.Help()
+		},
+	}
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "new <name>",
+		Short: "Create a category",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withApp(e, func(a *app.App) error {
+				c, err := a.NewCategory(args[0])
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(e.stdout, "Category %s created\n", c.Name)
+				return nil
+			})
+		},
+	})
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "rename <cat> <name>",
+		Short: "Rename a category",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withApp(e, func(a *app.App) error {
+				c, err := resolveCategory(a.Board(), args[0])
+				if err != nil {
+					return err
+				}
+				old := c.Name
+				changed, err := a.RenameCategory(c.ID, args[1])
+				if err != nil {
+					return err
+				}
+				if !changed {
+					fmt.Fprintf(e.stdout, "Category %s was already named that\n", old)
+					return nil
+				}
+				fmt.Fprintf(e.stdout, "Category %s renamed to %s\n", old, a.Board().CategoryByID[c.ID].Name)
+				return nil
+			})
+		},
+	})
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "rm <cat>",
+		Short: "Remove an empty category",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withApp(e, func(a *app.App) error {
+				c, err := resolveCategory(a.Board(), args[0])
+				if err != nil {
+					return err
+				}
+				if err := a.RemoveCategory(c.ID); err != nil {
+					return err
+				}
+				fmt.Fprintf(e.stdout, "Category %s removed\n", c.Name)
+				return nil
+			})
+		},
+	})
+
+	cmd.AddCommand(&cobra.Command{
+		Use:   "list",
+		Short: "List categories in order with their story counts",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withApp(e, func(a *app.App) error {
+				fmt.Fprint(e.stdout, render.Categories(a.Board(), render.Options{Color: e.color()}))
+				return nil
+			})
+		},
+	})
+
+	return cmd
+}
+
+// withApp opens the repository, runs fn against it and closes it again,
+// keeping the first error.
+func withApp(e *env, fn func(a *app.App) error) (err error) {
+	a, err := app.Open(e.dir)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := a.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	return fn(a)
+}
