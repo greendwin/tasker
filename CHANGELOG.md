@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-02
 
 - Categories are their own entities, with a name, a place in the order and a stable id: `tasker cat new`, `cat rename`, `cat rm` (refused while any story uses one) and `cat list`. A category is addressed by its exact name or a unique prefix of at least three characters, and `tasker order` reorders categories when given only categories.
 - **Breaking:** `tasker cat <ref> [<slug>]` is removed. File stories with `tasker move <ref>... --cat <cat>` and ungroup them with `--no-cat`; `new --cat` takes only an existing category.
@@ -8,6 +8,11 @@
 - In the TUI, `N` creates a category, `e` on a category header renames it and `J`/`K` there reorder categories; every category is shown, an empty one marked `empty`.
 - `add`, `move` and `order` keep parents in step with their children: open work added or moved under a closed task reopens the chain above it, and moving the last open task out of a parent finishes it.
 - Old `t:cat:<slug>` labels convert to categories on the first command that writes; slugs that differ only in case become one category, named as the earliest story spelled it. tasker 0.3 and older show a converted board's categories as stray root tasks, so upgrade every clone that shares the board.
+- Tasks nest without a depth limit: a subtask can have subtasks of its own, as deep as you need.
+- `tasker edit <ref>` with no flags opens the task in git's editor.
+- `tasker -V` prints the version, like `--version`.
+- A task moved out to the root keeps the category of the story it came from; one ordered to the root beside a story joins that story's category.
+- `tasker list` drops its leading blank line and puts a blank line between category groups; pending rows no longer carry a blank marker column.
 
 ## 0.3.0 — 2026-11-30
 
