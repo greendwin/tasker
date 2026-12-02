@@ -479,8 +479,8 @@ func TestOrderToRootTakesTheAnchorsCategory(t *testing.T) {
 		}
 	})
 
-	if c := boardOf(t, dir).Tasks[child]; c.ParentID != "" || c.Cat != "features" {
-		t.Errorf("ParentID = %q, Cat = %q; want a root in features", c.ParentID, c.Cat)
+	if c := boardOf(t, dir).Tasks[child]; c.ParentID != "" || catNameOf(boardOf(t, dir), c) != "features" {
+		t.Errorf("ParentID = %q, category = %q; want a root in features", c.ParentID, catNameOf(boardOf(t, dir), c))
 	}
 }
 
@@ -496,7 +496,7 @@ func TestOrderFrontToRootTakesTheLeadsCategory(t *testing.T) {
 		}
 	})
 
-	if c := boardOf(t, dir).Tasks[child]; c.ParentID != "" || c.Cat != "features" {
-		t.Errorf("ParentID = %q, Cat = %q; want a root in features", c.ParentID, c.Cat)
+	if c := boardOf(t, dir).Tasks[child]; c.ParentID != "" || catNameOf(boardOf(t, dir), c) != "features" {
+		t.Errorf("ParentID = %q, category = %q; want a root in features", c.ParentID, catNameOf(boardOf(t, dir), c))
 	}
 }

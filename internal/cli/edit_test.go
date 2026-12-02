@@ -389,8 +389,13 @@ func TestCatToleratesTheCategoryItAlreadyHas(t *testing.T) {
 			out := mustRun(t, dir, append([]string{"cat", story}, c.args...)...)
 			assertUnchanged(t, out, story, "Build authentication")
 
-			if got := resolveTask(t, boardOf(t, dir), story).Cat; got != c.cat {
-				t.Errorf("Cat = %q, want %q", got, c.cat)
+			b := boardOf(t, dir)
+			got := ""
+			if cat := b.CategoryByID[resolveTask(t, b, story).CatID]; cat != nil {
+				got = cat.Name
+			}
+			if got != c.cat {
+				t.Errorf("category = %q, want %q", got, c.cat)
 			}
 		})
 	}

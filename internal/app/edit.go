@@ -124,6 +124,11 @@ func (a *App) SetCategory(ref, cat string) (bool, error) {
 	if t.Cat == cat {
 		return false, nil
 	}
+	// Heal has converted a legacy slug into a category bug, so the story's
+	// label is now an id: the category it already has is the one named cat.
+	if c := a.board.CategoryByID[t.CatID]; c != nil && cat != "" && c.Name == cat {
+		return false, nil
+	}
 
 	var add, remove []string
 	if cat != "" {

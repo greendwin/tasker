@@ -320,8 +320,8 @@ func TestMoveToRootTakesTheStorysCategory(t *testing.T) {
 	})
 
 	m := boardOf(t, dir).Tasks[moved]
-	if m.ParentID != "" || m.Cat != "features" {
-		t.Errorf("ParentID = %q, Cat = %q; want a root in features", m.ParentID, m.Cat)
+	if m.ParentID != "" || catNameOf(boardOf(t, dir), m) != "features" {
+		t.Errorf("ParentID = %q, category = %q; want a root in features", m.ParentID, catNameOf(boardOf(t, dir), m))
 	}
 }
 
@@ -338,7 +338,7 @@ func TestMoveSubtaskToRootTakesTheRootStorysCategory(t *testing.T) {
 		}
 	})
 
-	if got := boardOf(t, dir).Tasks[moved].Cat; got != "features" {
+	if got := catNameOf(boardOf(t, dir), boardOf(t, dir).Tasks[moved]); got != "features" {
 		t.Errorf("Cat = %q, want features", got)
 	}
 }

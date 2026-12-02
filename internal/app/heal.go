@@ -28,6 +28,9 @@ import "github.com/greendwin/tasker/internal/task"
 // where a reference points, so a reference has to resolve against the healed
 // board.
 //
+// Legacy categories are converted first (see convert), then the label
+// repairs are written, then duplicate categories are closed.
+//
 // A mid-run SetLabels failure returns immediately, without reloading: the
 // board already in memory goes stale at that point, but that is acceptable
 // because the only thing a caller does with an error from Heal is abort, and
@@ -35,12 +38,21 @@ import "github.com/greendwin/tasker/internal/task"
 // with it, never read again.
 func (a *App) Heal() ([]task.Repair, error) {
 	repairs := a.board.Repairs
-	if len(repairs) == 0 {
+	conversions := a.board.Conversions
+	if len(repairs) == 0 && len(conversions) == 0 {
 		return nil, nil
 	}
 
 	if _, err := a.repo.Identity(); err != nil {
 		return nil, err
+	}
+
+	// Conversions come first: a category bug has to exist before any story
+	// can point at it.
+	for _, c := range conversions {
+		if err := a.convert(c); err != nil {
+			return nil, err
+		}
 	}
 
 	var order []string
@@ -54,12 +66,24 @@ func (a *App) Heal() ([]task.Repair, error) {
 		}
 		combined.Add = append(combined.Add, r.Add...)
 		combined.Remove = append(combined.Remove, r.Remove...)
+		combined.Close = combined.Close || r.Close
 	}
 
 	for _, id := range order {
 		c := byTask[id]
+		if len(c.Add) == 0 && len(c.Remove) == 0 {
+			continue
+		}
 		if err := a.repo.SetLabels(id, c.Add, c.Remove); err != nil {
 			return nil, err
+		}
+	}
+	// Closes go last, after every label write of the same entity.
+	for _, id := range order {
+		if byTask[id].Close {
+			if err := a.repo.SetClosed(id, true); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -67,4 +91,25 @@ func (a *App) Heal() ([]task.Repair, error) {
 		return nil, err
 	}
 	return repairs, nil
+}
+
+// convert writes one legacy category as a category bug and repoints every
+// story still carrying the slug label at it.
+func (a *App) convert(c task.Conversion) error {
+	id, err := a.repo.Create(c.Name, "", []string{
+		task.KindPrefix + task.KindCategory,
+		task.OrdPrefix + c.Ord,
+	})
+	if err != nil {
+		return err
+	}
+	for _, storyID := range c.StoryIDs {
+		err := a.repo.SetLabels(storyID,
+			[]string{task.CatPrefix + id},
+			[]string{task.CatPrefix + c.Slug})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

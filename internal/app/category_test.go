@@ -1,0 +1,363 @@
+package app_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// createRaw writes a bug with exactly the given labels, bypassing the app,
+// the way a legacy or hand-edited board comes to exist.
+func createRaw(t *testing.T, dir, title string, labels ...string) string {
+	t.Helper()
+
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatalf("gitbug.Open: %v", err)
+	}
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+
+	id, err := r.Create(title, "", labels)
+	if err != nil {
+		t.Fatalf("Create(%q): %v", title, err)
+	}
+	return id
+}
+
+func opCount(t *testing.T, dir, id string) int {
+	t.Helper()
+
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatalf("gitbug.Open: %v", err)
+	}
+	defer func() { _ = r.Close() }()
+
+	n, err := r.OperationCount(id)
+	if err != nil {
+		t.Fatalf("OperationCount: %v", err)
+	}
+	return n
+}
+
+func categoryNames(cs []*task.Category) []string {
+	var out []string
+	for _, c := range cs {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+func TestHealConvertsLegacySlugs(t *testing.T) {
+	dir := testrepo.New(t)
+	s1 := createRaw(t, dir, "One", task.OrdPrefix+"a", task.CatPrefix+"backend")
+	s2 := createRaw(t, dir, "Two", task.OrdPrefix+"b", task.CatPrefix+"backend")
+	s3 := createRaw(t, dir, "Three", task.OrdPrefix+"c", task.CatPrefix+"api")
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Heal(); err != nil {
+			t.Fatalf("Heal: %v", err)
+		}
+		b := a.Board()
+		if got := categoryNames(b.Categories); !slices.Equal(got, []string{"api", "backend"}) {
+			t.Fatalf("categories = %v, want [api backend]", got)
+		}
+		if len(b.Conversions) != 0 {
+			t.Errorf("Conversions after Heal = %v", b.Conversions)
+		}
+		for _, c := range b.Categories {
+			if c.Legacy {
+				t.Errorf("category %q still legacy", c.Name)
+			}
+		}
+		api, backend := b.Categories[0].ID, b.Categories[1].ID
+		for id, want := range map[string]string{s1: backend, s2: backend, s3: api} {
+			if got := b.Tasks[id].Cat; got != want {
+				t.Errorf("story %s Cat = %q, want %q", id, got, want)
+			}
+		}
+	})
+
+	before := opCount(t, dir, s1)
+	withApp(t, dir, func(a *app.App) {
+		repairs, err := a.Heal()
+		if err != nil || repairs != nil {
+			t.Fatalf("second Heal = %v, %v; want nil, nil", repairs, err)
+		}
+	})
+	if got := opCount(t, dir, s1); got != before {
+		t.Errorf("second Heal wrote: ops %d -> %d", before, got)
+	}
+}
+
+func TestHealDoesNotTouchUnknownCategoryReference(t *testing.T) {
+	dir := testrepo.New(t)
+	unknown := strings.Repeat("ab", 32)
+	story := createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+unknown)
+
+	before := opCount(t, dir, story)
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Heal(); err != nil {
+			t.Fatalf("Heal: %v", err)
+		}
+	})
+	if got := opCount(t, dir, story); got != before {
+		t.Errorf("story ops %d -> %d, want unchanged", before, got)
+	}
+}
+
+// One entity carrying several repairs is healed once and nothing is lost:
+// the duplicate loser has a dropped t:ord: label and is closed.
+func TestHealMergesSeveralRepairsForOneCategory(t *testing.T) {
+	dir := testrepo.New(t)
+	winner := createRaw(t, dir, "Features", task.KindPrefix+task.KindCategory, task.OrdPrefix+"a")
+	time.Sleep(1100 * time.Millisecond) // CreatedAt decides the winner; keep it unambiguous
+	loser := createRaw(t, dir, "features", task.KindPrefix+task.KindCategory)
+	setRawLabels(t, dir, loser, []string{task.OrdPrefix + "b"}, nil)
+	setRawLabels(t, dir, loser, []string{task.OrdPrefix + "c"}, nil)
+	story := createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+loser)
+
+	withApp(t, dir, func(a *app.App) {
+		var forLoser int
+		for _, r := range a.Board().Repairs {
+			if r.TaskID == loser {
+				forLoser++
+			}
+		}
+		if forLoser < 2 {
+			t.Fatalf("setup: %d repairs for the loser, want at least 2: %+v", forLoser, a.Board().Repairs)
+		}
+		if _, err := a.Heal(); err != nil {
+			t.Fatalf("Heal: %v", err)
+		}
+		b := a.Board()
+		if len(b.Repairs) != 0 {
+			t.Errorf("repairs left after Heal: %v", b.Repairs)
+		}
+		if !b.ClosedCategories[loser] {
+			t.Errorf("loser not closed")
+		}
+		if b.CategoryByID[winner] == nil || len(b.Categories) != 1 {
+			t.Errorf("categories = %v, want only the winner", categoryNames(b.Categories))
+		}
+		if got := b.Tasks[story].Cat; got != winner {
+			t.Errorf("story Cat = %q, want winner %q", got, winner)
+		}
+	})
+
+	if n := strings.Count(strings.Join(rawLabels(t, dir, loser), " "), task.OrdPrefix); n > 1 {
+		t.Errorf("loser still has %d ord labels", n)
+	}
+
+	withApp(t, dir, func(a *app.App) {
+		if repairs, err := a.Heal(); err != nil || repairs != nil {
+			t.Errorf("second Heal = %v, %v; want nil, nil", repairs, err)
+		}
+	})
+}
+
+func TestNewCategoryOrderedLast(t *testing.T) {
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		for _, n := range []string{"First", "Second", " Third "} {
+			if _, err := a.NewCategory(n); err != nil {
+				t.Fatalf("NewCategory(%q): %v", n, err)
+			}
+		}
+		if got := categoryNames(a.Board().Categories); !slices.Equal(got, []string{"First", "Second", "Third"}) {
+			t.Errorf("categories = %v", got)
+		}
+	})
+}
+
+func TestNewCategoryRefusesDuplicateIgnoringCase(t *testing.T) {
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.NewCategory("Features"); err != nil {
+			t.Fatal(err)
+		}
+		_, err := a.NewCategory("features")
+		var dup *app.DuplicateCategoryError
+		if !errors.As(err, &dup) {
+			t.Fatalf("err = %v, want *DuplicateCategoryError", err)
+		}
+		if want := `tasker: a category named "Features" already exists`; err.Error() != want {
+			t.Errorf("message = %q, want %q", err.Error(), want)
+		}
+	})
+}
+
+func TestNewCategoryRefusesEmptyAndMultiline(t *testing.T) {
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.NewCategory("  "); !errors.Is(err, app.ErrEmptyCategoryName) {
+			t.Errorf("empty: err = %v", err)
+		}
+		if _, err := a.NewCategory("a\nb"); !errors.Is(err, app.ErrUnsafeCategoryName) {
+			t.Errorf("multiline: err = %v", err)
+		}
+	})
+}
+
+func TestRenameCategoryKeepsStories(t *testing.T) {
+	dir := testrepo.New(t)
+	var catID, story string
+	withApp(t, dir, func(a *app.App) {
+		c, err := a.NewCategory("Features")
+		if err != nil {
+			t.Fatal(err)
+		}
+		catID = c.ID
+	})
+	story = createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+catID)
+	before := opCount(t, dir, story)
+
+	withApp(t, dir, func(a *app.App) {
+		changed, err := a.RenameCategory("feat", "FEATURES")
+		if err != nil || !changed {
+			t.Fatalf("case-only rename = %v, %v", changed, err)
+		}
+		changed, err = a.RenameCategory(catID, "FEATURES")
+		if err != nil || changed {
+			t.Fatalf("same-name rename = %v, %v; want unchanged", changed, err)
+		}
+		changed, err = a.RenameCategory(catID, "Work")
+		if err != nil || !changed {
+			t.Fatalf("rename = %v, %v", changed, err)
+		}
+		c := a.Board().CategoryByID[catID]
+		if c == nil || c.Name != "Work" {
+			t.Fatalf("category = %+v", c)
+		}
+		if got := a.Board().Tasks[story].CatID; got != catID {
+			t.Errorf("story CatID = %q, want %q", got, catID)
+		}
+		if _, err := a.NewCategory("Other"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.RenameCategory(catID, "other"); err == nil {
+			t.Errorf("rename onto another category's name succeeded")
+		}
+	})
+	if got := opCount(t, dir, story); got != before {
+		t.Errorf("story ops %d -> %d", before, got)
+	}
+}
+
+func TestRemoveCategoryRefusesClosedStories(t *testing.T) {
+	dir := testrepo.New(t)
+	var catID string
+	withApp(t, dir, func(a *app.App) {
+		c, err := a.NewCategory("Features")
+		if err != nil {
+			t.Fatal(err)
+		}
+		catID = c.ID
+	})
+	story := createRaw(t, dir, "Closed story", task.OrdPrefix+"m", task.CatPrefix+catID)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetClosed(story, true); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Close()
+
+	withApp(t, dir, func(a *app.App) {
+		err := a.RemoveCategory("Features")
+		var inUse *app.CategoryInUseError
+		if !errors.As(err, &inUse) {
+			t.Fatalf("err = %v, want *CategoryInUseError", err)
+		}
+		if len(inUse.Stories) != 1 || !strings.Contains(err.Error(), "still has 1 story") {
+			t.Errorf("stories = %d, message %q", len(inUse.Stories), err)
+		}
+	})
+}
+
+func TestCategoryInUseErrorPlural(t *testing.T) {
+	err := &app.CategoryInUseError{
+		Category: &task.Category{Name: "X"},
+		Stories:  []*task.Task{{}, {}},
+	}
+	if !strings.Contains(err.Error(), "still has 2 stories (move them first") {
+		t.Errorf("message = %q", err)
+	}
+}
+
+func TestRemoveEmptyCategoryClosesIt(t *testing.T) {
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		c, err := a.NewCategory("Features")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.RemoveCategory("Features"); err != nil {
+			t.Fatal(err)
+		}
+		b := a.Board()
+		if b.CategoryByID[c.ID] != nil || len(b.Categories) != 0 {
+			t.Errorf("category still live: %v", categoryNames(b.Categories))
+		}
+		if !b.ClosedCategories[c.ID] {
+			t.Errorf("category not in ClosedCategories")
+		}
+	})
+}
+
+func TestOrderCategories(t *testing.T) {
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		for _, n := range []string{"A", "B", "C"} {
+			if _, err := a.NewCategory(n); err != nil {
+				t.Fatal(err)
+			}
+		}
+		written, err := a.OrderCategories("C", []string{"A"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(written) != 1 || written[0].Name != "A" {
+			t.Errorf("written = %v, want [A]", categoryNames(written))
+		}
+		if got := categoryNames(a.Board().Categories); !slices.Equal(got, []string{"B", "C", "A"}) {
+			t.Fatalf("after OrderCategories = %v, want [B C A]", got)
+		}
+
+		if written, err := a.OrderCategories("C", []string{"A"}); err != nil || written != nil {
+			t.Errorf("repeat = %v, %v; want nil, nil", written, err)
+		}
+
+		if _, err := a.OrderCategoriesFront([]string{"C"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := categoryNames(a.Board().Categories); !slices.Equal(got, []string{"C", "B", "A"}) {
+			t.Errorf("after OrderCategoriesFront = %v, want [C B A]", got)
+		}
+
+		_, err = a.OrderCategories("B", []string{"A", "B"})
+		if !errors.Is(err, app.ErrCategoryAnchorIsMoving) || !strings.Contains(err.Error(), `"B"`) {
+			t.Errorf("anchor in refs: err = %v", err)
+		}
+	})
+}
+
+// catNameOf is the name of the live category task t is drawn under, or "".
+func catNameOf(b *task.Board, t *task.Task) string {
+	if c := b.CategoryByID[t.CatID]; c != nil {
+		return c.Name
+	}
+	return ""
+}
