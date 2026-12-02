@@ -7,7 +7,7 @@
 - `tasker add <category> <title>` creates a story in that category; where a ref could be a task or a category, the task wins.
 - In the TUI, `N` creates a category, `e` on a category header renames it and `J`/`K` there reorder categories; every category is shown, an empty one marked `empty`.
 - `add` and `move` keep parents in step with their children: open work added or moved under a closed task reopens the chain above it, and moving the last open task out of a parent finishes it.
-- Old `t:cat:<slug>` labels convert to categories on the first command that writes; slugs that differ only in case become one category. tasker 0.3 and older show a converted board's categories as stray root tasks, so upgrade every clone that shares the board.
+- Old `t:cat:<slug>` labels convert to categories on the first command that writes; slugs that differ only in case become one category, named as the earliest story spelled it. tasker 0.3 and older show a converted board's categories as stray root tasks, so upgrade every clone that shares the board.
 
 ## 0.3.0 — 2026-11-30
 

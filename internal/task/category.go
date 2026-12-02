@@ -2,7 +2,6 @@ package task
 
 import (
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -206,10 +205,11 @@ func duplicateWinners(b *Board) map[string]*Category {
 // addLegacyCategories sets CatID on the stories still under a slug, adds an
 // in-memory legacy category per slug and records its Conversion, keyed
 // after the last live category and chained in slug order. Slugs that differ
-// only in case are one category, named by the spelling that sorts first.
+// only in case are one category, named the way it was first written: the
+// spelling on the earliest-created story, ties to the lower id.
 func addLegacyCategories(b *Board) {
 	var keys []string
-	spellings := make(map[string][]string) // lowercased slug -> spellings seen
+	first := make(map[string]*Task) // lowercased slug -> earliest story under it
 	for _, t := range b.Roots {
 		switch c := t.Cat; {
 		case c == "":
@@ -220,11 +220,13 @@ func addLegacyCategories(b *Board) {
 		default:
 			key := strings.ToLower(c)
 			t.CatID = legacyPrefix + key
-			if _, ok := spellings[key]; !ok {
+			f, ok := first[key]
+			if !ok {
 				keys = append(keys, key)
 			}
-			if !slices.Contains(spellings[key], c) {
-				spellings[key] = append(spellings[key], c)
+			if !ok || t.CreatedAt.Before(f.CreatedAt) ||
+				(t.CreatedAt.Equal(f.CreatedAt) && t.ID < f.ID) {
+				first[key] = t
 			}
 		}
 	}
@@ -235,7 +237,7 @@ func addLegacyCategories(b *Board) {
 	}
 	for _, key := range keys {
 		last = KeyAfter(last)
-		name := slices.Min(spellings[key])
+		name := first[key].Cat
 		c := &Category{ID: legacyPrefix + key, Name: name, Legacy: true}
 		b.Categories = append(b.Categories, c)
 		b.CategoryByID[c.ID] = c

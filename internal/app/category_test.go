@@ -163,8 +163,15 @@ func TestHealConvertsCaseVariantSlugsToOneCategory(t *testing.T) {
 			t.Fatalf("Heal: %v", err)
 		}
 		b := a.Board()
-		if got := categoryNames(b.Categories); !slices.Equal(got, []string{"Bugs"}) {
-			t.Fatalf("categories = %v, want [Bugs]", got)
+		// Named the way it was first written: the earliest story's spelling,
+		// ties (same-second creation) to the lower id.
+		want := "bugs"
+		if t1, t2 := b.Tasks[s1], b.Tasks[s2]; t2.CreatedAt.Before(t1.CreatedAt) ||
+			(t2.CreatedAt.Equal(t1.CreatedAt) && s2 < s1) {
+			want = "Bugs"
+		}
+		if got := categoryNames(b.Categories); !slices.Equal(got, []string{want}) {
+			t.Fatalf("categories = %v, want [%s]", got, want)
 		}
 		// A second category bug would only show as a pending merge.
 		if len(b.Repairs) != 0 {

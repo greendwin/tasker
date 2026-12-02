@@ -56,9 +56,10 @@ func TestLegacySlugWithoutMatchNeedsConversion(t *testing.T) {
 // Slugs that differ only in case are one category: the stories convert
 // together, each keeping its own spelling for the label to remove.
 func TestLegacySlugsDifferingInCaseConvertTogether(t *testing.T) {
+	t0 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	b := NewBoard([]Snapshot{
-		{ID: "s1", Labels: []string{"t:ord:a", "t:cat:bugs"}},
-		{ID: "s2", Labels: []string{"t:ord:b", "t:cat:Bugs"}},
+		{ID: "s1", Labels: []string{"t:ord:a", "t:cat:bugs"}, CreatedAt: t0.Add(time.Hour)},
+		{ID: "s2", Labels: []string{"t:ord:b", "t:cat:Bugs"}, CreatedAt: t0},
 	})
 	want := []Conversion{{Name: "Bugs", Ord: KeyAfter(""), Stories: []StorySlug{{"s1", "bugs"}, {"s2", "Bugs"}}}}
 	if !reflect.DeepEqual(b.Conversions, want) {
@@ -75,6 +76,34 @@ func TestLegacySlugsDifferingInCaseConvertTogether(t *testing.T) {
 	}
 	if legacy != 1 {
 		t.Errorf("legacy categories = %v, want one", names(b.Categories))
+	}
+}
+
+// z2: a category made from case variants is named the way it was first
+// written: the spelling on the earliest-created story.
+func TestLegacyCaseVariantTakesEarliestStorysSpelling(t *testing.T) {
+	t0 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	b := NewBoard([]Snapshot{
+		{ID: "s1", Labels: []string{"t:ord:a", "t:cat:BUGS"}, CreatedAt: t0.Add(time.Hour)},
+		{ID: "s2", Labels: []string{"t:ord:b", "t:cat:Bugs"}, CreatedAt: t0},
+		{ID: "s3", Labels: []string{"t:ord:c", "t:cat:bugs"}, CreatedAt: t0.Add(2 * time.Hour)},
+	})
+	if len(b.Conversions) != 1 || b.Conversions[0].Name != "Bugs" {
+		t.Fatalf("Conversions = %+v, want one named Bugs", b.Conversions)
+	}
+	if c := b.CategoryByID["legacy:bugs"]; c == nil || c.Name != "Bugs" {
+		t.Errorf("legacy category = %+v, want named Bugs", c)
+	}
+}
+
+func TestLegacyCaseVariantTieBreaksOnID(t *testing.T) {
+	t0 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	b := NewBoard([]Snapshot{
+		{ID: "s2", Labels: []string{"t:ord:a", "t:cat:BUGS"}, CreatedAt: t0},
+		{ID: "s1", Labels: []string{"t:ord:b", "t:cat:bugs"}, CreatedAt: t0},
+	})
+	if len(b.Conversions) != 1 || b.Conversions[0].Name != "bugs" {
+		t.Fatalf("Conversions = %+v, want one named bugs (lower id)", b.Conversions)
 	}
 }
 
