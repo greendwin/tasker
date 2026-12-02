@@ -18,7 +18,8 @@ func newOrderCmd(e *env) *cobra.Command {
 		Use:   "order <anchor> <ref>...",
 		Short: "Group siblings after an anchor",
 		Long: "Group one or more tasks directly after an anchor among its siblings, and\n" +
-			"print the run in context.\n\n" +
+			"print the run in context. Given only categories, order reorders\n" +
+			"categories the same way; mixing tasks and categories is refused.\n\n" +
 			"Each <ref> is an alias, a task id, or an unambiguous id prefix. A task\n" +
 			"named from another parent is moved under the anchor's parent, in the\n" +
 			"same operation that places it, under the same cycle rule a move\n" +
@@ -86,7 +87,7 @@ func runOrder(e *env, args []string, front bool) (err error) {
 
 	moved := make([]*task.Task, 0, len(args)-1)
 	for _, ref := range args[1:] {
-		t, rerr := resolve(a.Board(), ref)
+		t, rerr := resolveOrderTask(a.Board(), ref)
 		if rerr != nil {
 			return rerr
 		}
@@ -140,6 +141,22 @@ func namesCategory(b *task.Board, ref string) (bool, error) {
 	return false, err
 }
 
+// resolveOrderTask is resolve for a ref an order takes as a task: a ref that
+// is no task but names a category is the mix of tasks and categories order
+// refuses, not an unknown task.
+func resolveOrderTask(b *task.Board, ref string) (*task.Task, error) {
+	t, err := resolve(b, ref)
+	if err == nil {
+		return t, nil
+	}
+	if names, _ := namesCategory(b, ref); names {
+		return nil, errOrderMix
+	}
+	return nil, err
+}
+
+var errOrderMix = errors.New("tasker: order takes tasks or categories, not both")
+
 // runOrderCategories is runOrder for categories: anchor is empty with --front.
 // Every ref must be a category, checked before the first write; a ref that
 // names a task counts as a task, and a run mixing the two is refused.
@@ -149,7 +166,7 @@ func runOrderCategories(e *env, a *app.App, anchor string, refs []string, o rend
 			continue
 		}
 		if _, err := a.Board().Resolve(ref); !errors.Is(err, task.ErrNotFound) {
-			return errors.New("tasker: order takes tasks or categories, not both")
+			return errOrderMix
 		}
 		if _, err := resolveCategory(a.Board(), ref); err != nil {
 			return err
@@ -193,7 +210,7 @@ func refsOf(ts []*task.Task) []string {
 func runOrderFront(e *env, a *app.App, args []string, o render.Options) error {
 	moved := make([]*task.Task, 0, len(args))
 	for _, ref := range args {
-		t, rerr := resolve(a.Board(), ref)
+		t, rerr := resolveOrderTask(a.Board(), ref)
 		if rerr != nil {
 			return rerr
 		}

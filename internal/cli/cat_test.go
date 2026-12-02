@@ -223,3 +223,23 @@ func TestOrderMixRefused(t *testing.T) {
 		t.Errorf("a refused order wrote: %q", l)
 	}
 }
+
+// A task first and a category later is the same refusal as the other way
+// round, not "no task matching".
+func TestOrderMixWithTaskFirstRefused(t *testing.T) {
+	dir := testrepo.New(t)
+	seedCategories(t, dir, "Bugs", "Features")
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	b := refOf(t, mustRun(t, dir, "new", "B"), "created")
+
+	for _, args := range [][]string{
+		{"order", a, "bugs"},
+		{"order", a, b, "bugs"},
+		{"order", "--front", a, "bugs"},
+	} {
+		_, errOut, code := run(t, dir, args...)
+		if code == 0 || !strings.Contains(errOut, "tasker: order takes tasks or categories, not both") {
+			t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
+		}
+	}
+}

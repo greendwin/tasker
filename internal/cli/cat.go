@@ -66,8 +66,10 @@ func newCatCmd(e *env) *cobra.Command {
 
 	cmd.AddCommand(&cobra.Command{
 		Use:   "rm <cat>",
-		Short: "Remove an empty category",
-		Args:  cobra.ExactArgs(1),
+		Short: "Remove a category no story uses",
+		Long: "Remove a category. It is refused while any story, open or closed, still\n" +
+			"uses the category.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withApp(e, func(a *app.App) error {
 				c, err := resolveCategory(a.Board(), args[0])

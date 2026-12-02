@@ -66,9 +66,10 @@ type Line struct {
 
 // Lines is the tree List or ListAll draws, as one Line per output line and
 // without the blank lines between category groups: the TUI's cursor walks
-// these lines, and a blank one would be a row it could land on. folded names the categories whose rows are
-// left out; with folded nil the headers carry no disclosure glyph and the
-// lines are exactly the CLI's, and with it non-nil every header starts with
+// these lines, and a blank one would be a row it could land on. Unlike the
+// CLI's list, Lines also draws a header for every empty category. folded
+// names the categories whose rows are left out; with folded nil the headers
+// carry no disclosure glyph, and with it non-nil every header starts with
 // "▾ " or, when folded, "▸ ".
 func Lines(b *task.Board, all bool, folded map[string]bool, o Options) []Line {
 	return lines(b, visible(b, all), all, true, folded, o)
