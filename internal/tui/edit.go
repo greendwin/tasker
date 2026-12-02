@@ -64,18 +64,27 @@ func (m *Model) edited(msg editedMsg) {
 	msg.done(text)
 }
 
-// editDescription opens the cursor task's description in the editor and
-// writes it back when it changed.
-func (m *Model) editDescription() tea.Cmd {
+// editTask opens the cursor task in the editor as editor.TaskText and writes
+// back whichever of title and description changed. A text without a "# "
+// line leaves the title as it was.
+func (m *Model) editTask() tea.Cmd {
 	t := m.src.Board().Tasks[m.cursorLine().TaskID]
 	if t == nil {
 		return nil
 	}
-	return m.editExternally(t.Description, func(text string) {
-		if text == editor.Clean(t.Description) {
+	return m.editExternally(editor.TaskText(t.Title, t.Description), func(text string) {
+		newTitle, hasTitle, newDesc := editor.ParseTaskText(text)
+		var title, desc *string
+		if hasTitle && newTitle != t.Title {
+			title = &newTitle
+		}
+		if newDesc != editor.Clean(t.Description) {
+			desc = &newDesc
+		}
+		if title == nil && desc == nil {
 			return
 		}
-		_, err := m.src.Edit(t.ID, nil, &text)
+		_, err := m.src.Edit(t.ID, title, desc)
 		m.rebuild()
 		if err != nil {
 			m.setError(err)

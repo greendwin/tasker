@@ -227,7 +227,7 @@ func (m *Model) key(k string) tea.Cmd {
 			m.editTitle()
 		}
 	case "E":
-		return m.editDescription()
+		return m.editTask()
 	case "#":
 		m.setCategory()
 	case "m":

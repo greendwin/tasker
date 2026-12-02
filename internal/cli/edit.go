@@ -19,8 +19,8 @@ func newEditCmd(e *env) *cobra.Command {
 		Long: "Change the title or the description of a task and print it in context.\n\n" +
 			"<ref> is an alias, a task id, or an unambiguous id prefix. A flag that is\n" +
 			"not given leaves its field as it was. With neither flag, the task opens in\n" +
-			"git's editor: the first line is the title, the rest the description. An\n" +
-			`empty --desc "" clears the description.`,
+			"git's editor as \"# title\", a blank line, then the description; deleting\n" +
+			"the \"# \" line keeps the title. An empty --desc \"\" clears the description.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runEdit(e, args[0], given(cmd, "title", title), given(cmd, "desc", desc))
@@ -80,12 +80,12 @@ func runEdit(e *env, ref string, title, desc *string) (err error) {
 // on, so a field someone else rewrote while the editor was open is not put
 // back to what the editor started from.
 func editInEditor(e *env, t *task.Task) (title, desc *string, err error) {
-	text, err := runEditor(e.dir, editorText(t.Title, t.Description))
+	text, err := runEditor(e.dir, editor.TaskText(t.Title, t.Description))
 	if err != nil {
 		return nil, nil, err
 	}
-	newTitle, newDesc := parseEditorText(text)
-	if newTitle != t.Title {
+	newTitle, hasTitle, newDesc := editor.ParseTaskText(text)
+	if hasTitle && newTitle != t.Title {
 		title = &newTitle
 	}
 	if newDesc != editor.Clean(t.Description) {

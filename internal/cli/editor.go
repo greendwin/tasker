@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/greendwin/tasker/internal/editor"
 	"github.com/mattn/go-isatty"
@@ -38,15 +37,4 @@ var runEditor = func(dir, text string) (string, error) {
 		return "", fmt.Errorf("tasker: the editor failed: %w", err)
 	}
 	return f.Read()
-}
-
-// editorText is what the editor opens on: the task as a commit message, the
-// title on the first line and the description after a blank one.
-func editorText(title, desc string) string { return title + "\n\n" + desc }
-
-// parseEditorText reads editorText back: the first line is the title, and the
-// rest, with its opening blank lines dropped, is the description.
-func parseEditorText(s string) (title, desc string) {
-	title, rest, _ := strings.Cut(s, "\n")
-	return strings.TrimSpace(title), editor.DropBlankLines(rest)
 }

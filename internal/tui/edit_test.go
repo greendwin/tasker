@@ -49,19 +49,19 @@ func editorModel(t *testing.T, src *fakeSource, f *fakeEditor) *Model {
 	return m
 }
 
-func TestEditDescriptionWritesWhatWasSaved(t *testing.T) {
+func TestEditTaskWritesWhatWasSaved(t *testing.T) {
 	src := source(standardBoard(t))
-	f := &fakeEditor{saved: "\uFEFFNew text\r\nline 2\r\n"}
+	f := &fakeEditor{saved: "\uFEFF# New title\r\n\r\nNew text\r\nline 2\r\n"}
 	m := editorModel(t, src, f)
 	cursorTo(t, m, idAD7, "")
 	edited(t, m, send(m, "E"))
 	if len(f.args) != 2 || f.args[0] != "ed" {
 		t.Errorf("args = %q", f.args)
 	}
-	if f.before != "Sign with RS256 and rotate keys." {
+	if f.before != "# Implement JWT tokens\n\nSign with RS256 and rotate keys." {
 		t.Errorf("file held %q", f.before)
 	}
-	wantCalls(t, src, `Edit `+idAD7+` desc="New text\nline 2"`)
+	wantCalls(t, src, `Edit `+idAD7+` title="New title" desc="New text\nline 2"`)
 	if _, err := os.Stat(f.path); !os.IsNotExist(err) {
 		t.Errorf("temp file still there: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestEditDescriptionWritesWhatWasSaved(t *testing.T) {
 
 func TestEditorUnchangedWritesNothing(t *testing.T) {
 	src := source(standardBoard(t))
-	f := &fakeEditor{saved: "Sign with RS256 and rotate keys.\n"}
+	f := &fakeEditor{saved: "# Implement JWT tokens\n\nSign with RS256 and rotate keys.\n"}
 	m := editorModel(t, src, f)
 	cursorTo(t, m, idAD7, "")
 	edited(t, m, send(m, "E"))
@@ -77,6 +77,15 @@ func TestEditorUnchangedWritesNothing(t *testing.T) {
 	if _, err := os.Stat(f.path); !os.IsNotExist(err) {
 		t.Errorf("temp file still there: %v", err)
 	}
+}
+
+func TestEditTaskWithoutTitleLineEditsOnlyDescription(t *testing.T) {
+	src := source(standardBoard(t))
+	f := &fakeEditor{saved: "Just body"}
+	m := editorModel(t, src, f)
+	cursorTo(t, m, idAD7, "")
+	edited(t, m, send(m, "E"))
+	wantCalls(t, src, `Edit `+idAD7+` desc="Just body"`)
 }
 
 func TestEditorFailureWritesNothing(t *testing.T) {
@@ -137,7 +146,7 @@ func TestCtrlEWithoutAnEditorKeepsThePrompt(t *testing.T) {
 
 func TestCreateInEditor(t *testing.T) {
 	src := afterCreate(t, newSpec(idAB1, ""))
-	f := &fakeEditor{saved: "Real title\n\n\nBody line\n"}
+	f := &fakeEditor{saved: "# Real title\n\n\nBody line\n"}
 	m := editorModel(t, src, f)
 	cursorTo(t, m, idAD7, "")
 	send(m, "c", "D", "r", "a", "f", "t")
@@ -146,7 +155,7 @@ func TestCreateInEditor(t *testing.T) {
 		t.Errorf("mode = %v, the prompt should be closed", m.mode)
 	}
 	edited(t, m, cmd)
-	if f.before != "Draft\n\n" {
+	if f.before != "# Draft\n\n" {
 		t.Errorf("file held %q", f.before)
 	}
 	wantCalls(t, src, `Create "Real title" parent="`+idAB1+`" cat="" desc="Body line"`)
@@ -159,7 +168,7 @@ func TestCreateInEditor(t *testing.T) {
 // first line keeps its indent.
 func TestCreateInEditorKeepsTheFirstLinesIndent(t *testing.T) {
 	src := afterCreate(t, newSpec(idAB1, ""))
-	f := &fakeEditor{saved: "Title\n\n  \n\t\n    indented code\nmore\n"}
+	f := &fakeEditor{saved: "# Title\n\n  \n\t\n    indented code\nmore\n"}
 	m := editorModel(t, src, f)
 	cursorTo(t, m, idAD7, "")
 	send(m, "c")

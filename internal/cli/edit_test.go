@@ -93,13 +93,13 @@ func TestEditWithNoFlagsOpensTheEditor(t *testing.T) {
 	var got string
 	cli.StubEditor(t, true, func(_, text string) (string, error) {
 		got = text
-		return "New title\n\nNew body", nil
+		return "# New title\n\nNew body", nil
 	})
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
 	out := mustRun(t, dir, "edit", story)
 
-	if want := "Build authentication\n\n"; got != want {
+	if want := "# Build authentication\n\n"; got != want {
 		t.Errorf("editor got %q, want %q", got, want)
 	}
 	if want := "Task " + story + " updated"; !strings.HasPrefix(out, want+"\n") {
@@ -108,6 +108,20 @@ func TestEditWithNoFlagsOpensTheEditor(t *testing.T) {
 	tk := resolveTask(t, boardOf(t, dir), story)
 	if tk.Title != "New title" || tk.Description != "New body" {
 		t.Errorf("Title, Description = %q, %q; want %q, %q", tk.Title, tk.Description, "New title", "New body")
+	}
+}
+
+// t6: a text without a "# " line edits only the description.
+func TestEditInEditorWithoutTitleLineKeepsTitle(t *testing.T) {
+	dir := testrepo.New(t)
+	cli.StubEditor(t, true, func(_, _ string) (string, error) { return "Only body", nil })
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	mustRun(t, dir, "edit", story)
+
+	tk := resolveTask(t, boardOf(t, dir), story)
+	if tk.Title != "Build authentication" || tk.Description != "Only body" {
+		t.Errorf("Title, Description = %q, %q; want the title kept and %q", tk.Title, tk.Description, "Only body")
 	}
 }
 
@@ -150,7 +164,7 @@ func TestEditWithNoFlagsEditorFailureChangesNothing(t *testing.T) {
 
 func TestEditWithNoFlagsEmptyTitleIsRefused(t *testing.T) {
 	dir := testrepo.New(t)
-	cli.StubEditor(t, true, func(_, _ string) (string, error) { return "\n\nbody", nil })
+	cli.StubEditor(t, true, func(_, _ string) (string, error) { return "# \n\nx", nil })
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
 	_, wantErr, _ := run(t, dir, "new", "  ")

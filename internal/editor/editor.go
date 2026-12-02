@@ -152,3 +152,24 @@ func DropBlankLines(s string) string {
 		s = rest
 	}
 }
+
+// TaskText is what the editor opens a task on: a markdown heading with the
+// title, a blank line, then the description.
+func TaskText(title, desc string) string { return "# " + title + "\n\n" + desc }
+
+// ParseTaskText reads TaskText back from s, which Clean has already been
+// through. The first line with text is the title when it is a top-level
+// heading ("# Title", "#Title"; "## Sub" is not one), and the rest, with its
+// opening blank lines dropped, is the description. Without such a line
+// hasTitle is false and the whole text is the description, so deleting the
+// heading leaves the title as it was. An empty heading is a title of "",
+// which the write refuses.
+func ParseTaskText(s string) (title string, hasTitle bool, desc string) {
+	s = DropBlankLines(s)
+	line, rest, _ := strings.Cut(s, "\n")
+	head := strings.TrimSpace(line)
+	if !strings.HasPrefix(head, "#") || strings.HasPrefix(head, "##") {
+		return "", false, s
+	}
+	return strings.TrimSpace(strings.TrimPrefix(head, "#")), true, DropBlankLines(rest)
+}

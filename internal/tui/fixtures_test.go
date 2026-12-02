@@ -81,7 +81,8 @@ func (s *fakeSource) Edit(ref string, title, description *string) (bool, error) 
 	line := "Edit " + ref
 	if title != nil {
 		line += fmt.Sprintf(" title=%q", *title)
-	} else if description != nil {
+	}
+	if description != nil {
 		line += fmt.Sprintf(" desc=%q", *description)
 	}
 	err := s.write(line)

@@ -125,3 +125,36 @@ func TestDropBlankLines(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTaskText(t *testing.T) {
+	type want struct {
+		title    string
+		hasTitle bool
+		desc     string
+	}
+	for in, w := range map[string]want{
+		"# T\n\nBody":                {"T", true, "Body"},
+		"#T\nBody":                   {"T", true, "Body"},
+		"#   T  ":                    {"T", true, ""},
+		"\n\n# T\n\n\n  indented":    {"T", true, "  indented"},
+		"Body only":                  {"", false, "Body only"},
+		"## Sub\nx":                  {"", false, "## Sub\nx"},
+		"# \n\nBody":                 {"", true, "Body"},
+		"\n\nBody after blank lines": {"", false, "Body after blank lines"},
+	} {
+		title, has, desc := ParseTaskText(in)
+		if title != w.title || has != w.hasTitle || desc != w.desc {
+			t.Errorf("ParseTaskText(%q) = %q, %v, %q; want %q, %v, %q", in, title, has, desc, w.title, w.hasTitle, w.desc)
+		}
+	}
+}
+
+func TestTaskTextRoundTrips(t *testing.T) {
+	if got := TaskText("T", "a\nb"); got != "# T\n\na\nb" {
+		t.Errorf("TaskText = %q", got)
+	}
+	title, has, desc := ParseTaskText(Clean(TaskText("T", "a\nb")))
+	if title != "T" || !has || desc != "a\nb" {
+		t.Errorf("round trip = %q, %v, %q", title, has, desc)
+	}
+}

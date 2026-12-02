@@ -267,7 +267,7 @@ subtasks)` counts the work hidden beneath a row.
 | `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
 | `tasker new <title> [--cat <cat>] [--desc <text>]` | create a story, in an existing category |
 | `tasker add <parent> <title> [--desc <text>]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it |
-| `tasker edit <ref> [--title <text>] [--desc <text>]` | change a title or a description; `--desc ""` clears it, and with neither flag the task opens in git's editor |
+| `tasker edit <ref> [--title <text>] [--desc <text>]` | change a title or a description; `--desc ""` clears it, and with neither flag the task opens in git's editor as `# title`, a blank line, then the description (deleting the `# ` line keeps the title) |
 | `tasker cat new <name>` | create a category, ordered last |
 | `tasker cat rename <cat> <name>` | rename a category |
 | `tasker cat rm <cat>` | delete a category; refused while any story uses it |
@@ -308,7 +308,7 @@ unless those subtasks are marked too.
 | `esc` | clear the marks |
 | `s` `r` `d` `x` `o` | start / review / done / cancel / reopen |
 | `c` / `C` | new sibling / new child, asking for a title (`ctrl+e` there: the editor) |
-| `e` / `E` | edit the title (a prompt; on a category header, rename the category) / the description (the editor) |
+| `e` / `E` | edit the title (a prompt; on a category header, rename the category) / the title and description (the editor) |
 | `N` | new category |
 | `#` | set the category of the story (empty ungroups it) |
 | `m` | move under a parent (empty makes it a story) |
@@ -321,10 +321,10 @@ The detail panel is what `tasker view` prints for the task under the cursor.
 It sits beside the tree, or replaces it in a window narrower than 60 columns.
 When the board needed repairs to be drawn, the status bar says how many.
 
-Descriptions open in git's editor (`GIT_EDITOR`, `core.editor`, `VISUAL`,
-`EDITOR`, in git's order), started without a shell. The file for a new task
-reads like a commit message: the first line is the title, the rest the
-description. With `E`, an editor that fails, or leaves the text as it was,
+Tasks open in git's editor (`GIT_EDITOR`, `core.editor`, `VISUAL`,
+`EDITOR`, in git's order), started without a shell. The file reads `# title`,
+a blank line, then the description; deleting the `# ` line keeps the title,
+and `## ` is description, not a title. With `E`, an editor that fails, or leaves the text as it was,
 changes nothing. With `ctrl+e` on a new task, the task is made from what the
 editor leaves, so a title left as typed is still created; an editor that fails
 creates nothing, and with no editor at all the prompt stays open.

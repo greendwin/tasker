@@ -41,15 +41,15 @@ func (m *Model) create(child bool) {
 		return nil
 	}, editor: func(title string) tea.Cmd {
 		// parentID and cat were captured when c or C was pressed, because
-		// the cursor may move while the editor runs. The file reads like a
-		// commit message: the title, then the description.
-		return m.editExternally(title+"\n\n", func(text string) {
-			title, description, _ := strings.Cut(text, "\n")
-			if title = strings.TrimSpace(title); title == "" {
+		// the cursor may move while the editor runs. The file is
+		// editor.TaskText: "# title", then the description.
+		return m.editExternally(editor.TaskText(title, ""), func(text string) {
+			title, _, description := editor.ParseTaskText(text)
+			if title == "" {
 				m.setStatus("nothing created: the title was empty", false)
 				return
 			}
-			m.finishCreate(parentID, cat, title, editor.DropBlankLines(description))
+			m.finishCreate(parentID, cat, title, description)
 		})
 	}})
 }
