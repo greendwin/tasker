@@ -12,7 +12,7 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
-const treeHints = "space mark  s r d x o status  c C new  e E edit  # cat  m move  J K order  tab detail  q quit"
+const treeHints = "space mark  s r d x o status  c C N new  e E edit  # cat  m move  J K order  tab detail  q quit"
 
 func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
 	b := standardBoard(t)
