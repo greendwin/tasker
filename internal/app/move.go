@@ -115,7 +115,7 @@ func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
 	if err := a.Reload(); err != nil {
 		return false, err
 	}
-	return true, nil
+	return true, a.settleAfterMove(t.ID, t.ParentID, !t.Status.Closed())
 }
 
 // Move reparents a task — and the subtree hanging off it — under a new
@@ -131,7 +131,8 @@ func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
 // category: a task moved beneath another task loses its t:cat:, and a task
 // moved out to the root gains the t:cat: of the root story it came from.
 // Combining all of that into one write is what keeps a reparent one operation
-// against the task's history, not two.
+// against the task's history, not two. The parents the move touched then
+// follow their children (settleAfterMove), as writes of their own.
 func (a *App) Move(ref, parentRef string) (bool, error) {
 	if _, err := a.Heal(); err != nil {
 		return false, err
@@ -193,7 +194,32 @@ func (a *App) Move(ref, parentRef string) (bool, error) {
 	if err := a.Reload(); err != nil {
 		return false, err
 	}
-	return true, nil
+	return true, a.settleAfterMove(t.ID, t.ParentID, !t.Status.Closed())
+}
+
+// settleAfterMove brings the parents a move touched in line with their
+// children, on the board as it stands after the move. Open work arriving under
+// a closed task reopens the chain above it; an old parent whose last open
+// work left is finished, and that close carries upward. The new chain is
+// planned first, so the old parent is judged with it already reopened. A
+// parent left with no children keeps its status, and a closed task moving
+// changes no parent.
+func (a *App) settleAfterMove(movedID, oldParentID string, wasOpen bool) error {
+	if !wasOpen {
+		return nil
+	}
+	moved := a.board.Tasks[movedID]
+	var planned []change
+	if moved.ParentID != "" {
+		planned = a.cascade(moved, moved.Status, nil)
+	}
+	_, status := statusAfter(planned)
+	if old := a.board.Tasks[oldParentID]; old != nil && !status(old).Closed() &&
+		len(a.board.Children[old.ID]) > 0 && allChildrenClosed(a.board, old, status) {
+		planned = append(planned, change{task: old, to: task.StatusDone})
+		planned = append(planned, a.cascade(old, task.StatusDone, planned)...)
+	}
+	return a.applyChanges(planned)
 }
 
 // checkMove is the validation CheckMove and Move share, once ref and

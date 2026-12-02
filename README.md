@@ -160,8 +160,11 @@ the commands below.
 Closing and reopening carry upward. Finishing the last open task under a parent
 finishes the parent, and the story above it; picking a finished task back up
 puts the chain above it back to in progress, as far as the first ancestor that
-was already open. Closing a task that still has open work beneath it is refused
-unless `--force` is given, which carries that work with it.
+was already open. Adding a task under a finished one, or moving open work under
+it, picks the chain back up the same way; moving the last open task out of a
+parent finishes it. A parent left with no subtasks keeps its status. Closing a
+task that still has open work beneath it is refused unless `--force` is given,
+which carries that work with it.
 
 ## Refs
 

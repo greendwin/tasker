@@ -133,16 +133,7 @@ func (a *App) cascade(t *task.Task, s task.Status, planned []change) []change {
 	// The ancestors are judged against the board as it will be once planned is
 	// written, not as it is now: the named task is already done by the time its
 	// parent is asked whether all of its children are.
-	after := make(map[string]task.Status, len(planned))
-	for _, c := range planned {
-		after[c.task.ID] = c.to
-	}
-	status := func(x *task.Task) task.Status {
-		if to, ok := after[x.ID]; ok {
-			return to
-		}
-		return x.Status
-	}
+	after, status := statusAfter(planned)
 
 	var out []change
 	for _, anc := range a.board.Ancestors(t.ID) {
@@ -185,6 +176,22 @@ func (a *App) applyChanges(changes []change) error {
 		}
 	}
 	return a.Reload()
+}
+
+// statusAfter reads a task's status as it will be once planned is written.
+// The map is the planned statuses by id; adding to it extends what the
+// returned function reports.
+func statusAfter(planned []change) (map[string]task.Status, func(*task.Task) task.Status) {
+	after := make(map[string]task.Status, len(planned))
+	for _, c := range planned {
+		after[c.task.ID] = c.to
+	}
+	return after, func(x *task.Task) task.Status {
+		if to, ok := after[x.ID]; ok {
+			return to
+		}
+		return x.Status
+	}
 }
 
 // write applies one planned change: the t:status: label first, then the
