@@ -225,3 +225,19 @@ func TestReviewKeyRefusesAParent(t *testing.T) {
 		t.Errorf("marks = %v", m.marked)
 	}
 }
+
+// t3: the refusal names the task as every other screen does, through
+// render.Ref, so an alias another client wrote cannot reach the terminal
+// with its control characters.
+func TestReviewRefusalStripsControlCharacters(t *testing.T) {
+	specs := standardSpecs()
+	specs[0].alias = "a\x1b[31mb"
+	src := source(boardWithRepairs(specs...))
+	m := sized(New(src, Options{}), 80, 12)
+	cursorTo(t, m, idAB1, "")
+	send(m, "r")
+	wantCalls(t, src)
+	if m.msg != "a[31mb has subtasks; only a task without subtasks goes to review" {
+		t.Errorf("status = %q", m.msg)
+	}
+}

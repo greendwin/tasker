@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -59,7 +60,7 @@ func (m *Model) applyStatus(s task.Status) {
 		b := m.src.Board()
 		for _, t := range targets {
 			if len(b.Children[t.ID]) > 0 {
-				m.setStatus(refOf(t)+" has subtasks; only a task without subtasks goes to review", true)
+				m.setStatus(render.Ref(t)+" has subtasks; only a task without subtasks goes to review", true)
 				return
 			}
 		}
@@ -105,12 +106,4 @@ func (m *Model) writeStatus(targets []*task.Task, s task.Status, force bool) {
 		_, err := m.src.SetStatus(t.ID, s, force)
 		return err
 	})
-}
-
-// refOf is how a status message names a task: its alias, or its short id.
-func refOf(t *task.Task) string {
-	if t.Alias != "" {
-		return t.Alias
-	}
-	return t.ID[:7]
 }
