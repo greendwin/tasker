@@ -47,7 +47,7 @@ func TestSubtreeSetKeepsANamedClosedTask(t *testing.T) {
 
 func TestSubsetDrawsOnlyTheSet(t *testing.T) {
 	b := fixtureBoard(t)
-	out := stripANSI(render.Subset(b, render.ReviewSet(b), false, render.Options{}))
+	out := stripANSI(render.Subset(b, render.ReviewSet(b), render.Every, false, render.Options{}))
 	for _, want := range []string{"Build authentication", "Implement JWT tokens", "RS256 signing"} {
 		if !contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)

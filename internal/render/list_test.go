@@ -156,7 +156,7 @@ func stripANSI(s string) string { return ansiRE.ReplaceAllString(s, "") }
 func TestListHidesClosedByDefault(t *testing.T) {
 	got := render.List(fixtureBoard(t), render.Options{})
 	want := pad("backend", "1 story") + "\n" +
-		pad("  ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
+		pad("  ab1: [~] Build authentication", "") + "\n" +
 		pad("    ad7: [~] Implement JWT tokens", "") + "\n" +
 		pad("      ae2: [~] **review** RS256 signing", "") + "\n" +
 		"\n" +
@@ -185,7 +185,7 @@ func TestListWithoutAnyCategoryHasNoHeadersAndStartsAtColumnZero(t *testing.T) {
 	specs[0].cat = "" // ab1 loses its t:cat: label
 
 	got := render.List(board(t, specs...), render.Options{})
-	want := pad("ab1: [~] Build authentication", "(+3 subtasks)") + "\n" +
+	want := pad("ab1: [~] Build authentication", "") + "\n" +
 		pad("  ad7: [~] Implement JWT tokens", "") + "\n" +
 		pad("    ae2: [~] **review** RS256 signing", "") + "\n" +
 		pad("bh2: Rate limiting", "(+2 subtasks)") + "\n"
@@ -208,10 +208,10 @@ func TestListHighlightsAffectedRows(t *testing.T) {
 
 func TestListHighlightFollowsASubtaskCount(t *testing.T) {
 	b := fixtureBoard(t)
-	o := render.Options{Highlight: map[string]bool{mustResolve(t, b, "ab1").ID: true}}
+	o := render.Options{Highlight: map[string]bool{mustResolve(t, b, "bh2").ID: true}}
 	got := render.List(b, o)
 
-	wantRow := pad("  ab1: [~] Build authentication", "(+3 subtasks) <<<")
+	wantRow := pad("  bh2: Rate limiting", "(+2 subtasks) <<<")
 	if !strings.Contains(got, wantRow+"\n") {
 		t.Errorf("row with count and highlight missing:\n got %q\nwant line %q", got, wantRow)
 	}
@@ -321,7 +321,7 @@ func TestListColorsEachElement(t *testing.T) {
 		{"story count dim", true, "\x1b[2m1 story"},
 		{"category header bright yellow", true, "\x1b[93mbackend"},
 		{"uncategorized header bright yellow", true, "\x1b[93m(uncategorized)"},
-		{"subtask count dim", false, "\x1b[2m(+3 subtasks)"},
+		{"subtask count dim", false, "\x1b[2m(+2 subtasks)"},
 		{"highlight bright yellow", false, "\x1b[93m<<<"},
 	} {
 		out := outOpen
@@ -750,5 +750,77 @@ func TestLineCatIsCategoryID(t *testing.T) {
 	}
 	if ls[0].Cat != f {
 		t.Errorf("header Cat = %q", ls[0].Cat)
+	}
+}
+
+// lineWith is the first line of out that contains ref, or "".
+func lineWith(out, ref string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, ref) {
+			return l
+		}
+	}
+	return ""
+}
+
+// m7: the count is the row's direct subtasks an expand would show.
+func TestCountIsDirectSubtasksAnExpandWouldShow(t *testing.T) {
+	b := fixtureBoard(t)
+	out := render.List(b, render.Options{})
+	// ab1's only open subtask, ad7, is drawn; ad7's ae2 is drawn.
+	for _, ref := range []string{"ab1:", "ad7:"} {
+		if l := lineWith(out, ref); strings.Contains(l, "subtask") {
+			t.Errorf("%s carries a count: %q", ref, l)
+		}
+	}
+	// bh2's subtasks are all closed: none passes, none drawn → the total.
+	if l := lineWith(out, "bh2:"); !strings.Contains(l, "(+2 subtasks)") {
+		t.Errorf("bh2 = %q, want (+2 subtasks)", l)
+	}
+}
+
+// w3: one subtask is singular; under --all a closed sibling counts.
+func TestCountSingularAndUndrawnClosedSiblings(t *testing.T) {
+	b := fixtureBoard(t)
+	// Context of ab1 alone draws only ab1: its one open subtask, ad7, is
+	// not drawn.
+	ctx := render.Context(b, []*task.Task{mustResolve(t, b, "ab1")}, render.Options{})
+	if l := lineWith(ctx, "ab1:"); !strings.Contains(l, "(+1 subtask)") || strings.Contains(l, "subtasks") {
+		t.Errorf("ab1 in context = %q, want (+1 subtask)", l)
+	}
+	// list ad7 --all: ab1's subtasks ac3 (done) and ad7 both pass Every,
+	// ac3 is not drawn.
+	vis := render.SubtreeSet(b, []*task.Task{mustResolve(t, b, "ad7")}, true)
+	out := render.Subset(b, vis, render.Every, true, render.Options{})
+	if l := lineWith(out, "ab1:"); !strings.Contains(l, "(+2 subtasks)") {
+		t.Errorf("ab1 = %q, want (+2 subtasks)", l)
+	}
+}
+
+func TestCountUnderListRefShowsUndrawnOpenSiblings(t *testing.T) {
+	const idAF1 = "8af1aaa0000000000000000000000000000000af"
+	specs := append(fixtureSpecs(), taskSpec{id: idAF1, alias: "af1", title: "Refresh tokens", parent: idAB1, ord: "c", status: task.StatusPending})
+	b := board(t, specs...)
+	vis := render.SubtreeSet(b, []*task.Task{mustResolve(t, b, "ad7")}, false)
+	out := render.Subset(b, vis, render.Open, false, render.Options{})
+	if l := lineWith(out, "ab1:"); !strings.Contains(l, "(+2 subtasks)") {
+		t.Errorf("ab1 = %q, want (+2 subtasks)", l)
+	}
+	if l := lineWith(out, "ad7:"); strings.Contains(l, "subtask") {
+		t.Errorf("ad7 carries a count: %q", l)
+	}
+}
+
+func TestCountIsQuietWhenADrawnClosedChildIsTheOnlyOneShown(t *testing.T) {
+	b := fixtureBoard(t)
+	out := render.Context(b, []*task.Task{mustResolve(t, b, "cf1")}, render.Options{})
+	if l := lineWith(out, "bh2:"); l == "" || strings.Contains(l, "subtask") {
+		t.Errorf("bh2 = %q, want drawn with no count", l)
+	}
+}
+
+func TestListAllCountsNothingWhenAllIsDrawn(t *testing.T) {
+	if out := render.ListAll(fixtureBoard(t), render.Options{}); strings.Contains(out, "subtask") {
+		t.Errorf("ListAll carries a count:\n%s", out)
 	}
 }

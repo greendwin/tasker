@@ -135,11 +135,11 @@ func bodyLines(body string) []string {
 	return strings.Split(body, "\n")
 }
 
-// childAnnotations is a subtask row's annotation column in a view: its
-// descendant count, if it has any. View renders no grandchildren, so a child
-// with descendants always has them hidden.
+// childAnnotations is a subtask row's annotation column in a view: the count
+// of its own subtasks, if it has any. View draws closed subtasks and no
+// grandchildren, so every subtask of a child counts and none is drawn.
 func childAnnotations(b *task.Board, t *task.Task, st Styles) []string {
-	if a := subtaskCount(len(b.Descendants(t.ID)), st); a != "" {
+	if a := subtaskCount(expandCount(b, t, nil, Every), st); a != "" {
 		return []string{a}
 	}
 	return nil

@@ -28,13 +28,13 @@ type Options struct {
 
 // List renders the whole tree with closed tasks hidden.
 func List(b *task.Board, o Options) string {
-	return tree(b, visible(b, false), false, false, false, o)
+	return tree(b, visible(b, false), Open, false, false, false, o)
 }
 
 // ListAll renders the whole tree with closed tasks included, which is also
 // what makes pending markers visible.
 func ListAll(b *task.Board, o Options) string {
-	return tree(b, visible(b, true), true, false, true, o)
+	return tree(b, visible(b, true), Every, true, false, true, o)
 }
 
 // Context renders the surroundings of the tasks a command just changed: each
@@ -49,7 +49,7 @@ func ListAll(b *task.Board, o Options) string {
 // not change — a verb that found its task already in the asked-for status still
 // has to draw it, and must not mark it.
 func Context(b *task.Board, affected []*task.Task, o Options) string {
-	return tree(b, contextOf(b, affected), false, true, false, o)
+	return tree(b, contextOf(b, affected), Open, false, true, false, o)
 }
 
 // Line is one line of the tree: a category header or a task row.
@@ -72,21 +72,36 @@ type Line struct {
 // carry no disclosure glyph, and with it non-nil every header starts with
 // "▾ " or, when folded, "▸ ".
 func Lines(b *task.Board, all bool, folded map[string]bool, o Options) []Line {
-	return lines(b, visible(b, all), all, true, folded, o)
+	keep := Open
+	if all {
+		keep = Every
+	}
+	return lines(b, visible(b, all), keep, all, true, folded, o)
 }
 
+// Filter is the tasks a listing lets through: what expanding a row would
+// show beneath it, and so what its "(+N subtasks)" counts.
+type Filter func(*task.Task) bool
+
+// Open lets through the tasks that are not closed: the default list.
+func Open(t *task.Task) bool { return !t.Status.Closed() }
+
+// Every lets through every task: list --all, and a view's subtask rows.
+func Every(*task.Task) bool { return true }
+
 // tree renders the tasks in vis as one indented tree, grouped by category.
+// keep is the listing's filter, which the subtask counts are taken under.
 // showPending mirrors --all's second effect: it opens the "[ ]" marker that a
 // pending row otherwise leaves blank. lead opens the tree with a blank line,
 // which a context tree needs to stand apart from the headline above it and a
 // bare list does not. Category groups are separated by one blank line.
 // empties shows the categories that have no visible story, as bare headers.
-func tree(b *task.Board, vis map[string]bool, showPending bool, lead bool, empties bool, o Options) string {
+func tree(b *task.Board, vis map[string]bool, keep Filter, showPending bool, lead bool, empties bool, o Options) string {
 	var out strings.Builder
 	if lead {
 		out.WriteString("\n")
 	}
-	for i, l := range lines(b, vis, showPending, empties, nil, o) {
+	for i, l := range lines(b, vis, keep, showPending, empties, nil, o) {
 		if i > 0 && l.TaskID == "" {
 			out.WriteString("\n")
 		}
@@ -97,7 +112,7 @@ func tree(b *task.Board, vis map[string]bool, showPending bool, lead bool, empti
 }
 
 // lines is tree's content, one Line per output line.
-func lines(b *task.Board, vis map[string]bool, showPending bool, empties bool, folded map[string]bool, o Options) []Line {
+func lines(b *task.Board, vis map[string]bool, keep Filter, showPending bool, empties bool, folded map[string]bool, o Options) []Line {
 	st := NewStyles(o.Color)
 
 	groups := groupRoots(b, vis, empties)
@@ -129,24 +144,24 @@ func lines(b *task.Board, vis map[string]bool, showPending bool, empties bool, f
 			continue
 		}
 		for _, root := range g.roots {
-			out = appendTree(out, b, root, g.cat, level, vis, showPending, o, st)
+			out = appendTree(out, b, root, g.cat, level, vis, keep, showPending, o, st)
 		}
 	}
 	return out
 }
 
 // appendTree appends t and its visible descendants in board order.
-func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, vis map[string]bool, showPending bool, o Options, st Styles) []Line {
+func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, vis map[string]bool, keep Filter, showPending bool, o Options, st Styles) []Line {
 	if !vis[t.ID] {
 		return out
 	}
 	out = append(out, Line{
 		TaskID: t.ID,
 		Cat:    cat,
-		Text:   Row(t, level, isSubtask(b, t), showPending, annotations(b, t, vis, o, st), st),
+		Text:   Row(t, level, isSubtask(b, t), showPending, annotations(b, t, vis, keep, o, st), st),
 	})
 	for _, c := range b.Children[t.ID] {
-		out = appendTree(out, b, c, cat, level+1, vis, showPending, o, st)
+		out = appendTree(out, b, c, cat, level+1, vis, keep, showPending, o, st)
 	}
 	return out
 }
@@ -262,9 +277,9 @@ func header(g group, glyph string, tui, folded bool, st Styles) string {
 
 // annotations assembles a row's annotation column, already styled, in the
 // order the format pins: the subtask count, then the highlight marker.
-func annotations(b *task.Board, t *task.Task, vis map[string]bool, o Options, st Styles) []string {
+func annotations(b *task.Board, t *task.Task, vis map[string]bool, keep Filter, o Options, st Styles) []string {
 	var out []string
-	if a := subtaskCount(hiddenAwareCount(b, t, vis), st); a != "" {
+	if a := subtaskCount(expandCount(b, t, vis, keep), st); a != "" {
 		out = append(out, a)
 	}
 	if o.Highlight[t.ID] {
@@ -273,12 +288,15 @@ func annotations(b *task.Board, t *task.Task, vis map[string]bool, o Options, st
 	return out
 }
 
-// subtaskCount is the styled "(+N subtasks)" annotation, shared with view.
-// It is empty for a count of zero, which is how a row says nothing is hidden
-// beneath it.
+// subtaskCount is the styled "(+N subtasks)" annotation, "(+1 subtask)" for
+// one, shared with view. It is empty for a count of zero, which is how a row
+// says nothing is hidden beneath it.
 func subtaskCount(n int, st Styles) string {
-	if n <= 0 {
+	switch {
+	case n <= 0:
 		return ""
+	case n == 1:
+		return st.Count("(+1 subtask)")
 	}
 	return st.Count(fmt.Sprintf("(+%d subtasks)", n))
 }
@@ -288,15 +306,31 @@ func subtaskCount(n int, st Styles) string {
 // same way in a list row and in a view.
 func isSubtask(b *task.Board, t *task.Task) bool { return b.Depth(t.ID) >= 3 }
 
-// hiddenAwareCount returns a task's total descendant count at every depth,
-// but only when at least one of those descendants is off screen: a fully
-// expanded subtree needs no "(+N subtasks)" hint. It returns 0 otherwise.
-func hiddenAwareCount(b *task.Board, t *task.Task, vis map[string]bool) int {
-	desc := b.Descendants(t.ID)
-	for _, d := range desc {
-		if !vis[d.ID] {
-			return len(desc)
+// expandCount is what a row's "(+N subtasks)" says: how many of its direct
+// subtasks expanding it would show under the listing's filter keep, and only
+// when at least one of them is not drawn already. A row none of whose
+// subtasks passes keep, with none of them drawn either, counts them all
+// rather than say "(+0 subtasks)": a story whose work is all closed still
+// has work beneath it. vis nil means nothing beneath the row is drawn.
+func expandCount(b *task.Board, t *task.Task, vis map[string]bool, keep Filter) int {
+	kids := b.Children[t.ID]
+	n, hidden, drawn := 0, false, false
+	for _, c := range kids {
+		if vis[c.ID] {
+			drawn = true
 		}
+		if keep(c) {
+			n++
+			if !vis[c.ID] {
+				hidden = true
+			}
+		}
+	}
+	switch {
+	case n > 0 && hidden:
+		return n
+	case n == 0 && !drawn:
+		return len(kids)
 	}
 	return 0
 }

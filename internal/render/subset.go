@@ -4,9 +4,10 @@ import "github.com/greendwin/tasker/internal/task"
 
 // Subset renders the tasks in vis as List does — grouped by category, with no
 // header for a category none of them is in. all opens the pending markers,
-// as ListAll does.
-func Subset(b *task.Board, vis map[string]bool, all bool, o Options) string {
-	return tree(b, vis, all, false, false, o)
+// as ListAll does. keep is the listing's filter, which the subtask counts
+// are taken under.
+func Subset(b *task.Board, vis map[string]bool, keep Filter, all bool, o Options) string {
+	return tree(b, vis, keep, all, false, false, o)
 }
 
 // ReviewSet is every task awaiting review together with the ancestors that

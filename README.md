@@ -248,8 +248,8 @@ $ tasker edit p7 --desc "Tokens expire after an hour."
 Task p7 updated
 
 backend                                                  1 story
-  o7: Build authentication                               (+3 subtasks)
-    p7: Implement JWT tokens                             (+2 subtasks) <<<
+  o7: Build authentication
+    p7: Implement JWT tokens                             (+1 subtask) <<<
 
 $ tasker view p7
 p7: [ ] Implement JWT tokens
@@ -263,7 +263,7 @@ Subtasks:
 
 Every command that writes says what it did in one headline, and then prints the
 part of the tree it touched, with `<<<` against the rows it changed. `(+N
-subtasks)` counts the work hidden beneath a row.
+subtasks)` says how many subtasks expanding the row would show.
 
 ## Commands
 

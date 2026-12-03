@@ -64,7 +64,11 @@ func runList(e *env, refs []string, all, rev bool) (err error) {
 	b, o := a.Board(), render.Options{Color: e.color()}
 	switch {
 	case rev:
-		fmt.Fprint(e.stdout, subsetText(b, render.ReviewSet(b), false, noReview, o))
+		// Expanding a row under --rev shows the subtasks in review or
+		// leading to one: the review set itself.
+		set := render.ReviewSet(b)
+		inSet := func(t *task.Task) bool { return set[t.ID] }
+		fmt.Fprint(e.stdout, subsetText(b, set, inSet, false, noReview, o))
 	case len(refs) > 0:
 		roots := make([]*task.Task, 0, len(refs))
 		for _, ref := range refs {
@@ -74,7 +78,11 @@ func runList(e *env, refs []string, all, rev bool) (err error) {
 			}
 			roots = append(roots, t)
 		}
-		fmt.Fprint(e.stdout, subsetText(b, render.SubtreeSet(b, roots, all), all, emptyBoard, o))
+		keep := render.Filter(render.Open)
+		if all {
+			keep = render.Every
+		}
+		fmt.Fprint(e.stdout, subsetText(b, render.SubtreeSet(b, roots, all), keep, all, emptyBoard, o))
 	default:
 		fmt.Fprint(e.stdout, listText(b, all, o))
 	}
@@ -82,8 +90,8 @@ func runList(e *env, refs []string, all, rev bool) (err error) {
 }
 
 // subsetText is the tree of vis, or empty, dimmed, when vis draws no row.
-func subsetText(b *task.Board, vis map[string]bool, all bool, empty string, o render.Options) string {
-	if out := render.Subset(b, vis, all, o); strings.TrimSpace(out) != "" {
+func subsetText(b *task.Board, vis map[string]bool, keep render.Filter, all bool, empty string, o render.Options) string {
+	if out := render.Subset(b, vis, keep, all, o); strings.TrimSpace(out) != "" {
 		return out
 	}
 	return render.NewStyles(o.Color).Count(empty) + "\n"
