@@ -12,7 +12,7 @@ through. Land this with the small follow-ups the review-leaves wave filed, befor
 
 ## Goals
 
-- **m7 — the count rule** (list, Context and view rows alike):
+- **m7 — the count rule** (list, Context, TUI and view rows alike):
   - Count the row's **direct** subtasks that pass the current filter: open ones in
     `list`; all in `list --all`; in `list --rev` those in review or leading to one;
     all in a `view` subtask row (view draws closed subtasks).
@@ -27,14 +27,15 @@ through. Land this with the small follow-ups the review-leaves wave filed, befor
 - **n4:** `move --delete` failing part-way still reports every task already removed,
   including subtasks removed before a named task's own removal failed; tested with a
   failing write.
-- **i4:** a test pins pgup/pgdn stepping back onto a category header after a blank row.
+- **i4:** a test pins pgup whose page ends on a blank row: it lands on the line above.
 - **r2:** README repairs paragraph wrapped to the file's width, and no longer says
   nothing in the repository changes (the next write writes repairs back).
 - **u6** is cancelled: headlines after the loop in named order stay.
 
 ## Non-goals
 
-- The TUI's own rows (no such annotation there today; collapsing is s0).
+- Collapsing rows in the TUI (s0). The TUI draws through `render.Lines`, so it takes
+  the new count with no change of its own.
 - q0, o0, e5, m6.
 
 ## Approaches
