@@ -19,6 +19,9 @@ type App struct {
 	// the global source so that a test can seed it and get the same aliases
 	// every run.
 	rand *rand.Rand
+	// remove, when set, replaces repo.Remove in Delete: SetRemoveForTest's
+	// seam for a removal that fails part-way through a run.
+	remove func(id string) error
 }
 
 // Open discovers the repository containing dir — searching dir and its

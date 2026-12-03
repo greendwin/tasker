@@ -103,7 +103,7 @@ func (a *App) Delete(ref string, force bool) ([]*task.Task, error) {
 	var removed []*task.Task
 	var removeErr error
 	for _, d := range order {
-		if err := a.repo.Remove(d.ID); err != nil {
+		if err := a.removeTask(d.ID); err != nil {
 			removeErr = err
 			break
 		}
@@ -116,4 +116,13 @@ func (a *App) Delete(ref string, force bool) ([]*task.Task, error) {
 		return removed, removeErr
 	}
 	return removed, a.settleAfterMove(t.ID, t.ParentID, !t.Status.Closed())
+}
+
+// removeTask removes one task from the repository, through the hook a test
+// set with SetRemoveForTest when there is one.
+func (a *App) removeTask(id string) error {
+	if a.remove != nil {
+		return a.remove(id)
+	}
+	return a.repo.Remove(id)
 }

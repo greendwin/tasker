@@ -186,7 +186,8 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 // runDelete is `tasker move --delete`: every reference is checked before the
 // first removal, then each task is removed in turn. A task already removed
 // with a forced parent earlier in the run is skipped. Each named task gets a
-// "deleted" headline, and the parents left behind are drawn in context.
+// "deleted" headline, and the parents left behind are drawn in context. A run
+// that fails part-way also reports every other task it removed before then.
 func runDelete(e *env, a *app.App, refs []string, force bool) error {
 	ids := make([]string, 0, len(refs))
 	for _, ref := range refs {
@@ -209,12 +210,25 @@ func runDelete(e *env, a *app.App, refs []string, force bool) error {
 		named[i] = a.Board().Tasks[id]
 	}
 	gone := map[string]bool{}
+	// removed is every task gone, in removal order, as it was before.
+	var removed []*task.Task
 	reported := map[string]bool{}
-	report := func() {
+	headline := func(t *task.Task) {
+		if gone[t.ID] && !reported[t.ID] {
+			reported[t.ID] = true
+			fmt.Fprint(e.stdout, render.Headline(t, "deleted", o))
+		}
+	}
+	// report names the named tasks that went. A run that failed part-way
+	// also names every other task it removed — the subtasks of a story whose
+	// own removal failed are gone, and nothing else would say so.
+	report := func(failed bool) {
 		for _, t := range named {
-			if gone[t.ID] && !reported[t.ID] {
-				reported[t.ID] = true
-				fmt.Fprint(e.stdout, render.Headline(t, "deleted", o))
+			headline(t)
+		}
+		if failed {
+			for _, t := range removed {
+				headline(t)
 			}
 		}
 	}
@@ -225,9 +239,10 @@ func runDelete(e *env, a *app.App, refs []string, force bool) error {
 		if gone[t.ID] {
 			continue
 		}
-		removed, err := a.Delete(t.ID, force)
-		for _, r := range removed {
+		went, err := a.Delete(t.ID, force)
+		for _, r := range went {
 			gone[r.ID] = true
+			removed = append(removed, r)
 		}
 		if t.ParentID != "" && gone[t.ID] {
 			parents = append(parents, t.ParentID)
@@ -237,7 +252,7 @@ func runDelete(e *env, a *app.App, refs []string, force bool) error {
 			break
 		}
 	}
-	report()
+	report(writeErr != nil)
 
 	if left := tasksOf(a.Board(), parents); len(left) > 0 {
 		fmt.Fprint(e.stdout, render.Context(a.Board(), left, o))
