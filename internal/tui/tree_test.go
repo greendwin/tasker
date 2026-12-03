@@ -281,3 +281,25 @@ func TestPageKeysStepByScreenRows(t *testing.T) {
 		t.Errorf("pgup: cursor on line %d, want %d", m.cursor, start)
 	}
 }
+
+// i4: pgup whose page ends on a blank row lands on the line above it, the
+// last row of the group above, as lineAtRow resolves a blank row going up.
+func TestPageUpOntoABlankRowLandsOnTheLineAboveIt(t *testing.T) {
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 5) // tree height 4
+	rows := m.displayRows()
+	start, r := -1, -1
+	for i := range m.lines {
+		if x := m.displayRow(i) - 4; x > 0 && rows[x] < 0 {
+			start, r = i, x
+			break
+		}
+	}
+	if start < 0 {
+		t.Fatal("no line whose page up ends on a blank row; the test proves nothing")
+	}
+	m.moveTo(start)
+	send(m, "pgup")
+	if want := rows[r-1]; m.cursor != want {
+		t.Errorf("pgup from line %d: cursor on line %d, want %d", start, m.cursor, want)
+	}
+}
