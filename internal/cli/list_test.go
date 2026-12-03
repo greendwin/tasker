@@ -311,3 +311,24 @@ func TestListUnknownRefFails(t *testing.T) {
 		t.Errorf("exit %d, stderr %q, want %q", code, errOut, want)
 	}
 }
+
+// m7: under --rev a row counts the subtasks in review or leading to one, so
+// a story whose only such subtask is drawn carries no count, however many
+// open subtasks it has outside the review set.
+func TestListRevCountsOnlyTheReviewSet(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "Story"), "created")
+	mustRun(t, dir, "add", s, "Still open")
+	r := refOf(t, mustRun(t, dir, "add", s, "Ready"), "added")
+	mustRun(t, dir, "review", r)
+
+	out := mustRun(t, dir, "list", "--rev")
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, s+":") && strings.Contains(l, "subtask") {
+			t.Errorf("story carries a count under --rev: %q", l)
+		}
+	}
+	if !strings.Contains(out, "Ready") {
+		t.Errorf("review leaf missing:\n%s", out)
+	}
+}
