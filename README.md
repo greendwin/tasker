@@ -339,9 +339,10 @@ creates nothing, and with no editor at all the prompt stays open.
 
 A git-bug repository is shared with whatever else writes to it, so a board can
 hold a task with no order key, a `t:parent:` pointing at nothing, two tasks
-claiming one alias, a parent cycle, or a parent in review (from older data,
-or a subtask added under a task in review). tasker renders such a board rather than
-refusing it: it resolves the conflicts for display — the lowest id keeps a disputed
-alias, a task whose parent does not exist is shown as a story, a cycle is
-broken, a parent in review is shown in progress (done when all its subtasks are) — and `tasker view` reports what it had to do. Nothing in the repository
-is changed by any of it.
+claiming one alias, a parent cycle, or a parent in review (from older data, or a
+subtask added under a task in review). tasker renders such a board rather than
+refusing it: it resolves the conflicts for display — the lowest id keeps a
+disputed alias, a task whose parent does not exist is shown as a story, a cycle
+is broken, a parent in review is shown in progress (done when all its subtasks
+are) — and `tasker view` reports what it had to do. `tasker view` changes
+nothing; the next command that writes writes the repairs back.
