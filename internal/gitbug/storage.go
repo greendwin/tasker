@@ -10,7 +10,6 @@ import (
 	"errors"
 	"io"
 	"math/rand/v2"
-	"strings"
 	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
@@ -227,33 +226,4 @@ func (s *boardStorage) ResolveTrackingRef(ctx context.Context, remote string, na
 
 func (s *boardStorage) RemoveTrackingRef(ctx context.Context, remote string, namespace string, key string) error {
 	return nil
-}
-
-// boardHead is the head of ns/key in the board tree root, "" when absent
-// (or when root is "").
-func boardHead(ctx context.Context, s objectStore, root repository.Hash, ns, key string) (repository.Hash, error) {
-	p, err := entityPath(ns, key)
-	if err != nil {
-		return "", err
-	}
-	h := root
-	for _, name := range append(strings.Split(p, "/"), boardHeadName) {
-		if h == "" {
-			return "", nil
-		}
-		entries, err := s.ReadTree(ctx, h)
-		if err != nil {
-			return "", err
-		}
-		i := indexOf(entries, name)
-		if i < 0 {
-			return "", nil
-		}
-		h = entries[i].Hash
-	}
-	raw, err := readBlob(ctx, s, h)
-	if err != nil {
-		return "", err
-	}
-	return repository.Hash(strings.TrimSpace(string(raw))), nil
 }

@@ -128,6 +128,35 @@ func boardHeads(ctx context.Context, s objectStore, root repository.Hash, ns str
 	return heads, nil
 }
 
+// boardHead is the head of ns/key in the board tree root, "" when absent
+// (or when root is "").
+func boardHead(ctx context.Context, s objectStore, root repository.Hash, ns, key string) (repository.Hash, error) {
+	p, err := entityPath(ns, key)
+	if err != nil {
+		return "", err
+	}
+	h := root
+	for _, name := range append(strings.Split(p, "/"), boardHeadName) {
+		if h == "" {
+			return "", nil
+		}
+		entries, err := s.ReadTree(ctx, h)
+		if err != nil {
+			return "", err
+		}
+		i := indexOf(entries, name)
+		if i < 0 {
+			return "", nil
+		}
+		h = entries[i].Hash
+	}
+	raw, err := readBlob(ctx, s, h)
+	if err != nil {
+		return "", err
+	}
+	return repository.Hash(strings.TrimSpace(string(raw))), nil
+}
+
 // boardWithHead sets ns/key's head and copies head and every ancestor node not yet in the
 // entity's nodes/ (walking parents until a node already present). root "" starts empty.
 func boardWithHead(ctx context.Context, s objectStore, root repository.Hash, ns, key string, head repository.Hash) (repository.Hash, error) {

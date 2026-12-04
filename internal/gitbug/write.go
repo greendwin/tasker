@@ -194,6 +194,9 @@ func (r *Repo) change(id, what string, apply func(context.Context, *cache.BugCac
 	return nil
 }
 
+// pacedCommitRetries bounds the rounds commitPaced waits out another writer.
+const pacedCommitRetries = 10
+
 // commitPaced commits cached's staged operations. git-bug's cache retries a
 // commit another writer of the same task got in first a few times, back to
 // back, which a writer in a tight loop can win every time; commitPaced waits
@@ -203,7 +206,7 @@ func (r *Repo) change(id, what string, apply func(context.Context, *cache.BugCac
 func commitPaced(ctx context.Context, cached *cache.BugCache) error {
 	for round := 0; ; round++ {
 		err := cached.Commit(ctx)
-		if !errors.Is(err, repository.ErrRefChanged) || round == boardRetries {
+		if !errors.Is(err, repository.ErrRefChanged) || round == pacedCommitRetries {
 			return err
 		}
 		if err := backoff(ctx, round+1); err != nil {
