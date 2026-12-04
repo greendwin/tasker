@@ -15,6 +15,7 @@
 - Only `internal/gitbug` imports `github.com/git-bug/...` and `github.com/go-git/...` (`isolation_test.go`).
 - Windows, Linux, macOS: paths through `path/filepath`; no shell in product code.
 - Board ref: `refs/tasker/data` = `GoGitRepo` namespace `"tasker"`, key `"data"`. Move it only with `GoGitRepo.UpdateRef(ctx, "tasker", "data", old, next)` (`old == ""` means "must not exist"); read it with `GoGitRepo.ResolveRef(ctx, "tasker", "data")`.
+- Board ref and local storage live in the common git directory (`git rev-parse --git-common-dir`), shared by every worktree.
 - New storage only when git config `tasker.storage` == `board`. Any other value or unset: today's code path exactly (`OpenDefault(gitDir, "git-bug")`, no adapter).
 - New storage's local storage namespace: `"tasker"` (`<gitdir>/tasker`).
 - Entity folder: `<ns>/<key[0:2]>/<key>/` holding `head` (blob `"<node hash>\n"`) and `nodes/<node hash>/`. A key shorter than 2 characters is an error.

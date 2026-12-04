@@ -1,6 +1,6 @@
 # Board storage on one ref — design
 
-Date: 2026-12-04. Status: draft, awaiting approval. Size: project. Story: storage, the first story split out of f3.
+Date: 2026-12-04. Status: approved. Size: project. Story: storage, the first story split out of f3.
 
 This spec replaces the storage half of `2026-12-04-task-storage-and-sync-design.md` and the
 plan `2026-12-04-board-storage-adapter.md` (p3). Sync, TUI sync and the journal are not part
