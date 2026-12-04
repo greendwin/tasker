@@ -30,7 +30,7 @@ func TestHealWritesTheRepairsTheBoardFound(t *testing.T) {
 	// write from another worktree would land.
 	setRawLabels(t, dir, child, []string{task.ParentPrefix + storyB}, nil)
 
-	before := commitCount(t, dir, child)
+	before := testrepo.WriteCount(t, dir, child)
 
 	withApp(t, dir, func(a *app.App) {
 		if len(a.Board().Repairs) != 1 {
@@ -64,7 +64,7 @@ func TestHealWritesTheRepairsTheBoardFound(t *testing.T) {
 		t.Errorf("labels of %s lost the surviving %s: %v", child, task.ParentPrefix+storyB, labels)
 	}
 
-	afterFirstHeal := commitCount(t, dir, child)
+	afterFirstHeal := testrepo.WriteCount(t, dir, child)
 	if afterFirstHeal <= before {
 		t.Fatalf("commit count did not grow across the healing Heal: before=%d after=%d", before, afterFirstHeal)
 	}
@@ -81,7 +81,7 @@ func TestHealWritesTheRepairsTheBoardFound(t *testing.T) {
 		}
 	})
 
-	afterSecondHeal := commitCount(t, dir, child)
+	afterSecondHeal := testrepo.WriteCount(t, dir, child)
 	if afterSecondHeal != afterFirstHeal {
 		t.Errorf("commit count changed on a no-op Heal: %d -> %d", afterFirstHeal, afterSecondHeal)
 	}
@@ -107,7 +107,7 @@ func TestHealIsASingleOperationPerTask(t *testing.T) {
 	setRawLabels(t, dir, child, []string{task.ParentPrefix + storyB}, nil)
 	setRawLabels(t, dir, child, nil, []string{task.OrdPrefix + childOrd})
 
-	before := commitCount(t, dir, child)
+	before := testrepo.WriteCount(t, dir, child)
 
 	withApp(t, dir, func(a *app.App) {
 		if len(a.Board().Repairs) != 2 {
@@ -128,7 +128,7 @@ func TestHealIsASingleOperationPerTask(t *testing.T) {
 		}
 	})
 
-	after := commitCount(t, dir, child)
+	after := testrepo.WriteCount(t, dir, child)
 	if got := after - before; got != 1 {
 		t.Fatalf("commit count grew by %d across Heal, want exactly 1 (one SetLabels call for the one task)", got)
 	}
@@ -192,7 +192,7 @@ func TestAReadDoesNotHeal(t *testing.T) {
 	})
 	setRawLabels(t, dir, id, nil, []string{task.OrdPrefix + ord})
 
-	before := commitCount(t, dir, id)
+	before := testrepo.WriteCount(t, dir, id)
 	beforeLabels := rawLabels(t, dir, id)
 
 	withApp(t, dir, func(a *app.App) {
@@ -201,7 +201,7 @@ func TestAReadDoesNotHeal(t *testing.T) {
 		}
 	})
 
-	after := commitCount(t, dir, id)
+	after := testrepo.WriteCount(t, dir, id)
 	if after != before {
 		t.Errorf("commit count changed across a read-only Board(): %d -> %d", before, after)
 	}
@@ -257,9 +257,9 @@ func TestHealingFailsBeforeItStartsWithoutAnIdentity(t *testing.T) {
 	gitConfigUnsetAll(t, dir, "user.name")
 	gitConfigUnsetAll(t, dir, "git-bug.identity")
 
-	childCommitsBefore := commitCount(t, dir, child)
+	childCommitsBefore := testrepo.WriteCount(t, dir, child)
 	childLabelsBefore := rawLabels(t, dir, child)
-	otherCommitsBefore := commitCount(t, dir, other)
+	otherCommitsBefore := testrepo.WriteCount(t, dir, other)
 	otherLabelsBefore := rawLabels(t, dir, other)
 
 	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
@@ -276,13 +276,13 @@ func TestHealingFailsBeforeItStartsWithoutAnIdentity(t *testing.T) {
 		t.Fatalf("Heal err = %v, want git's own user.email advice", err)
 	}
 
-	if got := commitCount(t, dir, child); got != childCommitsBefore {
+	if got := testrepo.WriteCount(t, dir, child); got != childCommitsBefore {
 		t.Errorf("commit count of %s changed on a Heal that should have failed before writing: %d -> %d", child, childCommitsBefore, got)
 	}
 	if got := rawLabels(t, dir, child); !slices.Equal(childLabelsBefore, got) {
 		t.Errorf("labels of %s changed on a Heal that should have failed before writing: %v -> %v", child, childLabelsBefore, got)
 	}
-	if got := commitCount(t, dir, other); got != otherCommitsBefore {
+	if got := testrepo.WriteCount(t, dir, other); got != otherCommitsBefore {
 		t.Errorf("commit count of %s changed on a Heal that should have failed before writing: %d -> %d", other, otherCommitsBefore, got)
 	}
 	if got := rawLabels(t, dir, other); !slices.Equal(otherLabelsBefore, got) {

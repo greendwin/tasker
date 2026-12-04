@@ -1,6 +1,11 @@
 // Package gitbug wraps git-bug. It is the only package in tasker allowed to
 // import github.com/git-bug/..., so that the rest of the tree talks about
 // tasks, not entities, and the dependency can be changed in one place.
+//
+// Tasks live in one of two storages (see open.go): by default git-bug's own
+// refs and local storage, which the git-bug CLI shares; with git config
+// tasker.storage=board, the board, a single ref refs/tasker/data that only
+// tasker reads.
 package gitbug
 
 import (
@@ -18,11 +23,6 @@ import (
 
 	"github.com/greendwin/tasker/internal/task"
 )
-
-// namespace is where git-bug keeps its on-disk index inside the git directory.
-// Using git-bug's own namespace is what lets the git-bug CLI and tasker share
-// data.
-const namespace = "git-bug"
 
 // Repo is an open handle on the task storage of one git repository.
 type Repo struct {
@@ -81,26 +81,6 @@ func (r *Repo) Changed() <-chan struct{} {
 		return nil
 	}
 	return r.changed
-}
-
-func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
-	gitDir, err := repository.FindGitDir(dir)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: %w", err)
-	}
-
-	repo, err := repository.OpenDefault(gitDir, namespace)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: opening %s: %w", gitDir, err)
-	}
-
-	c, err := cache.NewRepoCacheNoEvents(repo, source(gitDir))
-	if err != nil {
-		_ = repo.Close()
-		return nil, fmt.Errorf("tasker: loading the task cache of %s: %w", gitDir, err)
-	}
-
-	return &Repo{cache: c, git: repo}, nil
 }
 
 // Close releases the cache and the underlying git repository.

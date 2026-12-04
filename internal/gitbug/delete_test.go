@@ -19,6 +19,9 @@ func git(t *testing.T, dir string, args ...string) {
 
 // n0: a task is pushed when some remote has a tracking ref for it.
 func TestPushedSeesATrackingRef(t *testing.T) {
+	if testrepo.BoardStorage() {
+		t.Skip("the board storage has no remote tracking until sync")
+	}
 	dir := testrepo.New(t)
 	git(t, dir, "remote", "add", "origin", t.TempDir())
 
@@ -67,9 +70,7 @@ func TestRemoveDropsTheTask(t *testing.T) {
 	if len(snaps) != 1 || snaps[0].ID != keep {
 		t.Errorf("snapshots = %v, want only %s", snaps, keep)
 	}
-	cmd := exec.Command("git", "show-ref", "--verify", "refs/bugs/"+id)
-	cmd.Dir = dir
-	if cmd.Run() == nil {
-		t.Error("refs/bugs/<id> still exists")
+	if testrepo.TaskStored(t, dir, id) {
+		t.Error("the removed task is still in storage")
 	}
 }

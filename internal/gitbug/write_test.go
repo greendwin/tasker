@@ -1,10 +1,8 @@
 package gitbug_test
 
 import (
-	"os/exec"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -33,7 +31,7 @@ func TestCreateWritesItsLabelsInOneCommit(t *testing.T) {
 	if got := labelsOf(t, r, id); !sameLabels(got, labels) {
 		t.Errorf("labels = %v, want %v", got, labels)
 	}
-	if got := commitCount(t, dir, id); got != 1 {
+	if got := testrepo.WriteCount(t, dir, id); got != 1 {
 		t.Errorf("the new task took %d commits, want 1", got)
 	}
 }
@@ -88,7 +86,7 @@ func TestSetLabelsToleratesRedundantChanges(t *testing.T) {
 	if got := labelsOf(t, r, id); !sameLabels(got, want) {
 		t.Errorf("labels = %v, want %v", got, want)
 	}
-	if got := commitCount(t, dir, id); got != 1 {
+	if got := testrepo.WriteCount(t, dir, id); got != 1 {
 		t.Errorf("the task took %d commits, want the 1 that created it", got)
 	}
 }
@@ -119,7 +117,7 @@ func TestSetLabelsKeepsTheHalfThatHasAnEffect(t *testing.T) {
 	if got := labelsOf(t, r, id); !sameLabels(got, want) {
 		t.Errorf("labels = %v, want %v", got, want)
 	}
-	if got := commitCount(t, dir, id); got != 2 {
+	if got := testrepo.WriteCount(t, dir, id); got != 2 {
 		t.Errorf("the task took %d commits, want 2: the creation and the one real change", got)
 	}
 }
@@ -170,7 +168,7 @@ func TestSetClosedToleratesTheStateItIsAlreadyIn(t *testing.T) {
 		t.Fatalf("SetClosed on an already open task: %v", err)
 	}
 
-	if got := commitCount(t, dir, id); got != 1 {
+	if got := testrepo.WriteCount(t, dir, id); got != 1 {
 		t.Errorf("the task took %d commits, want the 1 that created it", got)
 	}
 }
@@ -237,7 +235,7 @@ func TestSetTitleAndDescriptionTolerateTheTextTheyAlreadyHave(t *testing.T) {
 		t.Fatalf("redundant SetDescription: %v", err)
 	}
 
-	if got := commitCount(t, dir, id); got != 1 {
+	if got := testrepo.WriteCount(t, dir, id); got != 1 {
 		t.Errorf("the task took %d commits, want the 1 that created it", got)
 	}
 }
@@ -350,28 +348,6 @@ func closedOf(t *testing.T, r *gitbug.Repo, id string) bool {
 	t.Helper()
 
 	return snapshotOf(t, r, id).Closed
-}
-
-// commitCount is how many commits the entity's own ref carries, which is how
-// many separate writes built it.
-func commitCount(t *testing.T, dir, id string) int {
-	t.Helper()
-
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not on PATH")
-	}
-	cmd := exec.Command("git", "rev-list", "--count", "refs/bugs/"+id)
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("git rev-list: %v", err)
-	}
-
-	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil {
-		t.Fatalf("parsing %q: %v", out, err)
-	}
-	return n
 }
 
 // sameLabels compares two label sets without regard to order. Both sides are

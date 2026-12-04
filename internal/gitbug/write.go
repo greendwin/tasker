@@ -16,11 +16,13 @@ package gitbug
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/git-bug/git-bug/cache"
 	"github.com/git-bug/git-bug/entities/common"
 	"github.com/git-bug/git-bug/entity"
+	"github.com/git-bug/git-bug/repository"
 )
 
 // Create adds a new task with the given title, description and labels, and
@@ -88,7 +90,7 @@ func (r *Repo) SetLabels(id string, add, remove []string) error {
 	if _, err := cached.ForceChangeLabels(ctx, add, remove); err != nil {
 		return fmt.Errorf("tasker: labelling task %s: %w", id, err)
 	}
-	if err := cached.Commit(ctx); err != nil {
+	if err := commitPaced(ctx, cached); err != nil {
 		return fmt.Errorf("tasker: writing the labels of task %s: %w", id, err)
 	}
 	return nil
@@ -186,8 +188,26 @@ func (r *Repo) change(id, what string, apply func(context.Context, *cache.BugCac
 	if !changed {
 		return nil
 	}
-	if err := cached.Commit(ctx); err != nil {
+	if err := commitPaced(ctx, cached); err != nil {
 		return fmt.Errorf("tasker: writing the %s of task %s: %w", what, id, err)
 	}
 	return nil
+}
+
+// commitPaced commits cached's staged operations. git-bug's cache retries a
+// commit another writer of the same task got in first a few times, back to
+// back, which a writer in a tight loop can win every time; commitPaced waits
+// a growing random while between such rounds, so both writers land. A failed
+// commit keeps its staged operations, so each round commits them again on
+// top of what the other writer left.
+func commitPaced(ctx context.Context, cached *cache.BugCache) error {
+	for round := 0; ; round++ {
+		err := cached.Commit(ctx)
+		if !errors.Is(err, repository.ErrRefChanged) || round == boardRetries {
+			return err
+		}
+		if err := backoff(ctx, round+1); err != nil {
+			return err
+		}
+	}
 }

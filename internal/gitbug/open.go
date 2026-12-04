@@ -1,0 +1,192 @@
+// This file opens a repository's task storage: git-bug's refs (refs/bugs,
+// refs/identities) by default, or the board, one ref refs/tasker/data, when
+// git config tasker.storage is board.
+package gitbug
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/git-bug/git-bug/cache"
+	"github.com/git-bug/git-bug/repository"
+	"github.com/git-bug/gitconfig"
+)
+
+const (
+	// oldNamespace is where git-bug keeps its on-disk index inside the git
+	// directory. The old storage uses git-bug's own namespace, which is what
+	// lets the git-bug CLI and tasker share its data.
+	oldNamespace = "git-bug"
+	// boardNamespace is the board storage's local storage, <gitdir>/tasker.
+	boardNamespace = "tasker"
+)
+
+var (
+	ErrPartialClone   = errors.New("tasker: this is a partial clone (cloned with --filter); tasker needs every object locally, so clone it again without --filter")
+	ErrReftable       = errors.New("tasker: this repository stores refs as reftable, which tasker cannot read yet")
+	ErrSHA256         = errors.New("tasker: this repository uses SHA-256 object names, which tasker cannot read yet")
+	ErrOldRefsOnBoard = errors.New("tasker: tasker.storage=board is set, but this repository still has tasks in the old storage (refs/bugs, refs/identities); unset tasker.storage until migration is available")
+)
+
+func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
+	// For a linked worktree, FindGitDir returns the common git directory, so
+	// the board ref and the local storage are shared by every worktree.
+	gitDir, err := repository.FindGitDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: %w", err)
+	}
+
+	env, err := gitconfig.Discover(gitDir)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: reading the git config of %s: %w", gitDir, err)
+	}
+	cfg, err := env.Load()
+	if err != nil {
+		return nil, fmt.Errorf("tasker: reading the git config of %s: %w", gitDir, err)
+	}
+	if err := checkRepoFormat(cfg); err != nil {
+		return nil, err
+	}
+
+	if !usesBoard(cfg) {
+		repo, err := repository.OpenDefault(gitDir, oldNamespace)
+		if err != nil {
+			return nil, fmt.Errorf("tasker: opening %s: %w", gitDir, err)
+		}
+		return openCache(repo, gitDir, source)
+	}
+
+	repo, err := repository.OpenDefault(gitDir, boardNamespace)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: opening %s: %w", gitDir, err)
+	}
+	composed := repo.(*repository.ComposedRepo)
+	objects := composed.RepoData.(*repository.GoGitRepo)
+
+	remotes, err := composed.GetRemotes()
+	if err != nil {
+		_ = repo.Close()
+		return nil, fmt.Errorf("tasker: listing the remotes of %s: %w", gitDir, err)
+	}
+	old, err := hasOldRefs(context.Background(), objects, remotes)
+	if err != nil {
+		_ = repo.Close()
+		return nil, fmt.Errorf("tasker: looking for old refs in %s: %w", gitDir, err)
+	}
+	if old {
+		_ = repo.Close()
+		return nil, ErrOldRefsOnBoard
+	}
+
+	who := commitIdentity{
+		Name:  cfg.Value("user.name", "tasker"),
+		Email: cfg.Value("user.email", "tasker@localhost"),
+	}
+	composed.RepoData = newBoardStorage(objects, openBoardRef(objects, gitDir, who))
+	return openCache(composed, gitDir, func(gitDir string) repository.ChangeSource {
+		if s := source(gitDir); s != nil {
+			return boardChanges{s}
+		}
+		return nil
+	})
+}
+
+// boardChanges is a change source for the board: every namespace lives in
+// the one ref refs/tasker/data, so it watches that ref, through the source
+// it wraps, and reports each move of it as a change it cannot name, for which
+// the cache compares every entity of the namespace with the board.
+type boardChanges struct{ ref repository.ChangeSource }
+
+func (s boardChanges) Subscribe(ctx context.Context, _ []string) (<-chan repository.Change, error) {
+	in, err := s.ref.Subscribe(ctx, []string{boardRefNamespace})
+	if err != nil {
+		return nil, err
+	}
+	out := make(chan repository.Change)
+	go func() {
+		defer close(out)
+		for range in {
+			select {
+			case <-ctx.Done():
+				// in is closed once ctx is done, which ends the loop.
+			case out <- repository.Change{}:
+			}
+		}
+	}()
+	return out, nil
+}
+
+// openCache loads the git-bug cache over repo, closing repo on failure.
+func openCache(repo repository.Repo, gitDir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
+	c, err := cache.NewRepoCacheNoEvents(repo, source(gitDir))
+	if err != nil {
+		_ = repo.Close()
+		return nil, fmt.Errorf("tasker: loading the task cache of %s: %w", gitDir, err)
+	}
+	return &Repo{cache: c, git: repo}, nil
+}
+
+// checkRepoFormat refuses what neither storage can read.
+func checkRepoFormat(cfg *gitconfig.Config) error {
+	if repoValue(cfg, "extensions.partialClone") != "" {
+		return ErrPartialClone
+	}
+	for _, remote := range cfg.Subsections("remote") {
+		// A value that is not a boolean is not git's "true" either.
+		if promisor, _ := cfg.Bool("remote."+remote+".promisor", false); promisor {
+			return ErrPartialClone
+		}
+	}
+	if strings.EqualFold(repoValue(cfg, "extensions.refStorage"), "reftable") {
+		return ErrReftable
+	}
+	if strings.EqualFold(repoValue(cfg, "extensions.objectFormat"), "sha256") {
+		return ErrSHA256
+	}
+	return nil
+}
+
+// repoValue is the last value of key in the repository's own config, "" if
+// none: git reads a repository's format and extensions nowhere else.
+func repoValue(cfg *gitconfig.Config, key string) string {
+	value := ""
+	for _, e := range cfg.GetAll(key) {
+		if e.Origin.Scope == gitconfig.ScopeLocal || e.Origin.Scope == gitconfig.ScopeWorktree {
+			value = e.Value
+		}
+	}
+	return value
+}
+
+// usesBoard reports whether the repository opted into the board storage.
+func usesBoard(cfg *gitconfig.Config) bool {
+	return cfg.Value("tasker.storage", "") == "board"
+}
+
+// hasOldRefs reports whether the old storage has anything in this
+// repository: a ref under refs/bugs or refs/identities, or under
+// refs/remotes/<r>/bugs or refs/remotes/<r>/identities for a configured
+// remote r.
+func hasOldRefs(ctx context.Context, git *repository.GoGitRepo, remotes map[string]string) (bool, error) {
+	for _, ns := range []string{bugsNamespace, "identities"} {
+		refs, err := git.ListRefs(ctx, ns)
+		if err != nil {
+			return false, err
+		}
+		if len(refs) > 0 {
+			return true, nil
+		}
+		for remote := range remotes {
+			refs, err := git.ListTrackingRefs(ctx, remote, ns)
+			if err != nil {
+				return false, err
+			}
+			if len(refs) > 0 {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}

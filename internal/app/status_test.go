@@ -3,10 +3,8 @@ package app_test
 import (
 	"errors"
 	"math/rand"
-	"os/exec"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -88,7 +86,7 @@ func TestDoneOnAPendingTaskWritesOnlyTheStateChange(t *testing.T) {
 
 	setStatus(t, dir, id, task.StatusDone, false)
 
-	if got := commitCount(t, dir, id); got != 2 {
+	if got := testrepo.WriteCount(t, dir, id); got != 2 {
 		t.Errorf("the task took %d commits, want 2: the creation and the close", got)
 	}
 }
@@ -432,30 +430,6 @@ func createClosedWithLabel(t *testing.T, dir, title, label string) string {
 		t.Fatalf("SetClosed: %v", err)
 	}
 	return id
-}
-
-// commitCount is how many commits the entity's own ref carries, which is how
-// many separate writes built it. internal/gitbug keeps its own copy: the ref
-// layout is git-bug's, and a shared helper would put that knowledge in
-// testrepo, which knows only about git.
-func commitCount(t *testing.T, dir, id string) int {
-	t.Helper()
-
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not on PATH")
-	}
-	cmd := exec.Command("git", "rev-list", "--count", "refs/bugs/"+id)
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("git rev-list: %v", err)
-	}
-
-	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil {
-		t.Fatalf("parsing %q: %v", out, err)
-	}
-	return n
 }
 
 func idsOf(ts []*task.Task) []string {
