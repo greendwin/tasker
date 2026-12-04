@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	gbidentity "github.com/git-bug/git-bug/entities/identity"
+	"github.com/git-bug/git-bug/entity"
 )
 
 // ErrNoIdentity reports that git config holds no usable user.email, so tasker
@@ -20,6 +21,10 @@ var ErrNoName = errors.New("tasker: unable to auto-detect name")
 // Identity returns the id of the identity tasker acts as, creating it from git
 // config the first time and reusing it afterwards. Every write goes through
 // here, so no command ever has to ask the user about identity.
+//
+// git config git-bug.identity is shared by both storages, so after
+// tasker.storage changes it can name an identity the current storage does not
+// have; that is treated like no identity at all, and the new one replaces it.
 func (r *Repo) Identity() (string, error) {
 	ctx := context.Background()
 
@@ -27,7 +32,7 @@ func (r *Repo) Identity() (string, error) {
 	if err == nil {
 		return cached.Id().String(), nil
 	}
-	if !errors.Is(err, gbidentity.ErrNoIdentitySet) {
+	if !errors.Is(err, gbidentity.ErrNoIdentitySet) && !entity.IsErrNotFound(err) {
 		return "", err
 	}
 

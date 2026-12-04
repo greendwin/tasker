@@ -74,3 +74,30 @@ func TestIdentityWithoutGitUserNameFails(t *testing.T) {
 		t.Errorf("error must point at the fix, got: %v", err)
 	}
 }
+
+// TestIdentityFollowsStorageSwitch covers git-bug.identity, which git config
+// keeps for whichever storage adopted it: after tasker.storage changes, the
+// configured id names an identity the current storage does not have, and a
+// write must adopt a fresh one instead of failing with "not found".
+func TestIdentityFollowsStorageSwitch(t *testing.T) {
+	stale := strings.Repeat("ab", 32)
+	t.Run("board to old", func(t *testing.T) {
+		dir := newRepo(t, "board")
+		create(t, dir, "On the board")
+		setStorage(t, dir, "")
+		create(t, dir, "In the old storage")
+	})
+	t.Run("old to board", func(t *testing.T) {
+		// Switching with old refs present is refused by design, so what the
+		// old storage leaves behind is its config: an id the board lacks.
+		dir := newRepo(t, "")
+		git(t, dir, "config", "git-bug.identity", stale)
+		setStorage(t, dir, "board")
+		create(t, dir, "On the board")
+	})
+	t.Run("stale config, old storage", func(t *testing.T) {
+		dir := newRepo(t, "")
+		git(t, dir, "config", "git-bug.identity", stale)
+		create(t, dir, "In the old storage")
+	})
+}
