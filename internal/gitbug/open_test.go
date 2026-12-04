@@ -255,6 +255,28 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 			t.Error("refs/tasker/data was written")
 		}
 	})
+	// A remote removed with its tracking refs left behind (or never
+	// configured) still holds old tasks.
+	t.Run("remote-tracking, remote not configured", func(t *testing.T) {
+		dir := newRepo(t, "")
+		id := create(t, dir, "Old")
+		git(t, dir, "update-ref", "refs/remotes/gone/identities/"+id, "refs/bugs/"+id)
+		for _, ref := range strings.Split(gitOut(t, dir, "for-each-ref", "--format=%(refname)", "refs/bugs", "refs/identities"), "\n") {
+			git(t, dir, "update-ref", "-d", ref)
+		}
+		setStorage(t, dir, "board")
+
+		r, err := gitbug.Open(dir)
+		if err == nil {
+			_ = r.Close()
+		}
+		if !errors.Is(err, gitbug.ErrOldRefsOnBoard) {
+			t.Fatalf("Open = %v, want ErrOldRefsOnBoard", err)
+		}
+		if refExists(t, dir, "refs/tasker/data") {
+			t.Error("refs/tasker/data was written")
+		}
+	})
 }
 
 func TestBoardIsSharedByWorktrees(t *testing.T) {

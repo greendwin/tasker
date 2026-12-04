@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/git-bug/git-bug/cache"
@@ -62,15 +63,18 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 	if err != nil {
 		return nil, fmt.Errorf("tasker: opening %s: %w", gitDir, err)
 	}
-	composed := repo.(*repository.ComposedRepo)
-	objects := composed.RepoData.(*repository.GoGitRepo)
-
-	remotes, err := composed.GetRemotes()
-	if err != nil {
+	composed, ok := repo.(*repository.ComposedRepo)
+	if !ok {
 		_ = repo.Close()
-		return nil, fmt.Errorf("tasker: listing the remotes of %s: %w", gitDir, err)
+		return nil, fmt.Errorf("tasker: opening %s: unexpected repository type %T", gitDir, repo)
 	}
-	old, err := hasOldRefs(context.Background(), objects, remotes)
+	objects, ok := composed.RepoData.(*repository.GoGitRepo)
+	if !ok {
+		_ = repo.Close()
+		return nil, fmt.Errorf("tasker: opening %s: unexpected repository data type %T", gitDir, composed.RepoData)
+	}
+
+	old, err := hasOldRefs(context.Background(), objects)
 	if err != nil {
 		_ = repo.Close()
 		return nil, fmt.Errorf("tasker: looking for old refs in %s: %w", gitDir, err)
@@ -143,10 +147,11 @@ func usesBoard(cfg *gitconfig.Config) bool {
 
 // hasOldRefs reports whether the old storage has anything in this
 // repository: a ref under refs/bugs or refs/identities, or under
-// refs/remotes/<r>/bugs or refs/remotes/<r>/identities for a configured
-// remote r.
-func hasOldRefs(ctx context.Context, git *repository.GoGitRepo, remotes map[string]string) (bool, error) {
-	for _, ns := range []string{bugsNamespace, "identities"} {
+// refs/remotes/<r>/bugs or refs/remotes/<r>/identities for any remote r,
+// configured or not, so tracking refs a removed remote left behind count too.
+func hasOldRefs(ctx context.Context, git *repository.GoGitRepo) (bool, error) {
+	oldNamespaces := []string{bugsNamespace, "identities"}
+	for _, ns := range oldNamespaces {
 		refs, err := git.ListRefs(ctx, ns)
 		if err != nil {
 			return false, err
@@ -154,14 +159,17 @@ func hasOldRefs(ctx context.Context, git *repository.GoGitRepo, remotes map[stri
 		if len(refs) > 0 {
 			return true, nil
 		}
-		for remote := range remotes {
-			refs, err := git.ListTrackingRefs(ctx, remote, ns)
-			if err != nil {
-				return false, err
-			}
-			if len(refs) > 0 {
-				return true, nil
-			}
+	}
+	// Keys are <r>/<namespace>/<key>; like the glob refs/remotes/*/bugs/,
+	// r is one path segment.
+	tracking, err := git.ListRefs(ctx, "remotes")
+	if err != nil {
+		return false, err
+	}
+	for name := range tracking {
+		parts := strings.SplitN(name, "/", 3)
+		if len(parts) == 3 && slices.Contains(oldNamespaces, parts[1]) {
+			return true, nil
 		}
 	}
 	return false, nil
