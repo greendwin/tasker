@@ -1,0 +1,100 @@
+package gitbug
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/git-bug/git-bug/repository"
+	"github.com/go-git/go-billy/v5/osfs"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/cache"
+	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/storage/filesystem"
+	"github.com/go-git/go-git/v5/storage/filesystem/dotgit"
+)
+
+const (
+	boardRefNamespace = "tasker"
+	boardRefKey       = "data"
+	shortKeyLen       = 7
+)
+
+// commitIdentity is the author and committer of board commits.
+type commitIdentity struct{ Name, Email string }
+
+// boardRef is the ref refs/tasker/data, the tip of the board's commit chain,
+// and the means to write board commits.
+type boardRef struct {
+	git *repository.GoGitRepo
+	// objects is write-only: it stores board commit objects.
+	objects *filesystem.ObjectStorage
+	who     commitIdentity
+}
+
+// openBoardRef prepares board commits and ref moves. gitDir must be the common
+// git directory (git rev-parse --git-common-dir), shared by every worktree,
+// and the same one git was opened on. No go-git repository is opened.
+func openBoardRef(git *repository.GoGitRepo, gitDir string, who commitIdentity) *boardRef {
+	objects := filesystem.NewObjectStorage(dotgit.New(osfs.New(gitDir)), cache.NewObjectLRUDefault())
+	return &boardRef{git: git, objects: objects, who: who}
+}
+
+// tip returns the board commit and its tree; both are "" when the ref is absent.
+func (b *boardRef) tip(ctx context.Context) (commit, tree repository.Hash, err error) {
+	commit, err = b.git.ResolveRef(ctx, boardRefNamespace, boardRefKey)
+	if errors.Is(err, repository.ErrNotFound) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	c, err := b.git.ReadCommit(ctx, commit)
+	if err != nil {
+		return "", "", err
+	}
+	return commit, c.TreeHash, nil
+}
+
+// commit stores a board commit authored and committed by b.who on tree. An
+// empty parent makes it a root commit.
+func (b *boardRef) commit(ctx context.Context, tree, parent repository.Hash, msg string) (repository.Hash, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	sig := object.Signature{Name: b.who.Name, Email: b.who.Email, When: time.Now()}
+	c := object.Commit{
+		Author:    sig,
+		Committer: sig,
+		Message:   msg,
+		TreeHash:  plumbing.NewHash(tree.String()),
+	}
+	if parent != "" {
+		c.ParentHashes = []plumbing.Hash{plumbing.NewHash(parent.String())}
+	}
+	obj := &plumbing.MemoryObject{}
+	if err := c.Encode(obj); err != nil {
+		return "", fmt.Errorf("tasker: encoding the board commit: %w", err)
+	}
+	h, err := b.objects.SetEncodedObject(obj)
+	if err != nil {
+		return "", fmt.Errorf("tasker: storing the board commit: %w", err)
+	}
+	return repository.Hash(h.String()), nil
+}
+
+// move points the board ref at next if it still points at old ("" means it
+// must not exist). It fails with repository.ErrRefChanged otherwise.
+func (b *boardRef) move(ctx context.Context, old, next repository.Hash) error {
+	return b.git.UpdateRef(ctx, boardRefNamespace, boardRefKey, old, next)
+}
+
+// boardMessage is the commit message for a change to one entity: the namespace
+// and the first 7 characters of its key, or the whole key when shorter.
+func boardMessage(ns, key string) string {
+	if len(key) > shortKeyLen {
+		key = key[:shortKeyLen]
+	}
+	return "tasker: " + ns + " " + key
+}
