@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Experimental: with `git config tasker.storage board`, a repository with no tasks yet keeps its whole board in one ref, `refs/tasker/data`, instead of one ref per task. Such a board cannot be shared yet (no sync), and repositories with existing tasks refuse the setting until migration lands. tasker now refuses partial clones, reftable and SHA-256 repositories with a clear message.
+
 ## 0.4.0 — 2026-12-02
 
 - Categories are their own entities, with a name, a place in the order and a stable id: `tasker cat new`, `cat rename`, `cat rm` (refused while any story uses one) and `cat list`. A category is addressed by its exact name or a unique prefix of at least three characters, and `tasker order` reorders categories when given only categories.

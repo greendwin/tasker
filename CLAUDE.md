@@ -24,3 +24,7 @@ convention holds but is not yet on the board.
   by name only: `Spec: <file>.md §<section>` or `Plan: <file>.md`. File names are unique,
   and a finished file moves into `done/` without the task changing.
 - Do not copy the full spec text in; the file stays the source of truth.
+
+## Testing
+
+Run the suite under both storages: `go test ./... && TASKER_TEST_STORAGE=board go test ./...`.
