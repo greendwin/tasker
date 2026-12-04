@@ -84,38 +84,14 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		Name:  cfg.Value("user.name", "tasker"),
 		Email: cfg.Value("user.email", "tasker@localhost"),
 	}
-	composed.RepoData = newBoardStorage(objects, openBoardRef(objects, gitDir, who))
+	storage := newBoardStorage(objects, openBoardRef(objects, gitDir, who))
+	composed.RepoData = storage
 	return openCache(composed, gitDir, func(gitDir string) repository.ChangeSource {
-		if s := source(gitDir); s != nil {
-			return boardChanges{s}
+		if inner := source(gitDir); inner != nil {
+			return boardSource{inner: inner, storage: storage}
 		}
 		return nil
 	})
-}
-
-// boardChanges is a change source for the board: every namespace lives in
-// the one ref refs/tasker/data, so it watches that ref, through the source
-// it wraps, and reports each move of it as a change it cannot name, for which
-// the cache compares every entity of the namespace with the board.
-type boardChanges struct{ ref repository.ChangeSource }
-
-func (s boardChanges) Subscribe(ctx context.Context, _ []string) (<-chan repository.Change, error) {
-	in, err := s.ref.Subscribe(ctx, []string{boardRefNamespace})
-	if err != nil {
-		return nil, err
-	}
-	out := make(chan repository.Change)
-	go func() {
-		defer close(out)
-		for range in {
-			select {
-			case <-ctx.Done():
-				// in is closed once ctx is done, which ends the loop.
-			case out <- repository.Change{}:
-			}
-		}
-	}()
-	return out, nil
 }
 
 // openCache loads the git-bug cache over repo, closing repo on failure.

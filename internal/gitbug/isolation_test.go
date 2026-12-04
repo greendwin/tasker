@@ -47,7 +47,7 @@ func TestOnlyGitbugPackageImportsGitBug(t *testing.T) {
 				checked++
 				for _, group := range [][]string{pkg.Imports, pkg.TestImports, pkg.XTestImports} {
 					for _, imported := range group {
-						if strings.HasPrefix(imported, "github.com/git-bug/") {
+						if strings.HasPrefix(imported, "github.com/git-bug/") || strings.HasPrefix(imported, "github.com/go-git/") {
 							t.Errorf("on %s, %s imports %s; only %s may import git-bug",
 								goos, pkg.ImportPath, imported, gitbugPackage)
 						}
