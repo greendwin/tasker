@@ -106,7 +106,10 @@ func readNode(ctx context.Context, s objectStore, h repository.Hash) (n node, ok
 		if err != nil {
 			return node{}, false, err
 		}
-		for line := range strings.SplitSeq(strings.TrimSuffix(string(raw), "\n"), "\n") {
+		for line := range strings.SplitSeq(string(raw), "\n") {
+			if line == "" {
+				continue
+			}
 			n.Parents = append(n.Parents, repository.Hash(line))
 		}
 	}
