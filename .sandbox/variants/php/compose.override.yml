@@ -1,5 +1,5 @@
 services:
-  claude-code:
+  agent:
     volumes:
       - vendor:/work/vendor
       - composer-cache:/home/${USER}/.composer

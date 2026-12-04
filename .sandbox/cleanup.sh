@@ -26,13 +26,14 @@ Usage: ./cleanup.sh [--base] [--yes]
 Removes this sandbox's containers, every variant's named volumes, and its
 variant images.
 
-  --base  also remove the shared base image (${BASE_IMAGE}). It is shared by
-          every sandbox on this machine, so removing it forces a multi-minute
-          no-cache rebuild for all of them.
+  --base  also remove the shared base image(s) this sandbox's variants build
+          on. They are shared by every sandbox on this machine on the same
+          Ubuntu release, so removing them forces a multi-minute no-cache
+          rebuild for all of those.
   --yes   do not prompt.
 
-Never touches ~/.claude or ~/.claude.json — those are host bind mounts holding
-your Claude authentication, not volumes.
+Never touches ~/.claude, ~/.claude.json, or ~/.gemini/antigravity-cli — those
+are host bind mounts holding your agent authentication, not volumes.
 USAGE
             exit 0 ;;
         *)
@@ -57,13 +58,21 @@ mapfile -t VARIANTS < <(sandbox_variants)
     exit 1
 }
 
+# Only the base images this Installation's variants use, never every
+# agent-sandbox-base:* tag: other sandboxes may be on a release none of ours is.
+BASE_IMAGES=()
+for v in "${VARIANTS[@]}"; do
+    img=$(sandbox_base_image "$v") || exit 1
+    [[ " ${BASE_IMAGES[*]} " == *" ${img} "* ]] || BASE_IMAGES+=("$img")
+done
+
 echo "This removes, for project '${COMPOSE_PROJECT_NAME}':"
 echo "  containers and named volumes of variants: ${VARIANTS[*]}"
 echo "  images: $(printf "%s " "${VARIANTS[@]/#/${COMPOSE_PROJECT_NAME}-}")"
 if [[ "$REMOVE_BASE" -eq 1 ]]; then
-    echo "  the SHARED base image: ${BASE_IMAGE}"
+    echo "  the SHARED base image(s): ${BASE_IMAGES[*]}"
 fi
-echo "Build caches inside those volumes are lost. ~/.claude is NOT touched."
+echo "Build caches inside those volumes are lost. Agent auth dirs are NOT touched."
 echo
 
 if [[ "$ASSUME_YES" -ne 1 && -t 0 ]]; then
@@ -94,14 +103,16 @@ for v in "${VARIANTS[@]}"; do
 done
 
 if [[ "$REMOVE_BASE" -eq 1 ]]; then
-    if docker image inspect "${BASE_IMAGE}" >/dev/null 2>&1; then
-        echo ">>> Removing shared base image ${BASE_IMAGE}"
-        docker image rm "${BASE_IMAGE}" >/dev/null 2>&1 ||
-            echo "    could not remove ${BASE_IMAGE} — another sandbox's container is probably still running on it."
-    else
-        echo ">>> Shared base image ${BASE_IMAGE} is already gone."
-    fi
+    for img in "${BASE_IMAGES[@]}"; do
+        if docker image inspect "${img}" >/dev/null 2>&1; then
+            echo ">>> Removing shared base image ${img}"
+            docker image rm "${img}" >/dev/null 2>&1 ||
+                echo "    could not remove ${img} — another sandbox's container is probably still running on it."
+        else
+            echo ">>> Shared base image ${img} is already gone."
+        fi
+    done
 fi
 
 echo
-echo "Done. Nothing was removed from ~/.claude or ~/.claude.json."
+echo "Done. Nothing was removed from ~/.claude, ~/.claude.json, or ~/.gemini/antigravity-cli."

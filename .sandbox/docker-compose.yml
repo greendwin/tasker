@@ -1,5 +1,5 @@
 services:
-  claude-code:
+  agent:
     build:
       context: variants/${VARIANT}
       args:
@@ -8,7 +8,7 @@ services:
         - UID=${HOST_UID:-1000}
         - GID=${HOST_GID:-1000}
         - PYTHON_VERSION=${PYTHON_VERSION:-3.10 3.11 3.12}
-        - PHP_VERSION=${PHP_VERSION:-8.3}
+        - PHP_VERSION=${PHP_VERSION:-8.4}
         - GO_VERSION=${GO_VERSION:-1.27}
     image: ${COMPOSE_PROJECT_NAME}-${VARIANT}:latest
     stdin_open: true
@@ -20,6 +20,8 @@ services:
       - ./base/zshrc:/home/${USER}/.zshrc:ro
       - ~/.claude:/home/${USER}/.claude
       - ~/.claude.json:/home/${USER}/.claude.json
+      - ~/.gemini/antigravity-cli:/home/${USER}/.gemini/antigravity-cli
+      - ~/.gemini/config:/home/${USER}/.gemini/config
     working_dir: /work
     environment:
       - TERM=xterm-256color

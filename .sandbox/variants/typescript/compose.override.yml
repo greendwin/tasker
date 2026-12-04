@@ -1,5 +1,5 @@
 services:
-  claude-code:
+  agent:
     volumes:
       # Shadow node_modules so container installs stay out of the host bind mount.
       - node-modules:/work/node_modules

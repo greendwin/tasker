@@ -1,5 +1,5 @@
 services:
-  claude-code:
+  agent:
     volumes:
       # Go writes nothing into the project, so there is no project-local shadow
       # volume; vendor/ from `go mod vendor` is meant to be committed.

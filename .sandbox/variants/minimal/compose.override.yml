@@ -1,2 +1,2 @@
 services:
-  claude-code: {}
+  agent: {}

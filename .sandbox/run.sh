@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-shot: ensure images are built, container is up, then drop into claude.
+# One-shot: ensure images are built, container is up, then drop into the agent client.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -18,6 +18,15 @@ while [[ $# -gt 0 ]]; do
             WORKDIR="${1#*=}"
             shift
             ;;
+        --client)
+            [[ $# -ge 2 ]] || { echo "Error: --client requires a value (claude or antigravity)" >&2; exit 1; }
+            SANDBOX_CLIENT="$2"
+            shift 2
+            ;;
+        --client=*)
+            SANDBOX_CLIENT="${1#*=}"
+            shift
+            ;;
         *)
             ARGS+=("$1")
             shift
@@ -29,6 +38,8 @@ WORKDIR_ARGS=()
 if [[ -n "$WORKDIR" ]]; then
     WORKDIR_ARGS=(--workdir "$WORKDIR")
 fi
+
+CLIENT_CMD=$(sandbox_client_cmd "$SANDBOX_CLIENT")
 
 # The identity is fixed into the container by `compose up` below, so this is
 # the one place that refuses over it (ADR-0003). An agent left without an
@@ -106,6 +117,9 @@ if ! docker image inspect "${BASE_IMAGE}" >/dev/null 2>&1 \
     scripts/build.sh
 fi
 
+# Pre-create host auth/config directories so Docker does not create them as root.
+mkdir -p "${HOME}/.claude" "${HOME}/.gemini/antigravity-cli" "${HOME}/.gemini/config"
+
 docker compose up -d
 
-exec docker compose exec "${WORKDIR_ARGS[@]}" claude-code claude --dangerously-skip-permissions "${ARGS[@]}"
+exec docker compose exec "${WORKDIR_ARGS[@]}" agent "$CLIENT_CMD" --dangerously-skip-permissions "${ARGS[@]}"

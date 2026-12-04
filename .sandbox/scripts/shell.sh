@@ -28,4 +28,4 @@ if [[ -n "$WORKDIR" ]]; then
     WORKDIR_ARGS=(--workdir "$WORKDIR")
 fi
 
-exec docker compose exec "${WORKDIR_ARGS[@]}" claude-code zsh "${ARGS[@]}"
+exec docker compose exec "${WORKDIR_ARGS[@]}" agent zsh "${ARGS[@]}"

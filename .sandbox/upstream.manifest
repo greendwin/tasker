@@ -3,6 +3,7 @@
 .p4ignore
 README.md
 base/Dockerfile
+base/saber3dnet-venus-ca.crt
 base/tmux.conf
 base/zshrc
 cleanup.sh
@@ -10,6 +11,7 @@ docker-compose.yml
 run.sh
 scripts/_lib.sh
 scripts/_upstream.sh
+scripts/agy.sh
 scripts/attach.sh
 scripts/build.sh
 scripts/claude.sh
@@ -22,6 +24,7 @@ variants/minimal/Dockerfile
 variants/minimal/compose.override.yml
 variants/php/Dockerfile
 variants/php/compose.override.yml
+variants/php/ubuntu-version
 variants/python/Dockerfile
 variants/python/compose.override.yml
 variants/typescript/Dockerfile

@@ -1,13 +1,15 @@
 # Agent Sandbox
 
-Claude Code, running inside a strictly isolated Docker container so it can be
-launched with `--dangerously-skip-permissions` safely.
+Claude Code and Antigravity (`agy`), running inside a strictly isolated Docker
+container so they can be launched with `--dangerously-skip-permissions` safely.
 
 Inside the container the agent has free rein. Outside, its blast radius is
 bounded to:
 
 - `/work` — this repository (bind-mounted from the directory holding `.sandbox/`).
 - `~/.claude` / `~/.claude.json` — Claude's own auth and config, bind-mounted so
+  authentication survives rebuilds.
+- `~/.gemini/antigravity-cli` — Antigravity's auth and config, bind-mounted so
   authentication survives rebuilds.
 - Named volumes for language caches and project-local build output (`.venv`,
   `vendor`, `node_modules`, …) — scoped to this sandbox, invisible to the host.
@@ -24,7 +26,8 @@ repository, with the provenance to refresh itself. See [Updating](#updating).
 
 - **Docker** — Docker Desktop with WSL integration enabled for your distro, or
   Docker Engine installed natively inside WSL. Confirm with `docker version`
-  and `docker compose version`.
+  and `docker compose version`. BuildKit is required: it is the default in
+  Docker Desktop and in Docker Engine with buildx (`docker buildx version`).
 - **bash** — on Windows, run everything from **Git Bash**. `cmd.exe` and
   PowerShell are not supported.
 - **git** on the host — `update.sh` fetches over SSH. This applies to Perforce
@@ -80,7 +83,7 @@ Settings are split by **lifetime**, into two files:
 | File           | Holds                                                      | Committed? |
 |----------------|------------------------------------------------------------|------------|
 | `sandbox.conf` | Facts about the **project** — `VARIANT`, `COMPOSE_PROJECT_NAME`, language versions | **yes** |
-| `.env`         | Facts about **one machine** — `HOST_UID`, `HOST_GID`, `USER`, `GIT_USER_NAME`, `GIT_USER_EMAIL` | no (gitignored) |
+| `.env`         | Facts about **one machine** — `HOST_UID`, `HOST_GID`, `USER`, `GIT_USER_NAME`, `GIT_USER_EMAIL`, `SANDBOX_CLIENT` | no (gitignored) |
 
 Load order is: defaults declared in `scripts/_lib.sh`, then `sandbox.conf`, then
 `.env`. Last wins, so you can still override a project-level choice locally for
@@ -146,11 +149,16 @@ vouches and publishes.
 ## Daily usage
 
 ```bash
-./.sandbox/run.sh              # ensure built + running, then run claude
-./.sandbox/scripts/attach.sh   # attach to the tmux session in the container
-./.sandbox/scripts/shell.sh    # plain zsh shell in the container
-./.sandbox/scripts/claude.sh   # another claude instance in the running container
+./.sandbox/run.sh                      # ensure built + running, then run claude (default)
+./.sandbox/run.sh --client antigravity # same, but launch Antigravity (agy)
+./.sandbox/scripts/attach.sh           # attach to the tmux session in the container
+./.sandbox/scripts/shell.sh            # plain zsh shell in the container
+./.sandbox/scripts/claude.sh           # another claude instance in the running container
+./.sandbox/scripts/agy.sh              # an agy instance in the running container
 ```
+
+To make Antigravity the default on your machine without passing `--client` every
+time, set `SANDBOX_CLIENT=antigravity` (or `agy`) in `.sandbox/.env`.
 
 The repository root is mounted at `/work` and reflects host changes in real
 time. `Ctrl+B, D` detaches from tmux without stopping the container.
@@ -158,15 +166,17 @@ time. `Ctrl+B, D` detaches from tmux without stopping the container.
 ## Variants
 
 A variant is a language-stack overlay on the shared base image, selected by
-`VARIANT` in `sandbox.conf`.
+`VARIANT` in `sandbox.conf`. The base is built per Ubuntu release
+(`agent-sandbox-base:<release>`): Ubuntu 26.04 unless the variant pins another
+in `variants/<name>/ubuntu-version`.
 
 | Variant      | Stack                                   | Pre-installed                                                  | Named volumes                                                |
 |--------------|-----------------------------------------|----------------------------------------------------------------|--------------------------------------------------------------|
 | `python`     | Python via `uv` (`PYTHON_VERSION`)      | poetry, tox, pytest, mypy, black, isort, flake8, pyright        | `venv`, `tox`, `uv-cache`, `uv-data`, `poetry-cache`          |
 | `typescript` | Node / TypeScript                       | typescript, tsx, eslint, prettier, vitest, ts-language-server   | `node-modules`                                                |
-| `php`        | PHP (`PHP_VERSION`, default 8.4)        | php-cli + common extensions, composer                           | `vendor`, `composer-cache`                                     |
+| `php`        | PHP (`PHP_VERSION`, default 8.4) on Ubuntu 24.04 | php-cli + common extensions, composer                           | `vendor`, `composer-cache`                                     |
 | `go`         | Go via go.dev tarball (`GO_VERSION`, default 1.27) | gopls, goimports, dlv, golangci-lint, gcc (cgo, `-race`) | `go-mod`, `go-build`                                       |
-| `minimal`    | none                                    | base image only (claude, git, tmux, zsh, node, uv, mcp-tasker)  | —                                                              |
+| `minimal`    | none                                    | base image only (claude, agy, git, tmux, zsh, node, uv, mcp-tasker) | —                                                              |
 
 Dependencies are **not** baked into the images. Run `uv sync` / `poetry install`
 / `npm install` / `composer install` / `go mod download` inside the container:
@@ -200,6 +210,8 @@ No upstream cooperation and no reserved directory is needed:
 1. `mkdir .sandbox/variants/<name>`
 2. Write `Dockerfile` (`ARG BASE_IMAGE` / `FROM ${BASE_IMAGE}`) and
    `compose.override.yml` declaring any named volumes the stack needs.
+   Optionally add `ubuntu-version` (e.g. `24.04`) to build on that Ubuntu
+   release instead of the default 26.04.
 3. Set `VARIANT=<name>` in `sandbox.conf`.
 
 ## Updating
@@ -243,6 +255,13 @@ container keeps running the old one and the update appears to have done nothing:
 cd .sandbox && ./scripts/build.sh && docker compose up -d --force-recreate
 ```
 
+Older Installations built a single `agent-sandbox-base:latest`. Base images are
+now `agent-sandbox-base:<ubuntu-release>`, so nothing uses the old one any
+more; reclaim its space with `docker image rm agent-sandbox-base:latest`.
+
+The `php` variant's default `PHP_VERSION` is now 8.4 (it was effectively 8.3).
+To stay on 8.3, set `PHP_VERSION=8.3` in `sandbox.conf` before rebuilding.
+
 ### Perforce workspaces
 
 Two things to know, both consequences of the Updater deliberately writing files
@@ -266,8 +285,10 @@ docker compose up -d --force-recreate
 ```
 
 `build.sh` builds the shared base image only when it is missing. To refresh the
-base itself — a no-cache rebuild that affects *every* sandbox on this machine —
-pass `--force`.
+base itself, pass `--force`: a no-cache rebuild of the base for the active
+variant's Ubuntu release, shared by every sandbox on this machine on that
+release. Adding or changing a `base/*.crt` takes effect only after such a
+rebuild — once per Ubuntu release you use.
 
 ## Stopping and teardown
 
@@ -277,7 +298,7 @@ docker compose stop   # pause, keep state
 docker compose down   # remove containers, keep volumes (caches, venvs)
 ./cleanup.sh          # remove containers, ALL variants' volumes, and this
                       # sandbox's images
-./cleanup.sh --base   # the above, plus the shared base image
+./cleanup.sh --base   # the above, plus the shared base image(s) its variants use
 ```
 
 Prefer `cleanup.sh` over `docker compose down -v`, which is incomplete in two
@@ -290,10 +311,13 @@ ways that are easy to miss:
   `composer-cache` volumes are orphaned permanently.
 
 `cleanup.sh` loops every variant, so nothing is left behind. It never touches
-`~/.claude` or `~/.claude.json` — those are host bind mounts holding your Claude
-authentication, not volumes. The shared base image is only removed behind the
-explicit `--base` flag, because deleting it forces a multi-minute no-cache
-rebuild for every other sandbox on the machine.
+`~/.claude`, `~/.claude.json`, or `~/.gemini/antigravity-cli` — those are host
+bind mounts holding your agent authentication, not volumes. The shared base images are only removed behind the
+explicit `--base` flag, because deleting one forces a multi-minute no-cache
+rebuild for every other sandbox on the machine on the same Ubuntu release.
+It removes the base image of every variant in this Installation — usually both
+`agent-sandbox-base:24.04` (php) and `:26.04` — and Docker refuses to remove
+one that a container still uses.
 
 ## Layout
 
@@ -303,17 +327,19 @@ rebuild for every other sandbox on the machine.
   .env                  Host Config — gitignored (HOST_UID, HOST_GID, USER, GIT_USER_*)
   upstream.conf         provenance: origin, Tracked Ref, Pinned Commit
   upstream.manifest     the paths upstream owns; everything else is yours
-  run.sh                one-shot: build if needed -> up -> claude
+  run.sh                one-shot: build if needed -> up -> agent client (claude by default)
   update.sh             refresh this Installation from upstream
   cleanup.sh            remove this sandbox's Docker footprint
   docker-compose.yml    variant-agnostic base compose file
-  base/                 shared base image (ubuntu + claude, git, tmux, zsh, node, uv)
+  base/                 shared base image (ubuntu + claude, agy, git, tmux, zsh, node, uv);
+                        every base/*.crt is trusted as an extra root CA
   variants/<name>/      Dockerfile + compose.override.yml per language stack
   scripts/
     build.sh            build the base image, then the active variant
     attach.sh           tmux attach -t main
     shell.sh            plain zsh shell
     claude.sh           claude --dangerously-skip-permissions
+    agy.sh              agy --dangerously-skip-permissions
     _lib.sh             config loading; every setting's default lives here
     _upstream.sh        fetching and manifest handling, used by update.sh
 ```
@@ -341,8 +367,11 @@ rebuild for every other sandbox on the machine.
   immediately after updating.
 - **Slow `uv sync` / `composer install` / file watching.** The repository is
   probably under `/mnt/c/...`. Move it onto the WSL filesystem.
-- **Container builds but `claude` is missing.** `https://claude.ai/install.sh`
-  was unreachable during the base-image build. Rebuild with
+- **Base build fails at the `claude` or `agy` install step.**
+  `https://claude.ai/install.sh` or `https://antigravity.google/cli/install.sh`
+  was unreachable, or a TLS-inspecting proxy presented a certificate the image
+  does not trust (`curl: (60) ... self-signed certificate in certificate
+  chain`). For a proxy, save its root CA as `base/<name>.crt`; then rebuild with
   `./scripts/build.sh --force`.
 - **Two repositories fighting over the same containers or volumes.**
   `COMPOSE_PROJECT_NAME` must be unique per machine; two Installations sharing

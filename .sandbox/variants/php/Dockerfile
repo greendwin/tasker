@@ -1,31 +1,15 @@
 # check=skip=InvalidDefaultArgInFrom
 ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
 
-# The shared base image (Ubuntu 26.04) does not ship PHP 8.4, and the
-# ondrej/php PPA builds for noble (24.04) cannot be mixed with resolute's
-# libxml2/libzip. For the PHP variant we therefore bypass ${BASE_IMAGE} and
-# build directly on ubuntu:24.04, replicating the base setup locally.
-FROM ubuntu:24.04
-
+# This variant pins Ubuntu 24.04 (noble) in ./ubuntu-version: Ubuntu 26.04
+# ships only PHP 8.5, and the ondrej/php PPA has no builds for 26.04 yet. Its
+# noble builds cannot be mixed with newer releases' libxml2/libzip.
 ARG PHP_VERSION=8.4
-ARG UID=1000
-ARG GID=1000
-ARG USERNAME=agent
 
-ENV DEBIAN_FRONTEND=noninteractive
+USER root
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        curl ca-certificates git zsh neovim tmux ncurses-term gnupg \
-    && rm -rf /var/lib/apt/lists/*
-
-# Ubuntu 24.04 also ships a pre-created `ubuntu` user at 1000:1000. Remove it
-# so the host UID/GID can be reused without collision.
-RUN (userdel -r ubuntu && groupdel ubuntu) 2>/dev/null || true \
-    && groupadd -g ${GID} ${USERNAME} \
-    && useradd -m -u ${UID} -g ${GID} -s /bin/zsh ${USERNAME}
-
-RUN curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - \
-    && apt-get install -y --no-install-recommends nodejs \
+RUN apt-get update && apt-get install -y --no-install-recommends gnupg \
     && rm -rf /var/lib/apt/lists/*
 
 # PHP from ondrej/php PPA (noble). Fetch the signing key over HTTPS to avoid
@@ -52,28 +36,8 @@ RUN set -eux; \
 RUN curl -fsSL https://getcomposer.org/installer | php -- \
         --install-dir=/usr/local/bin --filename=composer
 
-RUN install -d -o ${UID} -g ${GID} /work
-
 USER ${USERNAME}
-
-ENV USERNAME=${USERNAME}
-ENV PATH="/home/${USERNAME}/.local/bin:${PATH}"
-
-RUN curl -fsSL https://claude.ai/install.sh | bash
-
-# This variant replicates the base image locally (see note above), so install
-# uv + mcp-tasker here to match the shared base.
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh
-
-RUN uv tool install mcp-tasker
-
-RUN git config --global user.name "Claude Agent" \
-    && git config --global user.email "agent@claude.ai"
 
 # Pre-create volume mount points so named-volume init inherits user ownership
 # instead of being created as root by the Docker daemon.
 RUN mkdir -p /work/vendor
-
-WORKDIR /work
-
-CMD ["tmux", "new-session", "-A", "-s", "main"]

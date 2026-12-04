@@ -26,6 +26,7 @@ if [[ "${FORCE}" -eq 1 ]]; then
         --build-arg UID="${HOST_UID:-1000}" \
         --build-arg GID="${HOST_GID:-1000}" \
         --build-arg USERNAME="${USER}" \
+        --build-arg UBUNTU_VERSION="${UBUNTU_VERSION}" \
         -t "${BASE_IMAGE}" \
         base/
 elif docker image inspect "${BASE_IMAGE}" >/dev/null 2>&1; then
@@ -36,6 +37,7 @@ else
         --build-arg UID="${HOST_UID:-1000}" \
         --build-arg GID="${HOST_GID:-1000}" \
         --build-arg USERNAME="${USER}" \
+        --build-arg UBUNTU_VERSION="${UBUNTU_VERSION}" \
         -t "${BASE_IMAGE}" \
         base/
 fi

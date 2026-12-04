@@ -1,5 +1,5 @@
 services:
-  claude-code:
+  agent:
     volumes:
       # Shadow project-local paths so container writes stay out of the host bind mount.
       - venv:/work/.venv

@@ -20,7 +20,7 @@
 # Authoritative key sets. install.sh reads these to split a legacy .env; do not
 # duplicate them anywhere else.
 SANDBOX_REPO_CONFIG_KEYS=(COMPOSE_PROJECT_NAME VARIANT PYTHON_VERSION PHP_VERSION GO_VERSION)
-SANDBOX_HOST_CONFIG_KEYS=(HOST_UID HOST_GID USER GIT_USER_NAME GIT_USER_EMAIL)
+SANDBOX_HOST_CONFIG_KEYS=(HOST_UID HOST_GID USER GIT_USER_NAME GIT_USER_EMAIL SANDBOX_CLIENT)
 
 # windows | macos | linux.  WSL reports Linux, which is correct: it has real
 # UIDs and lands on the zero-setup path.
@@ -153,13 +153,13 @@ SANDBOX_PLATFORM="$(sandbox_platform)"
 COMPOSE_PROJECT_NAME="$(sandbox_default_project_name "$(basename "$(cd .. && pwd)")")"
 VARIANT="python"
 PYTHON_VERSION="3.10 3.11 3.12"
-PHP_VERSION="8.3"
+PHP_VERSION="8.4"
 # A minor (1.27) tracks its newest patch at build time; a patch (1.27.3) pins.
 GO_VERSION="1.27"
 
-# Shared across all sandboxes (deliberately independent of
-# COMPOSE_PROJECT_NAME), so rebuilding it once updates every sandbox.
-BASE_IMAGE="agent-sandbox-base:latest"
+# Default agent client inside the container: claude | antigravity (or agy).
+SANDBOX_CLIENT="claude"
+
 
 if [[ "$SANDBOX_PLATFORM" == "windows" ]]; then
     # Deriving here is actively wrong, not merely missing: under MSYS `id -u`
@@ -200,6 +200,10 @@ fi
 # An unknown key in either file is simply set and ignored, so an Installation
 # one version ahead of its scripts is not bricked.
 
+# Only sandbox.conf / .env may set BASE_IMAGE; _lib.sh exports it, so a value
+# inherited from a parent shell must not pass for one.
+unset BASE_IMAGE
+
 set -a
 if [[ -f sandbox.conf ]]; then
     # shellcheck disable=SC1091
@@ -215,6 +219,9 @@ if [[ -f upstream.conf ]]; then
     source ./upstream.conf
 fi
 set +a
+
+# Kept apart so it also applies to variants other than the active one.
+SANDBOX_BASE_IMAGE_OVERRIDE="${BASE_IMAGE:-}"
 
 sandbox_resolve_identity
 
@@ -236,13 +243,61 @@ fi
 if [[ ! -d "variants/${VARIANT}" ]]; then
     echo "Error: unknown VARIANT='${VARIANT}' — variants/${VARIANT}/ does not exist." >&2
     echo "Available: $(sandbox_variants | tr '\n' ' ')" >&2
-    echo "Set VARIANT in sandbox/sandbox.conf." >&2
+    echo "Set VARIANT in sandbox/sandbox.conf (or override it in sandbox/.env)." >&2
     exit 1
 fi
 
-export COMPOSE_PROJECT_NAME VARIANT PYTHON_VERSION PHP_VERSION GO_VERSION BASE_IMAGE
+# The Ubuntu release a variant's base image is built on: the content of
+# variants/<name>/ubuntu-version, or 26.04 when the file is absent.
+sandbox_ubuntu_version() {
+    local f="variants/$1/ubuntu-version" v
+    if [[ ! -f "$f" ]]; then
+        printf '26.04\n'
+        return 0
+    fi
+    v=$(tr -d '[:space:]' < "$f")
+    if [[ ! "$v" =~ ^[0-9]+\.[0-9]+$ ]]; then
+        echo "Error: ${f}: '${v}' is not an Ubuntu release like 24.04." >&2
+        return 1
+    fi
+    printf '%s\n' "$v"
+}
+
+# Shared across all sandboxes (deliberately independent of
+# COMPOSE_PROJECT_NAME), so rebuilding it once updates every sandbox on the
+# same Ubuntu release. A BASE_IMAGE set in config replaces only the default
+# release's base: a variant that pins a release in ubuntu-version always gets
+# agent-sandbox-base:<release>, so the override cannot put it on the wrong one.
+sandbox_base_image() {
+    if [[ -n "$SANDBOX_BASE_IMAGE_OVERRIDE" && ! -f "variants/$1/ubuntu-version" ]]; then
+        printf '%s\n' "$SANDBOX_BASE_IMAGE_OVERRIDE"
+        return 0
+    fi
+    local v
+    v=$(sandbox_ubuntu_version "$1") || return 1
+    printf 'agent-sandbox-base:%s\n' "$v"
+}
+
+UBUNTU_VERSION=$(sandbox_ubuntu_version "$VARIANT") || exit 1
+BASE_IMAGE=$(sandbox_base_image "$VARIANT") || exit 1
+
+# Maps SANDBOX_CLIENT (claude | antigravity | agy) to its container binary.
+sandbox_client_cmd() {
+    case "$1" in
+        claude) printf 'claude\n' ;;
+        antigravity | agy) printf 'agy\n' ;;
+        *)
+            echo "Error: unknown SANDBOX_CLIENT='$1' — expected 'claude' or 'antigravity' (or 'agy')." >&2
+            return 1
+            ;;
+    esac
+}
+
+sandbox_client_cmd "$SANDBOX_CLIENT" >/dev/null || exit 1
+
+export COMPOSE_PROJECT_NAME VARIANT PYTHON_VERSION PHP_VERSION GO_VERSION BASE_IMAGE UBUNTU_VERSION
 export HOST_UID HOST_GID USER GIT_USER_NAME GIT_USER_EMAIL SANDBOX_IDENTITY_SOURCE
-export SANDBOX_IDENTITY_ERROR
+export SANDBOX_IDENTITY_ERROR SANDBOX_CLIENT
 
 export COMPOSE_PATH_SEPARATOR=":"
 export COMPOSE_FILE="docker-compose.yml:variants/${VARIANT}/compose.override.yml"
