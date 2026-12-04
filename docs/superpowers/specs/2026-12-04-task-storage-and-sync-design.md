@@ -1,5 +1,9 @@
 # Task storage on one board branch, and sync — design
 
+> **Superseded in part (2026-12-04):** storage and migration are now designed in
+> `2026-12-04-board-storage-design.md`. The sync and TUI sections here are input for the
+> sync story's own design round, not a decided design.
+
 Covers the storage half of f3 and its sync half. The journal part of f3 is unchanged from
 `2026-11-27-tasker-go-rework-design.md` §Journal and is not repeated here. Where this
 document disagrees with that one (§Sync, the refspec in §Migration, the "share data with
