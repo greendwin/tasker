@@ -106,7 +106,7 @@
 
 - [ ] **Step 5: Commit** `fix(gitbug): the old-refs refusal names the refs and both ways out (e7)`.
 
-### Task 3: Board commits are fsck-valid (n9 items 1 and 2)
+### Task 3: Board commits are fsck-valid, n9 items 1 and 2 (f4)
 
 **Files:**
 - Modify: `internal/gitbug/boardref.go` (new `sanitizeIdentity`, `boardMessage`)
@@ -138,7 +138,7 @@
 
 - [ ] **Step 5: Commit** `fix(gitbug): sanitize board commit identities; end messages in a newline (n9)`.
 
-### Task 4: Spec and doc hygiene (e7, x1, h4, u5, w1 items 1–3)
+### Task 4: Spec and doc hygiene, for e7, x1, h4, u5, w1 items 1–3 (o9, x1, e7)
 
 **Files:**
 - Modify: `docs/superpowers/specs/2026-12-04-board-storage-design.md`
@@ -172,8 +172,7 @@
 
 No code. Run from this checkout, after the user approves the merge-ready branch (not in a commit step).
 
-- [ ] **Step 0: Record the wave.** Run `go run ./cmd/tasker add p3 "S1 pre-merge wave"` with the description `Refuse unknown tasker.storage; fsck-valid board commits; old-refs refusal lists refs; spec aligned. Plan: 2026-12-05-board-storage-s1-premerge.md`. Then mark it review.
-- [ ] **Step 1: Close the decided tickets.** Run `go run ./cmd/tasker done x1 e7`.
+- [ ] **Step 1: Close the decided tickets.** The wave is story u0 (plan task l3). x1, e7, f4 and o9 close as finalize-plan does after review; this step only re-files what the wave leaves open.
 - [ ] **Step 2: Trim n9.** Run `go run ./cmd/tasker edit n9`. Retitle it `board commits keep the author read at Open` and keep only item 3 plus the optional commit-time clamp, with the `Found by:` line.
 - [ ] **Step 3: Re-file the tickets.**
   - `go run ./cmd/tasker move n9 h4 z6 g5 s1 u5 q7 g8 z1`
