@@ -178,8 +178,8 @@ func TestPanelHeaderShowsAliasAndShortID(t *testing.T) {
 
 func TestPanelHeaderTokenIsNotSplitInANarrowWindow(t *testing.T) {
 	// Below minSplitWidth the panel takes the whole window; at 60 it is a
-	// 24-column split. 14 is the narrowest width that fits "ad7/xxxxxxx: ".
-	for _, w := range []int{14, 20, 59, 60} {
+	// 24-column split. 12 is the narrowest width that fits "ad7/xxxxxxx:".
+	for _, w := range []int{12, 20, 59, 60} {
 		m := sized(New(source(board(t, standardSpecs()...)), Options{}), w, 20)
 		cursorTo(t, m, idAD7, "")
 		send(m, "tab")
