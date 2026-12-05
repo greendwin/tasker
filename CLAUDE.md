@@ -6,6 +6,13 @@ The project's own tasks live in this repository's tasker board (`refs/bugs/`). R
 Go build from this checkout — `go run ./cmd/tasker <command>` — not the `tasker` on
 `PATH`, which may still be the old Python mcp-tasker.
 
+### Naming tasks
+
+Commit messages, task descriptions, specs and plans name a task as `alias/id`, the way
+`tasker view` prints it (`y1/527a4fb`), or by id. Aliases are reused, so they are only for
+typing and for talking to the user; every command accepts `alias/id` and resolves it by the
+id.
+
 ### Labels: how far a task has been worked out
 
 Applied once tasker has its own `label` command (see the `polish` story); until then the
@@ -24,6 +31,8 @@ convention holds but is not yet on the board.
   by name only: `Spec: <file>.md §<section>` or `Plan: <file>.md`. File names are unique,
   and a finished file moves into `done/` without the task changing.
 - Do not copy the full spec text in; the file stays the source of truth.
+- Plans never change a ticket's status in a commit step. Executed tickets go to review
+  through finalize-plan, and the user marks them done after merge (g1/7cdc779).
 
 ## Testing
 
