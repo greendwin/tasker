@@ -164,3 +164,14 @@ func TestPanelScrollsAndClamps(t *testing.T) {
 		t.Errorf("another task: detailTop %d, want 0", m.detailTop)
 	}
 }
+
+func TestPanelHeaderShowsAliasAndShortID(t *testing.T) {
+	m := sized(New(source(board(t, standardSpecs()...)), Options{}), 100, 20)
+	cursorTo(t, m, idAD7, "")
+	send(m, "tab")
+
+	first, _, _ := strings.Cut(panelText(m), "\n")
+	if want := "ad7/" + idAD7[:7] + ": "; !strings.HasPrefix(first, want) {
+		t.Fatalf("panel header = %q, want prefix %q", first, want)
+	}
+}

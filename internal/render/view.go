@@ -38,7 +38,7 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 	// Pending markers are shown here, unlike in a list row: on a single
 	// task there is no column of rows to keep quiet, and "[ ]" is the
 	// task's state.
-	out.WriteString(Row(t, 0, isSubtask(b, t), true, nil, st))
+	out.WriteString(row(t, HeaderRef(t), 0, isSubtask(b, t), true, nil, st))
 	out.WriteString("\n")
 
 	// Everything below comes from the store as the title does, so it is

@@ -59,7 +59,7 @@ func TestViewFullTask(t *testing.T) {
 
 	got := render.View(b, mustResolve(t, b, "ad7"), render.Options{})
 
-	want := "ad7: [~] Implement JWT tokens\n" +
+	want := "ad7/3d7dddd: [~] Implement JWT tokens\n" +
 		"\n" +
 		"Use RS256 signing, keys from the vault.\n" +
 		"\n" +
@@ -82,7 +82,7 @@ func TestViewMinimalTaskOmitsEmptySections(t *testing.T) {
 
 	// The pending marker is shown: on a single-task view there is no column
 	// of rows to keep quiet, and "[ ]" is the task's state.
-	want := "bh2: [ ] Rate limiting\n"
+	want := "bh2/5b2bbbb: [ ] Rate limiting\n"
 	diffLines(t, got, want)
 }
 
@@ -93,7 +93,7 @@ func TestViewListsEveryChildIncludingClosedOnes(t *testing.T) {
 
 	got := render.View(b, mustResolve(t, b, "bh2"), render.Options{})
 
-	want := "bh2: [ ] Rate limiting\n" +
+	want := "bh2/5b2bbbb: [ ] Rate limiting\n" +
 		"\n" +
 		"Subtasks:\n" +
 		pad("  cf1: [x] Write the rate limit docs", "") + "\n" +
@@ -113,7 +113,7 @@ func TestViewSeparatesCommentsAndIndentsEveryBodyLine(t *testing.T) {
 
 	got := render.View(b, mustResolve(t, b, "bh2"), render.Options{})
 
-	want := "bh2: [ ] Rate limiting\n" +
+	want := "bh2/5b2bbbb: [ ] Rate limiting\n" +
 		"\n" +
 		"Comments:\n" +
 		"  claude · " + localTime(commentAt) + "\n" +
@@ -135,7 +135,7 @@ func TestViewHidesReservedLabels(t *testing.T) {
 
 	got := render.View(b, mustResolve(t, b, "bh2"), render.Options{})
 
-	want := "bh2: [ ] Rate limiting\n" +
+	want := "bh2/5b2bbbb: [ ] Rate limiting\n" +
 		"\n" +
 		"Labels: ops\n"
 	diffLines(t, got, want)
@@ -159,7 +159,7 @@ func TestViewStripsControlCharactersFromStoredText(t *testing.T) {
 
 	got := render.View(b, mustResolve(t, b, "bh2"), render.Options{})
 
-	want := "bh2: [ ] Rate limiting\n" +
+	want := "bh2/5b2bbbb: [ ] Rate limiting\n" +
 		"\n" +
 		"Burst[2J budget\n" +
 		"is 20/s\n" +
@@ -212,7 +212,7 @@ func TestViewReportsTheRepairsTheBoardNeeded(t *testing.T) {
 
 	got := render.View(b, mustResolve(t, b, "ab1"), render.Options{})
 
-	want := "ab1: [ ] Build authentication\n" +
+	want := "ab1/1a1aaaa: [ ] Build authentication\n" +
 		"\n" +
 		"1 inconsistency repaired for display:\n" +
 		"  " + b.Repairs[0].Message + "\n"
@@ -300,4 +300,58 @@ func TestDetailIsViewWithoutTheRepairs(t *testing.T) {
 	healthy := fixtureBoard(t)
 	y := mustResolve(t, healthy, "ad7")
 	diffLines(t, render.View(healthy, y, o), render.Detail(healthy, y, o))
+}
+
+func TestViewHeaderShowsAliasAndShortID(t *testing.T) {
+	b := board(t, viewSpecs()...)
+
+	got := render.View(b, mustResolve(t, b, "ad7"), render.Options{})
+
+	if want := "ad7/" + idAD7[:7] + ": "; !strings.HasPrefix(got, want) {
+		t.Fatalf("header = %q, want prefix %q", firstLine(got), want)
+	}
+}
+
+func TestViewHeaderWithoutAliasShowsShortIDOnce(t *testing.T) {
+	b := board(t, taskSpec{id: idBH2, title: "Rate limiting", ord: "a", status: task.StatusPending})
+
+	got := firstLine(render.View(b, b.Tasks[idBH2], render.Options{}))
+
+	if want := idBH2[:7] + ": "; !strings.HasPrefix(got, want) {
+		t.Fatalf("header = %q, want prefix %q", got, want)
+	}
+	if strings.Contains(got, "/") {
+		t.Fatalf("header = %q, want no slash on a task without an alias", got)
+	}
+}
+
+func TestViewHeaderColoredRefIsOneToken(t *testing.T) {
+	b := board(t, viewSpecs()...)
+
+	got := firstLine(render.View(b, mustResolve(t, b, "ad7"), render.Options{Color: true}))
+
+	if want := "ad7/" + idAD7[:7]; !strings.Contains(got, want) {
+		t.Fatalf("colored header = %q, want %q uninterrupted", got, want)
+	}
+}
+
+func TestListRowsKeepTheBareAlias(t *testing.T) {
+	b := board(t, viewSpecs()...)
+
+	got := render.List(b, render.Options{})
+
+	for _, line := range strings.Split(got, "\n") {
+		if strings.Contains(line, "Implement JWT tokens") {
+			if !strings.HasPrefix(strings.TrimLeft(line, " "), "ad7: ") {
+				t.Fatalf("list row = %q, want the bare alias", line)
+			}
+			return
+		}
+	}
+	t.Fatalf("no ad7 row in list:\n%s", got)
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+	return line
 }

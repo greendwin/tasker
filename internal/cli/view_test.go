@@ -50,8 +50,8 @@ func TestViewResolvesAlias(t *testing.T) {
 	if byAlias != byID {
 		t.Errorf("view %s =\n%q\nview %s =\n%q", alias, byAlias, id, byID)
 	}
-	if !strings.Contains(byAlias, alias+": ") {
-		t.Errorf("view %s does not open with the task's alias:\n%q", alias, byAlias)
+	if want := alias + "/" + id[:7] + ": "; !strings.HasPrefix(byAlias, want) {
+		t.Errorf("view %s does not open with %q:\n%q", alias, want, byAlias)
 	}
 }
 

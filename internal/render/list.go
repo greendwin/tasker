@@ -348,6 +348,12 @@ func expandCount(b *task.Board, t *task.Task, vis map[string]bool, keep Filter) 
 // separated by one space, already styled by the caller; with none the row
 // has no trailing whitespace.
 func Row(t *task.Task, level int, deep bool, showPending bool, annots []string, s Styles) string {
+	return row(t, Ref(t), level, deep, showPending, annots, s)
+}
+
+// row is Row with the ref given: a list row passes Ref, a view's header
+// passes HeaderRef. Everything else about the line is the same.
+func row(t *task.Task, r string, level int, deep bool, showPending bool, annots []string, s Styles) string {
 	refStyle := s.Ref
 	if deep {
 		refStyle = s.RefDeep
@@ -372,7 +378,6 @@ func Row(t *task.Task, level int, deep bool, showPending bool, annots []string, 
 	indent := strings.Repeat("  ", level)
 	add(indent, indent)
 
-	r := Ref(t)
 	add(r, refStyle(r))
 	add(": ", ": ")
 
@@ -406,6 +411,22 @@ func Ref(t *task.Task) string {
 	if t.Alias != "" {
 		return stripControl(t.Alias)
 	}
+	return shortID(t)
+}
+
+// HeaderRef is how a view names its task: alias/shortid, the form lasting
+// text (commit messages, specs, task descriptions) uses, because an alias
+// alone can be reused. A task without an alias shows its short id once.
+func HeaderRef(t *task.Task) string {
+	if t.Alias != "" {
+		return stripControl(t.Alias) + "/" + shortID(t)
+	}
+	return shortID(t)
+}
+
+// shortID is the first seven characters of a task's id, the length the
+// README uses for an id prefix.
+func shortID(t *task.Task) string {
 	if len(t.ID) > 7 {
 		return t.ID[:7]
 	}
