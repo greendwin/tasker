@@ -125,24 +125,24 @@ nodes kept flat per entity. Rejected alternatives, from those specs:
 
 ### Which storage a repository uses
 
-- A repository with **any** ref under `refs/bugs/`, `refs/identities/`,
-  `refs/remotes/*/bugs/` or `refs/remotes/*/identities/` uses the **old storage**, exactly as
-  today: same code path, same `<gitdir>/git-bug` index. Old remote-tracking refs count, so a
-  clone that holds the team's old board only as tracking refs never starts an empty new board
-  beside it.
-- Every other repository uses the **new storage**: a fresh repository, or one that only has
-  `refs/tasker/data`.
-- A repository with both (only possible after S4, or if an old binary writes old refs into a
-  new board) uses the new storage; S4 decides what to do about the old refs.
+**Opt-in until sync ships** (decided by the user). Git config `tasker.storage`, read with
+git's normal precedence (so it can be set per repository or globally), picks the storage:
 
-- **Opt-in until sync ships** (decided by the user). The new storage is used only when git
-  config `tasker.storage` is `board` (read with git's normal precedence, so it can be set
-  per repository or globally). Unset or any other value means today's storage, so a new board
-  that cannot yet be shared is never created by default and the README stays true. When the
-  sync story ships, the new storage becomes the default for repositories without old refs;
-  after S4 the setting is removed. With `tasker.storage=board` in a repository that has old
-  refs, tasker refuses with a message pointing at migration (S4) rather than silently picking
-  one.
+- **unset**: the **old storage**, exactly as today: same code path, same `<gitdir>/git-bug`
+  index. A new board that cannot yet be shared is never created by default, and the README
+  stays true.
+- **`board`**: the **new storage**, refused while any old ref exists (under `refs/bugs/`,
+  `refs/identities/`, `refs/remotes/*/bugs/` or `refs/remotes/*/identities/`, configured
+  remote or not). The message lists the refs it found and both ways out: delete them if they
+  are leftovers beside a real board, or unset the setting if they hold the repository's
+  tasks (e7).
+- **any other value**, an empty one, a bare key or a different case such as `Board`
+  included: refused, naming the value and the config file that set it (x1).
+
+This rule holds until Y5. When the sync story ships, it is replaced: the new storage becomes
+the default for repositories without old refs, old remote-tracking refs still count (so a
+clone that holds the team's old board only as tracking refs never starts an empty new board
+beside it), and after S4 the setting is removed.
 
 The decision is made once per `Open` and is invisible above `internal/gitbug`.
 
@@ -237,14 +237,16 @@ go-git's object encoder and writes only that object into the repository's object
 This replaces both earlier plans' second go-git repository handle. A `git commit-tree`
 process per write was rejected earlier for its cost on Windows.
 
-Board commit metadata: author and committer from git's `user.name` / `user.email`, falling
-back to `tasker`. In S1 the message names the namespace and short entity id
+Board commit metadata: author and committer from git's `user.name` / `user.email`, trimmed
+and stripped of `<`, `>` and line breaks so `git fsck` accepts the commit, falling back to
+`tasker` / `tasker@localhost` when empty. The message ends in a newline. In S1 the message names the namespace and short entity id
 (`tasker: bugs 1a2b3c4`); S2 replaces it with the command's own line.
 
 **Change watching** for the TUI's live refresh: a `repository.ChangeSource` that watches
 `refs/tasker/data` (loose ref file and `packed-refs` in the common git directory) with
 fsnotify, git-bug's periodic source as backstop, and names the changed entities by
-comparing `head` blob hashes between the old and new board trees.
+comparing `head` blob hashes between the old and new board trees. S1 ships fsnotify (with
+polling only where fsnotify is unavailable); the periodic backstop lands in S2 (h4).
 
 **Repositories refused up front**, with a clear message. The check reads git config only and
 runs before anything else on open — before listing refs and before `OpenDefault`, which
@@ -257,6 +259,9 @@ already fails on two of these with an opaque error:
 
 This applies to both storages: today reftable and SHA-256 fail opaquely, and partial clones
 are not supported by go-git either.
+
+Shallow clones are not refused: `refs/tasker/data` is its own commit chain, so S1–S3 work in
+them; sync must fetch `refs/tasker/data` unshallowed.
 
 **`move --delete` and "pushed".** With no tracking data, `Repo.Pushed` reports false for
 every task on the new storage. That is true while there is no sync: nothing can be pushed
@@ -341,7 +346,7 @@ Designed in detail when S1–S3 are done; this spec fixes only what it must keep
 - Layout: tree depth stays constant after hundreds of writes to one task; the same git-bug
   history gives the same node hashes in two repositories; a node with an unknown marker
   version is not read as valid.
-- Concurrency, with two processes: writes to different entities both land, as a linear chain;
+- Concurrency (goroutines in S1; two processes in S2, u5): writes to different entities both land, as a linear chain;
   writes to the same entity end with git-bug's retry, nothing lost; the cache never holds a
   write that did not reach the ref.
 - The first board commit has no parent; every later one has exactly the previous tip.

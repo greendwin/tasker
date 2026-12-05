@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go tasker built from `./cmd/tasker`, git-bug refs under `refs/bugs/`.
 
-**Spec:** `docs/superpowers/specs/2026-12-01-board-backfill-design.md`
+**Spec:** `docs/superpowers/specs/done/2026-12-01-board-backfill-design.md`
 
 ## Global Constraints
 

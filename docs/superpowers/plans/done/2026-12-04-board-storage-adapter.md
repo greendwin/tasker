@@ -1,7 +1,7 @@
 # Board Storage Adapter Implementation Plan
 
-> **Superseded (2026-12-04)** by `2026-12-04-board-storage-design.md`; slice S1 gets a new
-> plan. Kept for reference only — do not execute.
+> **Superseded (2026-12-04)** by `2026-12-04-board-storage-design.md`; slice S1 is
+> `2026-12-04-board-storage-s1.md`. Not executed; kept for reference only.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
