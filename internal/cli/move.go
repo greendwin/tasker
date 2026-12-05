@@ -18,12 +18,12 @@ func newMoveCmd(e *env) *cobra.Command {
 		Short: "Reparent a task, move it to the root, or file it in a category",
 		Long: "Move one or more tasks under a new parent, out to the root, or into a\n" +
 			"category, and print the run in context.\n\n" +
-			"Each <ref> is an alias, a task id, or an unambiguous id prefix. Give\n" +
-			"exactly one destination: --parent, --root, --cat or --no-cat. Moving a\n" +
-			"task carries its own subtasks with it, and a task cannot move beneath\n" +
-			"itself. A task moved out to the root takes the category of the story it\n" +
-			"came from; --cat makes it a root story in the given category and\n" +
-			"--no-cat a root story with none.\n\n" +
+			"Each <ref> is an alias, a task id, an unambiguous id prefix, or alias/id\n" +
+			"as view prints it. Give exactly one destination: --parent, --root, --cat\n" +
+			"or --no-cat. Moving a task carries its own subtasks with it, and a task\n" +
+			"cannot move beneath itself. A task moved out to the root takes the\n" +
+			"category of the story it came from; --cat makes it a root story in the\n" +
+			"given category and --no-cat a root story with none.\n\n" +
 			"--delete removes a task created by accident from this clone, for good; a\n" +
 			"task with subtasks needs --force, which removes them too. It is refused\n" +
 			"for a task a remote already holds: cancel that one instead. There is no\n" +

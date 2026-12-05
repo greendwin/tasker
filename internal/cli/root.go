@@ -107,9 +107,11 @@ func newRootCmd(e *env) *cobra.Command {
 			"versioned with the code and travels with a clone. Tasks nest as deep as you\n" +
 			"need — a story, a task beneath it, subtasks beneath that — and a story can\n" +
 			"be grouped under a category.\n\n" +
-			"Each task is addressed by a short alias such as a1, by its id, or by any\n" +
-			"unambiguous prefix of its id. Labels beginning \"t:\" are tasker's own and\n" +
-			"are never shown.\n\n" +
+			"Each task is addressed by a short alias such as a1, by its id, by any\n" +
+			"unambiguous prefix of its id, or as alias/id the way view prints it, which\n" +
+			"is resolved by the id. Aliases are for typing: they are reused, so notes\n" +
+			"meant to last should name a task by alias/id or by id. Labels beginning\n" +
+			"\"t:\" are tasker's own and are never shown.\n\n" +
 			"Finishing the last open task under a parent finishes the parent too, and\n" +
 			"picking finished work back up reopens the chain above it.",
 		SilenceUsage: true,

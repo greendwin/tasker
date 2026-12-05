@@ -183,6 +183,12 @@ its id, which is also what every command accepts, along with any unambiguous
 prefix of one. Only when no closed task holds a short alias does tasker move
 into the three-character space, `aa1` to `zz0`, for 7020 in all.
 
+Because aliases are reused, they are for typing and for talking about a task
+now. `view` shows a task as `alias/id`, like `j4/3f9a2c1`, and that is the
+form to write anywhere meant to last: a commit message, a task description, a
+spec. Every command accepts it and resolves it by the id alone, so it still
+finds the right task after the alias has moved on to another one.
+
 ## A session
 
 ```

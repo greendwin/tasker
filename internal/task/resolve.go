@@ -46,7 +46,14 @@ func (e *AmbiguousError) Is(target error) bool {
 
 // Resolve looks up ref as, in order: an alias, a full entity id, or an
 // unambiguous id prefix. An empty ref never matches.
+//
+// A ref of the form alias/id, as view prints it, is resolved by its id part
+// alone: aliases are reused, so the alias part may by now name another task,
+// and the id is what the writer meant. An empty id part matches nothing.
 func (b *Board) Resolve(ref string) (*Task, error) {
+	if _, id, ok := strings.Cut(ref, "/"); ok {
+		return b.resolveID(id)
+	}
 	if ref == "" {
 		return nil, ErrNotFound
 	}
@@ -56,7 +63,14 @@ func (b *Board) Resolve(ref string) (*Task, error) {
 			return t, nil
 		}
 	}
+	return b.resolveID(ref)
+}
 
+// resolveID looks up ref as a full entity id or an unambiguous id prefix.
+func (b *Board) resolveID(ref string) (*Task, error) {
+	if ref == "" {
+		return nil, ErrNotFound
+	}
 	if t, ok := b.Tasks[ref]; ok {
 		return t, nil
 	}

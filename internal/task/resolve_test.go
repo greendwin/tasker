@@ -65,3 +65,57 @@ func TestResolvePrefersAliasOverIDPrefix(t *testing.T) {
 		t.Errorf("Resolve(a1) = %q, want bbbbbbbbb", got.ID)
 	}
 }
+
+// slashBoard is TestResolve's board: a1 and a2 share the id prefix "abc",
+// and the third task has no alias.
+func slashBoard() *Board {
+	return NewBoard([]Snapshot{
+		{ID: "abc123def", Title: "one", Labels: []string{"t:alias:a1"}},
+		{ID: "abc999fff", Title: "two", Labels: []string{"t:alias:a2"}},
+		{ID: "ffffffff0", Title: "three"},
+	})
+}
+
+func wantResolved(t *testing.T, b *Board, ref, id string) {
+	t.Helper()
+	got, err := b.Resolve(ref)
+	if err != nil || got.ID != id {
+		t.Errorf("Resolve(%q) = %v, %v, want %s, nil", ref, got, err, id)
+	}
+}
+
+func wantNotFound(t *testing.T, b *Board, ref string) {
+	t.Helper()
+	if got, err := b.Resolve(ref); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Resolve(%q) = %v, %v, want ErrNotFound", ref, got, err)
+	}
+}
+
+func TestResolveAliasSlashID(t *testing.T) {
+	b := slashBoard()
+	wantResolved(t, b, "a1/abc123d", "abc123def")
+	wantResolved(t, b, "a1/abc123def", "abc123def")
+}
+
+func TestResolveAliasSlashIDIgnoresARecycledAlias(t *testing.T) {
+	wantResolved(t, slashBoard(), "a2/abc123d", "abc123def")
+}
+
+func TestResolveAliasSlashIDUnknownIDFails(t *testing.T) {
+	wantNotFound(t, slashBoard(), "a1/fff0000")
+}
+
+func TestResolveAliasSlashIDMalformed(t *testing.T) {
+	b := slashBoard()
+	wantNotFound(t, b, "a1/")
+	wantNotFound(t, b, "/")
+	wantResolved(t, b, "/abc123d", "abc123def")
+}
+
+func TestResolveAliasSlashIDAmbiguous(t *testing.T) {
+	_, err := slashBoard().Resolve("a1/abc")
+	var ambiguous *AmbiguousError
+	if !errors.As(err, &ambiguous) {
+		t.Fatalf("Resolve(a1/abc) error = %v, want *AmbiguousError", err)
+	}
+}

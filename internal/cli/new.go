@@ -41,9 +41,9 @@ func newAddCmd(e *env) *cobra.Command {
 		Use:   "add <parent> <title>",
 		Short: "Create a task beneath another",
 		Long: "Create a task beneath <parent> and print it in context.\n\n" +
-			"<parent> is an alias, a task id, or an unambiguous id prefix. A category\n" +
-			"is accepted too, when <parent> names no task: the new task is then a root\n" +
-			"story in it. Tasks nest without a depth limit.",
+			"<parent> is an alias, a task id, an unambiguous id prefix, or alias/id as\n" +
+			"view prints it. A category is accepted too, when <parent> names no task:\n" +
+			"the new task is then a root story in it. Tasks nest without a depth limit.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCreate(e, args[0], args[1], desc, "", "added", edit)

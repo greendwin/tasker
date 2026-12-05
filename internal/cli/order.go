@@ -20,11 +20,11 @@ func newOrderCmd(e *env) *cobra.Command {
 		Long: "Group one or more tasks directly after an anchor among its siblings, and\n" +
 			"print the run in context. Given only categories, order reorders\n" +
 			"categories the same way; mixing tasks and categories is refused.\n\n" +
-			"Each <ref> is an alias, a task id, or an unambiguous id prefix. A task\n" +
-			"named from another parent is moved under the anchor's parent, in the\n" +
-			"same operation that places it, under the same cycle rule a move\n" +
-			"applies. With --front, every <ref> (there is no separate anchor)\n" +
-			"is led to the front of the first one's sibling set instead.",
+			"Each <ref> is an alias, a task id, an unambiguous id prefix, or alias/id\n" +
+			"as view prints it. A task named from another parent is moved under the\n" +
+			"anchor's parent, in the same operation that places it, under the same\n" +
+			"cycle rule a move applies. With --front, every <ref> (there is no separate\n" +
+			"anchor) is led to the front of the first one's sibling set instead.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runOrder(e, args, front)

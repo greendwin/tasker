@@ -17,10 +17,11 @@ func newEditCmd(e *env) *cobra.Command {
 		Use:   "edit <ref>",
 		Short: "Change a task's title or description",
 		Long: "Change the title or the description of a task and print it in context.\n\n" +
-			"<ref> is an alias, a task id, or an unambiguous id prefix. A flag that is\n" +
-			"not given leaves its field as it was. With neither flag, the task opens in\n" +
-			"git's editor as \"# title\", a blank line, then the description; deleting\n" +
-			"the \"# \" line keeps the title. An empty --desc \"\" clears the description.",
+			"<ref> is an alias, a task id, an unambiguous id prefix, or alias/id as\n" +
+			"view prints it. A flag that is not given leaves its field as it was. With\n" +
+			"neither flag, the task opens in git's editor as \"# title\", a blank line,\n" +
+			"then the description; deleting the \"# \" line keeps the title. An empty\n" +
+			"--desc \"\" clears the description.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runEdit(e, args[0], given(cmd, "title", title), given(cmd, "desc", desc))

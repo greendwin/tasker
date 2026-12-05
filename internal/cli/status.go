@@ -108,9 +108,9 @@ func newStatusCmds(e *env) []*cobra.Command {
 		var force, rev bool
 
 		long := v.short + ".\n\n" +
-			"Each <ref> is an alias, a task id, or an unambiguous id prefix. Closing a\n" +
-			"task closes the work above it once nothing else is outstanding; reopening\n" +
-			"one reopens the work above it."
+			"Each <ref> is an alias, a task id, an unambiguous id prefix, or alias/id\n" +
+			"as view prints it. Closing a task closes the work above it once nothing\n" +
+			"else is outstanding; reopening one reopens the work above it."
 		if v.forcible {
 			long += "\n\n" + v.forceLong
 		}
