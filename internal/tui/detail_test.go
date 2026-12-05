@@ -175,3 +175,21 @@ func TestPanelHeaderShowsAliasAndShortID(t *testing.T) {
 		t.Fatalf("panel header = %q, want prefix %q", first, want)
 	}
 }
+
+func TestPanelHeaderTokenIsNotSplitInANarrowWindow(t *testing.T) {
+	// Below minSplitWidth the panel takes the whole window; at 60 it is a
+	// 24-column split. 14 is the narrowest width that fits "ad7/xxxxxxx: ".
+	for _, w := range []int{14, 20, 59, 60} {
+		m := sized(New(source(board(t, standardSpecs()...)), Options{}), w, 20)
+		cursorTo(t, m, idAD7, "")
+		send(m, "tab")
+
+		first := plainScreen(m)[0] // a full-width panel has no separator
+		if w >= minSplitWidth {
+			first, _, _ = strings.Cut(panelText(m), "\n")
+		}
+		if want := "ad7/" + idAD7[:7] + ":"; !strings.HasPrefix(first, want) {
+			t.Errorf("width %d: panel header = %q, want prefix %q", w, first, want)
+		}
+	}
+}
