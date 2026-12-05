@@ -230,7 +230,7 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 		if !errors.Is(err, gitbug.ErrOldRefsOnBoard) {
 			t.Fatalf("Open = %v, want ErrOldRefsOnBoard", err)
 		}
-		expectOldRefsMessage(t, err, "refs/bugs/"+id)
+		expectOldRefsMessage(t, err, dir, "refs/bugs/"+id)
 		if refExists(t, dir, "refs/tasker/data") {
 			t.Error("refs/tasker/data was written")
 		}
@@ -252,7 +252,7 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 		if !errors.Is(err, gitbug.ErrOldRefsOnBoard) {
 			t.Fatalf("Open = %v, want ErrOldRefsOnBoard", err)
 		}
-		expectOldRefsMessage(t, err, "refs/remotes/origin/bugs/"+id)
+		expectOldRefsMessage(t, err, dir, "refs/remotes/origin/bugs/"+id)
 		if refExists(t, dir, "refs/tasker/data") {
 			t.Error("refs/tasker/data was written")
 		}
@@ -275,7 +275,7 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 		if !errors.Is(err, gitbug.ErrOldRefsOnBoard) {
 			t.Fatalf("Open = %v, want ErrOldRefsOnBoard", err)
 		}
-		expectOldRefsMessage(t, err, "refs/remotes/gone/identities/"+id)
+		expectOldRefsMessage(t, err, dir, "refs/remotes/gone/identities/"+id)
 		if refExists(t, dir, "refs/tasker/data") {
 			t.Error("refs/tasker/data was written")
 		}
@@ -304,11 +304,11 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 	})
 }
 
-// expectOldRefsMessage checks that the old-refs refusal names ref and gives
-// both ways out.
-func expectOldRefsMessage(t *testing.T, err error, ref string) {
+// expectOldRefsMessage checks that the old-refs refusal names ref, gives
+// both ways out, and names the config file that set tasker.storage.
+func expectOldRefsMessage(t *testing.T, err error, dir, ref string) {
 	t.Helper()
-	for _, s := range []string{"  " + ref + "\n", "git update-ref -d", "unset tasker.storage"} {
+	for _, s := range []string{"  " + ref + "\n", "git update-ref -d", "unset tasker.storage in " + filepath.Join(dir, ".git", "config")} {
 		if !strings.Contains(err.Error(), s) {
 			t.Errorf("the message lacks %q:\n%s", s, err)
 		}

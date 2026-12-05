@@ -52,7 +52,7 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		return nil, err
 	}
 
-	board, err := usesBoard(cfg)
+	board, setIn, err := usesBoard(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +86,7 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 	}
 	if len(old) > 0 {
 		_ = repo.Close()
-		return nil, oldRefsError(old)
+		return nil, oldRefsError(old, setIn)
 	}
 
 	who := sanitizeIdentity(commitIdentity{
@@ -150,23 +150,24 @@ const shownOldRefs = 5
 
 // usesBoard reports whether the repository opted into the board storage:
 // tasker.storage unset means the old storage, "board" the board, and any other
-// value, a mistyped one included, is refused.
-func usesBoard(cfg *gitconfig.Config) (bool, error) {
+// value, a mistyped one included, is refused. setIn names where the setting
+// came from: its config file, or "the command line".
+func usesBoard(cfg *gitconfig.Config) (board bool, setIn string, err error) {
 	e, ok := cfg.Get("tasker.storage")
 	if !ok {
-		return false, nil
-	}
-	if e.Value == "board" && !e.Implicit {
-		return true, nil
+		return false, "", nil
 	}
 	file := e.Origin.File
 	if file == "" {
 		file = "the command line"
 	}
-	if e.Implicit {
-		return false, fmt.Errorf("%w: the key has no value in %s; use \"board\" or unset it", ErrUnknownStorage, file)
+	if e.Value == "board" && !e.Implicit {
+		return true, file, nil
 	}
-	return false, fmt.Errorf("%w %q in %s; use \"board\" or unset it", ErrUnknownStorage, e.Value, file)
+	if e.Implicit {
+		return false, "", fmt.Errorf("%w: the key has no value in %s; use \"board\" or unset it", ErrUnknownStorage, file)
+	}
+	return false, "", fmt.Errorf("%w %q in %s; use \"board\" or unset it", ErrUnknownStorage, e.Value, file)
 }
 
 // oldRefs lists, sorted by full name, what the old storage has in this
@@ -203,7 +204,8 @@ func oldRefs(ctx context.Context, git *repository.GoGitRepo) ([]string, error) {
 
 // oldRefsError is ErrOldRefsOnBoard with the old refs found and the two ways
 // out: they may be leftovers beside a real board, or the repository's tasks.
-func oldRefsError(refs []string) error {
+// setIn is where tasker.storage=board was set, so it can be unset there.
+func oldRefsError(refs []string, setIn string) error {
 	var b strings.Builder
 	for _, ref := range refs[:min(len(refs), shownOldRefs)] {
 		b.WriteString("  " + ref + "\n")
@@ -214,6 +216,6 @@ func oldRefsError(refs []string) error {
 	return fmt.Errorf("%w:\n%s"+
 		"If these are leftovers beside a board in refs/tasker/data, delete them with\n"+
 		"git update-ref -d <ref> and the board opens. If they hold this repository's tasks,\n"+
-		"unset tasker.storage to keep using them until migration is available.",
-		ErrOldRefsOnBoard, b.String())
+		"unset tasker.storage in %s to keep using them until migration is available.",
+		ErrOldRefsOnBoard, b.String(), setIn)
 }
