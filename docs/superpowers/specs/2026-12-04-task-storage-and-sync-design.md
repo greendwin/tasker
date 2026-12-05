@@ -27,6 +27,12 @@ on a remote it is an ordinary branch, `tasker/board`. Every tasker write is one 
 tree is the whole board. Users see a single line of board commits, labelled
 `origin/tasker/board`, and nothing else.
 
+> **Superseded for the remote placement (2026-12-06, z9/c5e15ca).** On a remote the board
+> is the hidden ref `refs/tasker/data`, not a branch, tracked at
+> `refs/tasker/remotes/<remote>/data` and updated only by `tasker sync`; locally it is
+> `refs/tasker/data` too. The source is `2026-12-04-board-storage-design.md` §S4. The
+> branch placement below and in §Goals is kept for its reasoning.
+
 Other users of tasker must not be hurt by that branch, so it is built to be harmless when
 checked out by accident, never pushed by accident, and easy to filter out.
 
@@ -50,6 +56,7 @@ checked out by accident, never pushed by accident, and easy to filter out.
 
 - One ref per place: `refs/tasker/board` locally, branch `tasker/board` on a remote,
   `refs/remotes/<remote>/tasker/board` as its tracking ref. No per-task ref anywhere.
+  (Superseded for the ref names: see the note in §Intent.)
 - git-bug stays the engine — its DAG, operations, merge, cache and index run unchanged —
   and tasker can move to newer git-bug versions. tasker replaces git-bug's storage and
   transport through the public interfaces git-bug defines for that (`repository.RepoData`,
