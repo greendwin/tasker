@@ -175,10 +175,10 @@ No code. Run from this checkout, after the user approves the merge-ready branch 
 - [ ] **Step 1: Close the decided tickets.** The wave is story u0 (plan task l3). x1, e7, f4 and o9 close as finalize-plan does after review; this step only re-files what the wave leaves open.
 - [ ] **Step 2: Trim n9.** Run `go run ./cmd/tasker edit n9`. Retitle it `board commits keep the author read at Open` and keep only item 3 plus the optional commit-time clamp, with the `Found by:` line.
 - [ ] **Step 3: Re-file the tickets.**
-  - `go run ./cmd/tasker move n9 h4 z6 g5 s1 u5 q7 g8 z1`
-  - `go run ./cmd/tasker move h0 k7`
-  - `go run ./cmd/tasker move z9 h9`
-  - `go run ./cmd/tasker move c5 w1 v1`
+  - `go run ./cmd/tasker move n9 h4 z6 g5 s1 u5 q7 g8 --parent z1`
+  - `go run ./cmd/tasker move h0 --parent k7`
+  - `go run ./cmd/tasker move z9 --parent h9`
+  - `go run ./cmd/tasker move c5 w1 --parent v1`
 - [ ] **Step 4: Trim w1.** Edit w1's description down to item (4), the README and help text on Y5.
 - [ ] **Step 5: Verify.** Run `go run ./cmd/tasker list` and check:
   - none of those tickets remain as root stories;
