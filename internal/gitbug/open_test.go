@@ -220,7 +220,7 @@ func contains(list []string, s string) bool {
 func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 	t.Run("local", func(t *testing.T) {
 		dir := newRepo(t, "")
-		create(t, dir, "Old")
+		id := create(t, dir, "Old")
 		setStorage(t, dir, "board")
 
 		r, err := gitbug.Open(dir)
@@ -230,6 +230,7 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 		if !errors.Is(err, gitbug.ErrOldRefsOnBoard) {
 			t.Fatalf("Open = %v, want ErrOldRefsOnBoard", err)
 		}
+		expectOldRefsMessage(t, err, "refs/bugs/"+id)
 		if refExists(t, dir, "refs/tasker/data") {
 			t.Error("refs/tasker/data was written")
 		}
@@ -251,6 +252,7 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 		if !errors.Is(err, gitbug.ErrOldRefsOnBoard) {
 			t.Fatalf("Open = %v, want ErrOldRefsOnBoard", err)
 		}
+		expectOldRefsMessage(t, err, "refs/remotes/origin/bugs/"+id)
 		if refExists(t, dir, "refs/tasker/data") {
 			t.Error("refs/tasker/data was written")
 		}
@@ -273,10 +275,44 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 		if !errors.Is(err, gitbug.ErrOldRefsOnBoard) {
 			t.Fatalf("Open = %v, want ErrOldRefsOnBoard", err)
 		}
+		expectOldRefsMessage(t, err, "refs/remotes/gone/identities/"+id)
 		if refExists(t, dir, "refs/tasker/data") {
 			t.Error("refs/tasker/data was written")
 		}
 	})
+	t.Run("many refs", func(t *testing.T) {
+		dir := newRepo(t, "")
+		for i := range 7 {
+			create(t, dir, fmt.Sprintf("Old %d", i))
+		}
+		setStorage(t, dir, "board")
+		total := len(strings.Split(gitOut(t, dir, "for-each-ref", "--format=%(refname)", "refs/bugs", "refs/identities"), "\n"))
+
+		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
+		listed := 0
+		for _, line := range strings.Split(err.Error(), "\n") {
+			if strings.HasPrefix(line, "  refs/") {
+				listed++
+			}
+		}
+		if listed != 5 {
+			t.Errorf("the message lists %d refs, want 5:\n%s", listed, err)
+		}
+		if want := fmt.Sprintf("  and %d more\n", total-5); !strings.Contains(err.Error(), want) {
+			t.Errorf("the message lacks %q:\n%s", want, err)
+		}
+	})
+}
+
+// expectOldRefsMessage checks that the old-refs refusal names ref and gives
+// both ways out.
+func expectOldRefsMessage(t *testing.T, err error, ref string) {
+	t.Helper()
+	for _, s := range []string{"  " + ref + "\n", "git update-ref -d", "unset tasker.storage"} {
+		if !strings.Contains(err.Error(), s) {
+			t.Errorf("the message lacks %q:\n%s", s, err)
+		}
+	}
 }
 
 func TestBoardIsSharedByWorktrees(t *testing.T) {

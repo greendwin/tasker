@@ -29,7 +29,7 @@ var (
 	ErrReftable       = errors.New("tasker: this repository stores refs as reftable, which tasker cannot read yet")
 	ErrSHA256         = errors.New("tasker: this repository uses SHA-256 object names, which tasker cannot read yet")
 	ErrUnknownStorage = errors.New("tasker: unknown tasker.storage value")
-	ErrOldRefsOnBoard = errors.New("tasker: tasker.storage=board is set, but this repository still has tasks in the old storage (refs/bugs, refs/identities); unset tasker.storage until migration is available")
+	ErrOldRefsOnBoard = errors.New("tasker: tasker.storage=board is set, but this repository has tasks in the old storage")
 )
 
 func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
@@ -79,14 +79,14 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		return nil, fmt.Errorf("tasker: opening %s: unexpected repository data type %T", gitDir, composed.RepoData)
 	}
 
-	old, err := hasOldRefs(context.Background(), objects)
+	old, err := oldRefs(context.Background(), objects)
 	if err != nil {
 		_ = repo.Close()
 		return nil, fmt.Errorf("tasker: looking for old refs in %s: %w", gitDir, err)
 	}
-	if old {
+	if len(old) > 0 {
 		_ = repo.Close()
-		return nil, ErrOldRefsOnBoard
+		return nil, oldRefsError(old)
 	}
 
 	who := commitIdentity{
@@ -145,6 +145,9 @@ func repoValue(cfg *gitconfig.Config, key string) string {
 	return value
 }
 
+// shownOldRefs is how many old refs the ErrOldRefsOnBoard message lists.
+const shownOldRefs = 5
+
 // usesBoard reports whether the repository opted into the board storage:
 // tasker.storage unset means the old storage, "board" the board, and any other
 // value, a mistyped one included, is refused.
@@ -166,32 +169,51 @@ func usesBoard(cfg *gitconfig.Config) (bool, error) {
 	return false, fmt.Errorf("%w %q in %s; use \"board\" or unset it", ErrUnknownStorage, e.Value, file)
 }
 
-// hasOldRefs reports whether the old storage has anything in this
-// repository: a ref under refs/bugs or refs/identities, or under
-// refs/remotes/<r>/bugs or refs/remotes/<r>/identities for any remote r,
+// oldRefs lists, sorted by full name, what the old storage has in this
+// repository: the refs under refs/bugs and refs/identities, and under
+// refs/remotes/<r>/bugs and refs/remotes/<r>/identities for any remote r,
 // configured or not, so tracking refs a removed remote left behind count too.
-func hasOldRefs(ctx context.Context, git *repository.GoGitRepo) (bool, error) {
+func oldRefs(ctx context.Context, git *repository.GoGitRepo) ([]string, error) {
 	oldNamespaces := []string{bugsNamespace, "identities"}
+	var names []string
 	for _, ns := range oldNamespaces {
 		refs, err := git.ListRefs(ctx, ns)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		if len(refs) > 0 {
-			return true, nil
+		for key := range refs {
+			names = append(names, "refs/"+ns+"/"+key)
 		}
 	}
 	// Keys are <r>/<namespace>/<key>; like the glob refs/remotes/*/bugs/,
 	// r is one path segment.
 	tracking, err := git.ListRefs(ctx, "remotes")
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	for name := range tracking {
 		parts := strings.SplitN(name, "/", 3)
 		if len(parts) == 3 && slices.Contains(oldNamespaces, parts[1]) {
-			return true, nil
+			names = append(names, "refs/remotes/"+name)
 		}
 	}
-	return false, nil
+	slices.Sort(names)
+	return names, nil
+}
+
+// oldRefsError is ErrOldRefsOnBoard with the old refs found and the two ways
+// out: they may be leftovers beside a real board, or the repository's tasks.
+func oldRefsError(refs []string) error {
+	var b strings.Builder
+	for _, ref := range refs[:min(len(refs), shownOldRefs)] {
+		b.WriteString("  " + ref + "\n")
+	}
+	if len(refs) > shownOldRefs {
+		fmt.Fprintf(&b, "  and %d more\n", len(refs)-shownOldRefs)
+	}
+	return fmt.Errorf("%w:\n%s"+
+		"If these are leftovers beside a board in refs/tasker/data, delete them with\n"+
+		"git update-ref -d <ref> and the board opens. If they hold this repository's tasks,\n"+
+		"unset tasker.storage to keep using them until migration is available.",
+		ErrOldRefsOnBoard, b.String())
 }
