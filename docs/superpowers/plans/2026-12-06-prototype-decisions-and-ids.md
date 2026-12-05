@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-06-prototype-decisions-and-ids-design.md`
 
-**Board:** story f3/7a6f984 and its decision tickets h0/82c91d3, g8/8797cc3, z9/c5e15ca, d5/ddc335c; r0/ffbd382; g1/7cdc779. No commit step changes a ticket's status. Tickets go to review in Task 3; closing them happens after merge.
+**Board:** story y1/527a4fb, plan task r9/a89329f; decision tickets h0/82c91d3, g8/8797cc3, z9/c5e15ca, d5/ddc335c; r0/ffbd382; g1/7cdc779. No commit step changes a ticket's status. Tickets go to review in Task 3; closing them happens after merge.
 
 ## Global Constraints
 
@@ -31,7 +31,7 @@
 
 ---
 
-### Task 1: The view and detail header show `alias/shortid`
+### Task 1: The view and detail header show `alias/shortid` (i8/3130ddb)
 
 **Files:**
 - Modify: `internal/render/list.go:350-410` (Row, Ref)
@@ -68,7 +68,7 @@ Expected: PASS.
 
 `feat(render): view and the TUI detail panel show the task as alias/id`
 
-### Task 2: Every command accepts `alias/id`
+### Task 2: Every command accepts `alias/id` (s6/9bb0c85)
 
 **Files:**
 - Modify: `internal/task/resolve.go:47-87`
@@ -102,7 +102,7 @@ Expected: PASS.
 
 - [ ] **Step 6: Commit** `feat(task): resolve alias/id refs by the id part`
 
-### Task 3: Record the decisions in the specs and on the board
+### Task 3: Record the decisions in the specs and on the board (m9/73d626c, h0/82c91d3, g8/8797cc3, z9/c5e15ca, d5/ddc335c, r0/ffbd382)
 
 No code. Docs, then board edits outside any commit step.
 
@@ -128,7 +128,7 @@ No code. Docs, then board edits outside any commit step.
   - `review` r0/ffbd382 after its fix.
   - Update the summaries of h9/e1deb09 (explicit `tasker upgrade`, tracking ref), r7/e6f8123 (one `tasker upgrade` for both formats), v1/0581be4 (retires `tasker.storage`; upgrade hint), j2/4d4452e (remote placement settled), and h7/4052f8a (id as `id`).
 
-### Task 4: The rule in CLAUDE.md and the user's plan skills
+### Task 4: The rule in CLAUDE.md and the user's plan skills (e3/88fa4ba, g1/7cdc779)
 
 **Files:**
 - Modify: `CLAUDE.md` §Task board
@@ -144,7 +144,7 @@ No code. Docs, then board edits outside any commit step.
   - **Both:** the conditional line "If `view` prints the task header as `alias/id`, write that form; otherwise the alias."
 - [ ] **Step 4: Save them** after approval. They are not in this repository, so there is no commit.
 
-### Task 5: Convert bare aliases in open tasks and active docs
+### Task 5: Convert bare aliases in open tasks and active docs (y3/1611cb3)
 
 Runs after Tasks 1 and 2 are merged into the working branch, so `view` prints the form and `alias/id` resolves.
 
