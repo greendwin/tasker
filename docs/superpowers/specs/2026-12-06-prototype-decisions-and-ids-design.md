@@ -1,6 +1,6 @@
 # Prototype decisions and permanent ids — design
 
-Date: 2026-12-06. Status: draft. Size: small change.
+Date: 2026-12-06. Status: approved. Size: small change.
 
 ## Intent
 
@@ -64,10 +64,17 @@ Ids are permanent, so lasting references must use them.
 5. **Convert existing references.** Open tasks' descriptions and the specs and plans outside
    `done/` that name tasks by bare alias switch to `alias/id`. Commit history and `done/`
    files stay as they are.
-6. **The user's own skills (outside the repo).** `~/.claude/skills/prepare-plan` and
-   `finalize-plan` put bare aliases in plan headings and commit messages; they switch to
-   `alias/id`. Edited with the user's go-ahead in the plan's review, since they serve other
-   projects too.
+6. **The user's own skills (outside the repo, approved by the user).** Only where an alias
+   lands in lasting text; reports to the user keep aliases.
+   - `prepare-plan`: plan headings `### Task N: … (k2/3f9a2c1, i9/b07e4d2)` (model table
+     and step 3).
+   - `finalize-plan`: the model table (heading and commit messages use `alias/id`); step 2
+     finds a ticket's commits by id, still accepting a bare alias for older plans; step 4
+     `Found by: … while doing <alias/id>.`; step 7's after-merge `tasker done` command uses
+     `alias/id`.
+   - Both: one conditional line, since they serve other repositories whose tasker may be
+     older: "If `view` prints the task header as `alias/id`, write that form; otherwise the
+     alias." Shown to the user as a diff before it is saved.
 
 ## Non-goals
 
