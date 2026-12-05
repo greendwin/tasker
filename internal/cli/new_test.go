@@ -279,3 +279,27 @@ func resolveTask(t *testing.T, b *task.Board, ref string) *task.Task {
 	}
 	return tk
 }
+
+// A category name may hold a slash, and the part after it may happen to be an
+// id prefix. The alias/id form must not capture it: "ops/<hex>" is not
+// alias-shaped before the slash, so add files the task in the category.
+func TestAddToACategoryWhoseNameLooksLikeAliasSlashID(t *testing.T) {
+	dir := testrepo.New(t)
+	mustRun(t, dir, "new", "Build authentication")
+	id := taskIDs(t, dir)[0]
+	cat := "ops/" + id[:2]
+	mustRun(t, dir, "cat", "new", cat)
+
+	mustRun(t, dir, "add", cat, "Rotate keys")
+
+	for _, tk := range boardOf(t, dir).Tasks {
+		if tk.Title != "Rotate keys" {
+			continue
+		}
+		if tk.ParentID != "" {
+			t.Fatalf("Rotate keys was filed under task %s, want a root story in %q", tk.ParentID, cat)
+		}
+		return
+	}
+	t.Fatal("Rotate keys was not created")
+}

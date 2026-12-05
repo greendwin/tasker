@@ -317,8 +317,8 @@ format, damaged data. Today one such entity fails every command.
 - **Reads** skip them and warn once per command: `N tasks need a newer tasker`.
 - **They stay on the board untouched**; nothing rewrites or removes them.
 - **Self-heal must not damage them or their neighbours.** Today `dropUnknownParents` would
-  strip `t:parent:<id>` from the subtasks of an unreadable parent on the next write, and
-  alias allocation could reuse its alias. The board learns the set of unreadable ids:
+  strip `t:parent:<id>` from the subtasks of an unreadable parent on the next write. The
+  board learns the set of unreadable ids:
   parent links pointing at them are kept, and those subtasks show under a placeholder
   unreadable task that `task.Board` provides, so no subtask is left with a nil parent.
   Category links get the same protection.
@@ -388,8 +388,9 @@ Designed in detail when S1–S3 are done; this spec fixes only what it must keep
 - S2: a cascading command writes one board commit with the summary; a concurrent write
   during a command leaves the separate commits and loses nothing; heal gets its own commit.
 - S3: a newer-version entity is skipped with one warning and survives later writes byte for
-  byte; its subtasks keep their parent link through a write and self-heal; its alias is not
-  reused; first open of a fresh clone with such an entity succeeds; a damaged current-version
+  byte; its subtasks keep their parent link through a write and self-heal, and show under
+  the placeholder unreadable task; its alias may be reused, and a newer build that reads it
+  repairs the duplicate; first open of a fresh clone with such an entity succeeds; a damaged current-version
   entity fails only itself in `Snapshots`.
 - The old storage still behaves exactly as today in a repository with `refs/bugs/*`.
 - Cross-OS builds (`GOOS=windows`, `GOOS=darwin`).

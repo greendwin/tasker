@@ -119,3 +119,9 @@ func TestResolveAliasSlashIDAmbiguous(t *testing.T) {
 		t.Fatalf("Resolve(a1/abc) error = %v, want *AmbiguousError", err)
 	}
 }
+
+// Only an alias-shaped part (or nothing) before the slash makes alias/id: a
+// category name such as "ops/abc" must not resolve to a task by its suffix.
+func TestResolveSlashWithoutAnAliasIsNotATaskRef(t *testing.T) {
+	wantNotFound(t, slashBoard(), "ops/abc123d")
+}

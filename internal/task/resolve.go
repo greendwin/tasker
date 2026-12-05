@@ -44,14 +44,17 @@ func (e *AmbiguousError) Is(target error) bool {
 	return target == ErrAmbiguous
 }
 
-// Resolve looks up ref as, in order: an alias, a full entity id, or an
-// unambiguous id prefix. An empty ref never matches.
+// Resolve looks up ref as, in order: alias/id, an alias, a full entity id,
+// or an unambiguous id prefix. An empty ref never matches.
 //
 // A ref of the form alias/id, as view prints it, is resolved by its id part
 // alone: aliases are reused, so the alias part may by now name another task,
-// and the id is what the writer meant. An empty id part matches nothing.
+// and the id is what the writer meant. An empty id part matches nothing. Only
+// an alias-shaped part (or none) before the slash makes the form: a category
+// name such as "ops/db" must stay a miss here, so callers that fall back to
+// categories still reach it.
 func (b *Board) Resolve(ref string) (*Task, error) {
-	if _, id, ok := strings.Cut(ref, "/"); ok {
+	if alias, id, ok := strings.Cut(ref, "/"); ok && (alias == "" || IsAlias(alias)) {
 		return b.resolveID(id)
 	}
 	if ref == "" {
