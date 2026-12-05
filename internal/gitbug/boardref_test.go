@@ -113,12 +113,56 @@ func TestMoveIsCompareAndSwap(t *testing.T) {
 
 func TestBoardMessage(t *testing.T) {
 	for _, c := range []struct{ ns, key, want string }{
-		{"bugs", "1a2b3c4d5", "tasker: bugs 1a2b3c4"},
-		{"bugs", "k", "tasker: bugs k"},
-		{"bugs", "1234567", "tasker: bugs 1234567"},
+		{"bugs", "1a2b3c4d5", "tasker: bugs 1a2b3c4\n"},
+		{"bugs", "k", "tasker: bugs k\n"},
+		{"bugs", "1234567", "tasker: bugs 1234567\n"},
 	} {
 		if got := boardMessage(c.ns, c.key); got != c.want {
 			t.Errorf("boardMessage(%q, %q) = %q, want %q", c.ns, c.key, got, c.want)
 		}
+	}
+}
+
+func TestBoardMessageEndsInNewline(t *testing.T) {
+	if got, want := boardMessage("bugs", "0123456789"), "tasker: bugs 0123456\n"; got != want {
+		t.Fatalf("boardMessage = %q, want %q", got, want)
+	}
+}
+
+func TestSanitizeIdentity(t *testing.T) {
+	for _, c := range []struct{ in, want commitIdentity }{
+		{commitIdentity{"Ada Lovelace", "ada@x.org"}, commitIdentity{"Ada Lovelace", "ada@x.org"}},
+		{commitIdentity{"  Ada  Lovelace ", "ada@x.org"}, commitIdentity{"Ada  Lovelace", "ada@x.org"}},
+		{commitIdentity{"Ev<il> \nUser", "<e@x>"}, commitIdentity{"Evil User", "e@x"}},
+		{commitIdentity{"", ""}, commitIdentity{"tasker", "tasker@localhost"}},
+		{commitIdentity{"<>", "\r\n"}, commitIdentity{"tasker", "tasker@localhost"}},
+	} {
+		if got := sanitizeIdentity(c.in); got != c.want {
+			t.Errorf("sanitizeIdentity(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestHostileIdentityPassesFsck(t *testing.T) {
+	plain, dir := newBoardRef(t)
+	who := sanitizeIdentity(commitIdentity{"Ev<il>\nUser", "a>b@x\r"})
+	b := openBoardRef(plain.git, filepath.Join(dir, ".git"), who)
+	ctx := context.Background()
+	h, err := b.commit(ctx, emptyTree(t, b), "", boardMessage("bugs", "abc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.move(ctx, "", h); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "fsck", "--strict")
+	cmd := exec.Command("git", "cat-file", "-p", "refs/tasker/data")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(out), "\n") {
+		t.Errorf("the board commit does not end in a newline:\n%q", out)
 	}
 }

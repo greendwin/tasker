@@ -89,10 +89,10 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		return nil, oldRefsError(old)
 	}
 
-	who := commitIdentity{
-		Name:  cfg.Value("user.name", "tasker"),
-		Email: cfg.Value("user.email", "tasker@localhost"),
-	}
+	who := sanitizeIdentity(commitIdentity{
+		Name:  cfg.Value("user.name", ""),
+		Email: cfg.Value("user.email", ""),
+	})
 	storage := newBoardStorage(objects, openBoardRef(objects, gitDir, who))
 	composed.RepoData = storage
 	return openCache(composed, gitDir, func(gitDir string) repository.ChangeSource {

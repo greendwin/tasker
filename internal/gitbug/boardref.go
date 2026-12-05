@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/git-bug/git-bug/repository"
@@ -23,6 +24,22 @@ const (
 
 // commitIdentity is the author and committer of board commits.
 type commitIdentity struct{ Name, Email string }
+
+// sanitizeIdentity makes who safe to write into a commit header: git fsck
+// rejects a name or email holding '<', '>' or a line break. Each part is
+// trimmed, stripped of those characters and trimmed again; an empty part
+// falls back to tasker / tasker@localhost.
+func sanitizeIdentity(who commitIdentity) commitIdentity {
+	clean := func(s, fallback string) string {
+		s = strings.TrimSpace(s)
+		s = strings.NewReplacer("<", "", ">", "", "\r", "", "\n", "").Replace(s)
+		if s = strings.TrimSpace(s); s == "" {
+			return fallback
+		}
+		return s
+	}
+	return commitIdentity{Name: clean(who.Name, "tasker"), Email: clean(who.Email, "tasker@localhost")}
+}
 
 // boardRef is the ref refs/tasker/data, the tip of the board's commit chain,
 // and the means to write board commits.
@@ -91,10 +108,11 @@ func (b *boardRef) move(ctx context.Context, old, next repository.Hash) error {
 }
 
 // boardMessage is the commit message for a change to one entity: the namespace
-// and the first 7 characters of its key, or the whole key when shorter.
+// and the first 7 characters of its key, or the whole key when shorter. It
+// ends in a newline, as git's own commit messages do.
 func boardMessage(ns, key string) string {
 	if len(key) > shortKeyLen {
 		key = key[:shortKeyLen]
 	}
-	return "tasker: " + ns + " " + key
+	return "tasker: " + ns + " " + key + "\n"
 }
