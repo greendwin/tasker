@@ -552,3 +552,36 @@ func TestDoneRevFinishesARawStoryInReview(t *testing.T) {
 		}
 	}
 }
+
+// TestCommandsResolveAliasSlashIDByTheID runs a read and a write command end
+// to end with alias/id where the alias names a different task: both act on
+// the task the id names, so the form reaches Board.Resolve unchanged.
+func TestCommandsResolveAliasSlashIDByTheID(t *testing.T) {
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "Alpha"), "created")
+	mustRun(t, dir, "new", "Beta")
+
+	var idB string
+	for _, id := range taskIDs(t, dir) {
+		if strings.Contains(viewOf(t, dir, id), "Beta") {
+			idB = id
+		}
+	}
+	if idB == "" {
+		t.Fatal("no task id views as Beta")
+	}
+	ref := a + "/" + idB[:7]
+
+	if got, want := viewOf(t, dir, ref), viewOf(t, dir, idB); got != want {
+		t.Errorf("view %s =\n%q\nwant Beta's view\n%q", ref, got, want)
+	}
+
+	mustRun(t, dir, "done", ref)
+	bd := boardOf(t, dir)
+	if got := resolveTask(t, bd, idB).Status; got != task.StatusDone {
+		t.Errorf("Beta is %v, want done", got)
+	}
+	if got := resolveTask(t, bd, a).Status; got != task.StatusPending {
+		t.Errorf("Alpha is %v, want pending", got)
+	}
+}
