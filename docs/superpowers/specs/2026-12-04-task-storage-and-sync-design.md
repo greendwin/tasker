@@ -64,7 +64,8 @@ checked out by accident, never pushed by accident, and easy to filter out.
   forking git-bug.
 - `tasker sync` moves tasks to and from a remote, incrementally, with ordinary
   fast-forward pushes. A plain `git fetch` also updates the tracking ref, which is all the
-  unsynced count needs.
+  unsynced count needs. (Superseded: the tracking ref is updated only by `tasker sync`;
+  see the note in §Intent.)
 - The TUI shows how many tasks are unsynced, syncs on F5 and optionally on a timer.
 - Existing boards migrate with every id, alias, parent link, status and order intact.
 
@@ -298,6 +299,7 @@ the only remote, else an error naming the remotes.
 
 **Unsynced count**: entities whose `head` on the local board differs from (or is missing
 on) the tracking ref's board. Local only; kept current by sync and by any plain `git fetch`.
+(Superseded: only sync updates the tracking ref; see the note in §Intent.)
 
 **TUI**: unsynced count in the status bar; F5 runs a sync in the background;
 `tasker.sync.interval` (git duration string, unset = off) syncs on a timer. Sync never
