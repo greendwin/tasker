@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Experimental: with `git config tasker.storage board`, a repository with no tasks yet keeps its whole board in one ref, `refs/tasker/data`, instead of one ref per task. Such a board cannot be shared yet (no sync), and repositories with existing tasks refuse the setting until migration lands. tasker now refuses partial clones, reftable and SHA-256 repositories with a clear message.
+- Experimental: with `git config tasker.storage board`, a repository with no tasks yet keeps its whole board in one ref, `refs/tasker/data`, instead of one ref per task. Such a board cannot be shared yet (no sync), and repositories with existing tasks refuse the setting until migration lands. Any other `tasker.storage` value, a typo or `Board` included, is refused. tasker now refuses partial clones, reftable and SHA-256 repositories with a clear message.
 
 ## 0.4.0 — 2026-12-02
 

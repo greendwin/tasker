@@ -28,6 +28,7 @@ var (
 	ErrPartialClone   = errors.New("tasker: this is a partial clone (cloned with --filter); tasker needs every object locally, so clone it again without --filter")
 	ErrReftable       = errors.New("tasker: this repository stores refs as reftable, which tasker cannot read yet")
 	ErrSHA256         = errors.New("tasker: this repository uses SHA-256 object names, which tasker cannot read yet")
+	ErrUnknownStorage = errors.New("tasker: unknown tasker.storage value")
 	ErrOldRefsOnBoard = errors.New("tasker: tasker.storage=board is set, but this repository still has tasks in the old storage (refs/bugs, refs/identities); unset tasker.storage until migration is available")
 )
 
@@ -51,7 +52,11 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		return nil, err
 	}
 
-	if !usesBoard(cfg) {
+	board, err := usesBoard(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if !board {
 		repo, err := repository.OpenDefault(gitDir, oldNamespace)
 		if err != nil {
 			return nil, fmt.Errorf("tasker: opening %s: %w", gitDir, err)
@@ -140,9 +145,25 @@ func repoValue(cfg *gitconfig.Config, key string) string {
 	return value
 }
 
-// usesBoard reports whether the repository opted into the board storage.
-func usesBoard(cfg *gitconfig.Config) bool {
-	return cfg.Value("tasker.storage", "") == "board"
+// usesBoard reports whether the repository opted into the board storage:
+// tasker.storage unset means the old storage, "board" the board, and any other
+// value, a mistyped one included, is refused.
+func usesBoard(cfg *gitconfig.Config) (bool, error) {
+	e, ok := cfg.Get("tasker.storage")
+	if !ok {
+		return false, nil
+	}
+	if e.Value == "board" && !e.Implicit {
+		return true, nil
+	}
+	file := e.Origin.File
+	if file == "" {
+		file = "the command line"
+	}
+	if e.Implicit {
+		return false, fmt.Errorf("%w: the key has no value in %s; use \"board\" or unset it", ErrUnknownStorage, file)
+	}
+	return false, fmt.Errorf("%w %q in %s; use \"board\" or unset it", ErrUnknownStorage, e.Value, file)
 }
 
 // hasOldRefs reports whether the old storage has anything in this

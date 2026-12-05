@@ -317,7 +317,7 @@ func TestPushedIsFalseOnBoard(t *testing.T) {
 	}
 }
 
-func expectOpenError(t *testing.T, dir string, want error) {
+func expectOpenError(t *testing.T, dir string, want error) error {
 	t.Helper()
 	r, err := gitbug.Open(dir)
 	if err == nil {
@@ -325,6 +325,69 @@ func expectOpenError(t *testing.T, dir string, want error) {
 	}
 	if !errors.Is(err, want) {
 		t.Fatalf("Open = %v, want %v", err, want)
+	}
+	return err
+}
+
+func TestOpenRefusesUnknownStorage(t *testing.T) {
+	appendFile := func(t *testing.T, path, text string) {
+		t.Helper()
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	local := func(dir string) string { return filepath.Join(dir, ".git", "config") }
+	tests := []struct {
+		name string
+		// setup configures dir and returns the config file the error must name.
+		setup func(t *testing.T, dir string) string
+		want  string
+	}{
+		{"typo", func(t *testing.T, dir string) string {
+			git(t, dir, "config", "tasker.storage", "borad")
+			return local(dir)
+		}, `"borad"`},
+		{"case", func(t *testing.T, dir string) string {
+			git(t, dir, "config", "tasker.storage", "Board")
+			return local(dir)
+		}, `"Board"`},
+		{"empty", func(t *testing.T, dir string) string {
+			git(t, dir, "config", "tasker.storage", "")
+			return local(dir)
+		}, `""`},
+		{"bare key", func(t *testing.T, dir string) string {
+			appendFile(t, local(dir), "[tasker]\n\tstorage\n")
+			return local(dir)
+		}, "has no value"},
+		{"global", func(t *testing.T, dir string) string {
+			// testrepo points GIT_CONFIG_GLOBAL at /dev/null; point it at a real file.
+			global := filepath.Join(t.TempDir(), ".gitconfig")
+			appendFile(t, global, "[tasker]\n\tstorage = legacy\n")
+			t.Setenv("GIT_CONFIG_GLOBAL", global)
+			return global
+		}, `"legacy"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := newRepo(t, "")
+			file := tt.setup(t, dir)
+			err := expectOpenError(t, dir, gitbug.ErrUnknownStorage)
+			for _, s := range []string{tt.want, file, `"board"`} {
+				if !strings.Contains(err.Error(), s) {
+					t.Errorf("error %q does not mention %s", err, s)
+				}
+			}
+			for _, ref := range []string{"refs/tasker/data", "refs/bugs"} {
+				if out := gitOut(t, dir, "for-each-ref", ref); out != "" {
+					t.Errorf("%s was written: %s", ref, out)
+				}
+			}
+		})
 	}
 }
 
