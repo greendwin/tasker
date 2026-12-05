@@ -113,15 +113,15 @@ No code. Docs, then board edits outside any commit step.
 - Modify: `docs/superpowers/specs/2026-12-06-prototype-decisions-and-ids-design.md` (one correction, step 4)
 
 - [ ] **Step 1: Board storage spec.** Write each decision from the design's §Decisions taken into the section it belongs to, replacing what it contradicts:
-  - **§S3, h0.** Replace "their aliases are never reused" and the hidden-alias promise. Add the placeholder unreadable task and the unreadable-identity refusal.
-  - **§S4, z9 and migration.** Add the tracking ref `refs/tasker/remotes/<remote>/data`. Order the steps: backup, merge, convert. Add the parents-first walk and the full parity field list. Replace "Open for S4" with the explicit `tasker upgrade` decision, shared with r7/e6f8123.
-  - **§S2, g8.** Add the consecutive-writes squash rule, no squash on failure, one scope around multi-ref commands, and the identity commit folding in.
-  - **§Which storage, d5 and r0.** Make "until Y5" read "until the sync story's Y5 (v1/0581be4)". Note that Y5 retires `tasker.storage`, because explicit migration keeps unmigrated repositories on old storage.
+  - **§S3, h0/82c91d3.** Replace "their aliases are never reused" and the hidden-alias promise. Add the placeholder unreadable task and the unreadable-identity refusal.
+  - **§S4, z9/c5e15ca and migration.** Add the tracking ref `refs/tasker/remotes/<remote>/data`. Order the steps: backup, merge, convert. Add the parents-first walk and the full parity field list. Replace "Open for S4" with the explicit `tasker upgrade` decision, shared with r7/e6f8123.
+  - **§S2, g8/8797cc3.** Add the consecutive-writes squash rule, no squash on failure, one scope around multi-ref commands, and the identity commit folding in.
+  - **§Which storage, d5/ddc335c and r0/ffbd382.** Make "until Y5" read "until the sync story's Y5 (v1/0581be4)". Note that Y5 retires `tasker.storage`, because explicit migration keeps unmigrated repositories on old storage.
 
   Name tasks as `alias/id` in new text.
 - [ ] **Step 2: Sync spec.** Above "The board branch, made harmless", add a note that the remote placement is decided: hidden `refs/tasker/data` on the remote, tracked at `refs/tasker/remotes/<remote>/data`, with board-storage-design §S4 as the source. The branch table below is superseded; leave it for its reasoning.
 - [ ] **Step 3: Rework spec §MCP.** `{id, status, affected?}` gets the id as `id`, plus an `alias` field.
-- [ ] **Step 4: Correct the design doc.** In §Decisions taken (z9), replace "(CI on push, banners, protection rules)" with "(it shows in the branch list and in hosting banners, and branch rulesets must exclude it; CI does not run, since the board has no workflow files)". The sync spec already shows CI never runs on a board branch.
+- [ ] **Step 4: Correct the design doc.** In §Decisions taken (z9/c5e15ca), replace "(CI on push, banners, protection rules)" with "(it shows in the branch list and in hosting banners, and branch rulesets must exclude it; CI does not run, since the board has no workflow files)". The sync spec already shows CI never runs on a board branch.
 - [ ] **Step 5: Commit** `docs: record S2, S3 and S4 decisions; MCP returns ids; remote board is a hidden ref`
 - [ ] **Step 6: Board (not in a commit step).** Use `go run ./cmd/tasker edit <ref> --desc …`, keeping each `Spec:`/`Plan:` line last.
   - Append a `Decided:` line to h0/82c91d3, g8/8797cc3, z9/c5e15ca and d5/ddc335c, then `review` all four.

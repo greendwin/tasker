@@ -291,7 +291,7 @@ Repairs are logged to the journal so they are not silent.
 
 ## Sync
 
-Outdated: sync is now designed in 2026-12-04-board-storage-design.md (stories f3 and y2).
+Outdated: sync is now designed in 2026-12-04-board-storage-design.md (stories f3/7a6f984 and y2/d1552a7).
 
 Network access never happens on the path of an ordinary operation. Writes go to local refs
 and return.

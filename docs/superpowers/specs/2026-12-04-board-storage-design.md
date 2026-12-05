@@ -1,9 +1,9 @@
 # Board storage on one ref — design
 
-Date: 2026-12-04. Status: approved. Size: project. Story: storage, the first story split out of f3.
+Date: 2026-12-04. Status: approved. Size: project. Story: storage, the first story split out of f3/7a6f984.
 
 This spec replaces the storage half of `2026-12-04-task-storage-and-sync-design.md` and the
-plan `2026-12-04-board-storage-adapter.md` (p3). Sync, TUI sync and the journal are not part
+plan `2026-12-04-board-storage-adapter.md` (p3/315e551). Sync, TUI sync and the journal are not part
 of it: each becomes its own story with its own spec, after this one is finished.
 
 ## Intent
@@ -20,7 +20,7 @@ commits and nothing else.
 
 ### Why storage comes first, on its own
 
-f3 bundled storage, migration, sync, TUI sync and the journal. Two independent designs of it,
+f3/7a6f984 bundled storage, migration, sync, TUI sync and the journal. Two independent designs of it,
 and four reviews of those designs, found more than forty defects and gaps between them. Almost
 all of them came from the storage rewrite and the migration, not from sync. The user's
 direction: quality over speed, one thing at a time, so storage is designed, built and polished
@@ -135,9 +135,9 @@ git's normal precedence (so it can be set per repository or globally), picks the
   `refs/identities/`, `refs/remotes/*/bugs/` or `refs/remotes/*/identities/`, configured
   remote or not). The message lists the refs it found and both ways out: delete them if they
   are leftovers beside a real board, or unset the setting if they hold the repository's
-  tasks (e7).
+  tasks (e7/ad406a3).
 - **any other value**, an empty one, a bare key or a different case such as `Board`
-  included: refused, naming the value and the config file that set it (x1).
+  included: refused, naming the value and the config file that set it (x1/49aada6).
 
 This rule holds until the sync story's Y5 (v1/0581be4). When it ships, the rule is
 replaced: the new storage becomes the default for repositories without old refs, old
@@ -248,7 +248,7 @@ and stripped of `<`, `>` and line breaks so `git fsck` accepts the commit, falli
 `refs/tasker/data` (loose ref file and `packed-refs` in the common git directory) with
 fsnotify, git-bug's periodic source as backstop, and names the changed entities by
 comparing `head` blob hashes between the old and new board trees. S1 ships fsnotify (with
-polling only where fsnotify is unavailable); the periodic backstop lands in S2 (h4).
+polling only where fsnotify is unavailable); the periodic backstop lands in S2 (h4/96a20e8).
 
 **Repositories refused up front**, with a clear message. The check reads git config only and
 runs before anything else on open — before listing refs and before `OpenDefault`, which
@@ -377,7 +377,7 @@ Designed in detail when S1–S3 are done; this spec fixes only what it must keep
 - Layout: tree depth stays constant after hundreds of writes to one task; the same git-bug
   history gives the same node hashes in two repositories; a node with an unknown marker
   version is not read as valid.
-- Concurrency (goroutines in S1; two processes in S2, u5): writes to different entities both land, as a linear chain;
+- Concurrency (goroutines in S1; two processes in S2, u5/a225176): writes to different entities both land, as a linear chain;
   writes to the same entity end with git-bug's retry, nothing lost; the cache never holds a
   write that did not reach the ref.
 - The first board commit has no parent; every later one has exactly the previous tip.

@@ -4,7 +4,7 @@
 > `2026-12-04-board-storage-design.md`. The sync and TUI sections here are input for the
 > sync story's own design round, not a decided design.
 
-Covers the storage half of f3 and its sync half. The journal part of f3 is unchanged from
+Covers the storage half of f3/7a6f984 and its sync half. The journal part of f3/7a6f984 is unchanged from
 `2026-11-27-tasker-go-rework-design.md` §Journal and is not repeated here. Where this
 document disagrees with that one (§Sync, the refspec in §Migration, the "share data with
 the git-bug CLI" comment in `internal/gitbug/repo.go`), this one wins.
@@ -19,7 +19,7 @@ On the user's side this is ugly:
   commits shown instead of 164, each task a disconnected little history.
 - VSCode's Git Graph, `git branch -r` and anything else reading `refs/remotes/` show the
   remote-tracking refs as remote branches — hundreds of `origin/bugs/<hash>`.
-- f3 as first specified would have made it worse: its `tasker init` refspec creates the
+- f3/7a6f984 as first specified would have made it worse: its `tasker init` refspec creates the
   whole remote-tracking set on every plain `git fetch`.
 
 The fix: the whole board lives in **one commit chain**. Locally it is `refs/tasker/board`;
@@ -296,16 +296,16 @@ on) the tracking ref's board. Local only; kept current by sync and by any plain 
 `tasker.sync.interval` (git duration string, unset = off) syncs on a timer. Sync never
 blocks the UI and failures show in the status bar, never a modal (as the parent spec).
 
-**u1 answered**: a task counts as pushed if its entity exists on the tracking ref's board
+**u1/b215855 answered**: a task counts as pushed if its entity exists on the tracking ref's board
 for any remote. Tasks reach a remote only through `tasker sync`, which updates that ref, so
-the gap u1 describes no longer exists. `move --delete` refuses such tasks, as today.
+the gap u1/b215855 describes no longer exists. `move --delete` refuses such tasks, as today.
 
 **Settings** in git config under `tasker.*`: `tasker.sync.remote`, `tasker.sync.branch`,
 `tasker.sync.interval`. `tasker init` configures no refspec.
 
 ## Migration
 
-`tasker upgrade` (r7) gains a storage step and runs it first; the `.tasker/` import then
+`tasker upgrade` (r7/e6f8123) gains a storage step and runs it first; the `.tasker/` import then
 writes into the new storage. A repository with legacy refs and no `refs/tasker/board` makes
 every other command fail with "run `tasker upgrade`" — never a silent auto-migration, since
 it rewrites all task data.
@@ -389,7 +389,7 @@ the board with git-bug's merge, and deletes them.
    concurrency, change source; tasker opens through it.
 2. **Migration** — the storage step of `tasker upgrade`; legacy detection on open.
 3. **Sync** — `RepoRemote`, `tasker sync` with the merge commit, remote and branch choice,
-   u1's pushed check.
+   u1/b215855's pushed check.
 4. **TUI sync** — unsynced count, F5, timer.
 5. **Journal** — as in the parent spec.
 
