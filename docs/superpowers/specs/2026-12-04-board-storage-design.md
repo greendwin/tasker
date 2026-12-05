@@ -139,10 +139,12 @@ git's normal precedence (so it can be set per repository or globally), picks the
 - **any other value**, an empty one, a bare key or a different case such as `Board`
   included: refused, naming the value and the config file that set it (x1).
 
-This rule holds until Y5. When the sync story ships, it is replaced: the new storage becomes
-the default for repositories without old refs, old remote-tracking refs still count (so a
-clone that holds the team's old board only as tracking refs never starts an empty new board
-beside it), and after S4 the setting is removed.
+This rule holds until the sync story's Y5 (v1/0581be4). When it ships, the rule is
+replaced: the new storage becomes the default for repositories without old refs, old
+remote-tracking refs still count (so a clone that holds the team's old board only as tracking
+refs never starts an empty new board beside it), and Y5 retires `tasker.storage` altogether.
+No per-repository override is needed (d5/ddc335c): migration is explicit (§S4), so a
+repository with old refs stays on them until `tasker upgrade` runs.
 
 The decision is made once per `Open` and is invisible above `internal/gitbug`.
 
@@ -280,6 +282,15 @@ writes and so several board commits under S1. S2 folds them into one:
   command as its parent and `tasker: <summary>` as its message, moved in with a
   compare-and-swap from the current tip. If another process wrote in between (the tip is not
   ours, or the swap fails), the separate commits stay — correct, just less tidy.
+- **When to squash (g8/8797cc3).** Every write records its parent commit. The command's
+  commits are squashed only when each write sits directly on the previous write of the same
+  command and the command succeeded. A command that failed partway, or whose writes another
+  process interleaved, keeps its separate commits.
+- **One scope per command.** Multi-ref commands (`done a b c`, `move`, a TUI batch) open one
+  scope around the whole loop, not one per ref, so App gets a scope wrapper that the CLI and
+  the TUI call once per command.
+- A fresh repository's identity commit is a write like any other and folds into the
+  command's commit.
 - A single-write command needs no squash; its one commit simply takes the summary as its
   message.
 - **Self-heal** repairs run under their own scope (`tasker: heal`), so they never hide inside
@@ -308,11 +319,19 @@ format, damaged data. Today one such entity fails every command.
 - **Self-heal must not damage them or their neighbours.** Today `dropUnknownParents` would
   strip `t:parent:<id>` from the subtasks of an unreadable parent on the next write, and
   alias allocation could reuse its alias. The board learns the set of unreadable ids:
-  parent links pointing at them are kept, those subtasks show as subtasks of an unreadable
-  task, and their aliases are never reused. Category links get the same protection.
+  parent links pointing at them are kept, and those subtasks show under a placeholder
+  unreadable task that `task.Board` provides, so no subtask is left with a nil parent.
+  Category links get the same protection.
+- **Aliases may be reused (h0/82c91d3).** The alias of a newer-format entity is not
+  reserved: it is hidden, so this build may hand it out again. A newer build that later sees
+  two tasks with one alias gives one of them a fresh alias, through the existing duplicate
+  repair. Lasting text names tasks by `alias/id`, so a reused alias misleads no one.
+- **Unreadable identities** are not skipped: a board with an identity this build cannot read
+  refuses to open, with the same "needs a newer tasker" message. The board layout does not
+  change for any of this.
 - A clone with no `<gitdir>/tasker/` yet opens with newer-format entities on the board,
   because git-bug never sees them (above).
-- Writing to an unreadable task (by alias or id) is refused with the same "needs a newer
+- Writing to an unreadable task (by id) is refused with the same "needs a newer
   tasker" message. Hiding the entity from git-bug must never let git-bug create a second
   entity in its place, which it cannot since ids come from the first operation.
 
@@ -320,19 +339,31 @@ format, damaged data. Today one such entity fails every command.
 
 Designed in detail when S1–S3 are done; this spec fixes only what it must keep:
 
-- A **backup** of every old ref before anything changes (a git bundle in `<gitdir>/tasker/`).
-- A **check** before deleting anything: open the converted board through git-bug and compare
-  every entity — id, operation count, title, status, labels — with the old storage. Any
-  difference aborts with nothing deleted.
-- **Conversion** walks each entity's commits oldest first and writes one node per commit,
-  so two machines converting the same history produce identical nodes.
-- **"Already pushed" state** survives: old remote-tracking refs are converted, not dropped,
-  so `move --delete` keeps refusing tasks others already have.
+- **Explicit (decided).** Migration runs only through `tasker upgrade`, which brings any old
+  format onto the board: git-bug refs (this slice) and the Python `.tasker/` tree
+  (r7/e6f8123). Until it runs, every command, reads and writes, keeps working on the old
+  storage. After Y5, commands print a one-line hint to run `tasker upgrade`.
+- **Order (z9/c5e15ca):**
+  1. A **backup** of every old ref before anything changes (a git bundle in
+     `<gitdir>/tasker/`).
+  2. **Merge**: each remote's old tracking refs (`refs/remotes/<r>/{bugs,identities}/*`) are
+     merged into the local old refs with git-bug's merge. Any failure aborts before anything
+     is deleted.
+  3. **Convert**: each entity's commits are walked parents first (a post-order walk of the
+     commit DAG, not git-bug's `ListCommits` order), writing one node per commit, so two
+     machines converting the same history produce identical nodes.
+  4. A **check** before deleting anything: open the converted board through git-bug and
+     compare everything a task shows (id, title, description, status, labels, parent,
+     category, comments, timestamps, authors and operation count) with the old storage. Any
+     difference aborts with nothing deleted.
+- **Where a remote's board lives (z9/c5e15ca).** On a remote the board is the same hidden
+  ref, `refs/tasker/data`, not a branch. tasker keeps each remote's board at
+  `refs/tasker/remotes/<remote>/data`, updated only by `tasker sync`.
+- **"Already pushed" state** survives: the old remote-tracking refs are converted into
+  `refs/tasker/remotes/<remote>/data`, not dropped, so `move --delete` keeps refusing tasks
+  others already have (u1/b215855).
 - **Old refs appearing later** (an old binary, a teammate on 0.4) are noticed and warned
   about, never ignored silently.
-- Open for S4: whether migration runs automatically on the first write or through an
-  explicit `tasker upgrade`, and whether read-only commands work on an unmigrated repository
-  without writing anything.
 - Before S4 lands on this repository, back up its board by hand
   (`git bundle create … --glob=refs/bugs --glob=refs/identities`).
 

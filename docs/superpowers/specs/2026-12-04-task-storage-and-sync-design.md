@@ -139,6 +139,12 @@ refs/tasker/board                   → commit (one per write), its tree:
 
 ## The board branch, made harmless
 
+> **Superseded for the remote placement (2026-12-06, z9/c5e15ca).** On a remote the board
+> is the hidden ref `refs/tasker/data`, not a branch, and tasker tracks each remote's board
+> at `refs/tasker/remotes/<remote>/data`, updated only by `tasker sync`. The source is
+> `2026-12-04-board-storage-design.md` §S4. The table and notes below are kept for their
+> reasoning.
+
 | | ref | written by |
 |---|---|---|
 | local board | `refs/tasker/board` | every tasker write |

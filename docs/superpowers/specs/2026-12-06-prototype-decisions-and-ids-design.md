@@ -23,7 +23,8 @@ Ids are permanent, so lasting references must use them.
   `refs/tasker/remotes/<remote>/data`, updated only by `tasker sync`. S4 converts old
   `refs/remotes/<r>/{bugs,identities}/*` into that ref, which is how `move --delete` keeps
   knowing what was pushed (u1). Rejected: a `tasker/board` branch, which hosting treats as a
-  branch (CI on push, banners, protection rules).
+  branch (it shows in the branch list and in hosting banners, and branch rulesets must
+  exclude it; CI does not run, since the board has no workflow files).
 - **z9, the rest of the S4 outline.** Back up first; then merge each remote's old tracking
   refs into the local old refs with git-bug's merge (any failure aborts before anything is
   deleted); then convert. Conversion walks each entity's commits parents first (a post-order

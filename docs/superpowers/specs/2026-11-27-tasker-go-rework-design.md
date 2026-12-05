@@ -418,7 +418,8 @@ Added:
 The compact renderings stay as they are, including the terser status signs MCP uses
 (`.` pending, `~` in-progress, `?` in-review, `x` done, `-` cancelled) rather than the
 CLI's `[ ]`/`[~]`/`[x]` markers — they cost fewer tokens and agents never see the CLI
-output. Responses stay terse: `{id, status, affected?}`, with the alias as `id`.
+output. Responses stay terse: `{id, alias, status, affected?}`: the task's permanent id as
+`id`, and its alias as a separate `alias` field, since aliases are reused.
 
 MCP calls never sync. An agent's edits land locally and go out on the next `tasker sync`
 or TUI timer tick.
