@@ -32,7 +32,7 @@
 
 ---
 
-### Task 1: Status rank and the heal rule
+### Task 1: Status rank and the heal rule (u2/d8f6e10)
 
 **Files:**
 - Modify: `internal/task/status.go` (add `Rank`, `StatusLabelsExcept`)
@@ -108,7 +108,7 @@ git add internal/task internal/app
 git commit -m "feat(task): heal pulls a parent back to its work instead of closing it (c7/6c506e4)"
 ```
 
-### Task 2: One plan per status command
+### Task 2: One plan per status command (g6/5cfb6a0)
 
 **Files:**
 - Modify: `internal/app/status.go` (replace `CheckStatus`, `SetStatus`, `plan`, `cascade`, `allChildrenClosed`, `ReviewParentError`; keep `write`, `applyChanges`, `statusAfter`, `NeedsForceError`)
@@ -212,7 +212,7 @@ git add internal/app
 git commit -m "feat(app): status commands plan their whole set; parents never close by themselves (c7/6c506e4)"
 ```
 
-### Task 3: Move, order, add and delete only pull back (m6/fcc4049)
+### Task 3: Move, order, add and delete only pull back (t1/3f02ecb)
 
 **Files:**
 - Modify: `internal/app/move.go:113-261` (drop the settle from `moveToCategory`; `Move` returns pulled ancestors; replace `settleAfterMove(s)` with a pull-back), `internal/app/order.go:308-341`, `internal/app/create.go:137-152`, `internal/app/delete.go:89-119`
@@ -267,7 +267,7 @@ git add internal/app internal/cli
 git commit -m "feat(app): move, order and add only pull parents back; delete leaves them (c7/6c506e4, m6/fcc4049)"
 ```
 
-### Task 4: CLI status commands make one call
+### Task 4: CLI status commands make one call (k4/9b993e5)
 
 **Files:**
 - Modify: `internal/cli/status.go:63-286`, `internal/cli/root.go:116-117`
@@ -313,7 +313,7 @@ git add internal/cli
 git commit -m "feat(cli): status commands make one call; review takes --force (c7/6c506e4)"
 ```
 
-### Task 5: TUI batches make one call
+### Task 5: TUI batches make one call (z8/a1eccde)
 
 **Files:**
 - Modify: `internal/tui/status.go:47-109`, `internal/tui/model.go:31-32`
@@ -359,7 +359,7 @@ git add internal/tui internal/app internal/cli
 git commit -m "feat(tui): status keys on a marked batch make one call; parents can be reviewed (c7/6c506e4)"
 ```
 
-### Task 6: README, spec and changelog
+### Task 6: README, spec and changelog (d0/c271172)
 
 **Files:**
 - Modify: `README.md:160-174`, `docs/superpowers/specs/2026-11-27-tasker-go-rework-design.md:156-170`, `CHANGELOG.md` (Unreleased)
@@ -391,7 +391,7 @@ git add README.md CHANGELOG.md docs/superpowers/specs/2026-11-27-tasker-go-rewor
 git commit -m "docs: parents never close by themselves; review takes stories (c7/6c506e4)"
 ```
 
-### Task 7: The plan skills (e3/88fa4ba)
+### Task 7: The plan skills (q1/b5effb3)
 
 **Files (outside the repository, not committed):**
 - Modify: `~/.claude/skills/finalize-plan/SKILL.md`
