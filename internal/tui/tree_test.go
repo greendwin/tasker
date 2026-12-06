@@ -257,7 +257,7 @@ func TestQQuits(t *testing.T) {
 
 // d9: pgup/pgdn move by screen rows; the blank row between categories counts.
 func TestPageKeysStepByScreenRows(t *testing.T) {
-	m := sized(New(source(standardBoard(t)), Options{}), 80, 5)
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 5) // tree height 4
 	cursorTo(t, m, idAD7, "")
 	start := m.cursor
 	rows := m.displayRows()
