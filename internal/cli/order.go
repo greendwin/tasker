@@ -52,12 +52,22 @@ func runOrder(e *env, args []string, front bool) (err error) {
 		}
 	}()
 
+	return e.command(a, func() (render.Summary, error) {
+		return orderRun(e, a, args, front)
+	})
+}
+
+// orderRun is runOrder inside its command. The summary names the tasks moved
+// and what they were put after, "first" for --front; categories are named in
+// Words.
+func orderRun(e *env, a *app.App, args []string, front bool) (render.Summary, error) {
+	none := render.Summary{}
 	o := render.Options{Color: e.color()}
 
 	if front {
 		if names, cerr := namesCategory(a.Board(), args[0]); cerr != nil || names {
 			if cerr != nil {
-				return cerr
+				return none, cerr
 			}
 			return runOrderCategories(e, a, "", args, o)
 		}
@@ -65,19 +75,19 @@ func runOrder(e *env, args []string, front bool) (err error) {
 	}
 
 	if len(args) < 2 {
-		return app.ErrNothingToOrder
+		return none, app.ErrNothingToOrder
 	}
 
 	if names, cerr := namesCategory(a.Board(), args[0]); cerr != nil || names {
 		if cerr != nil {
-			return cerr
+			return none, cerr
 		}
 		return runOrderCategories(e, a, args[0], args[1:], o)
 	}
 
 	anchor, rerr := resolve(a.Board(), args[0])
 	if rerr != nil {
-		return rerr
+		return none, rerr
 	}
 
 	var anchorParentRef string
@@ -89,10 +99,10 @@ func runOrder(e *env, args []string, front bool) (err error) {
 	for _, ref := range args[1:] {
 		t, rerr := resolveOrderTask(a.Board(), ref)
 		if rerr != nil {
-			return rerr
+			return none, rerr
 		}
 		if cerr := a.CheckMove(t.ID, anchorParentRef); cerr != nil {
-			return cerr
+			return none, cerr
 		}
 		moved = append(moved, t)
 	}
@@ -108,19 +118,19 @@ func runOrder(e *env, args []string, front bool) (err error) {
 		// back — is marked in it.
 		o.Highlight = setOf(idsOf(written))
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, idsOf(written)), o))
-		return werr
+		return none, werr
 	}
 
 	if written == nil {
 		fmt.Fprintf(e.stdout, "Already after %s: %s\n", render.Ref(anchor), strings.Join(refsOf(moved), ", "))
-		return nil
+		return none, nil
 	}
 
 	fmt.Fprintf(e.stdout, "Grouping after %s: %s\n", render.Ref(anchor), strings.Join(refsOf(moved), ", "))
 
 	o.Highlight = setOf(idsOf(written))
 	fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, idsOf(written)), o))
-	return nil
+	return render.Summary{Verb: "order", Named: moved, Target: "after " + render.HeaderRef(anchor)}, nil
 }
 
 // namesCategory reports whether ref, the first thing an order names, is a
@@ -166,9 +176,9 @@ var errOrderMix = errors.New("tasker: order takes tasks or categories, not both"
 // runOrderCategories is runOrder for categories: anchor is empty with --front.
 // Every ref must be a category, checked before the first write; a ref that
 // names a task counts as a task, and a run mixing the two is refused.
-func runOrderCategories(e *env, a *app.App, anchor string, refs []string, o render.Options) error {
+func runOrderCategories(e *env, a *app.App, anchor string, refs []string, o render.Options) (render.Summary, error) {
 	if err := checkCategoryRefs(a.Board(), append([]string{anchor}, refs...)); err != nil {
-		return err
+		return render.Summary{}, err
 	}
 
 	var written []*task.Category
@@ -179,7 +189,7 @@ func runOrderCategories(e *env, a *app.App, anchor string, refs []string, o rend
 		written, err = a.OrderCategories(anchor, refs)
 	}
 	if err != nil {
-		return err
+		return render.Summary{}, err
 	}
 
 	if written == nil {
@@ -188,7 +198,30 @@ func runOrderCategories(e *env, a *app.App, anchor string, refs []string, o rend
 		fmt.Fprintln(e.stdout, "Categories reordered")
 	}
 	fmt.Fprint(e.stdout, render.Categories(a.Board(), o))
-	return nil
+	return render.Summary{Verb: "order", Words: categoryNames(a.Board(), refs), Target: categoryTarget(a.Board(), anchor)}, nil
+}
+
+// categoryTarget is where a category order puts its categories: after the
+// anchor, or first when there is none.
+func categoryTarget(b *task.Board, anchor string) string {
+	if anchor == "" {
+		return "first"
+	}
+	return "after " + categoryNames(b, []string{anchor})[0]
+}
+
+// categoryNames is the names of the categories refs resolve to; checkCategoryRefs
+// has already shown that every one does.
+func categoryNames(b *task.Board, refs []string) []string {
+	out := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		name := ref
+		if c, err := resolveCategory(b, ref); err == nil {
+			name = c.Name
+		}
+		out = append(out, name)
+	}
+	return out
 }
 
 // checkCategoryRefs checks, before the first write, that every ref of a
@@ -228,12 +261,13 @@ func refsOf(ts []*task.Task) []string {
 // the first one's parent is the sibling set the rest are judged and placed
 // against, and a.OrderFront carries out exactly the validation and the
 // folded one-operation write runOrder's own path does.
-func runOrderFront(e *env, a *app.App, args []string, o render.Options) error {
+func runOrderFront(e *env, a *app.App, args []string, o render.Options) (render.Summary, error) {
+	none := render.Summary{}
 	moved := make([]*task.Task, 0, len(args))
 	for _, ref := range args {
 		t, rerr := resolveOrderTask(a.Board(), ref)
 		if rerr != nil {
-			return rerr
+			return none, rerr
 		}
 		moved = append(moved, t)
 	}
@@ -245,7 +279,7 @@ func runOrderFront(e *env, a *app.App, args []string, o render.Options) error {
 	}
 	for _, t := range moved[1:] {
 		if cerr := a.CheckMove(t.ID, leadParentRef); cerr != nil {
-			return cerr
+			return none, cerr
 		}
 	}
 
@@ -255,19 +289,19 @@ func runOrderFront(e *env, a *app.App, args []string, o render.Options) error {
 	if werr != nil {
 		o.Highlight = setOf(idsOf(written))
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), ids, idsOf(written)), o))
-		return werr
+		return none, werr
 	}
 
 	if written == nil {
 		fmt.Fprintf(e.stdout, "Already at the front: %s\n", strings.Join(refsOf(moved), ", "))
-		return nil
+		return none, nil
 	}
 
 	fmt.Fprintf(e.stdout, "Moved to the front: %s\n", strings.Join(refsOf(moved), ", "))
 
 	o.Highlight = setOf(idsOf(written))
 	fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), ids, idsOf(written)), o))
-	return nil
+	return render.Summary{Verb: "order", Named: moved, Target: "first"}, nil
 }
 
 // idsOf reads the ids off a slice of tasks, in order.

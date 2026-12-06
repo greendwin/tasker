@@ -29,12 +29,14 @@ func newCatCmd(e *env) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withApp(e, func(a *app.App) error {
-				c, err := a.NewCategory(args[0])
-				if err != nil {
-					return err
-				}
-				fmt.Fprintf(e.stdout, "Category %s created\n", c.Name)
-				return nil
+				return e.command(a, func() (render.Summary, error) {
+					c, err := a.NewCategory(args[0])
+					if err != nil {
+						return render.Summary{}, err
+					}
+					fmt.Fprintf(e.stdout, "Category %s created\n", c.Name)
+					return render.Summary{Verb: "cat new", Words: []string{c.Name}}, nil
+				})
 			})
 		},
 	})
@@ -45,21 +47,25 @@ func newCatCmd(e *env) *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withApp(e, func(a *app.App) error {
-				c, err := resolveCategory(a.Board(), args[0])
-				if err != nil {
-					return err
-				}
-				old := c.Name
-				changed, err := a.RenameCategory(c.ID, args[1])
-				if err != nil {
-					return err
-				}
-				if !changed {
-					fmt.Fprintf(e.stdout, "Category %s was already named that\n", old)
-					return nil
-				}
-				fmt.Fprintf(e.stdout, "Category %s renamed to %s\n", old, a.Board().CategoryByID[c.ID].Name)
-				return nil
+				return e.command(a, func() (render.Summary, error) {
+					none := render.Summary{}
+					c, err := resolveCategory(a.Board(), args[0])
+					if err != nil {
+						return none, err
+					}
+					old := c.Name
+					changed, err := a.RenameCategory(c.ID, args[1])
+					if err != nil {
+						return none, err
+					}
+					if !changed {
+						fmt.Fprintf(e.stdout, "Category %s was already named that\n", old)
+						return none, nil
+					}
+					now := a.Board().CategoryByID[c.ID].Name
+					fmt.Fprintf(e.stdout, "Category %s renamed to %s\n", old, now)
+					return render.Summary{Verb: "cat rename", Words: []string{old, now}}, nil
+				})
 			})
 		},
 	})
@@ -72,15 +78,18 @@ func newCatCmd(e *env) *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withApp(e, func(a *app.App) error {
-				c, err := resolveCategory(a.Board(), args[0])
-				if err != nil {
-					return err
-				}
-				if err := a.RemoveCategory(c.ID); err != nil {
-					return err
-				}
-				fmt.Fprintf(e.stdout, "Category %s removed\n", c.Name)
-				return nil
+				return e.command(a, func() (render.Summary, error) {
+					none := render.Summary{}
+					c, err := resolveCategory(a.Board(), args[0])
+					if err != nil {
+						return none, err
+					}
+					if err := a.RemoveCategory(c.ID); err != nil {
+						return none, err
+					}
+					fmt.Fprintf(e.stdout, "Category %s removed\n", c.Name)
+					return render.Summary{Verb: "cat rm", Words: []string{c.Name}}, nil
+				})
 			})
 		},
 	})

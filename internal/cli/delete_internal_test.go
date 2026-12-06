@@ -38,7 +38,7 @@ func TestDeleteReportsSubtasksRemovedBeforeAFailure(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	e := &env{dir: dir, stdout: &out, stderr: &errOut, colorMode: "never"}
-	if err := runDelete(e, a, []string{render.Ref(s.Task)}, true); !errors.Is(err, full) {
+	if _, err := runDelete(e, a, []string{render.Ref(s.Task)}, true); !errors.Is(err, full) {
 		t.Fatalf("err = %v, want %v", err, full)
 	}
 	if want := "Task " + render.Ref(c.Task) + " deleted\n"; !strings.Contains(out.String(), want) {
@@ -82,7 +82,7 @@ func TestDeleteReportsTheSubtaskRemovedBeforeAMidwayFailure(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	e := &env{dir: dir, stdout: &out, stderr: &errOut, colorMode: "never"}
-	if err := runDelete(e, a, []string{render.Ref(s.Task)}, true); !errors.Is(err, full) {
+	if _, err := runDelete(e, a, []string{render.Ref(s.Task)}, true); !errors.Is(err, full) {
 		t.Fatalf("err = %v, want %v", err, full)
 	}
 	if len(calls) != 2 || calls[0] == s.Task.ID || calls[1] == s.Task.ID {

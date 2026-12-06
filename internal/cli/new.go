@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
@@ -103,24 +104,36 @@ func runCreate(e *env, parentRef, title, desc, cat, verb string, edit bool) (err
 		}
 	}()
 
+	return e.command(a, func() (render.Summary, error) {
+		return createRun(e, a, parentRef, title, desc, cat, verb, edit)
+	})
+}
+
+// createRun is runCreate inside its command. The summary names the task made,
+// by the title it ends with, and its parent when one was given.
+func createRun(e *env, a *app.App, parentRef, title, desc, cat, verb string, edit bool) (render.Summary, error) {
+	var target string
 	if parentRef != "" {
 		id, err := parentOrCategory(a.Board(), parentRef)
 		if err != nil {
-			return err
+			return render.Summary{}, err
 		}
 		parentRef = id
+		if p := a.Board().Tasks[id]; p != nil {
+			target = "under " + render.HeaderRef(p)
+		}
 	}
 
 	created, err := a.Create(title, parentRef, desc, cat)
 	if created == nil {
-		return err
+		return render.Summary{}, err
 	}
 	if created.Task == nil {
 		// The task was not made, but the ancestors pulled back for it were:
 		// they are drawn marked, with no headline for a task that is not there.
 		o := render.Options{Color: e.color(), Highlight: setOf(idsOf(created.Pulled))}
 		fmt.Fprint(e.stdout, render.Context(a.Board(), created.Pulled, o))
-		return err
+		return render.Summary{}, err
 	}
 	// From here err is a failure after the task was made: it is reported
 	// with the task, not instead of it.
@@ -140,7 +153,17 @@ func runCreate(e *env, parentRef, title, desc, cat, verb string, edit bool) (err
 		fmt.Fprint(e.stdout, render.Reclaimed(created.Task.Alias, created.ReclaimedFrom, o))
 	}
 	fmt.Fprint(e.stdout, render.Context(a.Board(), append([]*task.Task{created.Task}, created.Pulled...), o))
-	return err
+
+	summary := render.Summary{
+		Verb:   "new",
+		Named:  []*task.Task{created.Task},
+		Words:  []string{strconv.Quote(created.Task.Title)},
+		Target: target,
+	}
+	if len(created.Pulled) > 0 {
+		summary.Also = []render.SummaryGroup{{Label: "pulled back", Tasks: created.Pulled}}
+	}
+	return summary, err
 }
 
 // editCreated opens the task just made in the editor and writes what changed.

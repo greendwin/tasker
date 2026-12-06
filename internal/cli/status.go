@@ -167,7 +167,17 @@ func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
 		}
 	}()
 
+	return e.command(a, func() (render.Summary, error) {
+		return statusRun(e, a, v, refs, force, rev)
+	})
+}
+
+// statusRun is runStatus inside its command: the summary names what was
+// done, the tasks the user named and, apart, the ones written without being
+// named.
+func statusRun(e *env, a *app.App, v verb, refs []string, force, rev bool) (render.Summary, error) {
 	o := render.Options{Color: e.color()}
+	none := render.Summary{}
 
 	// Every reference is checked before the first write. A run that is going
 	// to be refused has to be refused whole: checking as it went would leave
@@ -176,7 +186,7 @@ func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
 	for _, ref := range refs {
 		t, rerr := resolve(a.Board(), ref)
 		if rerr != nil {
-			return rerr
+			return none, rerr
 		}
 		ids = append(ids, t.ID)
 	}
@@ -189,26 +199,29 @@ func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
 		}
 		if len(ids) == 0 {
 			fmt.Fprint(e.stdout, render.NewStyles(o.Color).Count(noReview)+"\n")
-			return nil
+			return none, nil
 		}
 	}
 	if cerr := a.CheckStatuses(ids, v.target, force); cerr != nil {
 		var needsForce *app.NeedsForceError
 		if !errors.As(cerr, &needsForce) {
-			return cerr
+			return none, cerr
 		}
 		// The refusal lands on stderr, so it is stderr that decides
 		// whether it is painted: the two streams are redirected apart.
 		refusal := render.Options{Color: e.colorFor(e.stderr)}
 		fmt.Fprint(e.stderr, render.OpenSubtasks(a.Board(), needsForce.Task, needsForce.Open, v.hint, refusal))
-		return errRefused
+		return none, errRefused
 	}
 
 	// What each named task looked like before the call: the headline names
 	// the action by where it started, and the board is replaced by the write.
 	before := make(map[string]task.Task, len(ids))
+	namedTasks := make([]*task.Task, 0, len(ids))
 	for _, id := range ids {
-		before[id] = *a.Board().Tasks[id]
+		prior := *a.Board().Tasks[id]
+		before[id] = prior
+		namedTasks = append(namedTasks, &prior)
 	}
 
 	written, writeErr := a.SetStatuses(ids, v.target, force)
@@ -247,7 +260,36 @@ func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
 		o.Highlight = wrote
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
 	}
-	return writeErr
+	summary := render.Summary{Verb: v.name, Named: dedupe(namedTasks)}
+	if also := notNamed(a.Board(), changed, ids); len(also) > 0 {
+		summary.Also = []render.SummaryGroup{{Label: "also " + v.changed, Tasks: also}}
+	}
+	return summary, writeErr
+}
+
+// dedupe is ts without a task already listed, by id.
+func dedupe(ts []*task.Task) []*task.Task {
+	seen := make(map[string]bool, len(ts))
+	var out []*task.Task
+	for _, t := range ts {
+		if !seen[t.ID] {
+			seen[t.ID] = true
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// notNamed reads the ids in changed that are not in named off the board.
+func notNamed(b *task.Board, changed, named []string) []*task.Task {
+	skip := setOf(named)
+	var rest []string
+	for _, id := range changed {
+		if !skip[id] {
+			rest = append(rest, id)
+		}
+	}
+	return tasksOf(b, rest)
 }
 
 // writtenBeneath is whether any task below id was written.

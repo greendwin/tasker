@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )
@@ -35,6 +36,27 @@ func (e *env) open() (*app.App, error) {
 		e.onOpen(a)
 	}
 	return a, err
+}
+
+// command runs fn as one user command on a: the board is healed, then fn's
+// writes become one commit named by the summary fn returns. A warning the
+// command raised is printed to stderr, after fn's own output, whether or not
+// the command failed.
+func (e *env) command(a *app.App, fn func() (render.Summary, error)) error {
+	warning, err := a.Command(fn)
+	if warning != "" {
+		printWarning(e, warning)
+	}
+	return err
+}
+
+// printWarning is a warning as one line on stderr: the text alone, behind
+// "tasker: warning: " unless it already says "tasker:".
+func printWarning(e *env, w string) {
+	if !strings.HasPrefix(w, "tasker:") {
+		w = "tasker: warning: " + w
+	}
+	fmt.Fprintln(e.stderr, w)
 }
 
 // isTerminal reports whether w is a terminal. It is a variable so that a test

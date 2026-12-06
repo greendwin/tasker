@@ -86,17 +86,25 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 		}
 	}()
 
-	if dest.delete {
-		return runDelete(e, a, refs, dest.force)
-	}
+	return e.command(a, func() (render.Summary, error) {
+		if dest.delete {
+			return runDelete(e, a, refs, dest.force)
+		}
+		return moveRun(e, a, refs, dest)
+	})
+}
 
+// moveRun is runMove inside its command, for a destination that is not
+// --delete.
+func moveRun(e *env, a *app.App, refs []string, dest moveDest) (render.Summary, error) {
+	none := render.Summary{}
 	// --parent names a task, or else a category: a category destination is
 	// the same move as --cat.
 	var resolvedParent string
 	if dest.parentRef != "" {
 		id, rerr := parentOrCategory(a.Board(), dest.parentRef)
 		if rerr != nil {
-			return rerr
+			return none, rerr
 		}
 		if a.Board().Tasks[id] == nil {
 			dest.parentRef, dest.catRef = "", id
@@ -110,15 +118,21 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 	var check func(id string) error
 	var move func(id string) (bool, []*task.Task, error)
 	var verb func(before *task.Task, moved bool) string
+	// target is how the commit message says where the tasks went.
+	var target string
 
 	if dest.catRef != "" || dest.noCat {
 		catID, catName := "", ""
 		if dest.catRef != "" {
 			c, rerr := resolveCategory(a.Board(), dest.catRef)
 			if rerr != nil {
-				return rerr
+				return none, rerr
 			}
 			catID, catName = c.ID, c.Name
+		}
+		target = "to no category"
+		if catID != "" {
+			target = "to " + catName
 		}
 		check = func(string) error { return nil }
 		move = func(id string) (bool, []*task.Task, error) {
@@ -138,6 +152,9 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 		var parentID string
 		if dest.parentRef != "" {
 			parentID = resolvedParent
+			target = "under " + render.HeaderRef(a.Board().Tasks[parentID])
+		} else {
+			target = "root"
 		}
 		check = func(id string) error { return a.CheckMove(id, parentID) }
 		move = func(id string) (bool, []*task.Task, error) { return a.Move(id, parentID) }
@@ -152,15 +169,16 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 	for _, ref := range refs {
 		t, rerr := resolve(a.Board(), ref)
 		if rerr != nil {
-			return rerr
+			return none, rerr
 		}
 		if cerr := check(t.ID); cerr != nil {
-			return cerr
+			return none, cerr
 		}
 		ids = append(ids, t.ID)
 	}
 
 	var named, changed []string
+	var namedTasks, pulledBack []*task.Task
 	var writeErr error
 	for _, id := range ids {
 		// before is the task as it stood ahead of the write; the write reloads
@@ -168,6 +186,7 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 		before := a.Board().Tasks[id]
 
 		moved, pulled, merr := move(id)
+		pulledBack = append(pulledBack, pulled...)
 		if merr != nil {
 			// The ancestors pulled back before the failure stay pulled back,
 			// and are drawn marked; the task itself did not move.
@@ -180,6 +199,7 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 			changed = append(changed, idsOf(pulled)...)
 		}
 		named = append(named, id)
+		namedTasks = append(namedTasks, before)
 		fmt.Fprint(e.stdout, render.Headline(before, verb(before, moved), o))
 	}
 
@@ -187,7 +207,11 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 		o.Highlight = setOf(changed)
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
 	}
-	return writeErr
+	summary := render.Summary{Verb: "move", Named: dedupe(namedTasks), Target: target}
+	if pulled := dedupe(pulledBack); len(pulled) > 0 {
+		summary.Also = []render.SummaryGroup{{Label: "pulled back", Tasks: pulled}}
+	}
+	return summary, writeErr
 }
 
 // runDelete is `tasker move --delete`: every reference is checked before the
@@ -195,15 +219,15 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 // with a forced parent earlier in the run is skipped. Each named task gets a
 // "deleted" headline, and the parents left behind are drawn in context. A run
 // that fails part-way also reports every other task it removed before then.
-func runDelete(e *env, a *app.App, refs []string, force bool) error {
+func runDelete(e *env, a *app.App, refs []string, force bool) (render.Summary, error) {
 	ids := make([]string, 0, len(refs))
 	for _, ref := range refs {
 		t, err := resolve(a.Board(), ref)
 		if err != nil {
-			return err
+			return render.Summary{}, err
 		}
 		if err := a.CheckDelete(t.ID, force); err != nil {
-			return err
+			return render.Summary{}, err
 		}
 		ids = append(ids, t.ID)
 	}
@@ -264,7 +288,19 @@ func runDelete(e *env, a *app.App, refs []string, force bool) error {
 	if left := tasksOf(a.Board(), parents); len(left) > 0 {
 		fmt.Fprint(e.stdout, render.Context(a.Board(), left, o))
 	}
-	return writeErr
+	// The removed subtasks are listed apart from the tasks the user named.
+	namedIDs := setOf(idsOf(named))
+	var subtasks []*task.Task
+	for _, t := range removed {
+		if !namedIDs[t.ID] {
+			subtasks = append(subtasks, t)
+		}
+	}
+	summary := render.Summary{Verb: "delete", Named: dedupe(named)}
+	if len(subtasks) > 0 {
+		summary.Also = []render.SummaryGroup{{Label: "removed", Tasks: subtasks}}
+	}
+	return summary, writeErr
 }
 
 // moveVerb is the word a move's headline reads with: the task's own report of

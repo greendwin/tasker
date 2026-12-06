@@ -57,23 +57,34 @@ func runEdit(e *env, ref string, title, desc *string) (err error) {
 		}
 	}()
 
+	return e.command(a, func() (render.Summary, error) {
+		return editRun(e, a, ref, title, desc)
+	})
+}
+
+// editRun is runEdit inside its command: with the editor open in it, the
+// squash lands on top of any commit a concurrent writer made meanwhile.
+func editRun(e *env, a *app.App, ref string, title, desc *string) (render.Summary, error) {
+	none := render.Summary{}
 	id, err := identify(a, ref)
 	if err != nil {
-		return err
+		return none, err
 	}
+	named := a.Board().Tasks[id]
+	summary := render.Summary{Verb: "edit", Named: []*task.Task{named}}
 	if title == nil && desc == nil && interactive() {
-		if title, desc, err = editInEditor(e, a.Board().Tasks[id]); err != nil {
-			return err
+		if title, desc, err = editInEditor(e, named); err != nil {
+			return none, err
 		}
 		if title == nil && desc == nil {
-			return printUpdated(e, a, id, false)
+			return summary, printUpdated(e, a, id, false)
 		}
 	}
 	changed, err := a.Edit(id, title, desc)
 	if err != nil {
-		return err
+		return none, err
 	}
-	return printUpdated(e, a, id, changed)
+	return summary, printUpdated(e, a, id, changed)
 }
 
 // editInEditor opens t in the editor and returns the fields the reader
