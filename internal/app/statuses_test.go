@@ -130,7 +130,54 @@ func TestDoneOverWorkInReviewNeedsForce(t *testing.T) {
 			t.Errorf("open = %v, want %v", idsOf(needsForce.Open), want)
 		}
 	})
-	wantStatuses(t, boardOf(t, dir), task.StatusPending, parent)
+	b := boardOf(t, dir)
+	wantStatuses(t, b, task.StatusPending, parent)
+	wantStatuses(t, b, task.StatusInReview, first, second)
+}
+
+// A forced reset of a closed wide tree drops each parent before the work
+// beneath it, so every prefix of its writes keeps the status rule.
+func TestForcedResetOfAWideTreeWritesParentsFirst(t *testing.T) {
+	dir := testrepo.New(t)
+	var story string
+	withApp(t, dir, func(a *app.App) {
+		story = mustCreate(t, a, "Story", "")
+		for i := range 3 {
+			child := mustCreate(t, a, fmt.Sprintf("Child %d", i), story)
+			mustCreate(t, a, fmt.Sprintf("Grand %d.a", i), child)
+			mustCreate(t, a, fmt.Sprintf("Grand %d.b", i), child)
+		}
+		if _, err := a.SetStatuses([]string{story}, task.StatusDone, true); err != nil {
+			t.Fatalf("closing the tree: %v", err)
+		}
+	})
+
+	b := boardOf(t, dir)
+	status := make(map[string]task.Status, len(b.Tasks))
+	for id, tk := range b.Tasks {
+		status[id] = tk.Status
+	}
+	var writes int
+	withApp(t, dir, func(a *app.App) {
+		a.SetWriteForTest(func(id string, to task.Status, next func() error) error {
+			status[id] = to
+			writes++
+			for pid, p := range b.Tasks {
+				for _, c := range b.Children[pid] {
+					if status[p.ID].Rank() > status[c.ID].Rank() {
+						t.Fatalf("after write %d (%s), %s is %v over %s at %v", writes, id, pid, status[pid], c.ID, status[c.ID])
+					}
+				}
+			}
+			return next()
+		})
+		if _, err := a.SetStatuses([]string{story}, task.StatusPending, true); err != nil {
+			t.Fatalf("reset: %v", err)
+		}
+	})
+	if writes != 10 {
+		t.Errorf("writes = %d, want 10", writes)
+	}
 }
 
 // A task falling behind pulls back each ancestor ahead of it to its own rank

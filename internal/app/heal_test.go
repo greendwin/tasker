@@ -359,6 +359,63 @@ func gitConfigUnsetAll(t *testing.T, dir, key string) {
 	}
 }
 
+// Heal drops a parent only as far as its least advanced child: to in review
+// over work in review, to in progress over open work.
+func TestHealPullsBackToTheLeastAdvancedChild(t *testing.T) {
+	cases := []struct {
+		name          string
+		parent, child task.Status
+		want          task.Status
+	}{
+		{"done over in-review", task.StatusDone, task.StatusInReview, task.StatusInReview},
+		{"in-review over open", task.StatusInReview, task.StatusInProgress, task.StatusInProgress},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := testrepo.New(t)
+			var story, sub string
+			withApp(t, dir, func(a *app.App) {
+				story = mustCreate(t, a, "Story", "")
+				sub = mustCreate(t, a, "Subtask", story)
+				if _, err := a.SetStatuses([]string{story, sub}, c.parent, false); err != nil {
+					t.Fatalf("seeding the parent: %v", err)
+				}
+			})
+			// Lower the child behind git-bug's back, so the board breaks the
+			// rule as data from an older tasker would.
+			_, label := task.StatusLabel(c.child)
+			r, err := gitbug.Open(dir)
+			if err != nil {
+				t.Fatalf("gitbug.Open: %v", err)
+			}
+			if c.parent.Closed() {
+				if err := r.SetClosed(sub, false); err != nil {
+					t.Fatalf("SetClosed: %v", err)
+				}
+			}
+			if err := r.SetLabels(sub, []string{task.StatusPrefix + label}, task.StatusLabelsExcept(label)); err != nil {
+				t.Fatalf("SetLabels: %v", err)
+			}
+			if err := r.Close(); err != nil {
+				t.Fatalf("Close: %v", err)
+			}
+
+			withApp(t, dir, func(a *app.App) {
+				if _, err := a.Heal(); err != nil {
+					t.Fatalf("Heal: %v", err)
+				}
+			})
+			b := boardOf(t, dir)
+			if len(b.Repairs) != 0 {
+				t.Errorf("repairs left after heal: %+v", b.Repairs)
+			}
+			if got := b.Tasks[story].Status; got != c.want {
+				t.Errorf("story is %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
 // A closed parent found over open work is reopened, not left closed.
 func TestHealReopensAClosedParentOverOpenWork(t *testing.T) {
 	dir := testrepo.New(t)

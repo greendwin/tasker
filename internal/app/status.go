@@ -138,10 +138,20 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 	// Moves back go shallowest first and moves ahead deepest first: a parent
 	// drops before the work beneath it does and rises only after it, so a
 	// failure part way never leaves a task ahead of its work.
-	depth := func(c change) int { return a.board.Depth(c.task.ID) }
-	slices.SortStableFunc(back, func(x, y change) int { return depth(x) - depth(y) })
-	slices.SortStableFunc(ahead, func(x, y change) int { return depth(y) - depth(x) })
+	a.shallowFirst(back)
+	slices.SortStableFunc(ahead, func(x, y change) int {
+		return a.board.Depth(y.task.ID) - a.board.Depth(x.task.ID)
+	})
 	return append(back, ahead...), nil
+}
+
+// shallowFirst sorts cs in place by depth, shallowest first, keeping the
+// order of changes at the same depth: the order every move back is written
+// in, so that a parent drops before the work beneath it does.
+func (a *App) shallowFirst(cs []change) {
+	slices.SortStableFunc(cs, func(x, y change) int {
+		return a.board.Depth(x.task.ID) - a.board.Depth(y.task.ID)
+	})
 }
 
 // statusTargets is every task the command moves to s, in the order a tree
@@ -266,11 +276,8 @@ func (a *App) pullBackUnder(parentID string, under []*task.Task) ([]string, erro
 		return nil, nil
 	}
 
-	// Shallowest first: a parent drops before the work beneath it does.
 	ordered := slices.Clone(planned)
-	slices.SortStableFunc(ordered, func(x, y change) int {
-		return a.board.Depth(x.task.ID) - a.board.Depth(y.task.ID)
-	})
+	a.shallowFirst(ordered)
 	err := a.applyChanges(ordered)
 	pulled := make([]string, 0, len(planned))
 	for _, c := range planned {

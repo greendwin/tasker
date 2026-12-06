@@ -407,3 +407,47 @@ func TestHealSettlesAChainInOnePassWhateverTheIDs(t *testing.T) {
 		}
 	}
 }
+
+// A closed parent pulled back is reopened, and its repair line says so; a
+// parent in review is only set back.
+func TestHealReopenMessageSaysReopened(t *testing.T) {
+	cases := []struct {
+		parent Snapshot
+		want   string
+	}{
+		{done("ppp"), "task ppp: is ahead of the work beneath it, reopened and set to in-progress"},
+		{inReview("ppp"), "task ppp: is ahead of the work beneath it, set to in-progress"},
+	}
+	for _, c := range cases {
+		b := NewBoard([]Snapshot{c.parent, under(pending("ccc"), "ppp")})
+		if len(b.Repairs) != 1 || b.Repairs[0].Message != c.want {
+			t.Errorf("repairs = %+v, want one with %q", b.Repairs, c.want)
+		}
+	}
+}
+
+// Heal writes closes before reopens, so a task carrying both would end up
+// reopened. Only duplicate categories close and only task parents reopen, so
+// no task ever carries both.
+func TestNoRepairBothClosesAndReopensATask(t *testing.T) {
+	loser := hexID('b')
+	b := NewBoard([]Snapshot{
+		catSnap(hexID('a'), "Features", "a", false),
+		catSnap(loser, "features", "b", false),
+		under(pending("orphan"), loser),
+		done("ppp"), under(pending("ccc"), "ppp"),
+	})
+	closes, reopens := map[string]bool{}, map[string]bool{}
+	for _, r := range b.Repairs {
+		closes[r.TaskID] = closes[r.TaskID] || r.Close
+		reopens[r.TaskID] = reopens[r.TaskID] || r.Reopen
+	}
+	if !closes[loser] || !reopens["ppp"] {
+		t.Fatalf("fixture lost its close or reopen: %+v", b.Repairs)
+	}
+	for id := range closes {
+		if closes[id] && reopens[id] {
+			t.Errorf("task %s is both closed and reopened: %+v", id, b.Repairs)
+		}
+	}
+}

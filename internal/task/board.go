@@ -393,12 +393,16 @@ func healAheadParents(b *Board, ids []string) {
 			to = StatusInReview
 		}
 		_, label := StatusLabel(to)
+		action := "set to"
+		if t.Status.Closed() {
+			action = "reopened and set to"
+		}
 		b.Repairs = append(b.Repairs, Repair{
 			TaskID:  id,
 			Add:     []string{StatusPrefix + label},
 			Remove:  StatusLabelsExcept(label),
 			Reopen:  t.Status.Closed(),
-			Message: fmt.Sprintf("task %s: is ahead of the work beneath it, set to %s", id, to),
+			Message: fmt.Sprintf("task %s: is ahead of the work beneath it, %s %s", id, action, to),
 		})
 		t.Status = to
 	}
