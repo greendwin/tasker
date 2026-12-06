@@ -4,7 +4,7 @@ Date: 2026-12-06. Status: approved. Size: small change.
 
 ## Intent
 
-Close the three follow-ups from the next-wave skill (`f0/`, `v0/`, `z0/`): make its text
+Close the three follow-ups from the next-wave skill (`f0/b4955f2`, `v0/02c8a5e`, `z0/e2eaf06`): make its text
 unambiguous, prove its in-review handling, and make blocker calls stable enough to trust.
 The source spec is `2026-12-06-next-wave-skill-design.md`.
 
