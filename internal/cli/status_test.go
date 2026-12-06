@@ -496,8 +496,8 @@ func TestDoneRevClosesAStoryInReviewWithItsTasks(t *testing.T) {
 	}
 }
 
-// setInReview marks tasks in review the way older data left them, bypassing the
-// rule that a parent is never moved by hand.
+// setInReview marks tasks in review the way older data left them, whatever
+// the state of the work beneath them.
 func setInReview(t *testing.T, dir string, refs ...string) {
 	t.Helper()
 	bd := boardOf(t, dir)
@@ -635,5 +635,50 @@ func TestCommandsResolveAliasSlashIDByTheID(t *testing.T) {
 	}
 	if got := resolveTask(t, bd, a).Status; got != task.StatusPending {
 		t.Errorf("Alpha is %v, want pending", got)
+	}
+}
+
+// done --force on a parent carries its open subtasks: the parent and each
+// carried subtask is written, so each is marked.
+func TestDoneForceMarksTheParentAndTheCarriedSubtasks(t *testing.T) {
+	dir := testrepo.New(t)
+	_, parent, first, second := seedCommandTree(t, dir)
+
+	out := mustRun(t, dir, "done", "--force", parent)
+
+	if n := strings.Count(out, "<<<"); n != 3 {
+		t.Errorf("output carries %d highlights, want 3 — the parent and both subtasks:\n%s", n, out)
+	}
+	b := boardOf(t, dir)
+	for _, ref := range []string{parent, first, second} {
+		if got := resolveTask(t, b, ref).Status; got != task.StatusDone {
+			t.Errorf("task %s = %v, want done", ref, got)
+		}
+	}
+}
+
+// Starting work beneath a closed chain pulls the ancestors back: they are
+// written, so they are marked, and they are drawn in the tree.
+func TestStartUnderADoneChainMarksThePulledBackAncestors(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, _ := seedCommandTree(t, dir)
+	mustRun(t, dir, "done", "--force", story)
+
+	out := mustRun(t, dir, "start", first)
+
+	// The subtask itself and its two ancestors.
+	if n := strings.Count(out, "<<<"); n != 3 {
+		t.Errorf("output carries %d highlights, want 3:\n%s", n, out)
+	}
+	for _, title := range []string{"Build authentication", "Implement JWT tokens"} {
+		if !strings.Contains(rowOf(t, out, title), "<<<") {
+			t.Errorf("the row for %q is not marked:\n%s", title, out)
+		}
+	}
+	b := boardOf(t, dir)
+	for _, ref := range []string{story, parent, first} {
+		if got := resolveTask(t, b, ref).Status; got != task.StatusInProgress {
+			t.Errorf("task %s = %v, want in progress", ref, got)
+		}
 	}
 }

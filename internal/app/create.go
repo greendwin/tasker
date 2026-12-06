@@ -54,7 +54,9 @@ type Creation struct {
 // task gets an alias, an order key placing it after its siblings, and the
 // parent or category link, all written with it in one commit. A parent ahead of
 // the new open task, and the chain above it, drop back to in-progress as their
-// own writes, made before the task is, and returned as Creation.Pulled.
+// own writes, made before the task is, and returned as Creation.Pulled. If the
+// creation itself then fails, the parent stays pulled back, which is a valid
+// board.
 func (a *App) Create(title, parentRef, description, cat string) (*Creation, error) {
 	title, err := checkTitle(title)
 	if err != nil {
@@ -122,7 +124,8 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 	// the chain above it, back, exactly as moving open work there would. The
 	// task does not exist yet, so the walk is made for a pending one; the
 	// pull-back goes first so that no state has the new task beneath a parent
-	// that is ahead of it.
+	// that is ahead of it. If creation then fails, the parent stays pulled
+	// back, which is a valid board.
 	var pulledIDs []string
 	if parent != nil {
 		var perr error

@@ -89,6 +89,9 @@ func (a *App) Heal() ([]task.Repair, error) {
 		}
 	}
 	// Closes and reopens go last, after every label write of the same entity.
+	// Reopens go shallowest first, ancestors before descendants, as the
+	// commands write them: a crash midway then never leaves a closed ancestor
+	// over a reopened child. Closes keep the repair order.
 	for _, id := range order {
 		c := byTask[id]
 		if c.Close {
@@ -96,10 +99,16 @@ func (a *App) Heal() ([]task.Repair, error) {
 				return nil, err
 			}
 		}
-		if c.Reopen {
-			if err := a.repo.SetClosed(id, false); err != nil {
-				return nil, err
-			}
+	}
+	reopens := slices.DeleteFunc(slices.Clone(order), func(id string) bool {
+		return !byTask[id].Reopen
+	})
+	slices.SortStableFunc(reopens, func(x, y string) int {
+		return a.board.Depth(x) - a.board.Depth(y)
+	})
+	for _, id := range reopens {
+		if err := a.repo.SetClosed(id, false); err != nil {
+			return nil, err
 		}
 	}
 

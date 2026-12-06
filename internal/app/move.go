@@ -135,8 +135,9 @@ func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
 // Combining all of that into one write is what keeps a reparent one operation
 // against the task's history, not two. A task that is
 // not closed moving under a parent ahead of it pulls that parent, and the
-// chain above it, back to what the task is (pullBacks); those ancestors are
-// returned, nearest first, off the reloaded board. Leaving a parent changes
+// chain above it, back to what the task is (pullBackUnder); that write goes before the
+// placement, so no state has the task beneath a parent that is ahead of it, and
+// those ancestors are returned, nearest first. Leaving a parent changes
 // nothing about it.
 func (a *App) Move(ref, parentRef string) (moved bool, pulled []*task.Task, err error) {
 	if _, err := a.Heal(); err != nil {

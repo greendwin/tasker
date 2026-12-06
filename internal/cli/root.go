@@ -113,7 +113,7 @@ func newRootCmd(e *env) *cobra.Command {
 			"meant to last should name a task by alias/id or by id. Labels beginning\n" +
 			"\"t:\" are tasker's own and are never shown.\n\n" +
 			"A parent is never closed for you: close it yourself once its work is done.\n" +
-			"Work picked back up beneath a closed parent pulls it back to in progress.",
+			"Work picked back up beneath a closed parent pulls it back to match.",
 		SilenceUsage: true,
 		// Run prints errors itself, with the one prefix tasker uses.
 		SilenceErrors: true,

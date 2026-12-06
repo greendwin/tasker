@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/greendwin/tasker/internal/task"
 )
 
 func wantCalls(t *testing.T, src *fakeSource, want ...string) {
@@ -50,6 +52,28 @@ func TestReviewOnAParentAsksForItsOpenSubtasks(t *testing.T) {
 	}
 	send(m, "y")
 	wantCalls(t, src, "SetStatuses ["+idAE2+"] in-review force=true")
+}
+
+// A descendant already in review is open work for a close, so closing asks
+// about it, but it is no obstacle to review, so reviewing does not ask.
+func TestInReviewDescendantCountsForCloseButNotForReview(t *testing.T) {
+	src := source(board(t,
+		taskSpec{id: idAB1, alias: "ab1", title: "Build authentication", ord: "a", cat: "backend", status: task.StatusInProgress},
+		taskSpec{id: idAD7, alias: "ad7", title: "Implement JWT tokens", parent: idAB1, ord: "a", status: task.StatusInReview},
+	))
+	m := sized(New(src, Options{}), 80, 12)
+	cursorTo(t, m, idAB1, "")
+	send(m, "d")
+	wantCalls(t, src)
+	if got := statusRow(m); got != "close 1 open subtasks too? y/n" {
+		t.Errorf("status row = %q", got)
+	}
+	send(m, "n")
+	send(m, "r")
+	if m.mode != modeNormal {
+		t.Fatalf("review asked: %q", statusRow(m))
+	}
+	wantCalls(t, src, "SetStatuses ["+idAB1+"] in-review force=false")
 }
 
 func TestMarkedParentAndChildCloseWithoutAsking(t *testing.T) {

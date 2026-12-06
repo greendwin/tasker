@@ -154,17 +154,16 @@ Done needs no label, and a plain `git bug` user closing a bug gets "done" for fr
 created outside tasker is open with no labels, which reads as a pending root story —
 exactly the required behaviour, with no special case.
 
-**Parent auto-close**, as today:
 Superseded by 2026-12-06-status-rule-design.md: parents never close by themselves.
 
-When every child of a task reaches done or cancelled,
+**Parent auto-close**, as today: When every child of a task reaches done or cancelled,
 tasker closes the parent as done. It only ever promotes a parent that is pending,
 in-progress or in-review.
 
-The cascades in the other directions, which the current tool leaves implicit:
-
 Superseded by 2026-12-06-status-rule-design.md: parents never close by themselves, and
 work picked back up pulls them back only as far as needed.
+
+The cascades in the other directions, which the current tool leaves implicit:
 
 - A child moving back out of done or cancelled **reopens its ancestors** as in-progress,
   as far up as the chain was auto-closed. A done story with a pending task under it is not

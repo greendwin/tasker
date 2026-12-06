@@ -162,8 +162,8 @@ review it, yourself. A task is never further along than its work, so closing or
 reviewing a task with open work beneath it is refused unless `--force` is given,
 which carries that work along. Work picked back up beneath a closed or reviewed
 parent pulls it back, only as far as needed: to review when the work went to
-review, otherwise to in progress. So do `add` and moving or ordering open work
-under it. A whole story can be reviewed, and `done --rev` then closes it with
+review, otherwise to in progress. `add`, and moving or ordering open work under
+such a parent, pull it back the same way. A whole story can be reviewed, and `done --rev` then closes it with
 its tasks. Refs can be given in any order, parents and subtasks mixed.
 
 ## Refs
@@ -296,7 +296,7 @@ terminal or worktree.
 
 A key that changes tasks acts on the marked rows, or on the task under the
 cursor when nothing is marked. Marks are dropped for rows that leave the view,
-and `esc` clears them. Closing a task that has open subtasks asks first,
+and `esc` clears them. Closing or reviewing a task that has open subtasks asks first,
 unless those subtasks are marked too.
 
 | keys | what they do |
