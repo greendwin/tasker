@@ -827,3 +827,17 @@ func TestListAllCountsNothingWhenAllIsDrawn(t *testing.T) {
 		t.Errorf("ListAll carries a count:\n%s", out)
 	}
 }
+
+func TestFilterForPicksEveryOrOpen(t *testing.T) {
+	done := &task.Task{Status: task.StatusDone}
+	pending := &task.Task{Status: task.StatusPending}
+	if !render.FilterFor(true)(done) {
+		t.Error("FilterFor(true) dropped a done task")
+	}
+	if render.FilterFor(false)(done) {
+		t.Error("FilterFor(false) kept a done task")
+	}
+	if !render.FilterFor(false)(pending) {
+		t.Error("FilterFor(false) dropped a pending task")
+	}
+}

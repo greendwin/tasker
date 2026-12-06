@@ -72,11 +72,7 @@ type Line struct {
 // carry no disclosure glyph, and with it non-nil every header starts with
 // "▾ " or, when folded, "▸ ".
 func Lines(b *task.Board, all bool, folded map[string]bool, o Options) []Line {
-	keep := Open
-	if all {
-		keep = Every
-	}
-	return lines(b, visible(b, all), keep, all, true, folded, o)
+	return lines(b, visible(b, all), FilterFor(all), all, true, folded, o)
 }
 
 // Filter is the tasks a listing lets through: what expanding a row would
@@ -88,6 +84,15 @@ func Open(t *task.Task) bool { return !t.Status.Closed() }
 
 // Every lets through every task: list --all, and a view's subtask rows.
 func Every(*task.Task) bool { return true }
+
+// FilterFor is the filter a listing draws under: Every with --all, Open
+// without it.
+func FilterFor(all bool) Filter {
+	if all {
+		return Every
+	}
+	return Open
+}
 
 // tree renders the tasks in vis as one indented tree, grouped by category.
 // keep is the listing's filter, which the subtask counts are taken under.

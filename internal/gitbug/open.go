@@ -151,7 +151,8 @@ const shownOldRefs = 5
 // usesBoard reports whether the repository opted into the board storage:
 // tasker.storage unset means the old storage, "board" the board, and any other
 // value, a mistyped one included, is refused. setIn names where the setting
-// came from: its config file, or "the command line".
+// came from: its config file, or, for a setting with no file, "git -c or
+// GIT_CONFIG_* environment variables".
 func usesBoard(cfg *gitconfig.Config) (board bool, setIn string, err error) {
 	e, ok := cfg.Get("tasker.storage")
 	if !ok {
@@ -159,7 +160,7 @@ func usesBoard(cfg *gitconfig.Config) (board bool, setIn string, err error) {
 	}
 	file := e.Origin.File
 	if file == "" {
-		file = "the command line"
+		file = "git -c or GIT_CONFIG_* environment variables"
 	}
 	if e.Value == "board" && !e.Implicit {
 		return true, file, nil

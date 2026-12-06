@@ -78,11 +78,7 @@ func runList(e *env, refs []string, all, rev bool) (err error) {
 			}
 			roots = append(roots, t)
 		}
-		keep := render.Filter(render.Open)
-		if all {
-			keep = render.Every
-		}
-		fmt.Fprint(e.stdout, subsetText(b, render.SubtreeSet(b, roots, all), keep, all, emptyBoard, o))
+		fmt.Fprint(e.stdout, subsetText(b, render.SubtreeSet(b, roots, all), render.FilterFor(all), all, emptyBoard, o))
 	default:
 		fmt.Fprint(e.stdout, listText(b, all, o))
 	}

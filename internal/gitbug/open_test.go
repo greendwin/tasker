@@ -475,3 +475,20 @@ func TestOpenRefusesSHA256(t *testing.T) {
 	dir := initWith(t, "--object-format=sha256")
 	expectOpenError(t, dir, gitbug.ErrSHA256)
 }
+
+// A tasker.storage set through GIT_CONFIG_* has no config file either, so
+// the refusal names both places a fileless setting can come from: blaming
+// "the command line" alone would send the reader to a command they never typed.
+func TestUnknownStorageFromEnvironmentNamesGitCOrEnv(t *testing.T) {
+	dir := newRepo(t, "")
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "tasker.storage")
+	t.Setenv("GIT_CONFIG_VALUE_0", "Board")
+	err := expectOpenError(t, dir, gitbug.ErrUnknownStorage)
+	if !strings.Contains(err.Error(), "git -c or GIT_CONFIG_* environment variables") {
+		t.Errorf("error %q does not name git -c or GIT_CONFIG_*", err)
+	}
+	if strings.Contains(err.Error(), "the command line") {
+		t.Errorf("error %q still blames the command line", err)
+	}
+}
