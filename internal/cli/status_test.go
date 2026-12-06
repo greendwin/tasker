@@ -15,10 +15,10 @@ import (
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// Finishing the last open subtask closes the task above it and the story above
-// that. All three changed, so all three are reported — the tree is how a reader
-// sees that one command moved three rows.
-func TestLastChildDoneClosesParentAndGrandparent(t *testing.T) {
+// Finishing the last open subtask leaves the task above it and the story above
+// that where they were: a parent closes only when it is closed itself. Only the
+// subtask is written, so only it is marked.
+func TestDoneLastSubtaskPrintsNoParentChange(t *testing.T) {
 	dir := testrepo.New(t)
 	story, parent, first, second := seedCommandTree(t, dir)
 
@@ -28,22 +28,51 @@ func TestLastChildDoneClosesParentAndGrandparent(t *testing.T) {
 	if line, _, _ := strings.Cut(out, "\n"); line != "Task "+second+" finished" {
 		t.Errorf("first line = %q, want the headline", line)
 	}
-	if n := strings.Count(out, "<<<"); n != 3 {
-		t.Errorf("output carries %d highlights, want 3 — the subtask and the two it closed:\n%s", n, out)
+	if n := strings.Count(out, "<<<"); n != 1 {
+		t.Errorf("output carries %d highlights, want 1 — only the subtask:\n%s", n, out)
 	}
-	for _, title := range []string{"Key rotation", "Implement JWT tokens", "Build authentication"} {
-		if !strings.Contains(rowOf(t, out, title), "<<<") {
-			t.Errorf("the row for %q is not marked:\n%s", title, out)
+	for _, title := range []string{"Implement JWT tokens", "Build authentication"} {
+		if strings.Contains(rowOf(t, out, title), "<<<") {
+			t.Errorf("the row for %q is marked, but it was not written:\n%s", title, out)
 		}
-	}
-	if n := strings.Count(out, "Build authentication"); n != 1 {
-		t.Errorf("the story appears %d times, want 1 — one tree, not one per task:\n%s", n, out)
 	}
 
 	b := boardOf(t, dir)
-	for _, ref := range []string{story, parent, first, second} {
+	for _, ref := range []string{first, second} {
 		if got := resolveTask(t, b, ref).Status; got != task.StatusDone {
 			t.Errorf("task %s = %v, want done", ref, got)
+		}
+	}
+	for _, ref := range []string{story, parent} {
+		if got := resolveTask(t, b, ref).Status; got != task.StatusPending {
+			t.Errorf("task %s = %v, want pending", ref, got)
+		}
+	}
+}
+
+// Naming a parent and its child finishes both, whichever comes first.
+func TestDoneParentAndChildInAnyOrder(t *testing.T) {
+	for _, parentFirst := range []bool{true, false} {
+		dir := testrepo.New(t)
+		p := refOf(t, mustRun(t, dir, "new", "P"), "created")
+		c := refOf(t, mustRun(t, dir, "add", p, "C"), "added")
+
+		args := []string{"done", p, c}
+		if !parentFirst {
+			args = []string{"done", c, p}
+		}
+		out, errOut, code := run(t, dir, args...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d, stderr %q", args, code, errOut)
+		}
+		if n := strings.Count(out, "finished"); n != 2 {
+			t.Errorf("%v: %d headlines, want 2:\n%s", args, n, out)
+		}
+		b := boardOf(t, dir)
+		for _, r := range []string{p, c} {
+			if got := resolveTask(t, b, r).Status; got != task.StatusDone {
+				t.Errorf("%v: %s is %v, want done", args, r, got)
+			}
 		}
 	}
 }
@@ -441,22 +470,48 @@ func TestDoneWithoutRefsOrRevFails(t *testing.T) {
 	}
 }
 
-// A story is never reviewed: done --rev finishes its in-review subtasks and
-// the story closes with the last of them.
-func TestDoneRevFinishesAStoryWithItsReviewSubtasks(t *testing.T) {
+// A story that is in review is finished by done --rev together with its tasks:
+// the story, a task and a subtask all overlap, and each is reported once.
+func TestDoneRevClosesAStoryInReviewWithItsTasks(t *testing.T) {
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
 	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
-	b := refOf(t, mustRun(t, dir, "add", s, "B"), "added")
-	mustRun(t, dir, "review", a, b)
+	b := refOf(t, mustRun(t, dir, "add", a, "B"), "added")
+	mustRun(t, dir, "review", b)
+	setInReview(t, dir, s, a)
 
-	mustRun(t, dir, "done", "--rev")
+	out := mustRun(t, dir, "done", "--rev", s)
 
 	bd := boardOf(t, dir)
 	for _, r := range []string{s, a, b} {
 		if got := resolveTask(t, bd, r).Status; got != task.StatusDone {
 			t.Errorf("%s is %v, want done", r, got)
 		}
+		if n := strings.Count(out, "Task "+r+" finished"); n != 1 {
+			t.Errorf("%s has %d headlines, want 1:\n%s", r, n, out)
+		}
+	}
+	if n := strings.Count(out, "finished"); n != 3 {
+		t.Errorf("%d headlines, want 3:\n%s", n, out)
+	}
+}
+
+// setInReview marks tasks in review the way older data left them, bypassing the
+// rule that a parent is never moved by hand.
+func setInReview(t *testing.T, dir string, refs ...string) {
+	t.Helper()
+	bd := boardOf(t, dir)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range refs {
+		if err := r.SetLabels(resolveTask(t, bd, ref).ID, []string{task.StatusPrefix + "in-review"}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -478,26 +533,35 @@ func TestDoneRevLeavesAStoryWithAnOpenSubtaskOpen(t *testing.T) {
 	}
 }
 
-// p4: review refuses a task with subtasks, and the whole run with it.
-func TestReviewOnAParentRefusesTheWholeRun(t *testing.T) {
+// p4: review on a parent refuses the run, and --force reviews the parent
+// together with its open subtasks.
+func TestReviewForceOnAParent(t *testing.T) {
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
 	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
 
-	_, errOut, code := run(t, dir, "review", a, s)
+	_, errOut, code := run(t, dir, "review", s)
 	if code != 1 {
 		t.Errorf("exit %d, want 1", code)
 	}
-	if want := "tasker: " + s + " has subtasks; only a task without subtasks goes to review"; !strings.Contains(errOut, want) {
+	if want := "Review its open subtasks first, or use --force"; !strings.Contains(errOut, want) {
 		t.Errorf("stderr = %q, want %q", errOut, want)
 	}
 	if got := resolveTask(t, boardOf(t, dir), a).Status; got != task.StatusPending {
 		t.Errorf("A is %v, want pending", got)
 	}
+
+	mustRun(t, dir, "review", "--force", s)
+	bd := boardOf(t, dir)
+	for _, r := range []string{s, a} {
+		if got := resolveTask(t, bd, r).Status; got != task.StatusInReview {
+			t.Errorf("%s is %v, want in review", r, got)
+		}
+	}
 }
 
 // p5: a forced reset of a pending task whose subtasks it reset says so.
-func TestResetForceOnAPendingTaskSaysTheSubtasksWereReset(t *testing.T) {
+func TestResetForceOnAPendingTaskStillSaysSubtasksReset(t *testing.T) {
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "S"), "created")
 	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
@@ -529,23 +593,11 @@ func TestDoneRevFinishesARawStoryInReview(t *testing.T) {
 	s := refOf(t, mustRun(t, dir, "add", g, "S"), "added")
 	a := refOf(t, mustRun(t, dir, "add", s, "A"), "added")
 	mustRun(t, dir, "review", a)
-	bd := boardOf(t, dir)
-	r, err := gitbug.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, ref := range []string{g, s} {
-		if err := r.SetLabels(resolveTask(t, bd, ref).ID, []string{task.StatusPrefix + "in-review"}, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := r.Close(); err != nil {
-		t.Fatal(err)
-	}
+	setInReview(t, dir, g, s)
 
 	mustRun(t, dir, "done", "--rev")
 
-	bd = boardOf(t, dir)
+	bd := boardOf(t, dir)
 	for _, ref := range []string{g, s, a} {
 		if got := resolveTask(t, bd, ref).Status; got != task.StatusDone {
 			t.Errorf("%s is %v, want done", ref, got)

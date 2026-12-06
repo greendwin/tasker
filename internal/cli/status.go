@@ -46,7 +46,7 @@ type verb struct {
 	// awaiting review to the refs given.
 	rev bool
 	// hint is what the refusal tells the reader to do with those subtasks
-	// first: "Finish" or "Cancel".
+	// first: "Finish", "Cancel" or "Review".
 	hint string
 }
 
@@ -71,7 +71,9 @@ var verbs = []verb{
 	{
 		name: "review", short: "Mark tasks as awaiting review",
 		target: task.StatusInReview, changed: "marked for review",
-		already: "was already in review",
+		already: "was already in review", forcible: true, hint: "Review",
+		forceHelp: "move the open subtasks to review too",
+		forceLong: "A task with open subtasks is refused unless --force is given, which\nmoves those subtasks to review too.",
 	},
 	{
 		name: "reset", aliases: []string{"reopen"}, short: "Reset tasks to pending",
@@ -109,8 +111,8 @@ func newStatusCmds(e *env) []*cobra.Command {
 
 		long := v.short + ".\n\n" +
 			"Each <ref> is an alias, a task id, an unambiguous id prefix, or alias/id\n" +
-			"as view prints it. Closing a task closes the work above it once nothing\n" +
-			"else is outstanding; reopening one reopens the work above it."
+			"as view prints it. A parent closes only when you close it; work picked\n" +
+			"back up beneath a closed or reviewed parent pulls it back to match."
 		if v.forcible {
 			long += "\n\n" + v.forceLong
 		}
@@ -152,7 +154,7 @@ func newStatusCmds(e *env) []*cobra.Command {
 }
 
 // runStatus is the body all five verbs share: validate every reference, apply
-// them one at a time, and print one headline per named task followed by a
+// them with one call, and print one headline per named task followed by a
 // single tree covering everything the run touched. With rev, every task in
 // review joins the named ones, after them and each once.
 func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
@@ -190,57 +192,70 @@ func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
 			return nil
 		}
 	}
-	for _, id := range ids {
-		if cerr := a.CheckStatus(id, v.target, force); cerr != nil {
-			var needsForce *app.NeedsForceError
-			if !errors.As(cerr, &needsForce) {
-				return cerr
-			}
-			// The refusal lands on stderr, so it is stderr that decides
-			// whether it is painted: the two streams are redirected apart.
-			refusal := render.Options{Color: e.colorFor(e.stderr)}
-			fmt.Fprint(e.stderr, render.OpenSubtasks(a.Board(), needsForce.Task, needsForce.Open, v.hint, refusal))
-			return errRefused
+	if cerr := a.CheckStatuses(ids, v.target, force); cerr != nil {
+		var needsForce *app.NeedsForceError
+		if !errors.As(cerr, &needsForce) {
+			return cerr
 		}
+		// The refusal lands on stderr, so it is stderr that decides
+		// whether it is painted: the two streams are redirected apart.
+		refusal := render.Options{Color: e.colorFor(e.stderr)}
+		fmt.Fprint(e.stderr, render.OpenSubtasks(a.Board(), needsForce.Task, needsForce.Open, v.hint, refusal))
+		return errRefused
 	}
 
-	// named is every task the command was given, shown whether or not it
-	// moved; changed is what it actually wrote, which is what gets marked. A
-	// task found already in the asked-for status is reported and drawn, but
-	// not marked: "<<<" says this command changed that row.
-	var named, changed []string
-	var writeErr error
+	// What each named task looked like before the call: the headline names
+	// the action by where it started, and the board is replaced by the write.
+	before := make(map[string]task.Task, len(ids))
 	for _, id := range ids {
-		before := a.Board().Tasks[id]
-		action := v.action(before.Status)
+		before[id] = *a.Board().Tasks[id]
+	}
 
-		touched, serr := a.SetStatus(id, v.target, force)
-		for _, t := range touched {
-			changed = append(changed, t.ID)
+	written, writeErr := a.SetStatuses(ids, v.target, force)
+	changed := make([]string, 0, len(written))
+	for _, t := range written {
+		changed = append(changed, t.ID)
+	}
+	wrote := setOf(changed)
+
+	// One headline per named task, once, whether or not it moved. After a
+	// failed write only the tasks that were written are reported: the rest
+	// are not known to be at the target.
+	var named []string
+	for _, id := range ids {
+		if slices.Contains(named, id) || (writeErr != nil && !wrote[id]) {
+			continue
 		}
-		if serr != nil {
-			writeErr = serr
-			break
-		}
+		prior := before[id]
+		action := v.action(prior.Status)
 		// A forced reset of a task already pending still resets its
 		// subtasks; "was already pending" would undersell the run.
-		if before.Status == v.target && len(touched) > 0 {
+		if prior.Status == v.target && writtenBeneath(a.Board(), id, wrote) {
 			action = "subtasks " + v.changed
 		}
-
 		named = append(named, id)
-		fmt.Fprint(e.stdout, render.Headline(before, action, o))
+		fmt.Fprint(e.stdout, render.Headline(&prior, action, o))
 	}
 
-	// A run whose first write failed moved nothing and reported nothing, so
-	// there is no tree to draw: a tree of no tasks is still a leading blank
-	// line, which on an otherwise empty stdout reads as output where there is
-	// none. The refusal is on stderr, and stdout stays empty.
+	// A run that wrote nothing and named nothing has no tree to draw: a tree
+	// of no tasks is still a leading blank line, which on an otherwise empty
+	// stdout reads as output where there is none. The refusal is on stderr,
+	// and stdout stays empty.
 	if len(named)+len(changed) > 0 {
-		o.Highlight = setOf(changed)
+		o.Highlight = wrote
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
 	}
 	return writeErr
+}
+
+// writtenBeneath is whether any task below id was written.
+func writtenBeneath(b *task.Board, id string, wrote map[string]bool) bool {
+	for _, d := range b.Descendants(id) {
+		if wrote[d.ID] {
+			return true
+		}
+	}
+	return false
 }
 
 // noReview is what --rev prints when no task awaits review.
