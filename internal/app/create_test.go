@@ -212,14 +212,14 @@ func TestAddUnderClosedParentReopensTheChain(t *testing.T) {
 func TestAddUnderClosedParentStopsAtFirstOpenAncestor(t *testing.T) {
 	dir := testrepo.New(t)
 
-	var story, branch, sub string
+	var story, branch string
 	withApp(t, dir, func(a *app.App) {
 		story = mustCreate(t, a, "Build authentication", "")
 		mustCreate(t, a, "Write the docs", story)
 		branch = mustCreate(t, a, "Implement JWT tokens", story)
-		sub = mustCreate(t, a, "RS256 signing", branch)
+		mustCreate(t, a, "RS256 signing", branch)
 	})
-	setStatus(t, dir, sub, task.StatusDone, false)
+	setStatus(t, dir, branch, task.StatusDone, true)
 
 	withApp(t, dir, func(a *app.App) { mustCreate(t, a, "Key rotation", branch) })
 

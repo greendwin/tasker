@@ -16,6 +16,7 @@ func closedTree(t *testing.T, a *app.App) (story, child, grand string) {
 	grand = mustCreate(t, a, "G", child)
 	mustSet(t, a, grand, task.StatusCancelled, false)
 	mustSet(t, a, child, task.StatusDone, false)
+	mustSet(t, a, story, task.StatusDone, false)
 	if got := a.Board().Tasks[story].Status; got != task.StatusDone {
 		t.Fatalf("story is %v, want done", got)
 	}

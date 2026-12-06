@@ -22,6 +22,9 @@ type App struct {
 	// remove, when set, replaces repo.Remove in Delete: SetRemoveForTest's
 	// seam for a removal that fails part-way through a run.
 	remove func(id string) error
+	// writeHook, when set, wraps each status write: SetWriteForTest's seam
+	// for a status write that fails part-way.
+	writeHook func(id string, to task.Status, next func() error) error
 }
 
 // Open discovers the repository containing dir — searching dir and its

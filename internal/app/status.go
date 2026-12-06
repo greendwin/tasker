@@ -3,22 +3,25 @@ package app
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/greendwin/tasker/internal/task"
 )
 
-// ErrNeedsForce is the errors.Is target for the refusal to close a task that
-// still has open work beneath it; the concrete error is a *NeedsForceError,
-// which names that work.
+// ErrNeedsForce is the errors.Is target for the refusal to move a task ahead
+// of work still beneath it; the concrete error is a *NeedsForceError, which
+// names that work.
 var ErrNeedsForce = errors.New("tasker: the task has open subtasks")
 
-// NeedsForceError reports that done or cancel would have taken open subtasks
-// with it. Closing a parent closes everything under it, which is almost never
-// what a slip of the keyboard meant, so it is asked for twice.
+// NeedsForceError reports that done, cancel or review would have left a task
+// further along than the work beneath it. Carrying that work along is almost
+// never what a slip of the keyboard meant, so it is asked for twice.
 type NeedsForceError struct {
 	// Task is the task the command named.
 	Task *task.Task
-	// Open is every open descendant of it, in the order a tree draws them.
+	// Open is every descendant of it that would be behind it, in the order a
+	// tree draws them: for a close, those not yet closed; for review, those
+	// still open.
 	Open []*task.Task
 }
 
@@ -38,131 +41,212 @@ type change struct {
 	to   task.Status
 }
 
-// CheckStatus reports what SetStatus would refuse, without writing anything: a
-// reference that names no task, or open subtasks with no force to carry them.
+// CheckStatuses reports what SetStatuses would refuse, writing nothing: a
+// reference that names no task, or a named task that would end up ahead of
+// work beneath it with no force to carry that work along.
 //
-// It exists because the commands take several references at once and a refusal
-// has to leave the whole run unwritten. Checking each reference up front is the
-// only way to promise that; checking as it goes would let the first reference
-// be written and the second refuse.
-func (a *App) CheckStatus(ref string, s task.Status, force bool) error {
-	t, err := a.board.Resolve(ref)
-	if err != nil {
-		return err
-	}
-	_, err = a.plan(t, s, force)
+// A refusal has to leave the whole command unwritten, so a caller that wants
+// to say no before doing anything else asks here first. SetStatuses makes the
+// same check itself before its first write.
+func (a *App) CheckStatuses(refs []string, s task.Status, force bool) error {
+	_, err := a.planStatuses(refs, s, force)
 	return err
 }
 
-// SetStatus moves a task to a status, together with everything that follows
-// from it: the descendants a close carries with it, and the ancestors the
-// change closes or reopens.
+// SetStatuses moves every named task to s as one command, together with what
+// follows from it: the descendants --force carries along, and the ancestors a
+// lowered task pulls back. The whole set is planned and judged against the
+// board as the command will leave it, so the order of refs does not matter:
+// `done P c` finishes c and its parent P together. A duplicate reference
+// counts once.
 //
-// It returns the tasks it changed, read off the board as it stands afterwards,
-// with the named task first and the rest in the order they were written. A task
-// already in the asked-for status is not a change: nothing is written and
-// nothing is returned. Writing is not atomic — a failure part way through
-// leaves the writes already made, and those tasks are returned alongside the
-// error so the caller can report what did happen.
-func (a *App) SetStatus(ref string, s task.Status, force bool) ([]*task.Task, error) {
+// Nothing moves a parent ahead unless it is named or carried by --force under
+// a named task: finishing the last subtask leaves its parent where it is.
+//
+// It returns every task written, in write order, read off the board as it
+// stands afterwards; a command with nothing to change writes nothing and
+// returns nil, nil. Writing is not atomic, but the order keeps every state in
+// between within the status rule, and a failure part way returns the tasks
+// already written alongside the error, so the caller can report what did
+// happen.
+func (a *App) SetStatuses(refs []string, s task.Status, force bool) ([]*task.Task, error) {
 	if _, err := a.Heal(); err != nil {
 		return nil, err
 	}
 
-	t, err := a.board.Resolve(ref)
-	if err != nil {
-		return nil, err
-	}
-	changes, err := a.plan(t, s, force)
+	changes, err := a.planStatuses(refs, s, force)
 	if err != nil || len(changes) == 0 {
 		return nil, err
 	}
 
-	var written []string
-	var writeErr error
-	for _, c := range changes {
-		if err := a.write(c); err != nil {
-			writeErr = err
-			break
-		}
-		written = append(written, c.task.ID)
-	}
-
+	written, writeErr := a.writeAll(changes)
 	if err := a.Reload(); err != nil {
 		if writeErr != nil {
 			return nil, writeErr
 		}
 		return nil, err
 	}
-	return a.namedFirst(t.ID, written), writeErr
+	out := make([]*task.Task, 0, len(written))
+	for _, id := range written {
+		out = append(out, a.board.Tasks[id])
+	}
+	return out, writeErr
 }
 
-// plan is every change one transition makes, in the order they are to be
-// written: the open descendants a close carries with it, then the named task,
-// then the ancestors that follow from it. A forced reset to pending also
-// resets every descendant that is not pending, after the named task, and
-// does so even when the named task is pending already.
-func (a *App) plan(t *task.Task, s task.Status, force bool) ([]change, error) {
-	if s == task.StatusPending && force {
-		var out []change
-		if t.Status != s {
-			out = append(out, change{task: t, to: s})
-			out = append(out, a.cascade(t, s, out)...)
+// CheckStatus is CheckStatuses for one reference.
+func (a *App) CheckStatus(ref string, s task.Status, force bool) error {
+	return a.CheckStatuses([]string{ref}, s, force)
+}
+
+// SetStatus is SetStatuses for one reference.
+func (a *App) SetStatus(ref string, s task.Status, force bool) ([]*task.Task, error) {
+	return a.SetStatuses([]string{ref}, s, force)
+}
+
+// planStatuses is every write one status command makes, in the order they are
+// to be written, or the refusal that stops it before any write.
+//
+// The order of the steps is the decision: the targets (the named tasks and
+// what --force carries), then the ancestors the lowered targets pull back,
+// and only then the judge, so that it sees the board as the whole command
+// leaves it — a descendant that is also a target counts at s.
+func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, error) {
+	named, err := a.resolveAll(refs)
+	if err != nil {
+		return nil, err
+	}
+
+	targets := a.statusTargets(named, s, force)
+	after, status := statusAfter(targets)
+
+	var back, ahead []change
+	var lowered []string
+	for _, c := range targets {
+		if s.Rank() < c.task.Status.Rank() {
+			back = append(back, c)
+			lowered = append(lowered, c.task.ID)
+		} else {
+			ahead = append(ahead, c)
 		}
-		for _, d := range a.board.Descendants(t.ID) {
-			if d.Status != task.StatusPending {
-				out = append(out, change{task: d, to: s})
+	}
+	back = append(back, a.pullBacks(lowered, after)...)
+
+	if s.Rank() > 0 {
+		for _, t := range named {
+			var behind []*task.Task
+			for _, d := range a.board.Descendants(t.ID) {
+				if status(d).Rank() < s.Rank() {
+					behind = append(behind, d)
+				}
+			}
+			if len(behind) > 0 {
+				return nil, &NeedsForceError{Task: t, Open: behind}
 			}
 		}
-		return out, nil
 	}
-	if s == task.StatusInReview && len(a.board.Children[t.ID]) > 0 {
-		return nil, &ReviewParentError{Task: t}
-	}
-	if t.Status == s {
-		return nil, nil
+
+	// Moves back go shallowest first and moves ahead deepest first: a parent
+	// drops before the work beneath it does and rises only after it, so a
+	// failure part way never leaves a task ahead of its work.
+	depth := func(c change) int { return a.board.Depth(c.task.ID) }
+	slices.SortStableFunc(back, func(x, y change) int { return depth(x) - depth(y) })
+	slices.SortStableFunc(ahead, func(x, y change) int { return depth(y) - depth(x) })
+	return append(back, ahead...), nil
+}
+
+// statusTargets is every task the command moves to s, in the order a tree
+// draws them: each named task not already there, and what --force carries. A
+// forced close carries every descendant not yet closed, a forced review every
+// open descendant; descendants already at or past s are left alone. A forced
+// reset to pending resets every descendant that is not pending, also when the
+// named task is pending already.
+func (a *App) statusTargets(named []*task.Task, s task.Status, force bool) []change {
+	isTarget := make(map[string]bool)
+	for _, t := range named {
+		isTarget[t.ID] = t.Status != s
+		if !force {
+			continue
+		}
+		for _, d := range a.board.Descendants(t.ID) {
+			if d.Status != s && (s == task.StatusPending || d.Status.Rank() < s.Rank()) {
+				isTarget[d.ID] = true
+			}
+		}
 	}
 
 	var out []change
-	if s.Closed() {
-		// Closing a task closes the work beneath it, so the descendants are
-		// written first: if the run fails part way, what is left is a task
-		// still open over finished children, not a closed task hiding open
-		// ones.
-		open := openDescendants(a.board, t)
-		if len(open) > 0 && !force {
-			return nil, &NeedsForceError{Task: t, Open: open}
-		}
-		for _, d := range open {
-			out = append(out, change{task: d, to: s})
+	visit := func(t *task.Task) {
+		if isTarget[t.ID] {
+			out = append(out, change{task: t, to: s})
 		}
 	}
-	out = append(out, change{task: t, to: s})
-
-	return append(out, a.cascade(t, s, out)...), nil
+	for _, r := range a.board.Roots {
+		visit(r)
+		for _, d := range a.board.Descendants(r.ID) {
+			visit(d)
+		}
+	}
+	return out
 }
 
-// ReviewParentError refuses review on a task with subtasks: only a task
-// without subtasks goes to review, and a parent's status follows its
-// children — in progress while work is open beneath it, done once all of it
-// is finished.
-type ReviewParentError struct {
-	Task *task.Task
+// pullBacks is the ancestor changes that bring each id's chain in line with
+// its status: every ancestor ahead of the task drops to in-review when the
+// task is in review, to in-progress when it is open, nearest first, stopping
+// at the first ancestor not ahead of it — everything above that one already
+// satisfies the rule against it. Pending and in-progress ancestors are never
+// written.
+//
+// A task's status is after[id] when present, else the board's. after must not
+// be nil: pullBacks records its own changes in it, so later ids and the
+// caller see them. An ancestor two ids pull back is one change, at the status
+// the later one left it.
+func (a *App) pullBacks(ids []string, after map[string]task.Status) []change {
+	status := func(t *task.Task) task.Status {
+		if s, ok := after[t.ID]; ok {
+			return s
+		}
+		return t.Status
+	}
+
+	var out []change
+	at := make(map[string]int)
+	for _, id := range ids {
+		t, ok := a.board.Tasks[id]
+		if !ok {
+			continue
+		}
+		rank := status(t).Rank()
+		to := task.StatusInProgress
+		if rank == task.StatusInReview.Rank() {
+			to = task.StatusInReview
+		}
+		for _, anc := range a.board.Ancestors(id) {
+			if status(anc).Rank() <= rank {
+				break
+			}
+			after[anc.ID] = to
+			if i, ok := at[anc.ID]; ok {
+				out[i].to = to
+				continue
+			}
+			at[anc.ID] = len(out)
+			out = append(out, change{task: anc, to: to})
+		}
+	}
+	return out
 }
 
-func (e *ReviewParentError) Error() string {
-	return fmt.Sprintf("tasker: %s has subtasks; only a task without subtasks goes to review", refOf(e.Task))
-}
-
-// cascade is what the ancestors do about a change: close as the last open work
+// cascade is the per-task ancestor rule status commands used before the
+// status rule; Create and settleAfterMoves still use it until they move to
+// pullBacks (c7/6c506e4).
+//
+// It is what the ancestors do about a change: close as the last open work
 // beneath them finishes, or come back to in-progress as work resumes under
 // them. Both walk nearest-first and stop at the first ancestor that does not
-// qualify, and neither is asked for — a parent's state is a statement about its
-// children, so it follows them.
+// qualify.
 func (a *App) cascade(t *task.Task, s task.Status, planned []change) []change {
 	// The ancestors are judged against the board as it will be once planned is
-	// written, not as it is now: the named task is already done by the time its
-	// parent is asked whether all of its children are.
+	// written, not as it is now.
 	after, status := statusAfter(planned)
 
 	var out []change
@@ -178,11 +262,7 @@ func (a *App) cascade(t *task.Task, s task.Status, planned []change) []change {
 			to = task.StatusDone
 		default:
 			// Reopen upward: a closed ancestor over work that has resumed is
-			// in progress again. The spec asks for the chain to come back "as
-			// far up as it was auto-closed", but a snapshot does not record
-			// why an ancestor was closed, so the stop condition is the first
-			// ancestor that is already open — the nearest point from which the
-			// chain above it was not closed by this child.
+			// in progress again, up to the first ancestor already open.
 			if !status(anc).Closed() {
 				return out
 			}
@@ -201,16 +281,24 @@ func (a *App) applyChanges(changes []change) error {
 	if len(changes) == 0 {
 		return nil
 	}
-	var writeErr error
-	for _, c := range changes {
-		if writeErr = a.write(c); writeErr != nil {
-			break
-		}
-	}
+	_, writeErr := a.writeAll(changes)
 	if err := a.Reload(); writeErr == nil {
 		return err
 	}
 	return writeErr
+}
+
+// writeAll writes each change in order, stopping at the first failure, and
+// returns the ids it wrote. It does not reload the board.
+func (a *App) writeAll(changes []change) ([]string, error) {
+	var written []string
+	for _, c := range changes {
+		if err := a.write(c); err != nil {
+			return written, err
+		}
+		written = append(written, c.task.ID)
+	}
+	return written, nil
 }
 
 // statusAfter reads a task's status as it will be once planned is written.
@@ -243,51 +331,28 @@ func statusAfter(planned []change) (map[string]task.Status, func(*task.Task) tas
 // open: an open task with the right labels is visible and correctable, where a
 // closed one with the wrong ones is neither.
 func (a *App) write(c change) error {
-	closed, label := task.StatusLabel(c.to)
+	next := func() error {
+		closed, label := task.StatusLabel(c.to)
 
-	var add []string
-	if label != "" {
-		add = []string{task.StatusPrefix + label}
-	}
-	if err := a.repo.SetLabels(c.task.ID, add, task.StatusLabelsExcept(label)); err != nil {
-		return err
-	}
-	return a.repo.SetClosed(c.task.ID, closed)
-}
-
-// namedFirst reads the written ids off the reloaded board, with the named task
-// first — it is the one the command was about — and the rest in write order.
-func (a *App) namedFirst(named string, written []string) []*task.Task {
-	out := make([]*task.Task, 0, len(written))
-	for _, id := range written {
-		if id == named {
-			out = append(out, a.board.Tasks[id])
+		var add []string
+		if label != "" {
+			add = []string{task.StatusPrefix + label}
 		}
-	}
-	for _, id := range written {
-		if id != named {
-			out = append(out, a.board.Tasks[id])
+		if err := a.repo.SetLabels(c.task.ID, add, task.StatusLabelsExcept(label)); err != nil {
+			return err
 		}
+		return a.repo.SetClosed(c.task.ID, closed)
 	}
-	return out
-}
-
-// openDescendants is every task beneath t that is not closed, in the order a
-// tree draws them.
-func openDescendants(b *task.Board, t *task.Task) []*task.Task {
-	var out []*task.Task
-	for _, d := range b.Descendants(t.ID) {
-		if !d.Status.Closed() {
-			out = append(out, d)
-		}
+	if a.writeHook != nil {
+		return a.writeHook(c.task.ID, c.to, next)
 	}
-	return out
+	return next()
 }
 
 // allChildrenClosed reports whether every child of t is done or cancelled,
 // judged by the given status function rather than the board, so that changes
 // about to be written count. A task with no children at all is not held open by
-// one.
+// one. cascade's helper; it goes with it.
 func allChildrenClosed(b *task.Board, t *task.Task, status func(*task.Task) task.Status) bool {
 	for _, c := range b.Children[t.ID] {
 		if !status(c).Closed() {

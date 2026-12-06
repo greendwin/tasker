@@ -38,7 +38,7 @@ func TestMoveOpenTaskUnderClosedParentReopensChain(t *testing.T) {
 		mustCreate(t, a, "Write the docs", s2)
 		x = mustCreate(t, a, "Key rotation", s2)
 	})
-	setStatus(t, dir, d, task.StatusDone, false)
+	setStatus(t, dir, s1, task.StatusDone, true)
 
 	mustMove(t, dir, x, d)
 
@@ -58,7 +58,7 @@ func TestMoveClosedTaskUnderClosedParentChangesNothing(t *testing.T) {
 		mustCreate(t, a, "Write the docs", s2)
 		x = mustCreate(t, a, "Key rotation", s2)
 	})
-	setStatus(t, dir, d, task.StatusDone, false)
+	setStatus(t, dir, s1, task.StatusDone, true)
 	setStatus(t, dir, x, task.StatusDone, false)
 
 	mustMove(t, dir, x, d)
@@ -117,7 +117,7 @@ func TestMoveLastChildLeavesParentStatusAlone(t *testing.T) {
 			p = mustCreate(t, a, "Build authentication", "")
 			c = mustCreate(t, a, "Implement JWT tokens", p)
 		})
-		setStatus(t, dir, c, task.StatusDone, false)
+		setStatus(t, dir, p, task.StatusDone, true)
 		mustMove(t, dir, c, "")
 		wantStatus(t, boardOf(t, dir), "childless parent", p, task.StatusDone)
 	})
@@ -202,7 +202,7 @@ func TestOrderPullingOpenWorkUnderClosedParentReopensIt(t *testing.T) {
 		mustCreate(t, a, "Write the docs", p2)
 		x = mustCreate(t, a, "Key rotation", p2)
 	})
-	setStatus(t, dir, d, task.StatusDone, false)
+	setStatus(t, dir, s1, task.StatusDone, true)
 
 	withApp(t, dir, func(a *app.App) {
 		if _, err := a.Order(d, []string{x}); err != nil {

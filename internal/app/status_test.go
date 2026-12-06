@@ -113,69 +113,17 @@ func TestATransitionRemovesAStaleStatusLabel(t *testing.T) {
 	}
 }
 
-// Finishing the last open child is what closes the work above it, all the way
-// up for as long as every child of each ancestor is accounted for.
-func TestLastChildDoneClosesParentAndGrandparent(t *testing.T) {
-	dir := testrepo.New(t)
-	story, parent, first, second := seedTree(t, dir)
-
-	if got := setStatus(t, dir, first, task.StatusDone, false); !slices.Equal(got, []string{first}) {
-		t.Fatalf("finishing the first subtask changed %v, want only it: its sibling is still open", got)
-	}
-	b := boardOf(t, dir)
-	if b.Tasks[parent].Status != task.StatusPending || b.Tasks[story].Status != task.StatusPending {
-		t.Fatalf("parent = %v, story = %v, want both still pending",
-			b.Tasks[parent].Status, b.Tasks[story].Status)
-	}
-
-	got := setStatus(t, dir, second, task.StatusDone, false)
-	if want := []string{second, parent, story}; !slices.Equal(got, want) {
-		t.Fatalf("SetStatus changed %v, want %v: the named task first, then upward", got, want)
-	}
-
-	b = boardOf(t, dir)
-	for _, id := range []string{first, second, parent, story} {
-		if b.Tasks[id].Status != task.StatusDone {
-			t.Errorf("task %s = %v, want done", id, b.Tasks[id].Status)
-		}
-	}
-}
-
-// A cancelled child is accounted for too: it is work that will not be done, not
-// work still outstanding, so it does not hold its parent open.
-func TestParentWithACancelledChildStillAutoCloses(t *testing.T) {
-	dir := testrepo.New(t)
-	story, parent, first, second := seedTree(t, dir)
-
-	setStatus(t, dir, first, task.StatusCancelled, false)
-	if got := boardOf(t, dir).Tasks[parent].Status; got != task.StatusPending {
-		t.Fatalf("parent = %v after one child was cancelled, want pending: the other child is open", got)
-	}
-
-	setStatus(t, dir, second, task.StatusDone, false)
-
-	b := boardOf(t, dir)
-	if got := b.Tasks[first].Status; got != task.StatusCancelled {
-		t.Errorf("the cancelled child = %v, want it left cancelled", got)
-	}
-	for _, id := range []string{parent, story} {
-		if b.Tasks[id].Status != task.StatusDone {
-			t.Errorf("task %s = %v, want done", id, b.Tasks[id].Status)
-		}
-	}
-}
-
-// Picking a closed subtask back up reopens the chain that was closed above it.
-// The ancestors come back as in-progress rather than pending: work has started
-// beneath them, which is what in-progress means.
+// Picking a closed subtask back up reopens the closed chain above it. The
+// ancestors come back as in-progress rather than pending: work has started
+// beneath them, which is what in-progress means. Moves back are written
+// shallowest first.
 func TestReopeningAChildReopensAncestorsAsInProgress(t *testing.T) {
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
-	setStatus(t, dir, first, task.StatusDone, false)
-	setStatus(t, dir, second, task.StatusDone, false)
+	setStatus(t, dir, story, task.StatusDone, true)
 
 	got := setStatus(t, dir, first, task.StatusInProgress, false)
-	if want := []string{first, parent, story}; !slices.Equal(got, want) {
+	if want := []string{story, parent, first}; !slices.Equal(got, want) {
 		t.Fatalf("SetStatus changed %v, want %v", got, want)
 	}
 
@@ -190,16 +138,13 @@ func TestReopeningAChildReopensAncestorsAsInProgress(t *testing.T) {
 	}
 }
 
-// Reopening stops at the first ancestor that is already open. Such an ancestor
-// was never closed by the task being picked back up, so it says nothing about
-// it: a story still pending over other work does not become in-progress because
-// one branch beneath it resumed, and the chain above it is not touched either.
+// Reopening stops at the first ancestor that is already open: it is not ahead
+// of the work resuming beneath it, so neither it nor the chain above it is
+// touched. A story still pending over other work does not become in-progress
+// because one branch beneath it resumed.
 func TestReopeningStopsAtTheFirstAncestorThatIsAlreadyOpen(t *testing.T) {
 	dir := testrepo.New(t)
 
-	// A second, open task under the story is what keeps the story open while
-	// the branch beside it closes: without it the story would close too, and
-	// the stop condition would never be reached.
 	var story, branch, sub, other string
 	withApp(t, dir, func(a *app.App) {
 		story = mustCreate(t, a, "Build authentication", "")
@@ -208,13 +153,10 @@ func TestReopeningStopsAtTheFirstAncestorThatIsAlreadyOpen(t *testing.T) {
 		other = mustCreate(t, a, "Write the docs", story)
 	})
 
-	setStatus(t, dir, sub, task.StatusDone, false)
-	if got := boardOf(t, dir).Tasks[story].Status; got != task.StatusPending {
-		t.Fatalf("story = %v, want it still pending with other work open", got)
-	}
+	setStatus(t, dir, branch, task.StatusDone, true)
 
 	got := setStatus(t, dir, sub, task.StatusInProgress, false)
-	if want := []string{sub, branch}; !slices.Equal(got, want) {
+	if want := []string{branch, sub}; !slices.Equal(got, want) {
 		t.Fatalf("SetStatus changed %v, want %v: the open story is where it stops", got, want)
 	}
 
@@ -260,7 +202,7 @@ func TestDoneWithOpenDescendantsNeedsForce(t *testing.T) {
 	}
 
 	got := setStatus(t, dir, story, task.StatusDone, true)
-	if want := []string{story, parent, first, second}; !slices.Equal(got, want) {
+	if want := []string{first, second, parent, story}; !slices.Equal(got, want) {
 		t.Fatalf("forced SetStatus changed %v, want %v", got, want)
 	}
 	b = boardOf(t, dir)
@@ -290,7 +232,7 @@ func TestCancelWithOpenDescendantsNeedsForce(t *testing.T) {
 	}
 
 	got := setStatus(t, dir, story, task.StatusCancelled, true)
-	if want := []string{story, parent, second}; !slices.Equal(got, want) {
+	if want := []string{second, parent, story}; !slices.Equal(got, want) {
 		t.Fatalf("forced SetStatus changed %v, want %v: the done subtask is not open work", got, want)
 	}
 
