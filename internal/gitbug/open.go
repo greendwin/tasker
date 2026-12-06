@@ -93,7 +93,7 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 	composed.RepoData = storage
 	r, err := openCache(composed, gitDir, func(gitDir string) repository.ChangeSource {
 		if inner := source(gitDir); inner != nil {
-			return boardSource{inner: inner, storage: storage}
+			return boardSource{inner: withBackstop(inner), storage: storage}
 		}
 		return nil
 	})

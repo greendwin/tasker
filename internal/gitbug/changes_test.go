@@ -52,6 +52,45 @@ func TestBoardSourceNamesTheChangedTask(t *testing.T) {
 	}
 }
 
+func TestPeriodicBackstopSeesAMissedChange(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("the backstop is a board storage fix")
+	}
+	old := backstopPeriod
+	backstopPeriod = 50 * time.Millisecond
+	t.Cleanup(func() { backstopPeriod = old })
+
+	dir := testrepo.New(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	// Only the periodic source feeds this boardSource, so a Change can arrive
+	// through the backstop alone.
+	src := boardSource{inner: repository.Periodic(backstopPeriod), storage: openStorage(t, dir)}
+	ch, err := src.Subscribe(ctx, []string{"bugs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := other.Create("missed by fsnotify", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = other.Close()
+
+	select {
+	case c := <-ch:
+		if !slices.Contains(c.Keys["bugs"], id) {
+			t.Errorf("Keys[bugs] = %v, want it to name %s", c.Keys["bugs"], id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no change")
+	}
+}
+
 func TestBoardSourceIgnoresOtherNamespaces(t *testing.T) {
 	dir := testrepo.New(t)
 	ch := subscribeBoard(t, dir, "bugs")
