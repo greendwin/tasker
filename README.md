@@ -157,21 +157,14 @@ the commands below.
 `tasker list` hides closed tasks and prints pending ones with no marker;
 `tasker list --all` shows both.
 
-Closing and reopening carry upward. Finishing the last open task under a parent
-finishes the parent, and the story above it; picking a finished task back up
-puts the chain above it back to in progress, as far as the first ancestor that
-was already open. Adding a task under a finished one, or moving open work under
-it, picks the chain back up the same way; moving the last open task out of a
-parent finishes it, and `order` pulling a task across parents does the same. A
-parent left with no subtasks keeps its status. Closing a task that still has
-open work beneath it is refused unless `--force` is given, which carries that
-work with it.
-
-Review is for leaves: only a task without subtasks goes to review, and
-`review` refuses a parent. A parent's status follows its subtasks — in
-progress while work is open beneath it, done once all of it is done or
-cancelled — so `done --rev` finishes the leaves and their parents close with
-them.
+tasker never closes a parent or moves it into review for you: close it, or
+review it, yourself. A task is never further along than its work, so closing or
+reviewing a task with open work beneath it is refused unless `--force` is given,
+which carries that work along. Work picked back up beneath a closed or reviewed
+parent pulls it back, only as far as needed: to review when the work went to
+review, otherwise to in progress. So do `add` and moving or ordering open work
+under it. A whole story can be reviewed, and `done --rev` then closes it with
+its tasks. Refs can be given in any order, parents and subtasks mixed.
 
 ## Refs
 

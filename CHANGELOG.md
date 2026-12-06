@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Behaviour change:** a parent no longer finishes when its last subtask does, or when the last open task is moved, ordered or deleted out of it; close it yourself. Work picked back up beneath a closed or reviewed parent still pulls it back. A parent can go to review (`review --force` takes its open subtasks along), and `done --rev` closes a reviewed story with its tasks. Status commands accept parents and their subtasks in any order.
 - Experimental: with `git config tasker.storage board`, a repository with no tasks yet keeps its whole board in one ref, `refs/tasker/data`, instead of one ref per task. Such a board cannot be shared yet (no sync), and repositories with existing tasks refuse the setting until migration lands. Any other `tasker.storage` value, a typo or `Board` included, is refused. tasker now refuses partial clones, reftable and SHA-256 repositories with a clear message.
 
 ## 0.4.0 — 2026-12-02
