@@ -76,5 +76,5 @@ func TestConfirmSkipsATargetThatLeftTheView(t *testing.T) {
 	}
 	m.Update(changedMsg{})
 	send(m, "y")
-	wantCalls(t, src, "SetStatus "+idZZ1+" done force=true")
+	wantCalls(t, src, "SetStatuses ["+idZZ1+"] done force=true")
 }

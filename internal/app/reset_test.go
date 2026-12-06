@@ -25,7 +25,7 @@ func closedTree(t *testing.T, a *app.App) (story, child, grand string) {
 
 func mustSet(t *testing.T, a *app.App, id string, s task.Status, force bool) {
 	t.Helper()
-	if _, err := a.SetStatus(id, s, force); err != nil {
+	if _, err := a.SetStatuses([]string{id}, s, force); err != nil {
 		t.Fatalf("SetStatus(%v): %v", s, err)
 	}
 }
@@ -44,7 +44,7 @@ func TestResetForceResetsTheSubtree(t *testing.T) {
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		story, child, grand := closedTree(t, a)
-		got, err := a.SetStatus(story, task.StatusPending, true)
+		got, err := a.SetStatuses([]string{story}, task.StatusPending, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,10 +61,10 @@ func TestResetForceOnAPendingTaskStillResetsItsSubtasks(t *testing.T) {
 	withApp(t, dir, func(a *app.App) {
 		story, child, grand := closedTree(t, a)
 		mustSet(t, a, story, task.StatusPending, false)
-		if err := a.CheckStatus(story, task.StatusPending, true); err != nil {
+		if err := a.CheckStatuses([]string{story}, task.StatusPending, true); err != nil {
 			t.Fatal(err)
 		}
-		got, err := a.SetStatus(story, task.StatusPending, true)
+		got, err := a.SetStatuses([]string{story}, task.StatusPending, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -79,7 +79,7 @@ func TestResetWithoutForceLeavesSubtasks(t *testing.T) {
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		story, child, grand := closedTree(t, a)
-		if err := a.CheckStatus(story, task.StatusPending, false); err != nil {
+		if err := a.CheckStatuses([]string{story}, task.StatusPending, false); err != nil {
 			t.Fatal(err)
 		}
 		mustSet(t, a, story, task.StatusPending, false)

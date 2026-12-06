@@ -28,8 +28,9 @@ type Source interface {
 	// Create makes a task, as tasker new/add does. reclaimedFrom is the task
 	// that lost an alias the new task took, or nil.
 	Create(title, parentRef, description, cat string) (created, reclaimedFrom *task.Task, err error)
-	// SetStatus changes a task's status, returning the descendants it closed.
-	SetStatus(ref string, s task.Status, force bool) ([]*task.Task, error)
+	// SetStatuses changes the status of refs in one plan, returning the
+	// tasks it wrote, including those it pulled or carried along.
+	SetStatuses(refs []string, s task.Status, force bool) ([]*task.Task, error)
 	// Edit changes a title or description; nil leaves a field alone.
 	Edit(ref string, title, description *string) (bool, error)
 	// NewCategory creates a category and returns it.

@@ -62,15 +62,22 @@ func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Ta
 	return s.Board().Tasks[s.createdID], s.reclaimedFrom, nil
 }
 
-// SetStatus refuses as app does: closing a task that has open descendants
-// on the current board needs force. A refusal is logged but is not a write.
-func (s *fakeSource) SetStatus(ref string, st task.Status, force bool) ([]*task.Task, error) {
-	line := fmt.Sprintf("SetStatus %s %s force=%t", ref, st, force)
-	if st.Closed() && !force {
-		for _, d := range s.Board().Descendants(ref) {
-			if !d.Status.Closed() {
-				s.calls = append(s.calls, line)
-				return nil, fmt.Errorf("tasker: task %s has open subtasks; use --force", ref)
+// SetStatuses refuses as app does: without force, a target with a descendant
+// behind the target rank that is not itself a target is refused. A refusal is
+// logged but is not a write.
+func (s *fakeSource) SetStatuses(refs []string, st task.Status, force bool) ([]*task.Task, error) {
+	line := fmt.Sprintf("SetStatuses %v %s force=%t", refs, st, force)
+	if !force {
+		isTarget := map[string]bool{}
+		for _, r := range refs {
+			isTarget[r] = true
+		}
+		for _, r := range refs {
+			for _, d := range s.Board().Descendants(r) {
+				if d.Status.Rank() < st.Rank() && !isTarget[d.ID] {
+					s.calls = append(s.calls, line)
+					return nil, fmt.Errorf("tasker: task %s has open subtasks; use --force", r)
+				}
 			}
 		}
 	}

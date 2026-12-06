@@ -18,34 +18,57 @@ func statusRow(m *Model) string {
 	return strings.TrimRight(s[len(s)-1], " ")
 }
 
-func TestStatusKeysCallSetStatus(t *testing.T) {
+func TestStatusKeysCallSetStatuses(t *testing.T) {
 	for key, status := range map[string]string{"s": "in-progress", "r": "in-review", "o": "pending", "x": "cancelled"} {
 		src := source(standardBoard(t))
 		m := sized(New(src, Options{}), 80, 12)
-		if key == "r" {
-			// ae2 is a parent, and only a task without subtasks goes to review.
-			cursorTo(t, m, idAF9, "")
-			send(m, key)
-			wantCalls(t, src, "SetStatus "+idAF9+" "+status+" force=false")
-			continue
-		}
 		cursorTo(t, m, idAE2, "")
 		send(m, key)
-		// ae2 has an open subtask, so x asks first; the others write at once.
-		if key == "x" {
+		// ae2 has an open subtask, so x and r ask first; the others write at once.
+		if key == "x" || key == "r" {
 			send(m, "y")
-			wantCalls(t, src, "SetStatus "+idAE2+" "+status+" force=true")
+			wantCalls(t, src, "SetStatuses ["+idAE2+"] "+status+" force=true")
 			continue
 		}
-		wantCalls(t, src, "SetStatus "+idAE2+" "+status+" force=false")
+		wantCalls(t, src, "SetStatuses ["+idAE2+"] "+status+" force=false")
 	}
 	src := source(standardBoard(t))
 	m := sized(New(src, Options{}), 80, 12)
 	cursorTo(t, m, idZZ1, "")
 	send(m, "d")
-	// A close past the confirm gate always forces; zz1 has no subtasks, so
-	// that changes nothing.
-	wantCalls(t, src, "SetStatus "+idZZ1+" done force=true")
+	wantCalls(t, src, "SetStatuses ["+idZZ1+"] done force=false")
+}
+
+func TestReviewOnAParentAsksForItsOpenSubtasks(t *testing.T) {
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 12)
+	cursorTo(t, m, idAE2, "")
+	send(m, "r")
+	wantCalls(t, src)
+	if got := statusRow(m); got != "move 1 open subtasks to review too? y/n" {
+		t.Errorf("status row = %q", got)
+	}
+	send(m, "y")
+	wantCalls(t, src, "SetStatuses ["+idAE2+"] in-review force=true")
+}
+
+func TestMarkedParentAndChildCloseWithoutAsking(t *testing.T) {
+	for _, order := range [][]string{{idAE2, idAF9}, {idAF9, idAE2}} {
+		src := source(standardBoard(t))
+		m := sized(New(src, Options{}), 80, 12)
+		for _, id := range order {
+			cursorTo(t, m, id, "")
+			send(m, "space")
+		}
+		send(m, "d")
+		if m.mode != modeNormal {
+			t.Fatalf("order %v: asked to confirm", order)
+		}
+		wantCalls(t, src, "SetStatuses ["+idAE2+" "+idAF9+"] done force=false")
+		if len(m.marked) != 0 {
+			t.Errorf("order %v: marks kept: %v", order, m.marked)
+		}
+	}
 }
 
 func TestStatusAppliesToTheMarkedSetInTreeOrder(t *testing.T) {
@@ -55,9 +78,7 @@ func TestStatusAppliesToTheMarkedSetInTreeOrder(t *testing.T) {
 	send(m, "space")
 	cursorTo(t, m, idCJ5, "")
 	send(m, "space", "s")
-	wantCalls(t, src,
-		"SetStatus "+idCJ5+" in-progress force=false",
-		"SetStatus "+idZZ1+" in-progress force=false")
+	wantCalls(t, src, "SetStatuses ["+idCJ5+" "+idZZ1+"] in-progress force=false")
 	if len(m.marked) != 0 {
 		t.Errorf("marks kept: %v", m.marked)
 	}
@@ -80,9 +101,7 @@ func TestDoneWithOpenSubtasksAsksOnce(t *testing.T) {
 		t.Errorf("after n: mode %v, marks %v", m.mode, m.marked)
 	}
 	send(m, "d", "y")
-	wantCalls(t, src,
-		"SetStatus "+idAB1+" done force=true",
-		"SetStatus "+idZZ1+" done force=true")
+	wantCalls(t, src, "SetStatuses ["+idAB1+" "+idZZ1+"] done force=true")
 }
 
 func TestOpenSubtasksThatAreTargetsDoNotCount(t *testing.T) {
@@ -95,11 +114,9 @@ func TestOpenSubtasksThatAreTargetsDoNotCount(t *testing.T) {
 	if m.mode != modeNormal {
 		t.Fatal("asked to confirm")
 	}
-	// Every open descendant is a target, so the batch closes them all: the
-	// parent goes first and needs force, as tasker would refuse it otherwise.
-	wantCalls(t, src,
-		"SetStatus "+idAE2+" cancelled force=true",
-		"SetStatus "+idAF9+" cancelled force=true")
+	// Every open descendant is a target, so the batch closes them all in one
+	// call, which needs no force.
+	wantCalls(t, src, "SetStatuses ["+idAE2+" "+idAF9+"] cancelled force=false")
 	if strings.Contains(statusRow(m), "force") {
 		t.Errorf("status row = %q", statusRow(m))
 	}
@@ -115,11 +132,7 @@ func TestClosingAParentWithAllItsOpenSubtasksMarkedSucceeds(t *testing.T) {
 	if m.mode != modeNormal {
 		t.Fatal("asked to confirm")
 	}
-	wantCalls(t, src,
-		"SetStatus "+idAB1+" done force=true",
-		"SetStatus "+idAD7+" done force=true",
-		"SetStatus "+idAE2+" done force=true",
-		"SetStatus "+idAF9+" done force=true")
+	wantCalls(t, src, "SetStatuses ["+idAB1+" "+idAD7+" "+idAE2+" "+idAF9+"] done force=false")
 	if len(m.marked) != 0 {
 		t.Errorf("marks kept: %v", m.marked)
 	}
@@ -130,9 +143,7 @@ func TestNonClosingStatusNeverForces(t *testing.T) {
 	m := sized(New(src, Options{}), 80, 12)
 	cursorTo(t, m, idAE2, "")
 	send(m, "space", "space", "o")
-	wantCalls(t, src,
-		"SetStatus "+idAE2+" pending force=false",
-		"SetStatus "+idAF9+" pending force=false")
+	wantCalls(t, src, "SetStatuses ["+idAE2+" "+idAF9+"] pending force=false")
 }
 
 func TestConfirmSwallowsOtherKeys(t *testing.T) {
@@ -172,21 +183,15 @@ func TestStatusOnAHeaderWithNoMarksDoesNothing(t *testing.T) {
 	}
 }
 
-func TestBatchFailureStopsShowsTheErrorAndKeepsMarks(t *testing.T) {
-	first := standardSpecs()
-	for i := range first {
-		if first[i].id == idCJ5 {
-			first[i].status = 1 // in-progress after the first write
-		}
-	}
-	src := source(standardBoard(t), board(t, first...))
-	src.writeErr, src.failAfter = errors.New("tasker: disk full"), 1
+func TestFailedBatchShowsTheErrorAndKeepsMarks(t *testing.T) {
+	src := source(standardBoard(t))
+	src.writeErr = errors.New("tasker: disk full")
 	m := sized(New(src, Options{Color: true}), 80, 12)
 	cursorTo(t, m, idCJ5, "")
 	send(m, "space")
 	cursorTo(t, m, idZZ1, "")
 	send(m, "space", "s")
-	if len(src.calls) != 2 {
+	if len(src.calls) != 1 {
 		t.Fatalf("calls = %q", src.calls)
 	}
 	if row := plainScreen(m); !strings.Contains(row[len(row)-1], "disk full") || strings.Contains(row[len(row)-1], "tasker:") {
@@ -197,47 +202,5 @@ func TestBatchFailureStopsShowsTheErrorAndKeepsMarks(t *testing.T) {
 	}
 	if !m.marked[idCJ5] || !m.marked[idZZ1] {
 		t.Errorf("marks = %v", m.marked)
-	}
-	if m.src.Board() != src.boards[0] || m.src.Board().Tasks[idCJ5].Status == 0 {
-		t.Error("tree did not pick up the first write")
-	}
-}
-
-// p4: the review key refuses a task with subtasks, and a batch holding one.
-func TestReviewKeyRefusesAParent(t *testing.T) {
-	src := source(standardBoard(t))
-	m := sized(New(src, Options{}), 80, 12)
-	cursorTo(t, m, idAB1, "")
-	send(m, "r")
-	wantCalls(t, src)
-	if m.msg != "ab1 has subtasks; only a task without subtasks goes to review" || !m.msgWarn {
-		t.Errorf("status = %q warn=%t", m.msg, m.msgWarn)
-	}
-
-	src = source(standardBoard(t))
-	m = sized(New(src, Options{}), 80, 12)
-	cursorTo(t, m, idAD7, "")
-	send(m, "space")
-	cursorTo(t, m, idAB1, "")
-	send(m, "space", "r")
-	wantCalls(t, src)
-	if len(m.marked) != 2 {
-		t.Errorf("marks = %v", m.marked)
-	}
-}
-
-// t3: the refusal names the task as every other screen does, through
-// render.Ref, so an alias another client wrote cannot reach the terminal
-// with its control characters.
-func TestReviewRefusalStripsControlCharacters(t *testing.T) {
-	specs := standardSpecs()
-	specs[0].alias = "a\x1b[31mb"
-	src := source(boardWithRepairs(specs...))
-	m := sized(New(src, Options{}), 80, 12)
-	cursorTo(t, m, idAB1, "")
-	send(m, "r")
-	wantCalls(t, src)
-	if m.msg != "a[31mb has subtasks; only a task without subtasks goes to review" {
-		t.Errorf("status = %q", m.msg)
 	}
 }

@@ -93,16 +93,6 @@ func (a *App) SetStatuses(refs []string, s task.Status, force bool) ([]*task.Tas
 	return out, writeErr
 }
 
-// CheckStatus is CheckStatuses for one reference.
-func (a *App) CheckStatus(ref string, s task.Status, force bool) error {
-	return a.CheckStatuses([]string{ref}, s, force)
-}
-
-// SetStatus is SetStatuses for one reference.
-func (a *App) SetStatus(ref string, s task.Status, force bool) ([]*task.Task, error) {
-	return a.SetStatuses([]string{ref}, s, force)
-}
-
 // planStatuses is every write one status command makes, in the order they are
 // to be written, or the refusal that stops it before any write.
 //

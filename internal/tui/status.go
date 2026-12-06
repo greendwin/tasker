@@ -6,7 +6,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -43,34 +42,21 @@ func (m *Model) setError(err error) {
 	m.setStatus(oneLine(strings.TrimPrefix(err.Error(), "tasker: ")), true)
 }
 
-// applyStatus sets every target's status. Closing tasks that have open
-// subtasks which are not targets themselves asks once for the whole batch.
-// A close that passes that gate writes with force, as tasker done --force
-// does: either the user said yes, or every open subtask is a target, and the
-// parent, written first, would be refused for them without it.
+// applyStatus sets every target's status in one call, so the source judges
+// the whole batch at once. A close or a review that would also move subtasks
+// which are not targets asks once for the whole batch, and writes with force
+// when the user says yes.
 func (m *Model) applyStatus(s task.Status) {
 	targets := m.targets()
 	if len(targets) == 0 {
 		return
 	}
-	if s == task.StatusInReview {
-		// Only a task without subtasks goes to review; the source would
-		// refuse a parent too, but only after the targets before it were
-		// written, so the whole batch is judged here first.
-		b := m.src.Board()
-		for _, t := range targets {
-			if len(b.Children[t.ID]) > 0 {
-				m.setStatus(render.Ref(t)+" has subtasks; only a task without subtasks goes to review", true)
-				return
-			}
+	if n := m.subtasksBehind(targets, s); n > 0 {
+		question := fmt.Sprintf("close %d open subtasks too? y/n", n)
+		if s == task.StatusInReview {
+			question = fmt.Sprintf("move %d open subtasks to review too? y/n", n)
 		}
-	}
-	if !s.Closed() {
-		m.writeStatus(targets, s, false)
-		return
-	}
-	if n := m.openSubtasks(targets); n > 0 {
-		m.confirm(fmt.Sprintf("close %d open subtasks too? y/n", n), func() tea.Cmd {
+		m.confirm(question, func() tea.Cmd {
 			if live := m.visible(targets); len(live) > 0 {
 				m.writeStatus(live, s, true)
 			}
@@ -78,12 +64,13 @@ func (m *Model) applyStatus(s task.Status) {
 		})
 		return
 	}
-	m.writeStatus(targets, s, true)
+	m.writeStatus(targets, s, false)
 }
 
-// openSubtasks counts the open descendants of targets, each once, leaving
-// out those that are targets: they are closed by the batch itself.
-func (m *Model) openSubtasks(targets []*task.Task) int {
+// subtasksBehind counts the descendants of targets that are behind s in rank,
+// each once, leaving out those that are targets: the batch moves them itself.
+// A status that is not a review or a close has nothing behind it.
+func (m *Model) subtasksBehind(targets []*task.Task, s task.Status) int {
 	b := m.src.Board()
 	isTarget := make(map[string]bool, len(targets))
 	for _, t := range targets {
@@ -92,7 +79,7 @@ func (m *Model) openSubtasks(targets []*task.Task) int {
 	seen := map[string]bool{}
 	for _, t := range targets {
 		for _, d := range b.Descendants(t.ID) {
-			if !d.Status.Closed() && !isTarget[d.ID] {
+			if d.Status.Rank() < s.Rank() && !isTarget[d.ID] {
 				seen[d.ID] = true
 			}
 		}
@@ -100,10 +87,14 @@ func (m *Model) openSubtasks(targets []*task.Task) int {
 	return len(seen)
 }
 
-// writeStatus sets each target's status through writeBatch.
+// writeStatus sets the status of all targets in one source call, then
+// rebuilds, shows the error, and clears the marks only on success.
 func (m *Model) writeStatus(targets []*task.Task, s task.Status, force bool) {
-	m.writeBatch(targets, func(t *task.Task) error {
-		_, err := m.src.SetStatus(t.ID, s, force)
-		return err
-	})
+	_, err := m.src.SetStatuses(idsOf(targets), s, force)
+	m.rebuild()
+	if err != nil {
+		m.setError(err)
+		return
+	}
+	clear(m.marked)
 }

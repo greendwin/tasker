@@ -64,7 +64,7 @@ func TestSetStatusIsANoOpWhenTheTaskIsAlreadyThere(t *testing.T) {
 	setStatus(t, dir, id, task.StatusInProgress, false)
 
 	withApp(t, dir, func(a *app.App) {
-		changed, err := a.SetStatus(id, task.StatusInProgress, false)
+		changed, err := a.SetStatuses([]string{id}, task.StatusInProgress, false)
 		if err != nil {
 			t.Fatalf("SetStatus: %v", err)
 		}
@@ -177,7 +177,7 @@ func TestDoneWithOpenDescendantsNeedsForce(t *testing.T) {
 	story, parent, first, second := seedTree(t, dir)
 
 	withApp(t, dir, func(a *app.App) {
-		_, err := a.SetStatus(story, task.StatusDone, false)
+		_, err := a.SetStatuses([]string{story}, task.StatusDone, false)
 
 		var needsForce *app.NeedsForceError
 		if !errors.As(err, &needsForce) {
@@ -222,7 +222,7 @@ func TestCancelWithOpenDescendantsNeedsForce(t *testing.T) {
 	setStatus(t, dir, first, task.StatusDone, false)
 
 	withApp(t, dir, func(a *app.App) {
-		_, err := a.SetStatus(story, task.StatusCancelled, false)
+		_, err := a.SetStatuses([]string{story}, task.StatusCancelled, false)
 		if !errors.Is(err, app.ErrNeedsForce) {
 			t.Fatalf("SetStatus err = %v, want ErrNeedsForce", err)
 		}
@@ -293,7 +293,7 @@ func setStatus(t *testing.T, dir, ref string, s task.Status, force bool) []strin
 
 	var out []string
 	withApp(t, dir, func(a *app.App) {
-		changed, err := a.SetStatus(ref, s, force)
+		changed, err := a.SetStatuses([]string{ref}, s, force)
 		if err != nil {
 			t.Fatalf("SetStatus(%s, %v, force=%v): %v", ref, s, force, err)
 		}

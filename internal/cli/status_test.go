@@ -319,7 +319,7 @@ func TestNewReclaimsAnAliasFromAClosedTask(t *testing.T) {
 			closedID, closedAlias, closedTitle = c.Task.ID, c.Task.Alias, title
 		}
 	}
-	if _, err := a.SetStatus(closedID, task.StatusDone, false); err != nil {
+	if _, err := a.SetStatuses([]string{closedID}, task.StatusDone, false); err != nil {
 		t.Fatalf("SetStatus: %v", err)
 	}
 	if err := a.Close(); err != nil {

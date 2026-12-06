@@ -35,7 +35,7 @@ func TestTUISourceWritesThroughApp(t *testing.T) {
 	if s.Board().Tasks[created.ID] == nil {
 		t.Fatal("board lacks the new task")
 	}
-	if _, err := s.SetStatus(created.ID, task.StatusDone, false); err != nil {
+	if _, err := s.SetStatuses([]string{created.ID}, task.StatusDone, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.Board().Tasks[created.ID].Status; got != task.StatusDone {
