@@ -76,7 +76,7 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 		return errors.New("tasker: --force goes with --delete")
 	}
 
-	a, err := app.Open(e.dir)
+	a, err := e.open()
 	if err != nil {
 		return err
 	}
@@ -169,6 +169,9 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 
 		moved, pulled, merr := move(id)
 		if merr != nil {
+			// The ancestors pulled back before the failure stay pulled back,
+			// and are drawn marked; the task itself did not move.
+			changed = append(changed, idsOf(pulled)...)
 			writeErr = merr
 			break
 		}
@@ -180,7 +183,7 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 		fmt.Fprint(e.stdout, render.Headline(before, verb(before, moved), o))
 	}
 
-	if len(named) > 0 {
+	if len(named)+len(changed) > 0 {
 		o.Highlight = setOf(changed)
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
 	}

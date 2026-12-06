@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/greendwin/tasker/internal/app"
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )
@@ -22,6 +23,18 @@ type env struct {
 	stderr io.Writer
 	// colorMode is the value of the --color flag: auto, always or never.
 	colorMode string
+	// onOpen, when set, is given each app a command opens before it is
+	// used, so a test can set the app's failure seams. Tests only.
+	onOpen func(a *app.App)
+}
+
+// open is app.Open(e.dir), handed to onOpen when one is set.
+func (e *env) open() (*app.App, error) {
+	a, err := app.Open(e.dir)
+	if err == nil && e.onOpen != nil {
+		e.onOpen(a)
+	}
+	return a, err
 }
 
 // isTerminal reports whether w is a terminal. It is a variable so that a test

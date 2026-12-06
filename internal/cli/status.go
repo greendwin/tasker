@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
@@ -158,7 +157,7 @@ func newStatusCmds(e *env) []*cobra.Command {
 // single tree covering everything the run touched. With rev, every task in
 // review joins the named ones, after them and each once.
 func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
-	a, err := app.Open(e.dir)
+	a, err := e.open()
 	if err != nil {
 		return err
 	}
@@ -182,8 +181,9 @@ func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
 		ids = append(ids, t.ID)
 	}
 	if rev {
+		given := setOf(ids)
 		for _, t := range inReview(a.Board()) {
-			if !slices.Contains(ids, t.ID) {
+			if !given[t.ID] {
 				ids = append(ids, t.ID)
 			}
 		}
@@ -222,10 +222,12 @@ func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
 	// failed write only the tasks that were written are reported: the rest
 	// are not known to be at the target.
 	var named []string
+	headlined := make(map[string]bool, len(ids))
 	for _, id := range ids {
-		if slices.Contains(named, id) || (writeErr != nil && !wrote[id]) {
+		if headlined[id] || (writeErr != nil && !wrote[id]) {
 			continue
 		}
+		headlined[id] = true
 		prior := before[id]
 		action := v.action(prior.Status)
 		// A forced reset of a task already pending still resets its

@@ -93,7 +93,7 @@ func runCreate(e *env, parentRef, title, desc, cat, verb string, edit bool) (err
 	if edit && !interactive() {
 		return errNoTerminal
 	}
-	a, err := app.Open(e.dir)
+	a, err := e.open()
 	if err != nil {
 		return err
 	}
@@ -113,6 +113,13 @@ func runCreate(e *env, parentRef, title, desc, cat, verb string, edit bool) (err
 
 	created, err := a.Create(title, parentRef, desc, cat)
 	if created == nil {
+		return err
+	}
+	if created.Task == nil {
+		// The task was not made, but the ancestors pulled back for it were:
+		// they are drawn marked, with no headline for a task that is not there.
+		o := render.Options{Color: e.color(), Highlight: setOf(idsOf(created.Pulled))}
+		fmt.Fprint(e.stdout, render.Context(a.Board(), created.Pulled, o))
 		return err
 	}
 	// From here err is a failure after the task was made: it is reported

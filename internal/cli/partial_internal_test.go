@@ -1,0 +1,240 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+var errDiskFull = errors.New("tasker: disk full")
+
+// seedApp opens dir, runs seed against it and closes it, returning what seed
+// returned: the commands under test open the repository themselves.
+func seedApp[T any](t *testing.T, dir string, seed func(a *app.App) T) T {
+	t.Helper()
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	return seed(a)
+}
+
+// mustCreate is a.Create for setup, failing the test on an error.
+func mustCreate(t *testing.T, a *app.App, title, parent string) *task.Task {
+	t.Helper()
+	c, err := a.Create(title, parent, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.Task
+}
+
+// doneStory is a done story with one done child, and an open root beside it.
+func doneStory(t *testing.T, dir string) (story, child, open *task.Task) {
+	t.Helper()
+	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
+		s := mustCreate(t, a, "Story", "")
+		c := mustCreate(t, a, "Child", s.ID)
+		o := mustCreate(t, a, "Loose", "")
+		if _, err := a.SetStatuses([]string{s.ID}, task.StatusDone, true); err != nil {
+			t.Fatal(err)
+		}
+		return []*task.Task{a.Board().Tasks[s.ID], a.Board().Tasks[c.ID], a.Board().Tasks[o.ID]}
+	})
+	return ts[0], ts[1], ts[2]
+}
+
+// testEnv is an env over dir whose commands get hook applied to the app they
+// open.
+func testEnv(dir string, hook func(a *app.App)) (*env, *bytes.Buffer) {
+	var out, errOut bytes.Buffer
+	return &env{dir: dir, stdout: &out, stderr: &errOut, colorMode: "never", onOpen: hook}, &out
+}
+
+// marked reports whether out holds a row for title ending in the highlight.
+func marked(out, title string) bool {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, title) && strings.HasSuffix(strings.TrimRight(line, " "), "<<<") {
+			return true
+		}
+	}
+	return false
+}
+
+// rowFor is the line of out carrying title, or "".
+func rowFor(out, title string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, title) {
+			return line
+		}
+	}
+	return ""
+}
+
+func TestMoveFailingAfterThePullBackMarksThePulledParent(t *testing.T) {
+	dir := testrepo.New(t)
+	story, _, open := doneStory(t, dir)
+	e, out := testEnv(dir, func(a *app.App) {
+		a.SetPlaceForTest(func(string, func() error) error { return errDiskFull })
+	})
+
+	err := runMove(e, []string{open.ID}, moveDest{parentRef: story.ID})
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	if !marked(out.String(), "Story") {
+		t.Errorf("the pulled-back story is not marked:\n%s", out)
+	}
+	if strings.Contains(out.String(), "moved under") {
+		t.Errorf("the task that did not move has a headline:\n%s", out)
+	}
+}
+
+func TestAddFailingAfterThePullBackMarksThePulledParent(t *testing.T) {
+	dir := testrepo.New(t)
+	story, _, _ := doneStory(t, dir)
+	e, out := testEnv(dir, func(a *app.App) {
+		a.SetPlaceForTest(func(string, func() error) error { return errDiskFull })
+	})
+
+	err := runCreate(e, story.ID, "New", "", "", "added", false)
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	if !marked(out.String(), "Story") {
+		t.Errorf("the pulled-back story is not marked:\n%s", out)
+	}
+	if strings.Contains(out.String(), "added") || strings.Contains(out.String(), "New") {
+		t.Errorf("the task that was not made is reported:\n%s", out)
+	}
+}
+
+func TestOrderFailingPartWayMarksWhatLanded(t *testing.T) {
+	dir := testrepo.New(t)
+	_, child, first := doneStory(t, dir)
+	second := seedApp(t, dir, func(a *app.App) *task.Task { return mustCreate(t, a, "Second", "") })
+	e, out := testEnv(dir, func(a *app.App) {
+		a.SetPlaceForTest(func(id string, next func() error) error {
+			if id == second.ID {
+				return errDiskFull
+			}
+			return next()
+		})
+	})
+
+	err := runOrder(e, []string{child.ID, first.ID, second.ID}, false)
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	for _, title := range []string{"Loose", "Story"} {
+		if !marked(out.String(), title) {
+			t.Errorf("%s landed and is not marked:\n%s", title, out)
+		}
+	}
+	if marked(out.String(), "Second") {
+		t.Errorf("Second did not land and is marked:\n%s", out)
+	}
+}
+
+// verbNamed is the status command called name.
+func verbNamed(t *testing.T, name string) verb {
+	t.Helper()
+	for _, v := range verbs {
+		if v.name == name {
+			return v
+		}
+	}
+	t.Fatalf("no verb %q", name)
+	return verb{}
+}
+
+func TestOrderFrontFailingAfterThePullBackMarksThePulledParent(t *testing.T) {
+	dir := testrepo.New(t)
+	_, child, open := doneStory(t, dir)
+	e, out := testEnv(dir, func(a *app.App) {
+		a.SetPlaceForTest(func(string, func() error) error { return errDiskFull })
+	})
+
+	err := runOrder(e, []string{child.ID, open.ID}, true)
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	if !marked(out.String(), "Story") {
+		t.Errorf("the pulled-back story is not marked:\n%s", out)
+	}
+	if marked(out.String(), "Loose") {
+		t.Errorf("Loose did not land and is marked:\n%s", out)
+	}
+}
+
+func TestOrderUnderADoneParentMarksThePulledAncestor(t *testing.T) {
+	dir := testrepo.New(t)
+	_, child, open := doneStory(t, dir)
+	e, out := testEnv(dir, nil)
+
+	if err := runOrder(e, []string{child.ID, open.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	row := rowFor(out.String(), "Story")
+	if !marked(out.String(), "Story") || !strings.Contains(row, "in progress") && !strings.Contains(row, "[~]") {
+		t.Errorf("the story row = %q, want it marked and in progress:\n%s", row, out)
+	}
+}
+
+// twoOpen is two open root stories.
+func twoOpen(t *testing.T, dir string) (a1, b1 *task.Task) {
+	t.Helper()
+	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
+		return []*task.Task{mustCreate(t, a, "Alpha", ""), mustCreate(t, a, "Beta", "")}
+	})
+	return ts[0], ts[1]
+}
+
+func TestStatusFailingPartWayPrintsHeadlinesOnlyForWhatLanded(t *testing.T) {
+	dir := testrepo.New(t)
+	x, y := twoOpen(t, dir)
+	e, out := testEnv(dir, func(a *app.App) {
+		a.SetWriteForTest(func(id string, _ task.Status, next func() error) error {
+			if id == y.ID {
+				return errDiskFull
+			}
+			return next()
+		})
+	})
+
+	err := runStatus(e, verbNamed(t, "done"), []string{x.ID, y.ID}, false, false)
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(x)) {
+		t.Errorf("no headline for the task that landed:\n%s", out)
+	}
+	if strings.Contains(out.String(), "Task "+render.Ref(y)) {
+		t.Errorf("a headline for the task that did not land:\n%s", out)
+	}
+}
+
+func TestStatusReloadFailureStillPrintsHeadlines(t *testing.T) {
+	dir := testrepo.New(t)
+	x, y := twoOpen(t, dir)
+	e, out := testEnv(dir, func(a *app.App) {
+		a.SetReloadForTest(func(func() error) error { return errDiskFull })
+	})
+
+	err := runStatus(e, verbNamed(t, "done"), []string{x.ID, y.ID}, false, false)
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	for _, tk := range []*task.Task{x, y} {
+		if !strings.Contains(out.String(), "Task "+render.Ref(tk)) {
+			t.Errorf("no headline for %s, which landed:\n%s", render.Ref(tk), out)
+		}
+	}
+}

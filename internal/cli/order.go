@@ -42,7 +42,7 @@ func newOrderCmd(e *env) *cobra.Command {
 // validated against it with CheckMove before a.Order or a.OrderFront ever
 // writes anything.
 func runOrder(e *env, args []string, front bool) (err error) {
-	a, err := app.Open(e.dir)
+	a, err := e.open()
 	if err != nil {
 		return err
 	}
@@ -104,9 +104,10 @@ func runOrder(e *env, args []string, front bool) (err error) {
 	if werr != nil {
 		// A mid-run failure still leaves the context tree worth drawing: the
 		// board a.Board() reads is the one Order reloaded, partial write or
-		// not, and showing it is more honest than the slice Order no longer
-		// threads back for exactly that reason.
-		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, nil), o))
+		// not, and what landed — the tasks written and the ancestors pulled
+		// back — is marked in it.
+		o.Highlight = setOf(idsOf(written))
+		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, idsOf(written)), o))
 		return werr
 	}
 
@@ -253,7 +254,8 @@ func runOrderFront(e *env, a *app.App, args []string, o render.Options) error {
 
 	written, werr := a.OrderFront(ids)
 	if werr != nil {
-		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), ids, nil), o))
+		o.Highlight = setOf(idsOf(written))
+		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), ids, idsOf(written)), o))
 		return werr
 	}
 
