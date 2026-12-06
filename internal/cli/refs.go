@@ -27,14 +27,19 @@ func resolve(b *task.Board, ref string) (*task.Task, error) {
 	if err == nil {
 		return t, nil
 	}
+	return nil, refError(ref, err)
+}
 
+// refError words a failed b.Resolve(ref) for the reader: the candidates of an
+// ambiguous prefix, or that nothing matched.
+func refError(ref string, err error) error {
 	var ambiguous *task.AmbiguousError
 	switch {
 	case errors.As(err, &ambiguous):
-		return nil, fmt.Errorf("%q matches more than one task: %s", ref, ambiguous.Candidates())
+		return fmt.Errorf("%q matches more than one task: %s", ref, ambiguous.Candidates())
 	case errors.Is(err, task.ErrNotFound):
-		return nil, fmt.Errorf("no task matching %q", ref)
+		return fmt.Errorf("no task matching %q", ref)
 	default:
-		return nil, err
+		return err
 	}
 }

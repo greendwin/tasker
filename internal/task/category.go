@@ -205,8 +205,8 @@ func duplicateWinners(b *Board) map[string]*Category {
 // addLegacyCategories sets CatID on the stories still under a slug, adds an
 // in-memory legacy category per slug and records its Conversion, keyed
 // after the last live category and chained in slug order. Slugs that differ
-// only in case are one category, named the way it was first written: the
-// spelling on the earliest-created story, ties to the lower id.
+// only in case are one category, spelled as on the earliest-created story
+// under them; a tie goes to the story with the lower id.
 func addLegacyCategories(b *Board) {
 	var keys []string
 	first := make(map[string]*Task) // lowercased slug -> earliest story under it

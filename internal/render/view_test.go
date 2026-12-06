@@ -66,7 +66,8 @@ func TestViewFullTask(t *testing.T) {
 		"Labels: crypto, security\n" +
 		"\n" +
 		"Subtasks:\n" +
-		pad("  ae2: RS256 signing", "(+1 subtask)") /* ae2 has one direct subtask, ag4 */ + "\n" +
+		// ae2 has one direct subtask, ag4.
+		pad("  ae2: RS256 signing", "(+1 subtask)") + "\n" +
 		pad("  af9: [x] Refresh token rotation", "") + "\n" +
 		"\n" +
 		"Comments:\n" +

@@ -205,8 +205,7 @@ func checkCategoryRefs(b *task.Board, refs []string) error {
 			return errOrderMix
 		case !errors.Is(err, task.ErrNotFound):
 			// An ambiguous task prefix is still a task ref (a task wins).
-			_, err = resolve(b, ref)
-			return err
+			return refError(ref, err)
 		}
 		if _, err := resolveCategory(b, ref); err != nil {
 			return err
