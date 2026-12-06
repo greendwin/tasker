@@ -13,11 +13,15 @@ bounded to:
   authentication survives rebuilds.
 - Named volumes for language caches and project-local build output (`.venv`,
   `vendor`, `node_modules`, …) — scoped to this sandbox, invisible to the host.
+- Optional `/extra/<name>` directories — host directories you explicitly expose
+  on your machine via `mounts.sh` (read-only by default; see
+  [Extra mounts](#extra-mounts)).
 
-Nothing else on the host is mounted, reachable or modifiable. The agent runs as
-an unprivileged user and cannot see other host directories, your SSH keys, your
-dotfiles or sibling repositories. Your git name and email do cross in, as two
-plain values — see [Commits, signing and pushing](#commits-signing-and-pushing).
+Nothing else on the host is mounted, reachable or modifiable. Unless you add an
+extra mount yourself, the agent runs as an unprivileged user and cannot see
+other host directories, your SSH keys, your dotfiles or sibling repositories.
+Your git name and email do cross in, as two plain values — see
+[Commits, signing and pushing](#commits-signing-and-pushing).
 
 This directory is an **Installation**: a vendored copy of an upstream sandbox
 repository, with the provenance to refresh itself. See [Updating](#updating).
@@ -155,6 +159,7 @@ vouches and publishes.
 ./.sandbox/scripts/shell.sh            # plain zsh shell in the container
 ./.sandbox/scripts/claude.sh           # another claude instance in the running container
 ./.sandbox/scripts/agy.sh              # an agy instance in the running container
+./.sandbox/mounts.sh                   # list or configure local /extra/<name> mounts
 ```
 
 To make Antigravity the default on your machine without passing `--client` every
@@ -162,6 +167,41 @@ time, set `SANDBOX_CLIENT=antigravity` (or `agy`) in `.sandbox/.env`.
 
 The repository root is mounted at `/work` and reflects host changes in real
 time. `Ctrl+B, D` detaches from tmux without stopping the container.
+
+## Extra mounts
+
+To give the agent context from sibling repositories, shared libraries or
+reference directories on your machine without committing host paths to the
+repository, register extra mounts with `mounts.sh`:
+
+```bash
+./.sandbox/mounts.sh add ../sibling-repo            # read-only at /extra/sibling-repo
+./.sandbox/mounts.sh add --rw ../shared-lib shared  # read-write at /extra/shared
+./.sandbox/mounts.sh list                           # show configured mounts (default)
+./.sandbox/mounts.sh rm sibling-repo                # remove one mount
+./.sandbox/mounts.sh clear                          # remove all extra mounts
+```
+
+- **Read-only by default.** Extra mounts default to `--ro` (`read_only: true`)
+  so an agent running with `--dangerously-skip-permissions` can read reference
+  code without modifying other projects. Passing `--rw` widens the agent's write
+  blast radius beyond `/work` to that host directory — opt in only when you
+  intend cross-repo edits.
+- **Applies on the next `run.sh`.** Changing mounts rewrites `.sandbox/.mounts`
+  (and generated `.sandbox/.mounts.yml`); the next `./.sandbox/run.sh`
+  recreates the container so the new `/extra/<name>` mounts appear, ending any
+  sessions currently running inside it.
+- **Directories only, machine-local.** Only existing directories can be mounted.
+  `.mounts` and `.mounts.yml` are ignored by git and Perforce and untouched by
+  `update.sh` and `cleanup.sh`. If a mounted host directory is later moved or
+  deleted, `run.sh` refuses before `docker compose up` rather than letting
+  Docker create an empty `root`-owned directory on the host.
+- **WSL performance.** Just like `/work`, keep mounted directories on the WSL
+  Linux filesystem rather than under `/mnt/c/...` to avoid 9P bind-mount
+  slowdowns.
+- **Git Bash and WSL share `.mounts`.** A drive path saved from one shell
+  (`C:/...` from Git Bash, `/mnt/c/...` from WSL) is translated for the other,
+  so `run.sh` works from either.
 
 ## Variants
 
@@ -244,8 +284,8 @@ point it back at `main`.
   undo mechanism.** Commit before updating, and read the diff after.
 - **Deletes** files that the previous manifest listed and the new one does not,
   so upstream deletions and renames do not leave orphans behind.
-- **Never touches** `sandbox.conf`, `.env`, or any file that appears in no
-  manifest — including variants you added yourself.
+- **Never touches** `sandbox.conf`, `.env`, `.mounts`, or any file that appears
+  in no manifest — including variants you added yourself.
 
 A Dockerfile may have changed, and `run.sh` only builds when an image is
 *missing*. After an update that changes an image, rebuild explicitly or the
@@ -311,8 +351,8 @@ ways that are easy to miss:
   `composer-cache` volumes are orphaned permanently.
 
 `cleanup.sh` loops every variant, so nothing is left behind. It never touches
-`~/.claude`, `~/.claude.json`, or `~/.gemini/antigravity-cli` — those are host
-bind mounts holding your agent authentication, not volumes. The shared base images are only removed behind the
+`~/.claude`, `~/.claude.json`, `~/.gemini/antigravity-cli`, or `/extra` host
+directories configured in `.mounts` — those are host bind mounts, not volumes. The shared base images are only removed behind the
 explicit `--base` flag, because deleting one forces a multi-minute no-cache
 rebuild for every other sandbox on the machine on the same Ubuntu release.
 It removes the base image of every variant in this Installation — usually both
@@ -325,9 +365,11 @@ one that a container still uses.
 .sandbox/
   sandbox.conf          Repo Config — committed (VARIANT, project name, versions)
   .env                  Host Config — gitignored (HOST_UID, HOST_GID, USER, GIT_USER_*)
+  .mounts               local extra mounts — gitignored (managed by mounts.sh; generates .mounts.yml)
   upstream.conf         provenance: origin, Tracked Ref, Pinned Commit
   upstream.manifest     the paths upstream owns; everything else is yours
   run.sh                one-shot: build if needed -> up -> agent client (claude by default)
+  mounts.sh             manage local /extra/<name> host directory mounts
   update.sh             refresh this Installation from upstream
   cleanup.sh            remove this sandbox's Docker footprint
   docker-compose.yml    variant-agnostic base compose file
@@ -341,6 +383,7 @@ one that a container still uses.
     claude.sh           claude --dangerously-skip-permissions
     agy.sh              agy --dangerously-skip-permissions
     _lib.sh             config loading; every setting's default lives here
+    _mounts.sh          shared .mounts state and .mounts.yml Compose helpers
     _upstream.sh        fetching and manifest handling, used by update.sh
 ```
 
@@ -360,6 +403,10 @@ one that a container still uses.
   `git config --global …` (or repo-locally), or set `GIT_USER_NAME` /
   `GIT_USER_EMAIL` in `.env`. See
   [Commits, signing and pushing](#commits-signing-and-pushing).
+- **`Error: extra mount '<name>' points to '…', which does not exist` from `run.sh`.**
+  A host directory registered with `mounts.sh` was moved or deleted. Restore the
+  directory or remove the mount with `./.sandbox/mounts.sh rm <name>` (and
+  `mounts.sh add` its new location if it moved).
 - **An update seems to have done nothing.** A changed Dockerfile needs an
   explicit rebuild — see [Rebuilding](#rebuilding).
 - **An update was silently reverted (Perforce).** `p4 sync` reverted files that

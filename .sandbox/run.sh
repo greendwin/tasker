@@ -85,6 +85,8 @@ MSG
         ;;
 esac
 
+sandbox_check_mounts || exit 1
+
 # Passive update check. The gap this closes is awareness, not effort: updating
 # is one command, but nobody knows there is anything to update. Never
 # auto-updates (that would rewrite files under a developer mid-session and

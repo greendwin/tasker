@@ -14,7 +14,7 @@ SANDBOX_DEFAULT_REF="main"
 
 # Files inside an Installation that Upstream never owns, whatever a fetched tree
 # happens to contain. Paths under .staging/ are excluded separately.
-SANDBOX_UNMANAGED=(.env .env.template sandbox.conf upstream.conf upstream.manifest)
+SANDBOX_UNMANAGED=(.env .env.template .mounts .mounts.yml sandbox.conf upstream.conf upstream.manifest)
 
 sandbox_die() {
     echo "Error: $*" >&2

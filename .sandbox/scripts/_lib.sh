@@ -299,5 +299,14 @@ export COMPOSE_PROJECT_NAME VARIANT PYTHON_VERSION PHP_VERSION GO_VERSION BASE_I
 export HOST_UID HOST_GID USER GIT_USER_NAME GIT_USER_EMAIL SANDBOX_IDENTITY_SOURCE
 export SANDBOX_IDENTITY_ERROR SANDBOX_CLIENT
 
+# shellcheck source=scripts/_mounts.sh
+source scripts/_mounts.sh
+
 export COMPOSE_PATH_SEPARATOR=":"
-export COMPOSE_FILE="docker-compose.yml:variants/${VARIANT}/compose.override.yml"
+COMPOSE_FILE="docker-compose.yml:variants/${VARIANT}/compose.override.yml"
+if sandbox_sync_mounts_compose; then
+    COMPOSE_FILE="${COMPOSE_FILE}:.mounts.yml"
+else
+    [[ $? -eq 1 ]] || exit 1
+fi
+export COMPOSE_FILE

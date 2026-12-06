@@ -8,8 +8,10 @@ base/tmux.conf
 base/zshrc
 cleanup.sh
 docker-compose.yml
+mounts.sh
 run.sh
 scripts/_lib.sh
+scripts/_mounts.sh
 scripts/_upstream.sh
 scripts/agy.sh
 scripts/attach.sh

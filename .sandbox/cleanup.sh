@@ -32,8 +32,9 @@ variant images.
           rebuild for all of those.
   --yes   do not prompt.
 
-Never touches ~/.claude, ~/.claude.json, or ~/.gemini/antigravity-cli — those
-are host bind mounts holding your agent authentication, not volumes.
+Never touches ~/.claude, ~/.claude.json, ~/.gemini/antigravity-cli, or any
+/extra host directories configured in .mounts — those are host bind mounts
+(and local mount config), not volumes.
 USAGE
             exit 0 ;;
         *)
@@ -72,7 +73,7 @@ echo "  images: $(printf "%s " "${VARIANTS[@]/#/${COMPOSE_PROJECT_NAME}-}")"
 if [[ "$REMOVE_BASE" -eq 1 ]]; then
     echo "  the SHARED base image(s): ${BASE_IMAGES[*]}"
 fi
-echo "Build caches inside those volumes are lost. Agent auth dirs are NOT touched."
+echo "Build caches inside those volumes are lost. Agent auth dirs and /extra host dirs are NOT touched."
 echo
 
 if [[ "$ASSUME_YES" -ne 1 && -t 0 ]]; then
@@ -115,4 +116,4 @@ if [[ "$REMOVE_BASE" -eq 1 ]]; then
 fi
 
 echo
-echo "Done. Nothing was removed from ~/.claude, ~/.claude.json, or ~/.gemini/antigravity-cli."
+echo "Done. Nothing was removed from ~/.claude, ~/.claude.json, ~/.gemini/antigravity-cli, or /extra host mounts."

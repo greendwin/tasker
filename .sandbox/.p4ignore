@@ -2,5 +2,9 @@
 .env
 .env.template
 
+# Local extra mounts — machine-local /extra/<name> host paths, generated Compose
+# override, and their .mounts.XXXXXX / .mounts.yml.XXXXXX temp files.
+.mounts*
+
 # Scratch area used by update.sh while staging a fetched Upstream tree.
 .staging/
