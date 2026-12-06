@@ -31,6 +31,8 @@ type App struct {
 	// reloadHook, when set, wraps the reload SetStatuses makes after its
 	// writes: SetReloadForTest's seam.
 	reloadHook func(next func() error) error
+	// scope is which command scope Command has open, scopeNone outside one.
+	scope scopeKind
 }
 
 // place runs one placement write through placeHook when a test set one.

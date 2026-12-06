@@ -50,6 +50,11 @@ func (a *App) Heal() ([]task.Repair, error) {
 	if _, err := a.repo.Identity(); err != nil {
 		return nil, err
 	}
+	// A heal inside a command is a write the user did not ask for: it must
+	// not vanish into the command's commit.
+	if a.scope == scopeCommand {
+		a.repo.Unsquashable()
+	}
 
 	// Conversions come first: a category bug has to exist before any story
 	// can point at it.

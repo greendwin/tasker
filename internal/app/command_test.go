@@ -1,0 +1,173 @@
+package app_test
+
+import (
+	"errors"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// boardSubjects is the subject of every commit of refs/tasker/data, newest
+// first.
+func boardSubjects(t *testing.T, dir string) []string {
+	t.Helper()
+	cmd := exec.Command("git", "log", "--format=%s", "refs/tasker/data")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git log: %v", err)
+	}
+	s := strings.TrimSpace(string(out))
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
+}
+
+func requireBoard(t *testing.T) {
+	t.Helper()
+	if !testrepo.BoardStorage() {
+		t.Skip("one-commit commands exist on the board storage only")
+	}
+}
+
+func TestCommandWritesOneCommitForACascade(t *testing.T) {
+	requireBoard(t)
+	dir := testrepo.New(t)
+	var c1, c2 string
+	withApp(t, dir, func(a *app.App) {
+		story := mustCreate(t, a, "Story", "")
+		c1 = mustCreate(t, a, "One", story)
+		c2 = mustCreate(t, a, "Two", story)
+	})
+	before := len(boardSubjects(t, dir))
+
+	withApp(t, dir, func(a *app.App) {
+		_, err := a.Command(func() (render.Summary, error) {
+			_, err := a.SetStatuses([]string{c1, c2}, task.StatusDone, false)
+			return render.Summary{Verb: "done", Named: []*task.Task{a.Board().Tasks[c1], a.Board().Tasks[c2]}}, err
+		})
+		if err != nil {
+			t.Fatalf("Command: %v", err)
+		}
+		want := "tasker: done " + render.HeaderRef(a.Board().Tasks[c1]) + " " + render.HeaderRef(a.Board().Tasks[c2])
+		subjects := boardSubjects(t, dir)
+		if len(subjects) != before+1 || subjects[0] != want {
+			t.Errorf("subjects = %q (before: %d commits), want one new commit %q", subjects, before, want)
+		}
+	})
+}
+
+func TestCommandHealsInItsOwnCommitFirst(t *testing.T) {
+	requireBoard(t)
+	dir := testrepo.New(t)
+	var child, storyB string
+	withApp(t, dir, func(a *app.App) {
+		storyA := mustCreate(t, a, "Story A", "")
+		storyB = mustCreate(t, a, "Story B", "")
+		child = mustCreate(t, a, "Child", storyA)
+	})
+	setRawLabels(t, dir, child, []string{task.ParentPrefix + storyB}, nil)
+
+	withApp(t, dir, func(a *app.App) {
+		_, err := a.Command(func() (render.Summary, error) {
+			_, err := a.SetStatuses([]string{child}, task.StatusDone, false)
+			return render.Summary{Verb: "done", Named: []*task.Task{a.Board().Tasks[child]}}, err
+		})
+		if err != nil {
+			t.Fatalf("Command: %v", err)
+		}
+		ref := render.HeaderRef(a.Board().Tasks[child])
+		subjects := boardSubjects(t, dir)
+		if len(subjects) < 2 || subjects[0] != "tasker: done "+ref || subjects[1] != "tasker: heal" {
+			t.Errorf("subjects = %q, want the command's commit on top of a heal", subjects)
+		}
+	})
+}
+
+func TestCommandSeesAHealedBoard(t *testing.T) {
+	dir := testrepo.New(t)
+	var child, storyB string
+	withApp(t, dir, func(a *app.App) {
+		storyA := mustCreate(t, a, "Story A", "")
+		storyB = mustCreate(t, a, "Story B", "")
+		child = mustCreate(t, a, "Child", storyA)
+	})
+	setRawLabels(t, dir, child, []string{task.ParentPrefix + storyB}, nil)
+
+	withApp(t, dir, func(a *app.App) {
+		if len(a.Board().Repairs) == 0 {
+			t.Fatal("test setup: board has no repairs")
+		}
+		_, err := a.Command(func() (render.Summary, error) {
+			if n, m := len(a.Board().Repairs), len(a.Board().Conversions); n != 0 || m != 0 {
+				t.Errorf("inside the command: %d repairs, %d conversions, want none", n, m)
+			}
+			return render.Summary{Verb: "noop"}, nil
+		})
+		if err != nil {
+			t.Fatalf("Command: %v", err)
+		}
+	})
+}
+
+func TestCommandErrorKeepsSeparateCommits(t *testing.T) {
+	requireBoard(t)
+	dir := testrepo.New(t)
+	var c1, c2 string
+	withApp(t, dir, func(a *app.App) {
+		story := mustCreate(t, a, "Story", "")
+		c1 = mustCreate(t, a, "One", story)
+		c2 = mustCreate(t, a, "Two", story)
+	})
+	before := len(boardSubjects(t, dir))
+
+	withApp(t, dir, func(a *app.App) {
+		boom := errors.New("boom")
+		writes := 0
+		a.SetWriteForTest(func(id string, to task.Status, next func() error) error {
+			writes++
+			if writes == 2 {
+				return boom
+			}
+			return next()
+		})
+		_, err := a.Command(func() (render.Summary, error) {
+			_, err := a.SetStatuses([]string{c1, c2}, task.StatusDone, false)
+			return render.Summary{Verb: "done", Named: []*task.Task{a.Board().Tasks[c1], a.Board().Tasks[c2]}}, err
+		})
+		if !errors.Is(err, boom) {
+			t.Fatalf("Command err = %v, want boom", err)
+		}
+		subjects := boardSubjects(t, dir)
+		if len(subjects) != before+1 {
+			t.Errorf("subjects = %q, want the first write's commit to stay (%d before)", subjects, before)
+		}
+		for _, s := range subjects {
+			if strings.HasPrefix(s, "tasker: done") {
+				t.Errorf("commit %q carries the summary of a failed command", s)
+			}
+		}
+	})
+}
+
+func TestCommandInsideCommandFails(t *testing.T) {
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		_, err := a.Command(func() (render.Summary, error) {
+			_, inner := a.Command(func() (render.Summary, error) { return render.Summary{}, nil })
+			if !errors.Is(inner, app.ErrCommandOpen) {
+				t.Errorf("inner Command err = %v, want ErrCommandOpen", inner)
+			}
+			return render.Summary{Verb: "noop"}, nil
+		})
+		if err != nil {
+			t.Fatalf("outer Command: %v", err)
+		}
+	})
+}

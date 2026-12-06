@@ -1,0 +1,94 @@
+// This file is where one user command becomes one board commit: Command
+// heals the board in a commit of its own, then runs the command in a scope
+// that squashes its writes into one commit with the command's message.
+package app
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+)
+
+// ErrCommandOpen reports a Command called while another is running.
+var ErrCommandOpen = errors.New("tasker: a command is already running")
+
+// scopeKind is which board scope an App has open, if any.
+type scopeKind int
+
+const (
+	scopeNone scopeKind = iota
+	scopeHeal
+	scopeCommand
+)
+
+// Command runs fn as one user command. The board is healed first, in a
+// commit of its own ("tasker: heal"); a heal error returns before fn runs.
+// fn's writes then become one commit carrying the summary fn returns, when
+// fn succeeds and nothing else wrote to the board meanwhile; fn's error is
+// returned as is, its writes staying as separate commits.
+//
+// warning joins what the two commits' garbage collections reported, "" when
+// neither reported anything.
+func (a *App) Command(fn func() (render.Summary, error)) (warning string, err error) {
+	if a.scope != scopeNone {
+		return "", ErrCommandOpen
+	}
+	defer func() { a.scope = scopeNone }()
+
+	a.scope = scopeHeal
+	if err := a.repo.Begin(); err != nil {
+		return "", err
+	}
+	repairs, err := a.Heal()
+	healWarn, endErr := a.repo.End(healMessage(a.board, repairs), err == nil)
+	if err != nil {
+		return joinWarnings(healWarn, nil), err
+	}
+	if endErr != nil {
+		return joinWarnings(healWarn, nil), endErr
+	}
+
+	a.scope = scopeCommand
+	if err := a.repo.Begin(); err != nil {
+		return joinWarnings(healWarn, nil), err
+	}
+	summary, ferr := fn()
+	cmdWarn, endErr := a.repo.End(summary.Message(), ferr == nil)
+	warning = joinWarnings(healWarn, cmdWarn)
+	if ferr != nil {
+		return warning, ferr
+	}
+	return warning, endErr
+}
+
+// healMessage is the commit message of a heal: "tasker: heal", then the
+// repaired tasks one per line when there are any.
+func healMessage(b *task.Board, repairs []task.Repair) string {
+	var body strings.Builder
+	seen := map[string]bool{}
+	for _, r := range repairs {
+		t := b.Tasks[r.TaskID]
+		if t == nil || seen[r.TaskID] {
+			continue
+		}
+		seen[r.TaskID] = true
+		body.WriteString(render.TaskLine(t) + "\n")
+	}
+	if body.Len() == 0 {
+		return "tasker: heal\n"
+	}
+	return "tasker: heal\n\n" + body.String()
+}
+
+// joinWarnings is the messages of the non-nil warnings joined with "; ".
+func joinWarnings(ws ...error) string {
+	var msgs []string
+	for _, w := range ws {
+		if w != nil {
+			msgs = append(msgs, w.Error())
+		}
+	}
+	return strings.Join(msgs, "; ")
+}
