@@ -81,11 +81,17 @@ func (m *Model) reparent() {
 					return render.Summary{}, err
 				}
 			}
-			summary := render.Summary{Verb: "move", Named: m.tasksByID(idsOf(live)), Target: m.underTarget(parent)}
-			return summary, m.writeEach(live, func(t *task.Task) error {
-				_, err := m.src.Move(t.ID, parent)
+			summary := render.Summary{Verb: "move", Named: m.tasksByID(idsOf(live)), Target: m.moveTarget(parent)}
+			var pulledBack []*task.Task
+			err := m.writeEach(live, func(t *task.Task) error {
+				_, pulled, err := m.src.Move(t.ID, parent)
+				pulledBack = append(pulledBack, pulled...)
 				return err
 			})
+			if pulled := dedupe(pulledBack); len(pulled) > 0 {
+				summary.Also = []render.SummaryGroup{{Label: "pulled back", Tasks: pulled}}
+			}
+			return summary, err
 		})
 		if m.finishWrite(err) {
 			m.follow(idsOf(live), cur)

@@ -61,17 +61,22 @@ func (m *Model) create(child bool) {
 // has a line to stand on. A reclaimed alias is a notice, not an error.
 func (m *Model) finishCreate(parentRef, cat, title, description string) {
 	var created, reclaimed *task.Task
+	var pulled []*task.Task
 	err := m.command(func() (render.Summary, error) {
 		var target string
 		if p := m.src.Board().Tasks[parentRef]; p != nil {
 			target = "under " + render.HeaderRef(p)
 		}
 		var err error
-		created, reclaimed, err = m.src.Create(title, parentRef, description, cat)
+		created, reclaimed, pulled, err = m.src.Create(title, parentRef, description, cat)
 		if created == nil {
 			return render.Summary{}, err
 		}
-		return render.Summary{Verb: "new", Named: []*task.Task{created}, Words: []string{strconv.Quote(created.Title)}, Target: target}, err
+		summary := render.Summary{Verb: "new", Named: []*task.Task{created}, Words: []string{strconv.Quote(created.Title)}, Target: target}
+		if len(pulled) > 0 {
+			summary.Also = []render.SummaryGroup{{Label: "pulled back", Tasks: pulled}}
+		}
+		return summary, err
 	})
 	if err != nil {
 		m.rebuild()

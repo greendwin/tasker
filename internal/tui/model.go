@@ -32,7 +32,7 @@ type Source interface {
 
 	// Create makes a task, as tasker new/add does. reclaimedFrom is the task
 	// that lost an alias the new task took, or nil.
-	Create(title, parentRef, description, cat string) (created, reclaimedFrom *task.Task, err error)
+	Create(title, parentRef, description, cat string) (created, reclaimedFrom *task.Task, pulled []*task.Task, err error)
 	// SetStatuses changes the status of refs in one plan, returning the
 	// tasks it wrote, including those it pulled or carried along.
 	SetStatuses(refs []string, s task.Status, force bool) ([]*task.Task, error)
@@ -51,7 +51,8 @@ type Source interface {
 	// CheckMove refuses a move without making it.
 	CheckMove(ref, parentRef string) error
 	// Move reparents a task; an empty parentRef makes it a root.
-	Move(ref, parentRef string) (bool, error)
+	// pulled is the ancestors the move pulled back.
+	Move(ref, parentRef string) (moved bool, pulled []*task.Task, err error)
 	// Order places movedRefs after the anchor among their siblings.
 	Order(anchorRef string, movedRefs []string) ([]*task.Task, error)
 	// OrderFront places refs before every sibling.

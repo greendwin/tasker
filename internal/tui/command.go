@@ -39,14 +39,19 @@ func (m *Model) tasksByID(ids []string) []*task.Task {
 	return out
 }
 
-// underTarget is how a summary says where tasks went for a parent ref as
-// typed: "under alias/id" when it names a task, "root" when it is empty.
-func (m *Model) underTarget(parentRef string) string {
+// moveTarget is how a summary says where tasks went for a parent ref as
+// typed: "under alias/id" when it names a task, "to <category>" when it names
+// a category, "root" when it is empty.
+func (m *Model) moveTarget(parentRef string) string {
 	if parentRef == "" {
 		return "root"
 	}
-	if p, err := m.src.Board().Resolve(parentRef); err == nil {
+	b := m.src.Board()
+	if p, err := b.Resolve(parentRef); err == nil {
 		return "under " + render.HeaderRef(p)
+	}
+	if c, err := b.ResolveCategory(parentRef); err == nil {
+		return "to " + c.Name
 	}
 	return "under " + parentRef
 }
@@ -69,6 +74,19 @@ func notNamed(written []*task.Task, ids []string) []*task.Task {
 	var out []*task.Task
 	for _, t := range written {
 		if !named[t.ID] {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// dedupe is ts without a task already listed, by id.
+func dedupe(ts []*task.Task) []*task.Task {
+	seen := make(map[string]bool, len(ts))
+	var out []*task.Task
+	for _, t := range ts {
+		if !seen[t.ID] {
+			seen[t.ID] = true
 			out = append(out, t)
 		}
 	}

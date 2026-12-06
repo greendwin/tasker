@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/render"
@@ -145,5 +146,41 @@ func TestErrorWinsOverWarning(t *testing.T) {
 	send(m, "s")
 	if m.msg == "w" || m.msg == "" {
 		t.Errorf("status = %q, want the error", m.msg)
+	}
+}
+
+func TestMoveSummaryListsPulledBackAncestors(t *testing.T) {
+	src := newCommandSource(t)
+	src.pulled = []*task.Task{src.Board().Tasks[idAB1]}
+	m := sized(New(src, Options{}), 80, 16)
+	cursorTo(t, m, idZZ1, "")
+	send(m, "m", "a", "e", "2", "enter")
+	want := "tasker: move " + headerRefOf(t, src, idZZ1) + " under " + headerRefOf(t, src, idAE2) +
+		"\n\npulled back: " + render.TaskLine(src.Board().Tasks[idAB1]) + "\n"
+	if got := src.summary.Message(); got != want {
+		t.Errorf("message = %q, want %q", got, want)
+	}
+}
+
+func TestNewSummaryListsPulledBackAncestors(t *testing.T) {
+	src := newCommandSource(t)
+	src.pulled = []*task.Task{src.Board().Tasks[idAB1]}
+	m := sized(New(src, Options{}), 80, 16)
+	cursorTo(t, m, idAB1, "")
+	send(m, "C", "h", "i", "enter")
+	body := "\n\npulled back: " + render.TaskLine(src.Board().Tasks[idAB1]) + "\n"
+	if got := src.summary.Message(); !strings.HasSuffix(got, body) {
+		t.Errorf("message = %q, want it to end with %q", got, body)
+	}
+}
+
+func TestMoveToACategoryNameIsNamedAsOne(t *testing.T) {
+	src := newCommandSource(t)
+	m := sized(New(src, Options{}), 80, 16)
+	cursorTo(t, m, idZZ1, "")
+	send(m, "m", "t", "o", "o", "l", "i", "n", "g", "enter")
+	want := "tasker: move " + headerRefOf(t, src, idZZ1) + " to tooling"
+	if got := firstLine(src.summary.Message()); got != want {
+		t.Errorf("subject = %q, want %q", got, want)
 	}
 }

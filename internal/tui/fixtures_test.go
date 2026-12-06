@@ -37,6 +37,9 @@ type fakeSource struct {
 	createdID     string
 	reclaimedFrom *task.Task
 
+	// pulled is the ancestors Create and Move report as pulled back.
+	pulled []*task.Task
+
 	// newCategory is what NewCategory returns; it should exist on the board
 	// the write advances to.
 	newCategory *task.Category
@@ -84,12 +87,12 @@ func (s *fakeSource) write(line string) error {
 	return nil
 }
 
-func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Task, *task.Task, error) {
+func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Task, *task.Task, []*task.Task, error) {
 	err := s.write(fmt.Sprintf("Create %q parent=%q cat=%q desc=%q", title, parentRef, cat, description))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return s.Board().Tasks[s.createdID], s.reclaimedFrom, nil
+	return s.Board().Tasks[s.createdID], s.reclaimedFrom, s.pulled, nil
 }
 
 // SetStatuses refuses as app does: without force, a target with a descendant
@@ -163,9 +166,9 @@ func (s *fakeSource) CheckMove(ref, parentRef string) error {
 	return s.checkMoveErr[ref]
 }
 
-func (s *fakeSource) Move(ref, parentRef string) (bool, error) {
+func (s *fakeSource) Move(ref, parentRef string) (bool, []*task.Task, error) {
 	err := s.write(fmt.Sprintf("Move %s %q", ref, parentRef))
-	return err == nil, err
+	return err == nil, s.pulled, err
 }
 
 func (s *fakeSource) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) {
