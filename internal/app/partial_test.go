@@ -29,8 +29,9 @@ func doneChain(t *testing.T, a *app.App) (story, child string) {
 
 func TestPullBackFailingPartWayReportsOnlyWhatLanded(t *testing.T) {
 	dir := testrepo.New(t)
+	var story, child string
 	withApp(t, dir, func(a *app.App) {
-		story, child := doneChain(t, a)
+		story, child = doneChain(t, a)
 		writes := 0
 		a.SetWriteForTest(func(id string, to task.Status, next func() error) error {
 			writes++
@@ -52,9 +53,9 @@ func TestPullBackFailingPartWayReportsOnlyWhatLanded(t *testing.T) {
 		}
 	})
 	b := boardOf(t, dir)
-	for _, r := range b.Roots {
-		wantStatuses(t, b, task.StatusInProgress, r.ID)
-	}
+	wantStatuses(t, b, task.StatusInProgress, story)
+	// The child's pull-back failed, so it is still done.
+	wantStatuses(t, b, task.StatusDone, child)
 	if len(b.Repairs) != 0 {
 		t.Errorf("the board breaks the rule: %+v", b.Repairs)
 	}
