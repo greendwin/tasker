@@ -303,3 +303,30 @@ func TestAddToACategoryWhoseNameLooksLikeAliasSlashID(t *testing.T) {
 	}
 	t.Fatal("Rotate keys was not created")
 }
+
+// Adding under a finished story pulls it back to in-progress, and the tree
+// marks the story's row beside the new task's.
+func TestAddUnderADoneStoryMarksThePulledStory(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	mustRun(t, dir, "done", story)
+
+	out := mustRun(t, dir, "add", story, "Session storage")
+
+	if n := strings.Count(out, "<<<"); n != 2 {
+		t.Errorf("output carries %d highlights, want 2 (the task and the story):\n%s", n, out)
+	}
+	var storyMarked bool
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "<<<") && strings.Contains(line, "Build authentication") {
+			storyMarked = true
+		}
+	}
+	if !storyMarked {
+		t.Errorf("the pulled story's row is not marked:\n%s", out)
+	}
+	if got := resolveTask(t, boardOf(t, dir), story).Status; got != task.StatusInProgress {
+		t.Errorf("story is %v, want in-progress", got)
+	}
+}

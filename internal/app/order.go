@@ -232,7 +232,8 @@ func memberOf(ts []*task.Task, id string) bool {
 // it stands after the last write, in the order each was written: Placement
 // order first — which is board order for a renormalised set, and the order
 // moving was given otherwise — then any reparented task Placement had no key
-// change for, in the order moving named it.
+// change for, in the order moving named it, and last the ancestors a reparent
+// pulled back to the status of the work now beneath them.
 //
 // On a mid-run failure it returns the error alone, with a nil slice: a
 // caller that threaded the partial write back through a second return value
@@ -305,11 +306,17 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 		return nil, nil
 	}
 
-	var settle []moveFrom
+	// The ancestors the reparented tasks join drop before anything is
+	// written under them.
+	var reparented []*task.Task
 	for _, m := range moving {
 		if reparenting[m.ID] {
-			settle = append(settle, moveFrom{m.ID, m.ParentID, !m.Status.Closed()})
+			reparented = append(reparented, m)
 		}
+	}
+	pulledIDs, err := a.pullBackUnder(newParentID, reparented)
+	if err != nil {
+		return nil, err
 	}
 
 	var writtenIDs []string
@@ -336,14 +343,9 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 	if writeErr != nil {
 		return nil, writeErr
 	}
-	// The parents a reparent touched follow their children, as Move's do.
-	if err := a.settleAfterMoves(settle); err != nil {
-		return nil, err
-	}
-
-	out := make([]*task.Task, 0, len(writtenIDs))
+	out := make([]*task.Task, 0, len(writtenIDs)+len(pulledIDs))
 	for _, id := range writtenIDs {
 		out = append(out, a.board.Tasks[id])
 	}
-	return out, nil
+	return append(out, a.tasksByID(pulledIDs)...), nil
 }

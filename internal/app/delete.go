@@ -85,8 +85,7 @@ func (a *App) checkDelete(t *task.Task, force bool) ([]*task.Task, error) {
 // Delete removes a task created by accident from this clone — for real, not
 // as a status — together with its subtasks when force is given. It returns
 // the removed tasks as they were, the named one last. The parent the task
-// leaves then settles as it does after a move away: once nothing open is
-// left beneath it, it finishes.
+// leaves keeps its status.
 func (a *App) Delete(ref string, force bool) ([]*task.Task, error) {
 	if _, err := a.Heal(); err != nil {
 		return nil, err
@@ -115,7 +114,7 @@ func (a *App) Delete(ref string, force bool) ([]*task.Task, error) {
 	if removeErr != nil {
 		return removed, removeErr
 	}
-	return removed, a.settleAfterMove(t.ID, t.ParentID, !t.Status.Closed())
+	return removed, nil
 }
 
 // removeTask removes one task from the repository, through the hook a test

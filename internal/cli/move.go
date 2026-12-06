@@ -108,7 +108,7 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 	// check, move and verb are the destination's three parts: the pre-write
 	// refusal for one task, the write, and the headline word for it.
 	var check func(id string) error
-	var move func(id string) (bool, error)
+	var move func(id string) (bool, []*task.Task, error)
 	var verb func(before *task.Task, moved bool) string
 
 	if dest.catRef != "" || dest.noCat {
@@ -121,7 +121,10 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 			catID, catName = c.ID, c.Name
 		}
 		check = func(string) error { return nil }
-		move = func(id string) (bool, error) { return a.MoveToCategory(id, catID) }
+		move = func(id string) (bool, []*task.Task, error) {
+			moved, err := a.MoveToCategory(id, catID)
+			return moved, nil, err
+		}
 		verb = func(_ *task.Task, moved bool) string {
 			switch {
 			case !moved:
@@ -137,7 +140,7 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 			parentID = resolvedParent
 		}
 		check = func(id string) error { return a.CheckMove(id, parentID) }
-		move = func(id string) (bool, error) { return a.Move(id, parentID) }
+		move = func(id string) (bool, []*task.Task, error) { return a.Move(id, parentID) }
 		verb = func(before *task.Task, _ bool) string {
 			return moveVerb(a.Board(), before, parentID, dest.root)
 		}
@@ -164,13 +167,14 @@ func runMove(e *env, refs []string, dest moveDest) (err error) {
 		// the board but leaves this value as it was.
 		before := a.Board().Tasks[id]
 
-		moved, merr := move(id)
+		moved, pulled, merr := move(id)
 		if merr != nil {
 			writeErr = merr
 			break
 		}
 		if moved {
 			changed = append(changed, id)
+			changed = append(changed, idsOf(pulled)...)
 		}
 		named = append(named, id)
 		fmt.Fprint(e.stdout, render.Headline(before, verb(before, moved), o))

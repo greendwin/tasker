@@ -38,6 +38,10 @@ var (
 type Creation struct {
 	Task          *task.Task
 	ReclaimedFrom *task.Task
+	// Pulled is the ancestors the new task pulled back, nearest first: an
+	// ancestor ahead of open work drops to in-progress, or to in-review under
+	// a task made in review.
+	Pulled []*task.Task
 }
 
 // Create adds a task to the board and returns it.
@@ -48,9 +52,9 @@ type Creation struct {
 // that names no task but names a category makes a root story there; naming
 // the category both ways is ErrCategoryTwice. The new
 // task gets an alias, an order key placing it after its siblings, and the
-// parent or category link, all written with it in one commit. A closed parent
-// and the closed chain above it come back to in-progress, as their own writes;
-// if one of those fails, the created task is returned with the error.
+// parent or category link, all written with it in one commit. A parent ahead of
+// the new open task, and the chain above it, drop back to in-progress as their
+// own writes, made before the task is, and returned as Creation.Pulled.
 func (a *App) Create(title, parentRef, description, cat string) (*Creation, error) {
 	title, err := checkTitle(title)
 	if err != nil {
@@ -114,6 +118,19 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 		labels = append(labels, task.CatPrefix+catID)
 	}
 
+	// New open work beneath a task that is ahead of it pulls that task, and
+	// the chain above it, back, exactly as moving open work there would. The
+	// task does not exist yet, so the walk is made for a pending one; the
+	// pull-back goes first so that no state has the new task beneath a parent
+	// that is ahead of it.
+	var pulledIDs []string
+	if parent != nil {
+		var perr error
+		if pulledIDs, perr = a.pullBackUnder(parent.ID, []*task.Task{{Status: task.StatusPending}}); perr != nil {
+			return nil, perr
+		}
+	}
+
 	// The alias is freed before it is claimed, so that a failure between the
 	// two writes leaves an alias held by nobody rather than by two tasks.
 	if reclaimed != nil {
@@ -135,22 +152,11 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 		return nil, fmt.Errorf("tasker: the new task %s is not in the repository it was written to", id)
 	}
 
-	// Open work beneath a closed task picks it back up, and the closed chain
-	// above it, exactly as reopening a finished child would.
-	// The task already exists by then, so a failure there is reported
-	// alongside it rather than instead of it: dropping it would leave the
-	// caller retrying into a duplicate.
-	var settleErr error
-	if parent != nil {
-		settleErr = a.applyChanges(a.cascade(created, created.Status, nil))
-		created = a.board.Tasks[id]
-	}
-
-	out := &Creation{Task: created}
+	out := &Creation{Task: created, Pulled: a.tasksByID(pulledIDs)}
 	if reclaimed != nil {
 		out.ReclaimedFrom = a.board.Tasks[reclaimed.ID]
 	}
-	return out, settleErr
+	return out, nil
 }
 
 // releasedAliasError is what a failed creation reports when it had already

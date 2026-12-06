@@ -24,7 +24,7 @@ func TestMoveReparentsATask(t *testing.T) {
 	})
 
 	withApp(t, dir, func(a *app.App) {
-		changed, err := a.Move(moved, secondStory)
+		changed, _, err := a.Move(moved, secondStory)
 		if err != nil {
 			t.Fatalf("Move: %v", err)
 		}
@@ -56,7 +56,7 @@ func TestMoveToRootClearsTheParent(t *testing.T) {
 	})
 
 	withApp(t, dir, func(a *app.App) {
-		changed, err := a.Move(moved, "")
+		changed, _, err := a.Move(moved, "")
 		if err != nil {
 			t.Fatalf("Move: %v", err)
 		}
@@ -90,7 +90,7 @@ func TestMoveIsOneOperation(t *testing.T) {
 	before := operationCount(t, dir, moved)
 
 	withApp(t, dir, func(a *app.App) {
-		if _, err := a.Move(moved, secondStory); err != nil {
+		if _, _, err := a.Move(moved, secondStory); err != nil {
 			t.Fatalf("Move: %v", err)
 		}
 	})
@@ -115,7 +115,7 @@ func TestMoveToTheSameParentWritesNothing(t *testing.T) {
 	ops := operationCount(t, dir, moved)
 
 	withApp(t, dir, func(a *app.App) {
-		changed, err := a.Move(moved, story)
+		changed, _, err := a.Move(moved, story)
 		if err != nil {
 			t.Fatalf("Move: %v", err)
 		}
@@ -148,7 +148,7 @@ func TestMoveSubtreeBelowSubtask(t *testing.T) {
 	})
 
 	withApp(t, dir, func(a *app.App) {
-		if _, err := a.Move(moved, otherSubtask); err != nil {
+		if _, _, err := a.Move(moved, otherSubtask); err != nil {
 			t.Fatalf("Move: %v", err)
 		}
 	})
@@ -182,7 +182,7 @@ func TestMoveRefusesAMoveUnderItsOwnDescendant(t *testing.T) {
 	for name, parent := range cases {
 		t.Run(name, func(t *testing.T) {
 			withApp(t, dir, func(a *app.App) {
-				_, err := a.Move(story, parent)
+				_, _, err := a.Move(story, parent)
 				if !errors.Is(err, app.ErrMoveUnderSelf) {
 					t.Fatalf("Move err = %v, want ErrMoveUnderSelf", err)
 				}
@@ -211,7 +211,7 @@ func TestMovingAStoryUnderATaskDropsItsCategory(t *testing.T) {
 	moved := story
 
 	withApp(t, dir, func(a *app.App) {
-		changed, err := a.Move(moved, task2)
+		changed, _, err := a.Move(moved, task2)
 		if err != nil {
 			t.Fatalf("Move: %v", err)
 		}
@@ -316,7 +316,7 @@ func TestMoveToRootTakesTheStorysCategory(t *testing.T) {
 		newCat(t, a, "features")
 		story := mustCreateCat(t, a, "Build authentication", "features")
 		moved = mustCreate(t, a, "Implement JWT tokens", story)
-		if _, err := a.Move(moved, ""); err != nil {
+		if _, _, err := a.Move(moved, ""); err != nil {
 			t.Fatalf("Move: %v", err)
 		}
 	})
@@ -336,7 +336,7 @@ func TestMoveSubtaskToRootTakesTheRootStorysCategory(t *testing.T) {
 		story := mustCreateCat(t, a, "Build authentication", "features")
 		mid := mustCreate(t, a, "Implement JWT tokens", story)
 		moved = mustCreate(t, a, "RS256 signing", mid)
-		if _, err := a.Move(moved, ""); err != nil {
+		if _, _, err := a.Move(moved, ""); err != nil {
 			t.Fatalf("Move: %v", err)
 		}
 	})
@@ -353,7 +353,7 @@ func TestMoveToRootFromUncategorisedStoryHasNoCategory(t *testing.T) {
 	withApp(t, dir, func(a *app.App) {
 		story := mustCreate(t, a, "Build authentication", "")
 		moved = mustCreate(t, a, "Implement JWT tokens", story)
-		if _, err := a.Move(moved, ""); err != nil {
+		if _, _, err := a.Move(moved, ""); err != nil {
 			t.Fatalf("Move: %v", err)
 		}
 	})

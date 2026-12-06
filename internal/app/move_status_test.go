@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -8,14 +9,14 @@ import (
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// The rules a move follows for parent status are the ones done and reopen
-// already cascade with: open work arriving under a closed task reopens the
-// chain above it, and a parent whose last open work leaves is finished.
+// The status rule for a move: work arriving under a task that is ahead of it
+// pulls that task, and the chain above it, back to what the work is. Leaving
+// a parent changes nothing about it: nothing here closes a parent.
 
 func mustMove(t *testing.T, dir, ref, parentRef string) {
 	t.Helper()
 	withApp(t, dir, func(a *app.App) {
-		if _, err := a.Move(ref, parentRef); err != nil {
+		if _, _, err := a.Move(ref, parentRef); err != nil {
 			t.Fatalf("Move(%s, %q): %v", ref, parentRef, err)
 		}
 	})
@@ -84,7 +85,7 @@ func TestMoveClosedTaskUnderOpenLeafChangesNothing(t *testing.T) {
 	wantStatus(t, boardOf(t, dir), "open leaf", leaf, task.StatusPending)
 }
 
-func TestMoveLastOpenChildOutClosesOldParent(t *testing.T) {
+func TestMoveLastOpenChildOutLeavesOldParent(t *testing.T) {
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 	var s2 string
@@ -94,8 +95,8 @@ func TestMoveLastOpenChildOutClosesOldParent(t *testing.T) {
 	mustMove(t, dir, second, s2)
 
 	b := boardOf(t, dir)
-	wantStatus(t, b, "old parent", parent, task.StatusDone)
-	wantStatus(t, b, "story above it", story, task.StatusDone)
+	wantStatus(t, b, "old parent", parent, task.StatusPending)
+	wantStatus(t, b, "story above it", story, task.StatusPending)
 	wantStatus(t, b, "moved task", second, task.StatusPending)
 }
 
@@ -160,13 +161,13 @@ func TestMoveIntoClosedSiblingDoesNotCloseOldParent(t *testing.T) {
 	}
 }
 
-func TestMoveToCategoryClosesTheOldParent(t *testing.T) {
+func TestMoveToCategoryLeavesTheOldParent(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		move func(a *app.App, ref string) error
 	}{
 		{"category", func(a *app.App, ref string) error { _, err := a.MoveToCategory(ref, "features"); return err }},
-		{"root", func(a *app.App, ref string) error { _, err := a.Move(ref, ""); return err }},
+		{"root", func(a *app.App, ref string) error { _, _, err := a.Move(ref, ""); return err }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := testrepo.New(t)
@@ -185,7 +186,7 @@ func TestMoveToCategoryClosesTheOldParent(t *testing.T) {
 				}
 			})
 
-			wantStatus(t, boardOf(t, dir), "old parent", p, task.StatusDone)
+			wantStatus(t, boardOf(t, dir), "old parent", p, task.StatusPending)
 		})
 	}
 }
@@ -213,7 +214,7 @@ func TestOrderPullingOpenWorkUnderClosedParentReopensIt(t *testing.T) {
 	wantStatus(t, boardOf(t, dir), "anchor's parent", s1, task.StatusInProgress)
 }
 
-func TestOrderPullingLastOpenWorkOutClosesOldParent(t *testing.T) {
+func TestOrderPullingLastOpenWorkOutLeavesOldParent(t *testing.T) {
 	dir := testrepo.New(t)
 	var p, o, c, anchor string
 	withApp(t, dir, func(a *app.App) {
@@ -231,5 +232,82 @@ func TestOrderPullingLastOpenWorkOutClosesOldParent(t *testing.T) {
 		}
 	})
 
-	wantStatus(t, boardOf(t, dir), "old parent", p, task.StatusDone)
+	wantStatus(t, boardOf(t, dir), "old parent", p, task.StatusPending)
+}
+
+func TestMoveWorkInReviewUnderADoneChainPullsItToReview(t *testing.T) {
+	dir := testrepo.New(t)
+	var story, parent, r string
+	withApp(t, dir, func(a *app.App) {
+		story = mustCreate(t, a, "Build authentication", "")
+		parent = mustCreate(t, a, "Implement JWT tokens", story)
+		r = mustCreate(t, a, "Write the docs", "")
+	})
+	setStatus(t, dir, story, task.StatusDone, true)
+	setStatus(t, dir, r, task.StatusInReview, false)
+
+	var pulled []*task.Task
+	withApp(t, dir, func(a *app.App) {
+		_, p, err := a.Move(r, parent)
+		if err != nil {
+			t.Fatalf("Move: %v", err)
+		}
+		pulled = p
+	})
+
+	b := boardOf(t, dir)
+	wantStatus(t, b, "new parent", parent, task.StatusInReview)
+	wantStatus(t, b, "story above it", story, task.StatusInReview)
+	wantStatus(t, b, "moved task", r, task.StatusInReview)
+	if got := idsOf(pulled); len(got) != 2 || got[0] != parent || got[1] != story {
+		t.Errorf("pulled = %v, want [parent story]", got)
+	}
+}
+
+func TestAddUnderAParentInReviewPullsItToInProgress(t *testing.T) {
+	dir := testrepo.New(t)
+	var story string
+	withApp(t, dir, func(a *app.App) { story = mustCreate(t, a, "Build authentication", "") })
+	setStatus(t, dir, story, task.StatusInReview, false)
+
+	var c *app.Creation
+	withApp(t, dir, func(a *app.App) {
+		var err error
+		if c, err = a.Create("Implement JWT tokens", story, "", ""); err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+	})
+
+	wantStatus(t, boardOf(t, dir), "story", story, task.StatusInProgress)
+	if got := idsOf(c.Pulled); len(got) != 1 || got[0] != story {
+		t.Errorf("Pulled = %v, want [story]", got)
+	}
+	if c.Pulled[0].Status != task.StatusInProgress {
+		t.Errorf("Pulled[0] = %v, want the reloaded in-progress task", c.Pulled[0].Status)
+	}
+}
+
+func TestOrderReturnsThePulledAncestorsAfterTheWrittenTasks(t *testing.T) {
+	dir := testrepo.New(t)
+	var s1, d, x string
+	withApp(t, dir, func(a *app.App) {
+		s1 = mustCreate(t, a, "Build authentication", "")
+		d = mustCreate(t, a, "Implement JWT tokens", s1)
+		x = mustCreate(t, a, "Key rotation", "")
+	})
+	setStatus(t, dir, s1, task.StatusDone, true)
+
+	var got []string
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(d, []string{x})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		got = idsOf(written)
+	})
+
+	if len(got) < 2 || got[len(got)-1] != s1 || !slices.Contains(got[:len(got)-1], x) {
+		t.Errorf("Order returned %v, want the written tasks (with %s) then the pulled %s", got, x, s1)
+	}
+	wantStatus(t, boardOf(t, dir), "pulled ancestor", s1, task.StatusInProgress)
 }

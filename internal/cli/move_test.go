@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
@@ -180,5 +181,34 @@ func TestMoveParentPrefersTaskOverCategory(t *testing.T) {
 	bd := boardOf(t, dir)
 	if got := resolveTask(t, bd, other).ParentID; got != resolveTask(t, bd, story).ID {
 		t.Errorf("ParentID = %q, want the task %s", got, story)
+	}
+}
+
+// Open work moved under a finished story pulls the story back, and the tree
+// marks its row beside the moved task's.
+func TestMoveUnderADoneStoryMarksThePulledStory(t *testing.T) {
+	dir := testrepo.New(t)
+
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	mustRun(t, dir, "done", story)
+	x := refOf(t, mustRun(t, dir, "new", "Ship the installer"), "created")
+
+	out := mustRun(t, dir, "move", x, "--parent", story)
+
+	if n := strings.Count(out, "<<<"); n != 2 {
+		t.Errorf("output carries %d highlights, want 2 (the task and the story):\n%s", n, out)
+	}
+	marked := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "<<<") {
+			marked["Build authentication"] = marked["Build authentication"] || strings.Contains(line, "Build authentication")
+			marked["Ship the installer"] = marked["Ship the installer"] || strings.Contains(line, "Ship the installer")
+		}
+	}
+	if !marked["Build authentication"] || !marked["Ship the installer"] {
+		t.Errorf("the pulled story and the moved task are not both marked:\n%s", out)
+	}
+	if got := resolveTask(t, boardOf(t, dir), story).Status; got != task.StatusInProgress {
+		t.Errorf("story is %v, want in-progress", got)
 	}
 }

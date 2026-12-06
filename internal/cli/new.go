@@ -124,12 +124,15 @@ func runCreate(e *env, parentRef, title, desc, cat, verb string, edit bool) (err
 		created.Task = t
 	}
 
-	o := render.Options{Color: e.color(), Highlight: map[string]bool{created.Task.ID: true}}
+	// The ancestors the new task pulled back are marked beside it, and drawn
+	// with it in context.
+	highlight := setOf(append([]string{created.Task.ID}, idsOf(created.Pulled)...))
+	o := render.Options{Color: e.color(), Highlight: highlight}
 	fmt.Fprint(e.stdout, render.Headline(created.Task, verb, o))
 	if created.ReclaimedFrom != nil {
 		fmt.Fprint(e.stdout, render.Reclaimed(created.Task.Alias, created.ReclaimedFrom, o))
 	}
-	fmt.Fprint(e.stdout, render.Context(a.Board(), []*task.Task{created.Task}, o))
+	fmt.Fprint(e.stdout, render.Context(a.Board(), append([]*task.Task{created.Task}, created.Pulled...), o))
 	return err
 }
 

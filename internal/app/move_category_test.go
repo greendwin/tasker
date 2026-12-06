@@ -152,7 +152,7 @@ func TestMoveParentPrefersTask(t *testing.T) {
 		x = mustCreate(t, a, "x", "")
 		alias := a.Board().Tasks[p].Alias
 		catID = newCat(t, a, alias)
-		if _, err := a.Move(x, alias); err != nil {
+		if _, _, err := a.Move(x, alias); err != nil {
 			t.Fatalf("Move: %v", err)
 		}
 		if got := a.Board().Tasks[x].ParentID; got != p {
@@ -178,7 +178,7 @@ func TestMoveParentFallsBackToCategory(t *testing.T) {
 		if err := a.CheckMove(x, "feat"); err != nil {
 			t.Fatalf("CheckMove: %v", err)
 		}
-		if changed, err := a.Move(x, "feat"); err != nil || !changed {
+		if changed, _, err := a.Move(x, "feat"); err != nil || !changed {
 			t.Fatalf("Move = %v, %v", changed, err)
 		}
 	})

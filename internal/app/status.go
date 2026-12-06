@@ -201,6 +201,25 @@ func (a *App) statusTargets(named []*task.Task, s task.Status, force bool) []cha
 // caller see them. An ancestor two ids pull back is one change, at the status
 // the later one left it.
 func (a *App) pullBacks(ids []string, after map[string]task.Status) []change {
+	var chains []pullChain
+	for _, id := range ids {
+		if t, ok := a.board.Tasks[id]; ok {
+			chains = append(chains, pullChain{task: t, above: a.board.Ancestors(id)})
+		}
+	}
+	return pullAlong(chains, after)
+}
+
+// pullChain is one task and the ancestors, nearest first, that a pull-back
+// judges it against: its own chain on the board, or the one it is about to
+// join.
+type pullChain struct {
+	task  *task.Task
+	above []*task.Task
+}
+
+// pullAlong is pullBacks over explicit chains.
+func pullAlong(chains []pullChain, after map[string]task.Status) []change {
 	status := func(t *task.Task) task.Status {
 		if s, ok := after[t.ID]; ok {
 			return s
@@ -210,17 +229,13 @@ func (a *App) pullBacks(ids []string, after map[string]task.Status) []change {
 
 	var out []change
 	at := make(map[string]int)
-	for _, id := range ids {
-		t, ok := a.board.Tasks[id]
-		if !ok {
-			continue
-		}
-		rank := status(t).Rank()
+	for _, ch := range chains {
+		rank := status(ch.task).Rank()
 		to := task.StatusInProgress
 		if rank == task.StatusInReview.Rank() {
 			to = task.StatusInReview
 		}
-		for _, anc := range a.board.Ancestors(id) {
+		for _, anc := range ch.above {
 			if status(anc).Rank() <= rank {
 				break
 			}
@@ -236,40 +251,51 @@ func (a *App) pullBacks(ids []string, after map[string]task.Status) []change {
 	return out
 }
 
-// cascade is the per-task ancestor rule status commands used before the
-// status rule; Create and settleAfterMoves still use it until they move to
-// pullBacks (c7/6c506e4).
+// pullBackUnder is the pull-back a placement owes the chain it joins: the
+// tasks under, which are about to become children of parentID, pull that parent
+// and the chain above it back to what they are. It writes before the
+// placement does, so no state in between has a task ahead of its work, and
+// returns the ids of the ancestors it wrote, nearest first. A root placement,
+// an empty parentID, writes nothing.
 //
-// It is what the ancestors do about a change: close as the last open work
-// beneath them finishes, or come back to in-progress as work resumes under
-// them. Both walk nearest-first and stop at the first ancestor that does not
-// qualify.
-func (a *App) cascade(t *task.Task, s task.Status, planned []change) []change {
-	// The ancestors are judged against the board as it will be once planned is
-	// written, not as it is now.
-	after, status := statusAfter(planned)
+// The pull-back is planned and written ahead of the reparent because a board
+// reloaded after it already shows the ancestors healed in memory: nothing
+// would be left to plan.
+func (a *App) pullBackUnder(parentID string, under []*task.Task) ([]string, error) {
+	parent := a.board.Tasks[parentID]
+	if parent == nil {
+		return nil, nil
+	}
+	chain := append([]*task.Task{parent}, a.board.Ancestors(parentID)...)
+	var chains []pullChain
+	for _, t := range under {
+		chains = append(chains, pullChain{task: t, above: chain})
+	}
+	planned := pullAlong(chains, map[string]task.Status{})
+	if len(planned) == 0 {
+		return nil, nil
+	}
 
-	var out []change
-	for _, anc := range a.board.Ancestors(t.ID) {
-		var to task.Status
-		switch {
-		case s.Closed():
-			// Auto-close upward: an open ancestor whose children are all
-			// accounted for — done or cancelled — is finished itself.
-			if status(anc).Closed() || !allChildrenClosed(a.board, anc, status) {
-				return out
-			}
-			to = task.StatusDone
-		default:
-			// Reopen upward: a closed ancestor over work that has resumed is
-			// in progress again, up to the first ancestor already open.
-			if !status(anc).Closed() {
-				return out
-			}
-			to = task.StatusInProgress
+	// Shallowest first: a parent drops before the work beneath it does.
+	ordered := slices.Clone(planned)
+	slices.SortStableFunc(ordered, func(x, y change) int {
+		return a.board.Depth(x.task.ID) - a.board.Depth(y.task.ID)
+	})
+	err := a.applyChanges(ordered)
+	pulled := make([]string, 0, len(planned))
+	for _, c := range planned {
+		pulled = append(pulled, c.task.ID)
+	}
+	return pulled, err
+}
+
+// tasksByID reads ids off the board as it stands now, skipping any gone.
+func (a *App) tasksByID(ids []string) []*task.Task {
+	out := make([]*task.Task, 0, len(ids))
+	for _, id := range ids {
+		if t, ok := a.board.Tasks[id]; ok {
+			out = append(out, t)
 		}
-		after[anc.ID] = to
-		out = append(out, change{task: anc, to: to})
 	}
 	return out
 }
@@ -347,17 +373,4 @@ func (a *App) write(c change) error {
 		return a.writeHook(c.task.ID, c.to, next)
 	}
 	return next()
-}
-
-// allChildrenClosed reports whether every child of t is done or cancelled,
-// judged by the given status function rather than the board, so that changes
-// about to be written count. A task with no children at all is not held open by
-// one. cascade's helper; it goes with it.
-func allChildrenClosed(b *task.Board, t *task.Task, status func(*task.Task) task.Status) bool {
-	for _, c := range b.Children[t.ID] {
-		if !status(c).Closed() {
-			return false
-		}
-	}
-	return true
 }

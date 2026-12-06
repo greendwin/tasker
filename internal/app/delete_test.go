@@ -19,8 +19,8 @@ func gitIn(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// n0: deleting the last open child finishes the parent, as a move away would.
-func TestDeleteLeafSettlesTheParent(t *testing.T) {
+// n0: deleting the last open child leaves the parent as it is.
+func TestDeleteLeafLeavesTheParent(t *testing.T) {
 	dir := testrepo.New(t)
 	var story, open string
 	withApp(t, dir, func(a *app.App) {
@@ -41,8 +41,8 @@ func TestDeleteLeafSettlesTheParent(t *testing.T) {
 	if b.Tasks[open] != nil {
 		t.Error("the task is still on the board")
 	}
-	if got := b.Tasks[story].Status; got != task.StatusDone {
-		t.Errorf("story is %v, want done", got)
+	if got := b.Tasks[story].Status; got != task.StatusPending {
+		t.Errorf("story is %v, want pending", got)
 	}
 }
 

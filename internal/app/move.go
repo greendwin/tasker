@@ -117,7 +117,7 @@ func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
 	if err := a.Reload(); err != nil {
 		return false, err
 	}
-	return true, a.settleAfterMove(t.ID, t.ParentID, !t.Status.Closed())
+	return true, nil
 }
 
 // Move reparents a task — and the subtree hanging off it — under a new
@@ -133,32 +133,36 @@ func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
 // category: a task moved beneath another task loses its t:cat:, and a task
 // moved out to the root gains the t:cat: of the root story it came from.
 // Combining all of that into one write is what keeps a reparent one operation
-// against the task's history, not two. The parents the move touched then
-// follow their children (settleAfterMove), as writes of their own.
-func (a *App) Move(ref, parentRef string) (bool, error) {
+// against the task's history, not two. A task that is
+// not closed moving under a parent ahead of it pulls that parent, and the
+// chain above it, back to what the task is (pullBacks); those ancestors are
+// returned, nearest first, off the reloaded board. Leaving a parent changes
+// nothing about it.
+func (a *App) Move(ref, parentRef string) (moved bool, pulled []*task.Task, err error) {
 	if _, err := a.Heal(); err != nil {
-		return false, err
+		return false, nil, err
 	}
 
 	t, err := a.board.Resolve(ref)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 
 	var parent *task.Task
 	if parentRef != "" {
 		p, c, err := a.resolveDestination(parentRef)
 		if err != nil {
-			return false, err
+			return false, nil, err
 		}
 		if c != nil {
-			return a.moveToCategory(t, c.ID)
+			moved, err := a.moveToCategory(t, c.ID)
+			return moved, nil, err
 		}
 		parent = p
 	}
 
 	if err := a.checkMove(t, parent); err != nil {
-		return false, err
+		return false, nil, err
 	}
 
 	var newParentID string
@@ -166,7 +170,7 @@ func (a *App) Move(ref, parentRef string) (bool, error) {
 		newParentID = parent.ID
 	}
 	if t.ParentID == newParentID {
-		return false, nil
+		return false, nil, nil
 	}
 
 	var add, remove []string
@@ -188,58 +192,21 @@ func (a *App) Move(ref, parentRef string) (bool, error) {
 			add = append(add, task.CatPrefix+root.CatID)
 		}
 	}
+	// The ancestors the task joins drop first, so no state in between has
+	// the task beneath a parent that is ahead of it.
+	pulledIDs, err := a.pullBackUnder(newParentID, []*task.Task{t})
+	if err != nil {
+		return false, nil, err
+	}
 	add = append(add, task.OrdPrefix+ordAfter(a.board, parent))
 
 	if err := a.repo.SetLabels(t.ID, add, remove); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if err := a.Reload(); err != nil {
-		return false, err
+		return false, nil, err
 	}
-	return true, a.settleAfterMove(t.ID, t.ParentID, !t.Status.Closed())
-}
-
-// moveFrom is one task a move or order reparented: where it came from and
-// whether it was open work.
-type moveFrom struct {
-	id, oldParentID string
-	wasOpen         bool
-}
-
-// settleAfterMove is settleAfterMoves for a single task.
-func (a *App) settleAfterMove(movedID, oldParentID string, wasOpen bool) error {
-	return a.settleAfterMoves([]moveFrom{{movedID, oldParentID, wasOpen}})
-}
-
-// settleAfterMoves brings the parents a batch of moves touched in line with
-// their children, on the board as it stands after the moves. Open work
-// arriving under a closed task reopens the chain above it; an old parent whose
-// last open work left is finished, and that close carries upward. The new
-// chains are planned first, so an old parent is judged with them already
-// reopened, and each parent is judged once for the whole batch. A parent left
-// with no children keeps its status, and a closed task moving changes no
-// parent.
-func (a *App) settleAfterMoves(moves []moveFrom) error {
-	var planned []change
-	for _, m := range moves {
-		// A deleted task is no longer on the board: it reopens nothing.
-		if moved := a.board.Tasks[m.id]; m.wasOpen && moved != nil && moved.ParentID != "" {
-			planned = append(planned, a.cascade(moved, moved.Status, planned)...)
-		}
-	}
-	for _, m := range moves {
-		old := a.board.Tasks[m.oldParentID]
-		if !m.wasOpen || old == nil {
-			continue
-		}
-		_, status := statusAfter(planned)
-		if !status(old).Closed() && len(a.board.Children[old.ID]) > 0 &&
-			allChildrenClosed(a.board, old, status) {
-			planned = append(planned, change{task: old, to: task.StatusDone})
-			planned = append(planned, a.cascade(old, task.StatusDone, planned)...)
-		}
-	}
-	return a.applyChanges(planned)
+	return true, a.tasksByID(pulledIDs), nil
 }
 
 // checkMove is the validation CheckMove and Move share, once ref and
