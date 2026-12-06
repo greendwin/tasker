@@ -219,6 +219,10 @@ func (s *boardStorage) write(ctx context.Context, namespace, key string,
 		if err == nil && cur != nil {
 			s.record(cur, scopeWrite{parent: tip, commit: commit})
 		}
+		if err == nil && cur == nil {
+			// A failed collection is no failure of the write.
+			_ = s.collect()
+		}
 		return err
 	}
 	return errBoardBusy

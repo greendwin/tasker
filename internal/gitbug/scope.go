@@ -65,7 +65,13 @@ func (r *Repo) End(message string, ok bool) (warning, err error) {
 	if r.board == nil {
 		return nil, nil
 	}
-	return nil, r.board.end(context.Background(), message, ok)
+	wrote, err := r.board.end(context.Background(), message, ok)
+	if wrote {
+		if cerr := r.board.collect(); cerr != nil {
+			warning = fmt.Errorf("tasker: collecting loose objects: %w", cerr)
+		}
+	}
+	return warning, err
 }
 
 // Unsquashable marks the open command scope so that End keeps its commits
@@ -104,36 +110,41 @@ func (s *boardStorage) record(cur *scope, w scopeWrite) {
 	}
 }
 
-func (s *boardStorage) end(ctx context.Context, message string, ok bool) error {
+// end closes the scope and squashes it when it can; wrote tells whether the
+// scope wrote anything.
+func (s *boardStorage) end(ctx context.Context, message string, ok bool) (wrote bool, err error) {
 	s.mu.Lock()
 	cur := s.cur
 	s.cur = nil
 	s.mu.Unlock()
-	if cur == nil || len(cur.writes) == 0 || !ok || cur.unsquashable {
-		return nil
+	if cur == nil || len(cur.writes) == 0 {
+		return false, nil
+	}
+	if !ok || cur.unsquashable {
+		return true, nil
 	}
 	for i := 1; i < len(cur.writes); i++ {
 		if cur.writes[i].parent != cur.writes[i-1].commit {
-			return nil
+			return true, nil
 		}
 	}
 	last := cur.writes[len(cur.writes)-1].commit
 	tip, tree, err := s.ref.tip(ctx)
 	if err != nil {
-		return err
+		return true, err
 	}
 	if tip != last {
-		return nil
+		return true, nil
 	}
 	squash, err := s.ref.commit(ctx, tree, cur.writes[0].parent, message, cur.who)
 	if err != nil {
-		return err
+		return true, err
 	}
 	// Another writer moving the ref since the tip was read keeps the
 	// command's commits as they are, which is no failure.
 	err = s.ref.move(ctx, last, squash)
 	if errors.Is(err, repository.ErrRefChanged) {
-		return nil
+		return true, nil
 	}
-	return err
+	return true, err
 }
