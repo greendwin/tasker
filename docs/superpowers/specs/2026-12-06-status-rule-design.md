@@ -1,6 +1,6 @@
 # Status rule: parents are never closed for you — design
 
-Date: 2026-12-06. Status: draft, builder-checked. Size: project. Story: c7/6c506e4.
+Date: 2026-12-06. Status: approved. Size: project. Story: c7/6c506e4.
 
 ## Intent
 
