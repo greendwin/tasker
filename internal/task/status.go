@@ -103,3 +103,36 @@ func StatusLabel(s Status) (closed bool, label string) {
 		return false, ""
 	}
 }
+
+// Rank orders statuses by how far along the work is: pending and in-progress
+// are 0, in-review is 1, done and cancelled are 2. A task is never ranked
+// above the work beneath it.
+func (s Status) Rank() int {
+	switch s {
+	case StatusInReview:
+		return 1
+	case StatusDone, StatusCancelled:
+		return 2
+	default:
+		return 0
+	}
+}
+
+// StatusLabelsExcept is every t:status: label tasker writes apart from keep,
+// which is the removal list a transition hands to SetLabels. Deriving it from
+// the statuses rather than spelling the values out again keeps it in step with
+// StatusLabel.
+func StatusLabelsExcept(keep string) []string {
+	all := []Status{
+		StatusPending, StatusInProgress, StatusInReview,
+		StatusDone, StatusCancelled,
+	}
+
+	var out []string
+	for _, s := range all {
+		if _, label := StatusLabel(s); label != "" && label != keep {
+			out = append(out, StatusPrefix+label)
+		}
+	}
+	return out
+}

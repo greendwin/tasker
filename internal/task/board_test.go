@@ -312,77 +312,98 @@ func TestAKeyedBoardNeedsNoRepairs(t *testing.T) {
 	}
 }
 
-// p4: a parent is never in review; one found there is repaired to in progress.
-func TestAParentInReviewIsRepaired(t *testing.T) {
-	b := NewBoard([]Snapshot{
-		{ID: "ppp", Labels: []string{"t:ord:a", "t:status:in-review"}},
-		{ID: "ccc", Labels: []string{"t:ord:a", "t:parent:ppp"}},
-	})
-	if got := b.Tasks["ppp"].Status; got != StatusInProgress {
-		t.Errorf("parent is %v, want in-progress", got)
+func snapOf(id string, closed bool, labels ...string) Snapshot {
+	return Snapshot{ID: id, Closed: closed, Labels: append([]string{"t:ord:a"}, labels...)}
+}
+
+func pending(id string) Snapshot    { return snapOf(id, false) }
+func inProgress(id string) Snapshot { return snapOf(id, false, "t:status:in-progress") }
+func inReview(id string) Snapshot   { return snapOf(id, false, "t:status:in-review") }
+func done(id string) Snapshot       { return snapOf(id, true) }
+func cancelled(id string) Snapshot  { return snapOf(id, true, "t:status:cancelled") }
+
+func under(s Snapshot, parent string) Snapshot {
+	s.Labels = append(s.Labels, "t:parent:"+parent)
+	return s
+}
+
+// The status rule: a task is never further along than the work beneath it.
+func TestHealPullsBackAParentAheadOfItsWork(t *testing.T) {
+	cases := []struct {
+		name   string
+		parent Snapshot
+		child  Snapshot
+		want   Status
+		reopen bool
+	}{
+		{"done over pending", done("ppp"), pending("ccc"), StatusInProgress, true},
+		{"cancelled over in-progress", cancelled("ppp"), inProgress("ccc"), StatusInProgress, true},
+		{"done over in-review", done("ppp"), inReview("ccc"), StatusInReview, true},
+		{"in-review over pending", inReview("ppp"), pending("ccc"), StatusInProgress, false},
 	}
-	if len(b.Repairs) != 1 {
-		t.Fatalf("repairs = %+v, want 1", b.Repairs)
-	}
-	r := b.Repairs[0]
-	if r.TaskID != "ppp" || !reflect.DeepEqual(r.Add, []string{"t:status:in-progress"}) ||
-		!reflect.DeepEqual(r.Remove, []string{"t:status:in-review"}) || r.Close {
-		t.Errorf("repair = %+v", r)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b := NewBoard([]Snapshot{c.parent, under(c.child, "ppp")})
+			if got := b.Tasks["ppp"].Status; got != c.want {
+				t.Errorf("parent is %v, want %v", got, c.want)
+			}
+			if len(b.Repairs) != 1 {
+				t.Fatalf("repairs = %+v, want 1", b.Repairs)
+			}
+			_, label := StatusLabel(c.want)
+			r := b.Repairs[0]
+			if r.TaskID != "ppp" || !reflect.DeepEqual(r.Add, []string{"t:status:" + label}) ||
+				!reflect.DeepEqual(r.Remove, StatusLabelsExcept(label)) ||
+				r.Reopen != c.reopen || r.Close {
+				t.Errorf("repair = %+v", r)
+			}
+		})
 	}
 }
 
-// Review Focus 2: over closed children only, the parent is done instead.
-func TestAParentInReviewOverClosedChildrenIsRepairedToDone(t *testing.T) {
-	b := NewBoard([]Snapshot{
-		{ID: "ppp", Labels: []string{"t:ord:a", "t:status:in-review"}},
-		{ID: "ccc", Closed: true, Labels: []string{"t:ord:a", "t:parent:ppp"}},
-	})
-	if got := b.Tasks["ppp"].Status; got != StatusDone {
-		t.Errorf("parent is %v, want done", got)
+func TestHealLeavesAParentInReviewOverClosedWork(t *testing.T) {
+	b := NewBoard([]Snapshot{inReview("ppp"), under(done("ccc"), "ppp")})
+	if got := b.Tasks["ppp"].Status; got != StatusInReview {
+		t.Errorf("parent is %v, want in-review", got)
 	}
-	if len(b.Repairs) != 1 {
-		t.Fatalf("repairs = %+v, want 1", b.Repairs)
-	}
-	r := b.Repairs[0]
-	if r.TaskID != "ppp" || len(r.Add) != 0 ||
-		!reflect.DeepEqual(r.Remove, []string{"t:status:in-review"}) || !r.Close {
-		t.Errorf("repair = %+v", r)
+	if len(b.Repairs) != 0 {
+		t.Errorf("repairs = %+v, want none", b.Repairs)
 	}
 }
 
-// Final review: the result does not depend on ids — a grandparent in review
-// over a parent in review over closed work heals to done either way.
-func TestReviewHealIsBottomUp(t *testing.T) {
+func TestHealNeverTouchesAnOpenParent(t *testing.T) {
+	for name, snaps := range map[string][]Snapshot{
+		"pending over in-review": {pending("ppp"), under(inReview("ccc"), "ppp")},
+		"in-progress over done":  {inProgress("ppp"), under(done("ccc"), "ppp")},
+	} {
+		b := NewBoard(snaps)
+		if len(b.Repairs) != 0 {
+			t.Errorf("%s: repairs = %+v, want none", name, b.Repairs)
+		}
+	}
+}
+
+func TestHealSettlesAChainInOnePassWhateverTheIDs(t *testing.T) {
 	for _, g := range []string{"aaa", "zzz"} {
 		b := NewBoard([]Snapshot{
-			{ID: g, Labels: []string{"t:ord:a", "t:status:in-review"}},
-			{ID: "mmm", Labels: []string{"t:ord:a", "t:parent:" + g, "t:status:in-review"}},
-			{ID: "ccc", Closed: true, Labels: []string{"t:ord:a", "t:parent:mmm"}},
+			done(g), under(done("mmm"), g), under(pending("ccc"), "mmm"),
 		})
-		if got := b.Tasks[g].Status; got != StatusDone {
-			t.Errorf("grandparent %s is %v, want done", g, got)
+		for _, id := range []string{"mmm", g} {
+			if got := b.Tasks[id].Status; got != StatusInProgress {
+				t.Errorf("%s: %s is %v, want in-progress", g, id, got)
+			}
 		}
-	}
-}
+		if len(b.Repairs) != 2 {
+			t.Errorf("%s: repairs = %+v, want 2", g, b.Repairs)
+		}
 
-// Final review: a parent healed to done closes an open ancestor left with
-// only closed work beneath it, as a close does.
-func TestReviewHealClosesAFinishedAncestor(t *testing.T) {
-	b := NewBoard([]Snapshot{
-		{ID: "ggg", Labels: []string{"t:ord:a", "t:status:in-progress"}},
-		{ID: "ppp", Labels: []string{"t:ord:a", "t:parent:ggg", "t:status:in-review"}},
-		{ID: "ccc", Closed: true, Labels: []string{"t:ord:a", "t:parent:ppp"}},
-	})
-	if got := b.Tasks["ggg"].Status; got != StatusDone {
-		t.Fatalf("grandparent is %v, want done", got)
-	}
-	var r *Repair
-	for i := range b.Repairs {
-		if b.Repairs[i].TaskID == "ggg" {
-			r = &b.Repairs[i]
+		b = NewBoard([]Snapshot{
+			done(g), under(inReview("mmm"), g), under(pending("ccc"), "mmm"),
+		})
+		for _, id := range []string{"mmm", g} {
+			if got := b.Tasks[id].Status; got != StatusInProgress {
+				t.Errorf("%s (review chain): %s is %v, want in-progress", g, id, got)
+			}
 		}
-	}
-	if r == nil || !r.Close || !reflect.DeepEqual(r.Remove, []string{"t:status:in-progress"}) {
-		t.Errorf("grandparent repair = %+v", r)
 	}
 }

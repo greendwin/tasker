@@ -383,10 +383,13 @@ func TestListHidesAClosedRootAndItsCategoryGroup(t *testing.T) {
 // have nothing to nest under and would silently change depth. The task is
 // retained as scaffolding, not shown as open — its marker is still "[x]".
 func TestListKeepsAClosedAncestorOfAnOpenTask(t *testing.T) {
+	// NewBoard heals a closed parent over open work, so the closed ancestor is
+	// set after the fact: the renderer still has to cope with one.
 	b := board(t,
-		taskSpec{id: idAB1, alias: "ab1", title: "Build authentication", ord: "a", cat: "backend", status: task.StatusDone},
+		taskSpec{id: idAB1, alias: "ab1", title: "Build authentication", ord: "a", cat: "backend", status: task.StatusInProgress},
 		taskSpec{id: idAD7, alias: "ad7", title: "Implement JWT tokens", parent: idAB1, ord: "a", status: task.StatusInProgress},
 	)
+	b.Tasks[idAB1].Status = task.StatusDone
 
 	got := render.List(b, render.Options{})
 	want := pad("backend", "1 story") + "\n" +

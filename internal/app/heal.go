@@ -71,6 +71,7 @@ func (a *App) Heal() ([]task.Repair, error) {
 		combined.Add = append(combined.Add, r.Add...)
 		combined.Remove = append(combined.Remove, r.Remove...)
 		combined.Close = combined.Close || r.Close
+		combined.Reopen = combined.Reopen || r.Reopen
 	}
 
 	for _, id := range order {
@@ -87,10 +88,16 @@ func (a *App) Heal() ([]task.Repair, error) {
 			return nil, err
 		}
 	}
-	// Closes go last, after every label write of the same entity.
+	// Closes and reopens go last, after every label write of the same entity.
 	for _, id := range order {
-		if byTask[id].Close {
+		c := byTask[id]
+		if c.Close {
 			if err := a.repo.SetClosed(id, true); err != nil {
+				return nil, err
+			}
+		}
+		if c.Reopen {
+			if err := a.repo.SetClosed(id, false); err != nil {
 				return nil, err
 			}
 		}

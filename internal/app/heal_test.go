@@ -358,3 +358,39 @@ func gitConfigUnsetAll(t *testing.T, dir, key string) {
 		t.Fatalf("git config --unset-all %s: %v\n%s", key, err, out)
 	}
 }
+
+// A closed parent found over open work is reopened, not left closed.
+func TestHealReopensAClosedParentOverOpenWork(t *testing.T) {
+	dir := testrepo.New(t)
+
+	var story string
+	withApp(t, dir, func(a *app.App) {
+		story = mustCreate(t, a, "Story", "")
+		mustCreate(t, a, "Subtask", story)
+	})
+
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatalf("gitbug.Open: %v", err)
+	}
+	if err := r.SetClosed(story, true); err != nil {
+		t.Fatalf("SetClosed: %v", err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Heal(); err != nil {
+			t.Fatalf("Heal: %v", err)
+		}
+	})
+
+	closed, labels := statusLabelsOf(t, dir, story)
+	if closed || !slices.Equal(labels, []string{"t:status:in-progress"}) {
+		t.Errorf("story closed=%v labels=%v, want open with in-progress", closed, labels)
+	}
+	if got := boardOf(t, dir).Tasks[story].Status; got != task.StatusInProgress {
+		t.Errorf("story is %v, want in-progress", got)
+	}
+}

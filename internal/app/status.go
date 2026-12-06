@@ -249,7 +249,7 @@ func (a *App) write(c change) error {
 	if label != "" {
 		add = []string{task.StatusPrefix + label}
 	}
-	if err := a.repo.SetLabels(c.task.ID, add, statusLabelsExcept(label)); err != nil {
+	if err := a.repo.SetLabels(c.task.ID, add, task.StatusLabelsExcept(label)); err != nil {
 		return err
 	}
 	return a.repo.SetClosed(c.task.ID, closed)
@@ -295,23 +295,4 @@ func allChildrenClosed(b *task.Board, t *task.Task, status func(*task.Task) task
 		}
 	}
 	return true
-}
-
-// statusLabelsExcept is every t:status: label tasker writes apart from keep,
-// which is the removal list a transition hands to SetLabels. Deriving it from
-// the statuses rather than spelling the values out again keeps it in step with
-// task.StatusLabel.
-func statusLabelsExcept(keep string) []string {
-	all := []task.Status{
-		task.StatusPending, task.StatusInProgress, task.StatusInReview,
-		task.StatusDone, task.StatusCancelled,
-	}
-
-	var out []string
-	for _, s := range all {
-		if _, label := task.StatusLabel(s); label != "" && label != keep {
-			out = append(out, task.StatusPrefix+label)
-		}
-	}
-	return out
 }

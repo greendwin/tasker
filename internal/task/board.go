@@ -20,7 +20,9 @@ type Repair struct {
 	Add    []string
 	Remove []string
 	// Close asks Heal to close TaskID (a duplicate category being merged away).
-	Close   bool
+	Close bool
+	// Reopen asks Heal to reopen TaskID: a closed parent found over work that is not closed.
+	Reopen  bool
 	Message string
 }
 
@@ -108,7 +110,7 @@ func NewBoard(snaps []Snapshot) *Board {
 	breakParentCycles(b, ids)
 	nestAndSort(b, ids)
 	fillMissingOrderKeys(b)
-	healReviewParents(b, ids)
+	healAheadParents(b, ids)
 	healCategories(b)
 
 	return b
@@ -361,57 +363,43 @@ func (b *Board) Descendants(id string) []*Task {
 	return out
 }
 
-// healReviewParents takes every parent found in review out of it: a parent's
-// status follows its children, so it is in progress while any of them is
-// open and done once all of them are done or cancelled. Only a task without
-// subtasks goes to review; a parent ends up there from older data, or when a
-// subtask is added under a task already in review.
+// healAheadParents pulls back every parent that is further along than the
+// work beneath it: a task is never ahead of its children. The target is
+// in-review when the least advanced child is in review, in-progress when it
+// is not. Open parents behind their work (pending, in-progress) are left
+// alone; parents never close by themselves.
 //
 // Parents are judged deepest first, so a parent is settled before the one
-// above it looks at it, whatever the ids. A parent healed to done closes the
-// open ancestors it leaves with only closed work beneath them, as a close does.
-func healReviewParents(b *Board, ids []string) {
+// above it looks at it, whatever the ids.
+func healAheadParents(b *Board, ids []string) {
 	order := slices.Clone(ids)
 	slices.SortStableFunc(order, func(x, y string) int { return b.Depth(y) - b.Depth(x) })
 
 	for _, id := range order {
 		t := b.Tasks[id]
-		if t.Status != StatusInReview || len(b.Children[id]) == 0 {
+		children := b.Children[id]
+		if len(children) == 0 {
 			continue
 		}
-		if !allClosed(b.Children[id]) {
-			t.Status = StatusInProgress
-			b.Repairs = append(b.Repairs, Repair{
-				TaskID:  id,
-				Add:     []string{StatusPrefix + "in-progress"},
-				Remove:  []string{StatusPrefix + "in-review"},
-				Message: fmt.Sprintf("task %s: a parent is never in review, set to in-progress", id),
-			})
+		least := children[0].Status.Rank()
+		for _, c := range children[1:] {
+			least = min(least, c.Status.Rank())
+		}
+		if t.Status.Rank() <= least {
 			continue
 		}
-		closeHealed(b, t, "a parent is never in review, set to done")
-		for anc := b.Tasks[t.ParentID]; anc != nil && !anc.Status.Closed() && allClosed(b.Children[anc.ID]); anc = b.Tasks[anc.ParentID] {
-			closeHealed(b, anc, "all of its subtasks are closed, set to done")
+		to := StatusInProgress
+		if least == 1 {
+			to = StatusInReview
 		}
+		_, label := StatusLabel(to)
+		b.Repairs = append(b.Repairs, Repair{
+			TaskID:  id,
+			Add:     []string{StatusPrefix + label},
+			Remove:  StatusLabelsExcept(label),
+			Reopen:  t.Status.Closed(),
+			Message: fmt.Sprintf("task %s: is ahead of the work beneath it, set to %s", id, to),
+		})
+		t.Status = to
 	}
-}
-
-// closeHealed marks t done in memory and records the repair that closes it,
-// dropping the open-state label it carried.
-func closeHealed(b *Board, t *Task, why string) {
-	r := Repair{TaskID: t.ID, Close: true, Message: fmt.Sprintf("task %s: %s", t.ID, why)}
-	if _, label := StatusLabel(t.Status); label != "" {
-		r.Remove = []string{StatusPrefix + label}
-	}
-	t.Status = StatusDone
-	b.Repairs = append(b.Repairs, r)
-}
-
-func allClosed(ts []*Task) bool {
-	for _, t := range ts {
-		if !t.Status.Closed() {
-			return false
-		}
-	}
-	return true
 }
