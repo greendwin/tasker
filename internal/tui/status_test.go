@@ -8,6 +8,44 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
+// A batch whose write fails after part of it landed shows the part that
+// landed, keeps every mark for a retry, and shows the error.
+func TestBatchFailingPartWayShowsWhatLandedAndKeepsMarks(t *testing.T) {
+	landed := standardSpecs()
+	for i := range landed {
+		if landed[i].id == idCJ5 {
+			landed[i].status = task.StatusInProgress
+		}
+	}
+	src := source(standardBoard(t), board(t, landed...))
+	src.writeErr = errors.New("tasker: disk full")
+	src.landedOnFail = true
+	m := sized(New(src, Options{}), 80, 12)
+	cursorTo(t, m, idCJ5, "")
+	send(m, "space")
+	cursorTo(t, m, idZZ1, "")
+	send(m, "space", "s")
+	if len(src.calls) != 1 {
+		t.Fatalf("calls = %q", src.calls)
+	}
+	rows := plainScreen(m)
+	var lint string
+	for _, r := range rows {
+		if strings.Contains(r, "Lint config") {
+			lint = r
+		}
+	}
+	if !strings.Contains(lint, "[~]") {
+		t.Errorf("the write that landed is not shown: %q", lint)
+	}
+	if !strings.Contains(rows[len(rows)-1], "disk full") {
+		t.Errorf("status row = %q", rows[len(rows)-1])
+	}
+	if !m.marked[idCJ5] || !m.marked[idZZ1] {
+		t.Errorf("marks = %v", m.marked)
+	}
+}
+
 func wantCalls(t *testing.T, src *fakeSource, want ...string) {
 	t.Helper()
 	if strings.Join(src.calls, "\n") != strings.Join(want, "\n") {
@@ -47,7 +85,7 @@ func TestReviewOnAParentAsksForItsOpenSubtasks(t *testing.T) {
 	cursorTo(t, m, idAE2, "")
 	send(m, "r")
 	wantCalls(t, src)
-	if got := statusRow(m); got != "move 1 open subtasks to review too? y/n" {
+	if got := statusRow(m); got != "move 1 open subtask to review too? y/n" {
 		t.Errorf("status row = %q", got)
 	}
 	send(m, "y")
@@ -65,7 +103,7 @@ func TestInReviewDescendantCountsForCloseButNotForReview(t *testing.T) {
 	cursorTo(t, m, idAB1, "")
 	send(m, "d")
 	wantCalls(t, src)
-	if got := statusRow(m); got != "close 1 open subtasks too? y/n" {
+	if got := statusRow(m); got != "close 1 open subtask too? y/n" {
 		t.Errorf("status row = %q", got)
 	}
 	send(m, "n")

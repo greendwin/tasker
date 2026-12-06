@@ -26,6 +26,9 @@ type fakeSource struct {
 	writeErr   error
 	failAfter  int
 	writeCount int
+	// landedOnFail makes the failing write still advance boards: part of a
+	// batch landed before the error, and the next board shows that part.
+	landedOnFail bool
 
 	// createdID is the task Create returns: it is looked up on the board the
 	// write advances to, so it exists there as after a real write.
@@ -46,6 +49,9 @@ func (s *fakeSource) write(line string) error {
 	s.calls = append(s.calls, line)
 	s.writeCount++
 	if s.writeErr != nil && s.writeCount == s.failAfter+1 {
+		if s.landedOnFail && len(s.boards) > 1 {
+			s.boards = s.boards[1:]
+		}
 		return s.writeErr
 	}
 	if len(s.boards) > 1 {

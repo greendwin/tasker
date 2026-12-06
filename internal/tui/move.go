@@ -83,9 +83,8 @@ func (m *Model) reparent() {
 }
 
 // writeBatch applies write to each target in turn and stops at the first
-// error. The tree is rebuilt either way, so it shows what landed. Marks
-// clear only when the whole batch succeeded, so that a failed one can be
-// retried. It reports whether the whole batch succeeded.
+// error, then finishes as every batch write does (finishWrite). It reports
+// whether the whole batch succeeded.
 func (m *Model) writeBatch(targets []*task.Task, write func(*task.Task) error) bool {
 	var err error
 	for _, t := range targets {
@@ -93,6 +92,14 @@ func (m *Model) writeBatch(targets []*task.Task, write func(*task.Task) error) b
 			break
 		}
 	}
+	return m.finishWrite(err)
+}
+
+// finishWrite ends a batch write: the tree is rebuilt either way, so it shows
+// what landed. Marks clear only when the whole batch succeeded, so that a
+// failed one can be retried; a failure shows err instead. It reports whether
+// the batch succeeded.
+func (m *Model) finishWrite(err error) bool {
 	m.rebuild()
 	if err != nil {
 		m.setError(err)

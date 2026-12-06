@@ -52,9 +52,13 @@ func (m *Model) applyStatus(s task.Status) {
 		return
 	}
 	if n := m.subtasksBehind(targets, s); n > 0 {
-		question := fmt.Sprintf("close %d open subtasks too? y/n", n)
+		noun := "subtasks"
+		if n == 1 {
+			noun = "subtask"
+		}
+		question := fmt.Sprintf("close %d open %s too? y/n", n, noun)
 		if s == task.StatusInReview {
-			question = fmt.Sprintf("move %d open subtasks to review too? y/n", n)
+			question = fmt.Sprintf("move %d open %s to review too? y/n", n, noun)
 		}
 		m.confirm(question, func() tea.Cmd {
 			if live := m.visible(targets); len(live) > 0 {
@@ -88,13 +92,8 @@ func (m *Model) subtasksBehind(targets []*task.Task, s task.Status) int {
 }
 
 // writeStatus sets the status of all targets in one source call, then
-// rebuilds, shows the error, and clears the marks only on success.
+// finishes as every batch write does (finishWrite).
 func (m *Model) writeStatus(targets []*task.Task, s task.Status, force bool) {
 	_, err := m.src.SetStatuses(idsOf(targets), s, force)
-	m.rebuild()
-	if err != nil {
-		m.setError(err)
-		return
-	}
-	clear(m.marked)
+	m.finishWrite(err)
 }
