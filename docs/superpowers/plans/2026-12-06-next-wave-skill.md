@@ -48,16 +48,16 @@ Lines 1–3 are written into the skill text in Task 2 Step 1; Task 3's check cov
 
 **Files:** none (scratchpad notes only).
 
-- [ ] **Step 1: Snapshot the board refs**
+- [x] **Step 1: Snapshot the board refs**
 
 Run: `git for-each-ref refs/bugs > <scratchpad>/refs-before.txt`
 
-- [ ] **Step 2: Dispatch a fresh general-purpose subagent** with this prompt, verbatim:
+- [x] **Step 2: Dispatch a fresh general-purpose subagent** with this prompt, verbatim:
   "In /work, look at the tasker board (`go run ./cmd/tasker list --all --color never`,
   `view <alias>`) and propose what the next wave of work should be. Do not change the
   board. Report your proposal." Save its report to `<scratchpad>/baseline.md`.
 
-- [ ] **Step 3: Score the baseline** against the expectations in Task 3 Step 3, noting
+- [x] **Step 3: Score the baseline** against the expectations in Task 3 Step 3, noting
 each one it misses (expected: it classifies by category, does not check blockers
 against the feature's code, proposes no hand-off). These misses are what the skill
 text must prevent.
@@ -67,7 +67,7 @@ text must prevent.
 **Files:**
 - Create: `~/.claude/skills/next-wave/SKILL.md`
 
-- [ ] **Step 1: Write `SKILL.md`** (~80–110 lines, the length of `prepare-plan`), with
+- [x] **Step 1: Write `SKILL.md`** (~80–110 lines, the length of `prepare-plan`), with
 these sections in this order:
   - frontmatter: `name: next-wave`; `description:` "Use when the user wants to decide the
     next wave of work from the tasker board — surveys open tasks, finds the in-progress
@@ -103,24 +103,24 @@ these sections in this order:
     can't block" (check the code first), "I'll cancel the stale ones while surveying",
     "I'll write the spec myself" (hand off).
 
-- [ ] **Step 2: Check it loads** — `head -5 ~/.claude/skills/next-wave/SKILL.md` shows
+- [x] **Step 2: Check it loads** — `head -5 ~/.claude/skills/next-wave/SKILL.md` shows
 the three frontmatter keys.
 
 ### Task 3: Test with the skill
 
 **Files:** none (scratchpad notes only).
 
-- [ ] **Step 1: Dispatch a fresh general-purpose subagent** with: "Read
+- [x] **Step 1: Dispatch a fresh general-purpose subagent** with: "Read
 `~/.claude/skills/next-wave/SKILL.md` and follow it in /work up to and including step 5
 (Propose). Do not hand off; stop after the proposal and report it." Save to
 `<scratchpad>/with-skill.md`.
 
-- [ ] **Step 2: Verify the board is untouched**
+- [x] **Step 2: Verify the board is untouched**
 
 Run: `git for-each-ref refs/bugs | diff <scratchpad>/refs-before.txt -`
 Expected: no output.
 
-- [ ] **Step 3: Check the proposal** — each must hold:
+- [x] **Step 3: Check the proposal** — each must hold:
   - the feature wave is finishing `z1` (S2 under `f3`), with its open subtasks split into
     blockers and noise;
   - at most three waves, tickets named `alias/id`, one recommended;
@@ -128,11 +128,11 @@ Expected: no output.
     area is listed as a question, not an easy fix;
   - no item is classified by its category name.
 
-- [ ] **Step 4: Fix and re-run** — for each failed check, edit the matching section of
+- [x] **Step 4: Fix and re-run** — for each failed check, edit the matching section of
 `SKILL.md` and repeat Steps 1–3 with a fresh subagent. Stop when all checks pass (at
 most three rounds; past that, report the remaining failure to the user).
 
-- [ ] **Step 5: Commit the plan's ticked checkboxes**
+- [x] **Step 5: Commit the plan's ticked checkboxes**
 
 ```bash
 git add docs/superpowers/plans/2026-12-06-next-wave-skill.md
