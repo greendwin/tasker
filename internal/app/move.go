@@ -137,8 +137,9 @@ func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
 // not closed moving under a parent ahead of it pulls that parent, and the
 // chain above it, back to what the task is (pullBackUnder); that write goes before the
 // placement, so no state has the task beneath a parent that is ahead of it, and
-// those ancestors are returned, nearest first. Leaving a parent changes
-// nothing about it.
+// those ancestors are returned, nearest first — also with an error from the
+// pull-back or the placement after it, so the caller can say what landed.
+// Leaving a parent changes nothing about it.
 func (a *App) Move(ref, parentRef string) (moved bool, pulled []*task.Task, err error) {
 	if _, err := a.Heal(); err != nil {
 		return false, nil, err
@@ -197,12 +198,12 @@ func (a *App) Move(ref, parentRef string) (moved bool, pulled []*task.Task, err 
 	// the task beneath a parent that is ahead of it.
 	pulledIDs, err := a.pullBackUnder(newParentID, []*task.Task{t})
 	if err != nil {
-		return false, nil, err
+		return false, a.tasksByID(pulledIDs), err
 	}
 	add = append(add, task.OrdPrefix+ordAfter(a.board, parent))
 
-	if err := a.repo.SetLabels(t.ID, add, remove); err != nil {
-		return false, nil, err
+	if err := a.place(t.ID, func() error { return a.repo.SetLabels(t.ID, add, remove) }); err != nil {
+		return false, a.tasksByID(pulledIDs), err
 	}
 	if err := a.Reload(); err != nil {
 		return false, nil, err

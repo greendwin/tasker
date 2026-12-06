@@ -235,16 +235,11 @@ func memberOf(ts []*task.Task, id string) bool {
 // change for, in the order moving named it, and last the ancestors a reparent
 // pulled back to the status of the work now beneath them.
 //
-// On a mid-run failure it returns the error alone, with a nil slice: a
-// caller that threaded the partial write back through a second return value
-// had no use for it — a partial write is a fact about the board, and a
-// caller that wants to know what landed re-reads the board, which reports it
-// more honestly than a slice carried through two layers of this call. The
-// board is still reloaded before writeOrder returns, partial write or not, so
-// that re-read reflects whatever actually landed. This is also what makes
-// runMove and runOrder agree: both re-read and draw the board as it now
-// stands before returning the error, rather than one of them inventing a
-// report from a slice the other had already discarded.
+// On a mid-run failure it returns what landed with the error, in the same
+// order: the tasks written before the failure, then the ancestors pulled back
+// (all of them once the placements started; those that landed when the
+// pull-back itself failed). The board is reloaded first, so they are read off
+// the board as the partial write left it, and a caller can mark them.
 func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newParentID, rootCat string, placements []task.Placement) ([]*task.Task, error) {
 	type edit struct {
 		add, remove []string
@@ -316,14 +311,14 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 	}
 	pulledIDs, err := a.pullBackUnder(newParentID, reparented)
 	if err != nil {
-		return nil, err
+		return a.tasksByID(pulledIDs), err
 	}
 
 	var writtenIDs []string
 	var writeErr error
 	for _, id := range order {
 		e := edits[id]
-		if err := a.repo.SetLabels(id, e.add, e.remove); err != nil {
+		if err := a.place(id, func() error { return a.repo.SetLabels(id, e.add, e.remove) }); err != nil {
 			writeErr = err
 			break
 		}
@@ -331,21 +326,13 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 	}
 
 	// Reload runs whether or not the loop above broke early: a partial write
-	// already landed in the repository, and the caller's board has to catch
-	// up with it even when writeOrder itself goes on to report nothing but
-	// the error.
+	// already landed in the repository, and what is returned is read off the
+	// board it left.
 	if err := a.Reload(); err != nil {
 		if writeErr != nil {
 			return nil, writeErr
 		}
 		return nil, err
 	}
-	if writeErr != nil {
-		return nil, writeErr
-	}
-	out := make([]*task.Task, 0, len(writtenIDs)+len(pulledIDs))
-	for _, id := range writtenIDs {
-		out = append(out, a.board.Tasks[id])
-	}
-	return append(out, a.tasksByID(pulledIDs)...), nil
+	return append(a.tasksByID(writtenIDs), a.tasksByID(pulledIDs)...), writeErr
 }

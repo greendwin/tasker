@@ -55,8 +55,9 @@ type Creation struct {
 // parent or category link, all written with it in one commit. A parent ahead of
 // the new open task, and the chain above it, drop back to in-progress as their
 // own writes, made before the task is, and returned as Creation.Pulled. If the
-// creation itself then fails, the parent stays pulled back, which is a valid
-// board.
+// pull-back or the creation after it fails, the ancestors that landed stay
+// pulled back, which is a valid board, and are returned with the error in a
+// Creation whose Task is nil; with none landed the Creation is nil.
 func (a *App) Create(title, parentRef, description, cat string) (*Creation, error) {
 	title, err := checkTitle(title)
 	if err != nil {
@@ -127,10 +128,18 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 	// that is ahead of it. If creation then fails, the parent stays pulled
 	// back, which is a valid board.
 	var pulledIDs []string
+	// failed is a failure after the pull-back: the ancestors that landed are
+	// still reported, in a Creation with no Task, so the caller can show them.
+	failed := func(err error) (*Creation, error) {
+		if len(pulledIDs) == 0 {
+			return nil, err
+		}
+		return &Creation{Pulled: a.tasksByID(pulledIDs)}, err
+	}
 	if parent != nil {
 		var perr error
 		if pulledIDs, perr = a.pullBackUnder(parent.ID, []*task.Task{{Status: task.StatusPending}}); perr != nil {
-			return nil, perr
+			return failed(perr)
 		}
 	}
 
@@ -138,13 +147,18 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 	// two writes leaves an alias held by nobody rather than by two tasks.
 	if reclaimed != nil {
 		if err := a.repo.SetLabels(reclaimed.ID, nil, []string{task.AliasPrefix + alias}); err != nil {
-			return nil, err
+			return failed(err)
 		}
 	}
 
-	id, err := a.repo.Create(title, description, labels)
+	var id string
+	err = a.place("", func() error {
+		var cerr error
+		id, cerr = a.repo.Create(title, description, labels)
+		return cerr
+	})
 	if err != nil {
-		return nil, releasedAliasError(err, alias, reclaimed)
+		return failed(releasedAliasError(err, alias, reclaimed))
 	}
 	if err := a.Reload(); err != nil {
 		return nil, err

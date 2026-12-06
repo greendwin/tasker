@@ -25,6 +25,20 @@ type App struct {
 	// writeHook, when set, wraps each status write: SetWriteForTest's seam
 	// for a status write that fails part-way.
 	writeHook func(id string, to task.Status, next func() error) error
+	// placeHook, when set, wraps each placement write (a move's or order's
+	// SetLabels, a create's Create): SetPlaceForTest's seam.
+	placeHook func(id string, next func() error) error
+	// reloadHook, when set, wraps the reload SetStatuses makes after its
+	// writes: SetReloadForTest's seam.
+	reloadHook func(next func() error) error
+}
+
+// place runs one placement write through placeHook when a test set one.
+func (a *App) place(id string, write func() error) error {
+	if a.placeHook != nil {
+		return a.placeHook(id, write)
+	}
+	return write()
 }
 
 // Open discovers the repository containing dir — searching dir and its

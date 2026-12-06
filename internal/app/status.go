@@ -68,7 +68,8 @@ func (a *App) CheckStatuses(refs []string, s task.Status, force bool) error {
 // returns nil, nil. Writing is not atomic, but the order keeps every state in
 // between within the status rule, and a failure part way returns the tasks
 // already written alongside the error, so the caller can report what did
-// happen.
+// happen. When the board cannot be read back after the writes, those tasks
+// are copies off the board as it was, at the status each write set.
 func (a *App) SetStatuses(refs []string, s task.Status, force bool) ([]*task.Task, error) {
 	if _, err := a.Heal(); err != nil {
 		return nil, err
@@ -80,11 +81,17 @@ func (a *App) SetStatuses(refs []string, s task.Status, force bool) ([]*task.Tas
 	}
 
 	written, writeErr := a.writeAll(changes)
-	if err := a.Reload(); err != nil {
-		if writeErr != nil {
-			return nil, writeErr
+	reload := a.Reload
+	if a.reloadHook != nil {
+		reload = func() error { return a.reloadHook(a.Reload) }
+	}
+	if err := reload(); err != nil {
+		// The board cannot be read back: what was written is reported off
+		// the board as it was, at the status each write set.
+		if writeErr == nil {
+			writeErr = err
 		}
-		return nil, err
+		return plannedTasks(changes[:len(written)]), writeErr
 	}
 	out := make([]*task.Task, 0, len(written))
 	for _, id := range written {
@@ -255,8 +262,9 @@ func pullAlong(chains []pullChain, after map[string]task.Status) []change {
 // tasks under, which are about to become children of parentID, pull that parent
 // and the chain above it back to what they are. It writes before the
 // placement does, so no state in between has a task ahead of its work, and
-// returns the ids of the ancestors it wrote, nearest first. A root placement,
-// an empty parentID, writes nothing.
+// returns the ids of the ancestors it wrote, nearest first — after a failed
+// write, only those that landed. A root placement, an empty parentID, writes
+// nothing.
 //
 // The pull-back is planned and written ahead of the reparent because a board
 // reloaded after it already shows the ancestors healed in memory: nothing
@@ -278,10 +286,16 @@ func (a *App) pullBackUnder(parentID string, under []*task.Task) ([]string, erro
 
 	ordered := slices.Clone(planned)
 	a.shallowFirst(ordered)
-	err := a.applyChanges(ordered)
-	pulled := make([]string, 0, len(planned))
+	written, err := a.applyChanges(ordered)
+	landed := make(map[string]bool, len(written))
+	for _, id := range written {
+		landed[id] = true
+	}
+	pulled := make([]string, 0, len(written))
 	for _, c := range planned {
-		pulled = append(pulled, c.task.ID)
+		if landed[c.task.ID] {
+			pulled = append(pulled, c.task.ID)
+		}
 	}
 	return pulled, err
 }
@@ -298,17 +312,17 @@ func (a *App) tasksByID(ids []string) []*task.Task {
 }
 
 // applyChanges writes each change in order and reloads the board, also after
-// a failed write, so the board shows whatever landed. An empty plan writes and
-// reloads nothing.
-func (a *App) applyChanges(changes []change) error {
+// a failed write, so the board shows whatever landed, and returns the ids it
+// wrote. An empty plan writes and reloads nothing.
+func (a *App) applyChanges(changes []change) ([]string, error) {
 	if len(changes) == 0 {
-		return nil
+		return nil, nil
 	}
-	_, writeErr := a.writeAll(changes)
+	written, writeErr := a.writeAll(changes)
 	if err := a.Reload(); writeErr == nil {
-		return err
+		return written, err
 	}
-	return writeErr
+	return written, writeErr
 }
 
 // writeAll writes each change in order, stopping at the first failure, and
@@ -322,6 +336,18 @@ func (a *App) writeAll(changes []change) ([]string, error) {
 		written = append(written, c.task.ID)
 	}
 	return written, nil
+}
+
+// plannedTasks is each change's task as it was planned on, copied, with the
+// status the change set.
+func plannedTasks(cs []change) []*task.Task {
+	out := make([]*task.Task, 0, len(cs))
+	for _, c := range cs {
+		t := *c.task
+		t.Status = c.to
+		out = append(out, &t)
+	}
+	return out
 }
 
 // statusAfter reads a task's status as it will be once planned is written.

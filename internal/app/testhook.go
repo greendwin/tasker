@@ -21,3 +21,18 @@ func (a *App) SetRemoveForTest(f func(id string, next func(string) error) error)
 func (a *App) SetWriteForTest(f func(id string, to task.Status, next func() error) error) {
 	a.writeHook = f
 }
+
+// SetPlaceForTest wraps each placement write, so a test can make one fail
+// after the pull-back before it landed: a move's SetLabels and each of an
+// order's are called with the task's id, a create's Create with "". Tests
+// only: nil restores the plain write.
+func (a *App) SetPlaceForTest(f func(id string, next func() error) error) {
+	a.placeHook = f
+}
+
+// SetReloadForTest wraps the reload SetStatuses makes after its writes, so a
+// test can make it fail once everything landed. Tests only: nil restores the
+// plain reload.
+func (a *App) SetReloadForTest(f func(next func() error) error) {
+	a.reloadHook = f
+}
