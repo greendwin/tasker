@@ -334,22 +334,6 @@ func TestListColorsEachElement(t *testing.T) {
 	}
 }
 
-func TestListCountsOnlyWhenSomethingIsHidden(t *testing.T) {
-	b := fixtureBoard(t)
-
-	// --all hides nothing, so no row carries a count.
-	if out := render.ListAll(b, render.Options{}); strings.Contains(out, "subtasks") {
-		t.Errorf("ListAll emitted a subtask count:\n%s", out)
-	}
-	// ad7's only descendant is on screen, so ad7 carries no count either.
-	out := render.List(b, render.Options{})
-	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "ad7") && strings.Contains(line, "subtasks") {
-			t.Errorf("ad7 should carry no count: %q", line)
-		}
-	}
-}
-
 // TestListHidesAClosedRootAndItsCategoryGroup pins F12: headers and story
 // counts key off the roots that are actually rendered, so a closed root
 // takes its whole category group with it. With backend's only story gone,

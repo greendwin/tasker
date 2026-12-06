@@ -257,7 +257,7 @@ func TestQQuits(t *testing.T) {
 
 // d9: pgup/pgdn move by screen rows; the blank row between categories counts.
 func TestPageKeysStepByScreenRows(t *testing.T) {
-	m := sized(New(source(standardBoard(t)), Options{}), 80, 5) // tree height 4
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 5)
 	cursorTo(t, m, idAD7, "")
 	start := m.cursor
 	rows := m.displayRows()
@@ -285,11 +285,11 @@ func TestPageKeysStepByScreenRows(t *testing.T) {
 // i4: pgup whose page ends on a blank row lands on the line above it, the
 // last row of the group above, as lineAtRow resolves a blank row going up.
 func TestPageUpOntoABlankRowLandsOnTheLineAboveIt(t *testing.T) {
-	m := sized(New(source(standardBoard(t)), Options{}), 80, 5) // tree height 4
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 5)
 	rows := m.displayRows()
 	start, r := -1, -1
 	for i := range m.lines {
-		if x := m.displayRow(i) - 4; x > 0 && rows[x] < 0 {
+		if x := m.displayRow(i) - m.treeHeight(); x > 0 && rows[x] < 0 {
 			start, r = i, x
 			break
 		}

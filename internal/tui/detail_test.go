@@ -192,4 +192,17 @@ func TestPanelHeaderTokenIsNotSplitInANarrowWindow(t *testing.T) {
 			t.Errorf("width %d: panel header = %q, want prefix %q", w, first, want)
 		}
 	}
+	// Narrower than the token, the wrap hard-breaks it at the panel width:
+	// the first line is still "ad7/" and the start of the id together. A wrap
+	// that took "/" as a breakpoint would leave "ad7/" alone on it.
+	token := "ad7/" + idAD7[:7] + ":"
+	for _, w := range []int{6, 8, 11} {
+		m := sized(New(source(board(t, standardSpecs()...)), Options{}), w, 20)
+		cursorTo(t, m, idAD7, "")
+		send(m, "tab")
+
+		if first, want := plainScreen(m)[0], token[:w]; first != want {
+			t.Errorf("width %d: panel header = %q, want %q", w, first, want)
+		}
+	}
 }
