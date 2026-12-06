@@ -55,12 +55,17 @@ type fakeSource struct {
 	commandWarning string
 	open           bool
 	outside        []string
+	// heal runs first in Command, as the real heal that may reload the board.
+	heal func()
 }
 
 // Command runs fn as the real source does, minus the board: it counts the
 // call, keeps the summary, and reports commandWarning.
 func (s *fakeSource) Command(fn func() (render.Summary, error)) (string, error) {
 	s.commands++
+	if s.heal != nil {
+		s.heal()
+	}
 	s.open = true
 	defer func() { s.open = false }()
 	summary, err := fn()

@@ -170,3 +170,23 @@ func TestReorderErrorKeepsMarks(t *testing.T) {
 		t.Errorf("status = %q warn=%v marks=%v", m.msg, m.msgWarn, m.marked)
 	}
 }
+
+// Command heals the board, which may reload it: if another process removed
+// the anchor meanwhile, the summary is still built, with the short id.
+func TestOrderSummarySurvivesAVanishedAnchor(t *testing.T) {
+	specs := append(standardSpecs(), taskSpec{id: idAG4, alias: "ag4", title: "Audit log", parent: idAB1, ord: "d", status: task.StatusPending})
+	var without []taskSpec
+	for _, s := range specs {
+		if s.id != idAE2 && s.parent != idAE2 {
+			without = append(without, s)
+		}
+	}
+	src := source(board(t, specs...), board(t, without...))
+	src.heal = func() { _ = src.Reload() }
+	m := sized(New(src, Options{}), 80, 20)
+	cursorTo(t, m, idAD7, "")
+	send(m, "J")
+	if src.summary.Target != "after "+idAE2[:7] {
+		t.Errorf("target = %q", src.summary.Target)
+	}
+}

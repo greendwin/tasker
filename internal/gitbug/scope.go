@@ -58,8 +58,8 @@ func (r *Repo) Begin() error {
 
 // End closes the command scope. When ok, the scope was not marked
 // unsquashable, and its writes are an unbroken chain still at the tip of the
-// board, they are replaced by one commit carrying message. warning is
-// reserved for a failed garbage collection and is nil for now. On the old
+// board, they are replaced by one commit carrying message. warning
+// carries a failed garbage collection, which never fails the command. On the old
 // storage, or without an open scope, it does nothing.
 func (r *Repo) End(message string, ok bool) (warning, err error) {
 	if r.board == nil {

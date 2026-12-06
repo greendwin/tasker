@@ -104,7 +104,12 @@ func (m *Model) reorder(down bool) {
 			_, err := m.src.OrderFront(refs)
 			return summary, err
 		}
-		summary.Target = "after " + render.HeaderRef(m.src.Board().Tasks[anchorID])
+		// The heal may have reloaded the board, and another process may have
+		// removed the anchor: name it by its short id then.
+		summary.Target = "after " + anchorID[:7]
+		if anchor := m.src.Board().Tasks[anchorID]; anchor != nil {
+			summary.Target = "after " + render.HeaderRef(anchor)
+		}
 		_, err := m.src.Order(anchorID, refs)
 		return summary, err
 	})

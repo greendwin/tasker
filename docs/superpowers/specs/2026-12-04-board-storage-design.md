@@ -249,7 +249,8 @@ per command, at the start of its scope, so every commit of a command has the sam
 **Loose objects (c5/3ff66d7).** Every board commit leaves loose objects, and a squash leaves
 dangling ones. After a command that wrote, the board storage reads `gc.auto` (default 6700;
 `0` disables), counts the entries of `objects/17` and, past `ceil(gc.auto / 256)` (git's own
-estimate), runs `git gc --auto` and waits for it. A gc failure never fails the command: it is a
+estimate), runs `git gc --auto` and waits for it. Git for Windows cannot detach gc (`gc.autoDetach`), so
+there `git gc --auto` runs in the foreground and the command waits for it, as `git commit` does. A gc failure never fails the command: it is a
 warning, one stderr line in the CLI and the status bar in the TUI. The old storage is untouched.
 
 **Change watching** for the TUI's live refresh: a `repository.ChangeSource` that watches
@@ -305,7 +306,7 @@ writes and so several board commits under S1. S2 folds them into one (z1/8713cee
   side (cascade, pulled-back ancestors, removed subtasks) are listed in the body under a label
   (`render.Summary`; z1/8713cee, q0/34e920b, r3/a0accc9).
 - A fresh repository's identity commit is a write like any other and folds into the
-  command's commit; a single-write command needs no squash.
+  command's commit; a single-write command's one commit is rewritten to carry the summary.
 
 ### S3: tasks this build cannot read
 
