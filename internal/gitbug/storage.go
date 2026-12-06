@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"math/rand/v2"
+	"sync"
 	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
@@ -24,6 +25,10 @@ var errBoardBusy = errors.New("tasker: the board kept changing during this write
 type boardStorage struct {
 	objects *repository.GoGitRepo
 	ref     *boardRef
+
+	// mu guards cur, the open command scope, nil outside one (see scope.go).
+	mu  sync.Mutex
+	cur *scope
 }
 
 var _ repository.RepoData = (*boardStorage)(nil)
@@ -172,9 +177,23 @@ func (s *boardStorage) RemoveRef(ctx context.Context, namespace string, key stri
 
 // write commits edit's board tree on top of the tip and moves the board ref
 // to it, starting over from the new tip when another writer moved it first.
-// edit returns changed false to write nothing.
+// edit returns changed false to write nothing. Inside a command scope the
+// commit is authored by the scope's identity and recorded in the scope;
+// outside one the identity is read from git config for this write.
 func (s *boardStorage) write(ctx context.Context, namespace, key string,
 	edit func(root repository.Hash) (next repository.Hash, changed bool, err error)) error {
+	s.mu.Lock()
+	cur := s.cur
+	s.mu.Unlock()
+	var who commitIdentity
+	if cur != nil {
+		who = cur.who
+	} else {
+		var err error
+		if who, err = readIdentity(s.ref.gitDir); err != nil {
+			return err
+		}
+	}
 	for round := range boardRetries {
 		if round > 0 {
 			if err := backoff(ctx, round); err != nil {
@@ -189,13 +208,16 @@ func (s *boardStorage) write(ctx context.Context, namespace, key string,
 		if err != nil || !changed {
 			return err
 		}
-		commit, err := s.ref.commit(ctx, next, tip, boardMessage(namespace, key))
+		commit, err := s.ref.commit(ctx, next, tip, boardMessage(namespace, key), who)
 		if err != nil {
 			return err
 		}
 		err = s.ref.move(ctx, tip, commit)
 		if errors.Is(err, repository.ErrRefChanged) {
 			continue
+		}
+		if err == nil && cur != nil {
+			s.record(cur, scopeWrite{parent: tip, commit: commit})
 		}
 		return err
 	}

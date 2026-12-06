@@ -24,7 +24,7 @@ func newBoardRef(t *testing.T) (*boardRef, string) {
 		t.Fatal(err)
 	}
 	git := repo.(*repository.ComposedRepo).RepoData.(*repository.GoGitRepo)
-	return openBoardRef(git, gitDir, testWho), dir
+	return openBoardRef(git, gitDir), dir
 }
 
 func emptyTree(t *testing.T, b *boardRef) repository.Hash {
@@ -49,7 +49,7 @@ func runGit(t *testing.T, dir string, args ...string) string {
 
 func TestBoardCommitCarriesAuthorAndMessage(t *testing.T) {
 	b, dir := newBoardRef(t)
-	h, err := b.commit(context.Background(), emptyTree(t, b), "", "tasker: bugs 1a2b3c4")
+	h, err := b.commit(context.Background(), emptyTree(t, b), "", "tasker: bugs 1a2b3c4", testWho)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestBoardCommitCarriesAuthorAndMessage(t *testing.T) {
 
 func TestFirstBoardCommitHasNoParent(t *testing.T) {
 	b, dir := newBoardRef(t)
-	h, err := b.commit(context.Background(), emptyTree(t, b), "", "m")
+	h, err := b.commit(context.Background(), emptyTree(t, b), "", "m", testWho)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestFirstBoardCommitHasNoParent(t *testing.T) {
 	}
 	runGit(t, dir, "fsck", "--strict")
 
-	h2, err := b.commit(context.Background(), emptyTree(t, b), h, "m2")
+	h2, err := b.commit(context.Background(), emptyTree(t, b), h, "m2", testWho)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,11 +88,11 @@ func TestMoveIsCompareAndSwap(t *testing.T) {
 	if c, tr, err := b.tip(ctx); err != nil || c != "" || tr != "" {
 		t.Fatalf("absent tip = %q %q %v", c, tr, err)
 	}
-	c1, err := b.commit(ctx, tree, "", "one")
+	c1, err := b.commit(ctx, tree, "", "one", testWho)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c2, err := b.commit(ctx, tree, c1, "two")
+	c2, err := b.commit(ctx, tree, c1, "two", testWho)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,11 +144,10 @@ func TestSanitizeIdentity(t *testing.T) {
 }
 
 func TestHostileIdentityPassesFsck(t *testing.T) {
-	plain, dir := newBoardRef(t)
+	b, dir := newBoardRef(t)
 	who := sanitizeIdentity(commitIdentity{"Ev<il>\nUser", "a>b@x\r"})
-	b := openBoardRef(plain.git, filepath.Join(dir, ".git"), who)
 	ctx := context.Background()
-	h, err := b.commit(ctx, emptyTree(t, b), "", boardMessage("bugs", "abc"))
+	h, err := b.commit(ctx, emptyTree(t, b), "", boardMessage("bugs", "abc"), who)
 	if err != nil {
 		t.Fatal(err)
 	}

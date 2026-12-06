@@ -1,0 +1,139 @@
+// This file holds the command scope: Begin and End bracket one user command,
+// and End squashes the board commits the command wrote into one commit
+// carrying the command's message, when nothing else got in between. Each
+// write inside the scope still commits and moves refs/tasker/data at once, so
+// a command that fails or is killed midway leaves its writes as they are.
+package gitbug
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/git-bug/git-bug/repository"
+	"github.com/git-bug/gitconfig"
+)
+
+// ErrScopeOpen reports a Begin while a command scope is already open.
+var ErrScopeOpen = errors.New("tasker: a command is already open")
+
+// scope is one command's record of its board writes.
+type scope struct {
+	// who authors every commit of the command, read once at Begin.
+	who    commitIdentity
+	writes []scopeWrite
+	// unsquashable keeps the command's commits separate whatever End is told.
+	unsquashable bool
+}
+
+// scopeWrite is one board commit of the scope and the tip it was written on.
+type scopeWrite struct{ parent, commit repository.Hash }
+
+// readIdentity reads the author of board commits from the git config of
+// gitDir, as it is now.
+func readIdentity(gitDir string) (commitIdentity, error) {
+	env, err := gitconfig.Discover(gitDir)
+	if err != nil {
+		return commitIdentity{}, fmt.Errorf("tasker: reading the git config of %s: %w", gitDir, err)
+	}
+	cfg, err := env.Load()
+	if err != nil {
+		return commitIdentity{}, fmt.Errorf("tasker: reading the git config of %s: %w", gitDir, err)
+	}
+	return sanitizeIdentity(commitIdentity{
+		Name:  cfg.Value("user.name", ""),
+		Email: cfg.Value("user.email", ""),
+	}), nil
+}
+
+// Begin opens a command scope, reading the author from git config for the
+// whole command. It fails with ErrScopeOpen while another scope is open. On
+// the old storage it does nothing.
+func (r *Repo) Begin() error {
+	if r.board == nil {
+		return nil
+	}
+	return r.board.begin()
+}
+
+// End closes the command scope. When ok, the scope was not marked
+// unsquashable, and its writes are an unbroken chain still at the tip of the
+// board, they are replaced by one commit carrying message. warning is
+// reserved for a failed garbage collection and is nil for now. On the old
+// storage, or without an open scope, it does nothing.
+func (r *Repo) End(message string, ok bool) (warning, err error) {
+	if r.board == nil {
+		return nil, nil
+	}
+	return nil, r.board.end(context.Background(), message, ok)
+}
+
+// Unsquashable marks the open command scope so that End keeps its commits
+// separate. Without a scope, or on the old storage, it does nothing.
+func (r *Repo) Unsquashable() {
+	if r.board == nil {
+		return
+	}
+	r.board.mu.Lock()
+	defer r.board.mu.Unlock()
+	if r.board.cur != nil {
+		r.board.cur.unsquashable = true
+	}
+}
+
+func (s *boardStorage) begin() error {
+	who, err := readIdentity(s.ref.gitDir)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur != nil {
+		return ErrScopeOpen
+	}
+	s.cur = &scope{who: who}
+	return nil
+}
+
+// record adds w to cur if cur is still the open scope.
+func (s *boardStorage) record(cur *scope, w scopeWrite) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur == cur {
+		cur.writes = append(cur.writes, w)
+	}
+}
+
+func (s *boardStorage) end(ctx context.Context, message string, ok bool) error {
+	s.mu.Lock()
+	cur := s.cur
+	s.cur = nil
+	s.mu.Unlock()
+	if cur == nil || len(cur.writes) == 0 || !ok || cur.unsquashable {
+		return nil
+	}
+	for i := 1; i < len(cur.writes); i++ {
+		if cur.writes[i].parent != cur.writes[i-1].commit {
+			return nil
+		}
+	}
+	last := cur.writes[len(cur.writes)-1].commit
+	tip, tree, err := s.ref.tip(ctx)
+	if err != nil {
+		return err
+	}
+	if tip != last {
+		return nil
+	}
+	squash, err := s.ref.commit(ctx, tree, cur.writes[0].parent, message, cur.who)
+	if err != nil {
+		return err
+	}
+	// Another writer moving the ref since the tip was read keeps the
+	// command's commits as they are, which is no failure.
+	err = s.ref.move(ctx, last, squash)
+	if errors.Is(err, repository.ErrRefChanged) {
+		return nil
+	}
+	return err
+}

@@ -30,6 +30,8 @@ type Repo struct {
 	// git is the repository under the cache, for what the cache does not
 	// expose: the remote-tracking refs.
 	git repository.Repo
+	// board is the board storage under git, nil on the old storage.
+	board *boardStorage
 	// changed and observer are set by OpenWatching alone.
 	changed  chan struct{}
 	observer *changeObserver

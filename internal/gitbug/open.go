@@ -89,18 +89,19 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		return nil, oldRefsError(old, setIn)
 	}
 
-	who := sanitizeIdentity(commitIdentity{
-		Name:  cfg.Value("user.name", ""),
-		Email: cfg.Value("user.email", ""),
-	})
-	storage := newBoardStorage(objects, openBoardRef(objects, gitDir, who))
+	storage := newBoardStorage(objects, openBoardRef(objects, gitDir))
 	composed.RepoData = storage
-	return openCache(composed, gitDir, func(gitDir string) repository.ChangeSource {
+	r, err := openCache(composed, gitDir, func(gitDir string) repository.ChangeSource {
 		if inner := source(gitDir); inner != nil {
 			return boardSource{inner: inner, storage: storage}
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	r.board = storage
+	return r, nil
 }
 
 // openCache loads the git-bug cache over repo, closing repo on failure.

@@ -47,15 +47,16 @@ type boardRef struct {
 	git *repository.GoGitRepo
 	// objects is write-only: it stores board commit objects.
 	objects *filesystem.ObjectStorage
-	who     commitIdentity
+	// gitDir is the common git directory the ref lives in.
+	gitDir string
 }
 
 // openBoardRef prepares board commits and ref moves. gitDir must be the common
 // git directory (git rev-parse --git-common-dir), shared by every worktree,
 // and the same one git was opened on. No go-git repository is opened.
-func openBoardRef(git *repository.GoGitRepo, gitDir string, who commitIdentity) *boardRef {
+func openBoardRef(git *repository.GoGitRepo, gitDir string) *boardRef {
 	objects := filesystem.NewObjectStorage(dotgit.New(osfs.New(gitDir)), cache.NewObjectLRUDefault())
-	return &boardRef{git: git, objects: objects, who: who}
+	return &boardRef{git: git, objects: objects, gitDir: gitDir}
 }
 
 // tip returns the board commit and its tree; both are "" when the ref is absent.
@@ -74,13 +75,13 @@ func (b *boardRef) tip(ctx context.Context) (commit, tree repository.Hash, err e
 	return commit, c.TreeHash, nil
 }
 
-// commit stores a board commit authored and committed by b.who on tree. An
+// commit stores a board commit authored and committed by who on tree. An
 // empty parent makes it a root commit.
-func (b *boardRef) commit(ctx context.Context, tree, parent repository.Hash, msg string) (repository.Hash, error) {
+func (b *boardRef) commit(ctx context.Context, tree, parent repository.Hash, msg string, who commitIdentity) (repository.Hash, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	sig := object.Signature{Name: b.who.Name, Email: b.who.Email, When: time.Now()}
+	sig := object.Signature{Name: who.Name, Email: who.Email, When: time.Now()}
 	c := object.Commit{
 		Author:    sig,
 		Committer: sig,
