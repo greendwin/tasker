@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 	"github.com/greendwin/tasker/internal/tui"
@@ -77,4 +79,69 @@ func TestTUIClosesAParentMarkedWithItsSubtasks(t *testing.T) {
 	if v := m.View().Content; strings.Contains(v, "force") {
 		t.Errorf("view shows a refusal:\n%s", v)
 	}
+}
+
+// TestTUIMoveBatchIsOneBoardCommit runs a batch of moves in one Command over
+// a real App: the board gets one commit, named after the whole batch.
+func TestTUIMoveBatchIsOneBoardCommit(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("one-commit commands exist on the board storage only")
+	}
+	dir := testrepo.New(t)
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := tuiSource{a}
+	story, _, err := s.Create("Story", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _, err := s.Create("Parent", story.ID, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, _, err := s.Create("A", story.ID, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, _, err := s.Create("B", story.ID, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := boardLog(t, dir)
+	_, err = s.Command(func() (render.Summary, error) {
+		for _, t := range []*task.Task{x, y} {
+			if _, err := s.Move(t.ID, p.ID); err != nil {
+				return render.Summary{}, err
+			}
+		}
+		return render.Summary{Verb: "move", Named: []*task.Task{x, y}, Target: "under " + render.HeaderRef(p)}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := boardLog(t, dir)
+	if len(after) != len(before)+1 {
+		t.Fatalf("the batch added %d commits, want 1:\n%v", len(after)-len(before), after)
+	}
+	if want := "tasker: move " + render.HeaderRef(x) + " " + render.HeaderRef(y) + " under " + render.HeaderRef(p); after[0] != want {
+		t.Errorf("subject = %q, want %q", after[0], want)
+	}
+}
+
+// boardLog is the subject of every commit of refs/tasker/data, newest first.
+func boardLog(t *testing.T, dir string) []string {
+	t.Helper()
+	cmd := exec.Command("git", "log", "--format=%s", "refs/tasker/data")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git log: %v", err)
+	}
+	if s := strings.TrimSpace(string(out)); s != "" {
+		return strings.Split(s, "\n")
+	}
+	return nil
 }

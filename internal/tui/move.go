@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -39,10 +40,18 @@ func (m *Model) setCategory() {
 				return nil
 			}
 		}
-		if m.writeBatch(live, func(t *task.Task) error {
-			_, err := m.src.MoveToCategory(t.ID, cat)
-			return err
-		}) {
+		target := "to no category"
+		if cat != "" {
+			target = "to " + m.categoryName(cat)
+		}
+		err := m.command(func() (render.Summary, error) {
+			summary := render.Summary{Verb: "move", Named: m.tasksByID(idsOf(live)), Target: target}
+			return summary, m.writeEach(live, func(t *task.Task) error {
+				_, err := m.src.MoveToCategory(t.ID, cat)
+				return err
+			})
+		})
+		if m.finishWrite(err) {
 			m.follow(idsOf(live), cur)
 		}
 		return nil
@@ -66,37 +75,39 @@ func (m *Model) reparent() {
 		if len(live) == 0 {
 			return nil
 		}
-		for _, t := range live {
-			if err := m.src.CheckMove(t.ID, parent); err != nil {
-				m.setError(err)
-				return nil
+		err := m.command(func() (render.Summary, error) {
+			for _, t := range live {
+				if err := m.src.CheckMove(t.ID, parent); err != nil {
+					return render.Summary{}, err
+				}
 			}
-		}
-		if m.writeBatch(live, func(t *task.Task) error {
-			_, err := m.src.Move(t.ID, parent)
-			return err
-		}) {
+			summary := render.Summary{Verb: "move", Named: m.tasksByID(idsOf(live)), Target: m.underTarget(parent)}
+			return summary, m.writeEach(live, func(t *task.Task) error {
+				_, err := m.src.Move(t.ID, parent)
+				return err
+			})
+		})
+		if m.finishWrite(err) {
 			m.follow(idsOf(live), cur)
 		}
 		return nil
 	}})
 }
 
-// writeBatch applies write to each target in turn and stops at the first
-// error, then finishes as every batch write does (finishWrite). It reports
-// whether the whole batch succeeded.
-func (m *Model) writeBatch(targets []*task.Task, write func(*task.Task) error) bool {
-	var err error
+// writeEach applies write to each target in turn and stops at the first
+// error, which it returns.
+func (m *Model) writeEach(targets []*task.Task, write func(*task.Task) error) error {
 	for _, t := range targets {
-		if err = write(t); err != nil {
-			break
+		if err := write(t); err != nil {
+			return err
 		}
 	}
-	return m.finishWrite(err)
+	return nil
 }
 
 // finishWrite ends a batch write: the tree is rebuilt either way, so it shows
-// what landed. Marks clear only when the whole batch succeeded, so that a
+// what landed. A warning the command reported is already in the status bar
+// (see command), and a failure replaces it. Marks clear only when the whole batch succeeded, so that a
 // failed one can be retried; a failure shows err instead. It reports whether
 // the batch succeeded.
 func (m *Model) finishWrite(err error) bool {

@@ -25,6 +25,11 @@ type Source interface {
 	// means the source never changes.
 	Changed() <-chan struct{}
 
+	// Command runs fn as one user command: every write fn makes becomes one
+	// board commit named by the summary fn returns, when fn succeeds. A
+	// warning is something the run noticed that did not fail it.
+	Command(fn func() (render.Summary, error)) (warning string, err error)
+
 	// Create makes a task, as tasker new/add does. reclaimedFrom is the task
 	// that lost an alias the new task took, or nil.
 	Create(title, parentRef, description, cat string) (created, reclaimedFrom *task.Task, err error)

@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -94,6 +95,16 @@ func (m *Model) subtasksBehind(targets []*task.Task, s task.Status) int {
 // writeStatus sets the status of all targets in one source call, then
 // finishes as every batch write does (finishWrite).
 func (m *Model) writeStatus(targets []*task.Task, s task.Status, force bool) {
-	_, err := m.src.SetStatuses(idsOf(targets), s, force)
+	ids := idsOf(targets)
+	words := statusWords[s]
+	err := m.command(func() (render.Summary, error) {
+		named := m.tasksByID(ids)
+		written, err := m.src.SetStatuses(ids, s, force)
+		summary := render.Summary{Verb: words.verb, Named: named}
+		if also := notNamed(written, ids); len(also) > 0 {
+			summary.Also = []render.SummaryGroup{{Label: "also " + words.changed, Tasks: also}}
+		}
+		return summary, err
+	})
 	m.finishWrite(err)
 }

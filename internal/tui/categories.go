@@ -4,13 +4,22 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
 )
 
 // newCategory asks for a name and creates the category, then puts the cursor
 // on its header.
 func (m *Model) newCategory() {
 	m.ask(prompt{label: "new category: ", submit: func(name string) tea.Cmd {
-		c, err := m.src.NewCategory(name)
+		var c *task.Category
+		err := m.command(func() (render.Summary, error) {
+			var err error
+			c, err = m.src.NewCategory(name)
+			if err != nil {
+				return render.Summary{}, err
+			}
+			return render.Summary{Verb: "cat new", Words: []string{c.Name}}, nil
+		})
 		m.rebuild()
 		if err != nil {
 			m.setError(err)
@@ -43,7 +52,13 @@ func (m *Model) renameCategory(l render.Line) {
 	}
 	id := c.ID
 	m.ask(prompt{label: "rename category: ", input: []rune(c.Name), submit: func(name string) tea.Cmd {
-		_, err := m.src.RenameCategory(id, name)
+		err := m.command(func() (render.Summary, error) {
+			old := m.categoryName(id)
+			if _, err := m.src.RenameCategory(id, name); err != nil {
+				return render.Summary{}, err
+			}
+			return render.Summary{Verb: "cat rename", Words: []string{old, m.categoryName(id)}}, nil
+		})
 		m.rebuild()
 		if err != nil {
 			m.setError(err)
@@ -72,17 +87,28 @@ func (m *Model) reorderCategory(down bool) {
 		}
 		return
 	}
-	var err error
+	// anchor is the category the moved one goes after, "" for the front.
+	var anchor string
 	switch {
 	case down && at+1 < len(heads):
-		_, err = m.src.OrderCategories(heads[at+1], []string{heads[at]})
+		anchor = heads[at+1]
 	case !down && at >= 2:
-		_, err = m.src.OrderCategories(heads[at-2], []string{heads[at]})
+		anchor = heads[at-2]
 	case !down && at == 1:
-		_, err = m.src.OrderCategoriesFront([]string{heads[at]})
 	default:
 		return
 	}
+	moved := []string{heads[at]}
+	err := m.command(func() (render.Summary, error) {
+		summary := render.Summary{Verb: "order", Words: []string{m.categoryName(moved[0])}, Target: "first"}
+		if anchor == "" {
+			_, err := m.src.OrderCategoriesFront(moved)
+			return summary, err
+		}
+		summary.Target = "after " + m.categoryName(anchor)
+		_, err := m.src.OrderCategories(anchor, moved)
+		return summary, err
+	})
 	m.rebuild()
 	if err != nil {
 		m.setError(err)

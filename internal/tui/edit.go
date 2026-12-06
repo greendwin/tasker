@@ -84,7 +84,7 @@ func (m *Model) editTask() tea.Cmd {
 		if title == nil && desc == nil {
 			return
 		}
-		_, err := m.src.Edit(t.ID, title, desc)
+		err := m.writeEdit(t.ID, title, desc)
 		m.rebuild()
 		if err != nil {
 			m.setError(err)

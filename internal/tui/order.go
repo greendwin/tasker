@@ -1,6 +1,9 @@
 package tui
 
-import "github.com/greendwin/tasker/internal/task"
+import (
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+)
 
 // visibleSiblings returns the tasks that share t's parent and have a line in
 // the tree, in tree order, t included. Root stories must also share t's
@@ -59,7 +62,8 @@ func (m *Model) reorder(down bool) {
 	}
 
 	first, last := index[targets[0].ID], index[targets[len(targets)-1].ID]
-	var err error
+	// anchorID is the sibling the targets go after, "" for the front.
+	var anchorID string
 	if down {
 		anchor := -1
 		for i := last + 1; i < len(sibs); i++ {
@@ -71,7 +75,7 @@ func (m *Model) reorder(down bool) {
 		if anchor < 0 {
 			return
 		}
-		_, err = m.src.Order(sibs[anchor].ID, refs)
+		anchorID = sibs[anchor].ID
 	} else {
 		p := -1
 		for i := first - 1; i >= 0; i-- {
@@ -90,12 +94,20 @@ func (m *Model) reorder(down bool) {
 				break
 			}
 		}
-		if pp < 0 {
-			_, err = m.src.OrderFront(refs)
-		} else {
-			_, err = m.src.Order(sibs[pp].ID, refs)
+		if pp >= 0 {
+			anchorID = sibs[pp].ID
 		}
 	}
+	err := m.command(func() (render.Summary, error) {
+		summary := render.Summary{Verb: "order", Named: m.tasksByID(refs), Target: "first"}
+		if anchorID == "" {
+			_, err := m.src.OrderFront(refs)
+			return summary, err
+		}
+		summary.Target = "after " + render.HeaderRef(m.src.Board().Tasks[anchorID])
+		_, err := m.src.Order(anchorID, refs)
+		return summary, err
+	})
 	m.rebuild()
 	if err != nil {
 		m.setError(err)

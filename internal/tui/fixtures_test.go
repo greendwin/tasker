@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -42,11 +43,34 @@ type fakeSource struct {
 
 	// checkMoveErr makes CheckMove refuse, keyed by the ref as passed.
 	checkMoveErr map[string]error
+
+	// commands counts the Command calls; summary is what the last one's fn
+	// returned. commandWarning is the warning Command reports. outside logs
+	// every write or check made while no Command was open.
+	commands       int
+	summary        render.Summary
+	commandWarning string
+	open           bool
+	outside        []string
+}
+
+// Command runs fn as the real source does, minus the board: it counts the
+// call, keeps the summary, and reports commandWarning.
+func (s *fakeSource) Command(fn func() (render.Summary, error)) (string, error) {
+	s.commands++
+	s.open = true
+	defer func() { s.open = false }()
+	summary, err := fn()
+	s.summary = summary
+	return s.commandWarning, err
 }
 
 // write logs line and applies the failure and board-advance rules.
 func (s *fakeSource) write(line string) error {
 	s.calls = append(s.calls, line)
+	if !s.open {
+		s.outside = append(s.outside, line)
+	}
 	s.writeCount++
 	if s.writeErr != nil && s.writeCount == s.failAfter+1 {
 		if s.landedOnFail && len(s.boards) > 1 {
@@ -82,6 +106,9 @@ func (s *fakeSource) SetStatuses(refs []string, st task.Status, force bool) ([]*
 			for _, d := range s.Board().Descendants(r) {
 				if d.Status.Rank() < st.Rank() && !isTarget[d.ID] {
 					s.calls = append(s.calls, line)
+					if !s.open {
+						s.outside = append(s.outside, line)
+					}
 					return nil, fmt.Errorf("tasker: task %s has open subtasks; use --force", r)
 				}
 			}
@@ -128,7 +155,11 @@ func (s *fakeSource) OrderCategoriesFront(refs []string) ([]*task.Category, erro
 }
 
 func (s *fakeSource) CheckMove(ref, parentRef string) error {
-	s.calls = append(s.calls, fmt.Sprintf("CheckMove %s %s", ref, parentRef))
+	line := fmt.Sprintf("CheckMove %s %s", ref, parentRef)
+	s.calls = append(s.calls, line)
+	if !s.open {
+		s.outside = append(s.outside, line)
+	}
 	return s.checkMoveErr[ref]
 }
 

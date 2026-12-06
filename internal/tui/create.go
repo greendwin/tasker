@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
 )
 
 // create asks for a title and makes a task: a sibling of the cursor's task
@@ -58,7 +60,19 @@ func (m *Model) create(child bool) {
 // reloaded by then; a folded category is unfolded first so that the new task
 // has a line to stand on. A reclaimed alias is a notice, not an error.
 func (m *Model) finishCreate(parentRef, cat, title, description string) {
-	created, reclaimed, err := m.src.Create(title, parentRef, description, cat)
+	var created, reclaimed *task.Task
+	err := m.command(func() (render.Summary, error) {
+		var target string
+		if p := m.src.Board().Tasks[parentRef]; p != nil {
+			target = "under " + render.HeaderRef(p)
+		}
+		var err error
+		created, reclaimed, err = m.src.Create(title, parentRef, description, cat)
+		if created == nil {
+			return render.Summary{}, err
+		}
+		return render.Summary{Verb: "new", Named: []*task.Task{created}, Words: []string{strconv.Quote(created.Title)}, Target: target}, err
+	})
 	if err != nil {
 		m.rebuild()
 		m.setError(err)
@@ -101,6 +115,15 @@ func (m *Model) lineOf(id string) int {
 	return -1
 }
 
+// writeEdit is one edit command: a title, a description, or both.
+func (m *Model) writeEdit(id string, title, description *string) error {
+	return m.command(func() (render.Summary, error) {
+		summary := render.Summary{Verb: "edit", Named: m.tasksByID([]string{id})}
+		_, err := m.src.Edit(id, title, description)
+		return summary, err
+	})
+}
+
 // editTitle asks for the cursor task's title, prefilled, and writes it.
 func (m *Model) editTitle() {
 	t := m.src.Board().Tasks[m.cursorLine().TaskID]
@@ -111,7 +134,7 @@ func (m *Model) editTitle() {
 		if m.lineOf(t.ID) < 0 {
 			return nil // it left the view while the prompt was open
 		}
-		_, err := m.src.Edit(t.ID, &title, nil)
+		err := m.writeEdit(t.ID, &title, nil)
 		m.rebuild()
 		if err != nil {
 			m.setError(err)
