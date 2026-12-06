@@ -242,13 +242,23 @@ process per write was rejected earlier for its cost on Windows.
 Board commit metadata: author and committer from git's `user.name` / `user.email`, trimmed
 and stripped of `<`, `>` and line breaks so `git fsck` accepts the commit, falling back to
 `tasker` / `tasker@localhost` when empty. The message ends in a newline. In S1 the message names the namespace and short entity id
-(`tasker: bugs 1a2b3c4`); S2 replaces it with the command's own line.
+(`tasker: bugs 1a2b3c4`); S2 replaces it with the command's own line. S2 reads the author once
+per command, at the start of its scope, so every commit of a command has the same author and a
+`git config` change takes effect on the next command (z1/8713cee).
+
+**Loose objects (c5/3ff66d7).** Every board commit leaves loose objects, and a squash leaves
+dangling ones. After a command that wrote, the board storage reads `gc.auto` (default 6700;
+`0` disables), counts the entries of `objects/17` and, past `ceil(gc.auto / 256)` (git's own
+estimate), runs `git gc --auto` and waits for it. A gc failure never fails the command: it is a
+warning, one stderr line in the CLI and the status bar in the TUI. The old storage is untouched.
 
 **Change watching** for the TUI's live refresh: a `repository.ChangeSource` that watches
 `refs/tasker/data` (loose ref file and `packed-refs` in the common git directory) with
 fsnotify, git-bug's periodic source as backstop, and names the changed entities by
 comparing `head` blob hashes between the old and new board trees. S1 ships fsnotify (with
-polling only where fsnotify is unavailable); the periodic backstop lands in S2 (h4/96a20e8).
+polling only where fsnotify is unavailable); the periodic backstop shipped in S2 (h4/96a20e8): a 30-second periodic source merged into
+the watcher, so a missed fsnotify event is caught within 30 seconds. It applies to the board
+storage only.
 
 **Repositories refused up front**, with a clear message. The check reads git config only and
 runs before anything else on open — before listing refs and before `OpenDefault`, which
@@ -272,29 +282,30 @@ yet. The sync story restores the check.
 ### S2: one board commit per command
 
 A command such as `done o2` with a cascade, or a marked TUI batch, makes several git-bug
-writes and so several board commits under S1. S2 folds them into one:
+writes and so several board commits under S1. S2 folds them into one (z1/8713cee):
 
-- The app layer opens a **command scope** with a summary line (`done o2`, `move c4 under
-  k5`). Each write inside it still commits and moves the ref at once, exactly as in S1, so
-  the conflict contract above is untouched.
-- When the scope closes, if the board tip is still this command's last commit, the command's
-  commits are replaced by **one** commit with the same final tree, the tip from before the
-  command as its parent and `tasker: <summary>` as its message, moved in with a
-  compare-and-swap from the current tip. If another process wrote in between (the tip is not
-  ours, or the swap fails), the separate commits stay — correct, just less tidy.
-- **When to squash (g8/8797cc3).** Every write records its parent commit. The command's
-  commits are squashed only when each write sits directly on the previous write of the same
-  command and the command succeeded. A command that failed partway, or whose writes another
-  process interleaved, keeps its separate commits.
-- **One scope per command.** Multi-ref commands (`done a b c`, `move`, a TUI batch) open one
-  scope around the whole loop, not one per ref, so App gets a scope wrapper that the CLI and
-  the TUI call once per command.
+- **`App.Command`** wraps every user command, in the CLI and the TUI, and `cat rm` is one too.
+  It first heals the board in its own scope, committed as `tasker: heal` with a body listing
+  the repaired tasks as `alias/id title`, so repairs never hide inside a user's command. A heal
+  error returns before the command runs. It then opens one command scope around the whole
+  command (`done a b c`, `move`, a TUI batch): `Repo.Begin` / `Repo.End(message, ok)`, with
+  `Repo.Unsquashable` to keep a command's commits apart.
+- Each write inside a scope still commits and moves the ref at once, exactly as in S1, so the
+  conflict contract above is untouched.
+- **When to squash (g8/8797cc3, n9/a5c367b).** Every write records its parent commit. At
+  `End`, the command's commits are replaced by **one** commit with the same final tree, the
+  parent of the command's *first write* as its parent and the summary as its message, moved in
+  with a compare-and-swap from the last write. This happens only when the command succeeded,
+  each write sits directly on the previous one, and the tip is still the last write. Anything
+  else (a failure, an interleaved write from another process, a lost swap) keeps the separate
+  commits: correct, just less tidy. Squashing on the first write's parent rather than the tip at
+  `Begin` lets a command that waits in `$EDITOR` still squash.
+- The subject is `tasker: <verb> <tasks> <words> <target>` and names only the tasks the user
+  named (up to three, then `(+N more)` with the full list in the body); tasks changed on the
+  side (cascade, pulled-back ancestors, removed subtasks) are listed in the body under a label
+  (`render.Summary`; z1/8713cee, q0/34e920b, r3/a0accc9).
 - A fresh repository's identity commit is a write like any other and folds into the
-  command's commit.
-- A single-write command needs no squash; its one commit simply takes the summary as its
-  message.
-- **Self-heal** repairs run under their own scope (`tasker: heal`), so they never hide inside
-  a user's command.
+  command's commit; a single-write command needs no squash.
 
 ### S3: tasks this build cannot read
 
@@ -411,8 +422,6 @@ Each slice gets its own plan, executed and reviewed before the next is planned.
 - Retry bounds and back-off for the board compare-and-swap.
 - Whether to cache the current board tree within one process, and how to invalidate it.
 - The canonical bytes returned as `SignedData` for signed nodes.
-- How the command scope is passed from the app layer to `internal/gitbug` (a context value,
-  or an explicit begin/end on `Repo`).
 - How git-bug's `ComposedRepo` is reached from `OpenDefault` (it returns the `Repo`
   interface).
 - The exact text of refusal and warning messages.
