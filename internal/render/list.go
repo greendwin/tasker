@@ -187,11 +187,8 @@ func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, 
 func contextOf(b *task.Board, affected []*task.Task) map[string]bool {
 	vis := make(map[string]bool, len(affected))
 	for _, t := range affected {
-		vis[t.ID] = true
-		showStub(b, t, vis)
+		withAncestors(b, vis, t)
 		for _, a := range b.Ancestors(t.ID) {
-			vis[a.ID] = true
-			showStub(b, a, vis)
 			for _, c := range b.Children[a.ID] {
 				if !c.Status.Closed() {
 					vis[c.ID] = true
@@ -203,7 +200,8 @@ func contextOf(b *task.Board, affected []*task.Task) map[string]bool {
 }
 
 // showStub makes the stub a filed story hangs beneath visible, so the story
-// can be drawn in the virtual group.
+// can be drawn in the virtual group. withAncestors is how every subset
+// (context, review, subtree) reaches it.
 func showStub(b *task.Board, t *task.Task, vis map[string]bool) {
 	if t.CatID == task.UnreadableGroup {
 		if s, ok := b.Tasks[t.Cat]; ok {

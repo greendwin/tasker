@@ -172,3 +172,40 @@ func TestStubAnnotationCountsFiledStories(t *testing.T) {
 		t.Fatalf("unexpected annotation:\n%s", got)
 	}
 }
+
+// filedReviewBoard: story F filed under newer stub S2, with subtask K in
+// review.
+func filedReviewBoard() *task.Board {
+	snaps := []task.Snapshot{
+		{ID: idF, Title: "Filed", Labels: []string{task.AliasPrefix + "f1", task.OrdPrefix + "a", task.CatPrefix + stubS2}},
+		{ID: idK, Title: "Kid", Labels: []string{task.AliasPrefix + "k1", task.OrdPrefix + "a",
+			task.ParentPrefix + idF, task.StatusPrefix + "in-review"}},
+	}
+	return task.NewBoardWith(snaps, []task.Unreadable{{ID: stubS2, Newer: true}})
+}
+
+func TestReviewSetShowsAStoryFiledUnderAStub(t *testing.T) {
+	b := filedReviewBoard()
+	if b.Tasks[idK].Status != task.StatusInReview {
+		t.Fatalf("fixture: K = %v", b.Tasks[idK].Status)
+	}
+	set := render.ReviewSet(b)
+	got := render.Subset(b, set, func(t *task.Task) bool { return set[t.ID] }, false, render.Options{})
+	for _, w := range []string{"?? " + stubS2[:7], "f1: Filed", "**review** Kid"} {
+		if !strings.Contains(got, w) {
+			t.Fatalf("missing %q:\n%s", w, got)
+		}
+	}
+}
+
+func TestSubtreeSetShowsAStoryFiledUnderAStub(t *testing.T) {
+	b := filedReviewBoard()
+	for name, root := range map[string]string{"story": idF, "stub": stubS2} {
+		got := render.Subset(b, render.SubtreeSet(b, []*task.Task{b.Tasks[root]}, false), render.FilterFor(false), false, render.Options{})
+		for _, w := range []string{"?? " + stubS2[:7], "f1: Filed", "**review** Kid"} {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: missing %q:\n%s", name, w, got)
+			}
+		}
+	}
+}

@@ -25,12 +25,12 @@ func ReviewSet(b *task.Board) map[string]bool {
 // SubtreeSet is each root, its ancestors, and its descendants: the open ones
 // only unless all, though an open task under a closed one still brings the
 // closed one in, as List does. A named root is always included, closed or
-// not.
+// not. A stub's descendants include the stories filed under it.
 func SubtreeSet(b *task.Board, roots []*task.Task, all bool) map[string]bool {
 	vis := map[string]bool{}
 	for _, r := range roots {
 		withAncestors(b, vis, r)
-		for _, d := range b.Descendants(r.ID) {
+		for _, d := range beneath(b, r) {
 			if all || !d.Status.Closed() {
 				withAncestors(b, vis, d)
 			}
@@ -39,9 +39,25 @@ func SubtreeSet(b *task.Board, roots []*task.Task, all bool) map[string]bool {
 	return vis
 }
 
+// beneath is every task drawn below t: its descendants, and for a stub also
+// the stories filed under it with theirs.
+func beneath(b *task.Board, t *task.Task) []*task.Task {
+	out := b.Descendants(t.ID)
+	if t.Unreadable != nil {
+		for _, s := range b.FiledUnder[t.ID] {
+			out = append(append(out, s), b.Descendants(s.ID)...)
+		}
+	}
+	return out
+}
+
+// withAncestors adds t and every task it is drawn beneath: its ancestors and,
+// for a story filed under a stub, that stub (showStub).
 func withAncestors(b *task.Board, vis map[string]bool, t *task.Task) {
 	vis[t.ID] = true
+	showStub(b, t, vis)
 	for _, a := range b.Ancestors(t.ID) {
 		vis[a.ID] = true
+		showStub(b, a, vis)
 	}
 }
