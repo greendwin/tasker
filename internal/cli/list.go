@@ -71,7 +71,7 @@ func runList(e *env, refs []string, all, rev bool) (err error) {
 	case len(refs) > 0:
 		roots := make([]*task.Task, 0, len(refs))
 		for _, ref := range refs {
-			t, err := resolve(b, ref)
+			t, err := lookup(b, ref)
 			if err != nil {
 				return err
 			}

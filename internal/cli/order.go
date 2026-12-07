@@ -101,8 +101,12 @@ func orderRun(e *env, a *app.App, args []string, front bool) (render.Summary, er
 		if rerr != nil {
 			return none, rerr
 		}
-		if cerr := a.CheckMove(t.ID, anchorParentRef); cerr != nil {
-			return none, cerr
+		// A sibling of the anchor is not moved, so it needs no check, and
+		// checking would resolve a parent that may be a stub.
+		if t.ParentID != anchor.ParentID {
+			if cerr := a.CheckMove(t.ID, anchorParentRef); cerr != nil {
+				return none, cerr
+			}
 		}
 		moved = append(moved, t)
 	}
@@ -278,6 +282,10 @@ func runOrderFront(e *env, a *app.App, args []string, o render.Options) (render.
 		leadParentRef = lead.ParentID
 	}
 	for _, t := range moved[1:] {
+		// As in orderRun: a sibling of the lead is not moved.
+		if t.ParentID == lead.ParentID {
+			continue
+		}
 		if cerr := a.CheckMove(t.ID, leadParentRef); cerr != nil {
 			return none, cerr
 		}

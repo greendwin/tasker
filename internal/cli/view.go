@@ -34,7 +34,7 @@ func runView(e *env, ref string) (err error) {
 		}
 	}()
 
-	t, err := resolve(a.Board(), ref)
+	t, err := lookup(a.Board(), ref)
 	if err != nil {
 		return err
 	}

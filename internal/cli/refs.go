@@ -30,6 +30,16 @@ func resolve(b *task.Board, ref string) (*task.Task, error) {
 	return nil, refError(ref, err)
 }
 
+// lookup is resolve for a command that only reads: a ref naming a stub
+// returns the stub rather than refusing it, so view and list can show it.
+func lookup(b *task.Board, ref string) (*task.Task, error) {
+	t, err := b.Lookup(ref)
+	if err == nil {
+		return t, nil
+	}
+	return nil, refError(ref, err)
+}
+
 // refError words a failed b.Resolve(ref) for the reader: the candidates of an
 // ambiguous prefix, or that nothing matched.
 func refError(ref string, err error) error {

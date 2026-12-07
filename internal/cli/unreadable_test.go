@@ -83,3 +83,63 @@ func TestDamagedTaskWarnsByName(t *testing.T) {
 		t.Errorf("stderr has a count line:\n%s", errOut)
 	}
 }
+
+func TestViewOfAStubShowsIt(t *testing.T) {
+	dir, pID, _ := newerRepo(t)
+	out, errOut, code := run(t, dir, "view", pID[:7])
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, errOut)
+	}
+	if first, _, _ := strings.Cut(out, "\n"); first != "?? "+pID[:7]+": needs a newer tasker" {
+		t.Errorf("first line = %q", first)
+	}
+	if !strings.Contains(out, "Task K") {
+		t.Errorf("view lacks the readable child:\n%s", out)
+	}
+}
+
+func TestListOfAStubShowsIt(t *testing.T) {
+	dir, pID, _ := newerRepo(t)
+	out, errOut, code := run(t, dir, "list", pID[:7])
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, errOut)
+	}
+	if !strings.Contains(out, "?? "+pID[:7]) || !strings.Contains(out, "Task K") {
+		t.Errorf("list lacks the stub or its child:\n%s", out)
+	}
+}
+
+// Readable siblings under a stub can be ordered among themselves: nothing is
+// written to the stub.
+func TestOrderSiblingsUnderAStub(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("newer entities exist on the board storage only")
+	}
+	dir := testrepo.New(t)
+	p := refOf(t, mustRun(t, dir, "new", "Story P"), "created")
+	k := refOf(t, mustRun(t, dir, "add", p, "Task K"), "added")
+	k2 := refOf(t, mustRun(t, dir, "add", p, "Task K2"), "added")
+	pID := resolveTask(t, boardOf(t, dir), p).ID
+	testrepo.MakeNewer(t, dir, pID)
+	kID, k2ID := resolveTask(t, boardOf(t, dir), k).ID, resolveTask(t, boardOf(t, dir), k2).ID
+	before := testrepo.BoardFolder(t, dir, pID)
+	wantKids := func(step string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, c := range boardOf(t, dir).Children[pID] {
+			got = append(got, c.ID)
+		}
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("after %s children = %v, want %v", step, got, want)
+		}
+	}
+	wantKids("setup", kID, k2ID)
+
+	mustRun(t, dir, "order", k2, k)
+	wantKids("order K2 K", k2ID, kID)
+	mustRun(t, dir, "order", "--front", k, k2)
+	wantKids("order --front K K2", kID, k2ID)
+	if got := testrepo.BoardFolder(t, dir, pID); got != before {
+		t.Errorf("the stub's folder changed")
+	}
+}
