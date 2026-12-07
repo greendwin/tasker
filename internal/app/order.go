@@ -91,7 +91,7 @@ func (a *App) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) 
 		return nil, err
 	}
 
-	return a.writeOrder(moving, reparenting, anchor.ParentID, anchor.CatID, placements)
+	return a.writeOrder(moving, reparenting, anchor.ParentID, anchor.CatToWrite(), placements)
 }
 
 // OrderFront groups refs, in the order given, so that they lead every other
@@ -140,7 +140,7 @@ func (a *App) OrderFront(refs []string) ([]*task.Task, error) {
 		return nil, err
 	}
 
-	return a.writeOrder(moving, reparenting, lead.ParentID, lead.CatID, placements)
+	return a.writeOrder(moving, reparenting, lead.ParentID, lead.CatToWrite(), placements)
 }
 
 // resolveAll resolves every ref in turn, refusing the whole batch at the
@@ -196,7 +196,8 @@ func (a *App) checkReparenting(moving []*task.Task, newParentID string, newParen
 
 // siblingsWith is parentID's sibling set — Roots, or Children[parentID] — with
 // every task in moving present in it, even one not actually there yet because
-// it is about to be reparented in. PlaceAfter and PlaceFront both require
+// it is about to be reparented in. Stubs are left out: they have no order key
+// to keep, and a renormalisation must never write to one. PlaceAfter and PlaceFront both require
 // every member of moving to already be a member of the siblings they are
 // given; a task pulled in from elsewhere earns that membership here, rather
 // than being refused as ErrNotSibling for the very reason this command
@@ -207,7 +208,12 @@ func siblingsWith(b *task.Board, parentID string, moving []*task.Task) []*task.T
 		real = b.Children[parentID]
 	}
 
-	out := append([]*task.Task(nil), real...)
+	out := make([]*task.Task, 0, len(real)+len(moving))
+	for _, t := range real {
+		if t.Unreadable == nil {
+			out = append(out, t)
+		}
+	}
 	for _, m := range moving {
 		if !memberOf(real, m.ID) {
 			out = append(out, m)
@@ -230,8 +236,8 @@ func memberOf(ts []*task.Task, id string) bool {
 // task's parent-and-category change combined, in one SetLabels call, with
 // the order-key change any Placement gives it, so a task that is both pulled
 // in and placed costs tasker exactly one operation against it, not two.
-// rootCat is the category a task pulled out to the root takes: the root it
-// is placed beside, so it stays in that group.
+// rootCat is the t:cat: a task pulled out to the root takes: that of the root
+// it is placed beside (Task.CatToWrite), so it stays in that group.
 //
 // On success it returns every task actually written, read off the board as
 // it stands after the last write, in the order each was written: Placement

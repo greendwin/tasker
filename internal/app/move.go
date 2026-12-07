@@ -190,8 +190,8 @@ func (a *App) Move(ref, parentRef string) (moved bool, pulled []*task.Task, err 
 	} else if anc := a.board.Ancestors(t.ID); len(anc) > 0 {
 		// A task moved out to the root takes the category of the story it
 		// came from, so it stays in the group it was listed under.
-		if root := anc[len(anc)-1]; root.CatID != "" {
-			add = append(add, task.CatPrefix+root.CatID)
+		if cat := anc[len(anc)-1].CatToWrite(); cat != "" {
+			add = append(add, task.CatPrefix+cat)
 		}
 	}
 	// The ancestors the task joins drop first, so no state in between has

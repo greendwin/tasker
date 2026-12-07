@@ -284,6 +284,11 @@ func (b *Board) ResolveCategory(ref string) (*Category, error) {
 			return c, err
 		}
 	}
+	// A stub's id prefix is refused as its full id is: it may be the
+	// category a newer tasker wrote.
+	if t, err := b.Lookup(ref); err == nil && t.Unreadable != nil {
+		return nil, &UnreadableError{Task: t}
+	}
 	return nil, &CategoryNotFoundError{Ref: ref}
 }
 

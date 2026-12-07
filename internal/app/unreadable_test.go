@@ -3,6 +3,7 @@ package app_test
 import (
 	"errors"
 	"math/rand"
+	"slices"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -189,19 +190,127 @@ func TestSiblingsOfAStubCanBeReordered(t *testing.T) {
 	})
 	testrepo.MakeNewer(t, dir, p)
 	before := testrepo.BoardFolder(t, dir, p)
+	wantOrder := func(step string, want ...string) {
+		t.Helper()
+		if got := idsOf(boardOf(t, dir).Children[p]); !slices.Equal(got, want) {
+			t.Errorf("after %s children = %v, want %v", step, got, want)
+		}
+	}
+	wantOrder("setup", k, k2)
 
 	withApp(t, dir, func(a *app.App) {
-		if _, err := a.Order(k2, []string{k}); err != nil {
-			t.Fatalf("Order: %v", err)
-		}
-		if _, err := a.OrderFront([]string{k2}); err != nil {
-			t.Fatalf("OrderFront: %v", err)
+		written, err := a.Order(k2, []string{k})
+		if err != nil || len(written) == 0 {
+			t.Fatalf("Order = %v, %v; want a write", written, err)
 		}
 	})
-	if got := boardOf(t, dir).Children[p]; len(got) != 2 || got[0].ID != k2 {
-		t.Errorf("children = %v, want K2 first", got)
-	}
+	wantOrder("Order K2 K", k2, k)
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.OrderFront([]string{k})
+		if err != nil || len(written) == 0 {
+			t.Fatalf("OrderFront = %v, %v; want a write", written, err)
+		}
+	})
+	wantOrder("OrderFront K", k, k2)
 	if got := testrepo.BoardFolder(t, dir, p); got != before {
+		t.Errorf("the stub's folder changed")
+	}
+}
+
+// filedFixture is a category C holding story S with subtasks K and J, then C
+// made unreadable: S is filed under the stub.
+func filedFixture(t *testing.T) (dir, c, s, k, j string) {
+	t.Helper()
+	if !testrepo.BoardStorage() {
+		t.Skip("board storage only")
+	}
+	dir = testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		c = newCat(t, a, "C")
+		s = mustCreateCat(t, a, "S", "C")
+		k = mustCreate(t, a, "K", s)
+		j = mustCreate(t, a, "J", s)
+	})
+	testrepo.MakeNewer(t, dir, c)
+	if got := boardOf(t, dir).Tasks[s].CatID; got != task.UnreadableGroup {
+		t.Fatalf("S's CatID = %q, want it filed under the stub", got)
+	}
+	return dir, c, s, k, j
+}
+
+// A task taken out to the root beside a story filed under a stub joins the
+// same stub: its t:cat: is the stub's id, never the virtual group's name.
+func TestLeavingAFiledStoryKeepsTheStub(t *testing.T) {
+	for name, run := range map[string]func(a *app.App, s, k string) error{
+		"Move root": func(a *app.App, s, k string) error { _, _, err := a.Move(k, ""); return err },
+		"Order":     func(a *app.App, s, k string) error { _, err := a.Order(s, []string{k}); return err },
+		"OrderFront": func(a *app.App, s, k string) error {
+			_, err := a.OrderFront([]string{s, k})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, c, s, k, _ := filedFixture(t)
+			before := testrepo.BoardFolder(t, dir, c)
+			withApp(t, dir, func(a *app.App) {
+				if err := run(a, s, k); err != nil {
+					t.Fatalf("write: %v", err)
+				}
+			})
+			b := boardOf(t, dir)
+			moved := b.Tasks[k]
+			if moved.ParentID != "" || moved.Cat != c || moved.CatID != task.UnreadableGroup {
+				t.Errorf("K parent=%q cat=%q catID=%q, want a root filed under %s",
+					moved.ParentID, moved.Cat, moved.CatID, c)
+			}
+			if !slices.Contains(b.FiledUnder[c], moved) {
+				t.Errorf("K is not filed under the stub")
+			}
+			if len(b.Categories) != 0 || len(b.Conversions) != 0 {
+				t.Errorf("categories = %v, conversions = %v; want none", b.Categories, b.Conversions)
+			}
+			if got := testrepo.BoardFolder(t, dir, c); got != before {
+				t.Errorf("the stub's folder changed")
+			}
+		})
+	}
+}
+
+// Renormalising the roots never writes to a stub among them.
+func TestRenormalisingRootsSkipsAStub(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("board storage only")
+	}
+	dir := testrepo.New(t)
+	p := createWithOrd(t, dir, "P", "m")
+	q := createWithOrd(t, dir, "Q", "m")
+	if q < p {
+		p, q = q, p
+	}
+	var w, x string
+	withApp(t, dir, func(a *app.App) {
+		w = mustCreate(t, a, "W", "")
+		x = mustCreate(t, a, "X", "")
+	})
+	testrepo.MakeNewer(t, dir, x)
+	before := testrepo.BoardFolder(t, dir, x)
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Order(p, []string{w}); err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+	})
+	b := boardOf(t, dir)
+	var readable []string
+	for _, r := range b.Roots {
+		if r.Unreadable == nil {
+			readable = append(readable, r.ID)
+		}
+	}
+	if want := []string{p, w, q}; !slices.Equal(readable, want) {
+		t.Errorf("readable roots = %v, want %v", readable, want)
+	}
+	if got := testrepo.BoardFolder(t, dir, x); got != before {
 		t.Errorf("the stub's folder changed")
 	}
 }

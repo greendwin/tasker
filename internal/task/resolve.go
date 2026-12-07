@@ -60,9 +60,22 @@ func (e *AmbiguousError) Is(target error) bool {
 // an alias-shaped part (or none) before the slash makes the form: a category
 // name such as "ops/db" must stay a miss here, so callers that fall back to
 // categories still reach it.
+//
+// A ref that lands on a stub is refused with an *UnreadableError: Resolve is
+// how every write finds its task. Lookup is the read-only variant.
 func (b *Board) Resolve(ref string) (*Task, error) {
+	t, err := b.Lookup(ref)
+	if err != nil {
+		return nil, err
+	}
+	return refuseStub(t)
+}
+
+// Lookup is Resolve for a reader: a ref that lands on a stub returns the
+// stub instead of refusing it, so view and list can show what is known.
+func (b *Board) Lookup(ref string) (*Task, error) {
 	if alias, id, ok := strings.Cut(ref, "/"); ok && (alias == "" || IsAlias(alias)) {
-		return b.resolveID(id)
+		return b.lookupID(id)
 	}
 	if ref == "" {
 		return nil, ErrNotFound
@@ -73,16 +86,16 @@ func (b *Board) Resolve(ref string) (*Task, error) {
 			return t, nil
 		}
 	}
-	return b.resolveID(ref)
+	return b.lookupID(ref)
 }
 
-// resolveID looks up ref as a full entity id or an unambiguous id prefix.
-func (b *Board) resolveID(ref string) (*Task, error) {
+// lookupID looks up ref as a full entity id or an unambiguous id prefix.
+func (b *Board) lookupID(ref string) (*Task, error) {
 	if ref == "" {
 		return nil, ErrNotFound
 	}
 	if t, ok := b.Tasks[ref]; ok {
-		return refuseStub(t)
+		return t, nil
 	}
 
 	ids := make([]string, 0, len(b.Tasks))
@@ -102,7 +115,7 @@ func (b *Board) resolveID(ref string) (*Task, error) {
 	case 0:
 		return nil, ErrNotFound
 	case 1:
-		return refuseStub(matches[0])
+		return matches[0], nil
 	default:
 		return nil, &AmbiguousError{Matches: matches}
 	}

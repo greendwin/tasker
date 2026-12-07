@@ -50,6 +50,17 @@ func stubOf(u Unreadable) *Task {
 
 func (t *Task) isStub() bool { return t.Unreadable != nil }
 
+// CatToWrite is the t:cat: value a write gives a task that joins root story
+// t's group: its category id, or for a story filed under a stub the stub's
+// id (CatID is then UnreadableGroup, which is no id), so the task joins the
+// same stub.
+func (t *Task) CatToWrite() string {
+	if t.CatID == UnreadableGroup {
+		return t.Cat
+	}
+	return t.CatID
+}
+
 // Stubs returns the unreadable entities' stub tasks in id order.
 func (b *Board) Stubs() []*Task {
 	var out []*Task

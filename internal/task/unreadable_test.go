@@ -116,3 +116,36 @@ func TestCycleThroughStubLinksStillBreaks(t *testing.T) {
 		t.Errorf("repairs = %v", b.Repairs)
 	}
 }
+
+func TestLookupReturnsAStubResolveRefuses(t *testing.T) {
+	b := stubBoard(pending("a1"))
+	for _, ref := range []string{stubID, stubID[:7], "/" + stubID} {
+		got, err := b.Lookup(ref)
+		if err != nil || got != b.Tasks[stubID] {
+			t.Errorf("Lookup(%q) = %v, %v; want the stub", ref, got, err)
+		}
+	}
+	if got, err := b.Lookup("a1"); err != nil || got != b.Tasks["a1"] {
+		t.Errorf("Lookup(a1) = %v, %v", got, err)
+	}
+	if _, err := b.Lookup("zz"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Lookup(zz) err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestResolveCategoryRefusesAStubPrefix(t *testing.T) {
+	b := stubBoard()
+	_, err := b.ResolveCategory(stubID[:7])
+	if !errors.Is(err, ErrUnreadable) || err.Error() != stubID[:7]+" needs a newer tasker" {
+		t.Errorf("ResolveCategory(prefix) err = %v", err)
+	}
+}
+
+func TestCatToWrite(t *testing.T) {
+	b := stubBoard(snapOf("s1", false, "t:cat:"+stubID), snapOf("s2", false, "t:cat:ops"), pending("s3"))
+	for id, want := range map[string]string{"s1": stubID, "s2": b.Tasks["s2"].CatID, "s3": ""} {
+		if got := b.Tasks[id].CatToWrite(); got != want {
+			t.Errorf("%s CatToWrite = %q, want %q", id, got, want)
+		}
+	}
+}
