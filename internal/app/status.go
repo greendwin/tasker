@@ -211,7 +211,7 @@ func (a *App) pullBacks(ids []string, after map[string]task.Status) []change {
 	var chains []pullChain
 	for _, id := range ids {
 		if t, ok := a.board.Tasks[id]; ok {
-			chains = append(chains, pullChain{task: t, above: a.board.Ancestors(id)})
+			chains = append(chains, pullChain{task: t, above: a.board.PullChain(id)})
 		}
 	}
 	return pullAlong(chains, after)
@@ -274,7 +274,7 @@ func (a *App) pullBackUnder(parentID string, under []*task.Task) ([]string, erro
 	if parent == nil {
 		return nil, nil
 	}
-	chain := append([]*task.Task{parent}, a.board.Ancestors(parentID)...)
+	chain := append([]*task.Task{parent}, a.board.PullChain(parentID)...)
 	var chains []pullChain
 	for _, t := range under {
 		chains = append(chains, pullChain{task: t, above: chain})
