@@ -1,0 +1,201 @@
+package gitbug
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/git-bug/git-bug/repository"
+
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// newBoardRepo is a repository on the board storage, whatever
+// TASKER_TEST_STORAGE says.
+func newBoardRepo(t *testing.T) string {
+	t.Helper()
+	dir := testrepo.New(t)
+	cmd := exec.Command("git", "config", "tasker.storage", "board")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v\n%s", err, out)
+	}
+	return dir
+}
+
+func createTask(t *testing.T, dir, title string) string {
+	t.Helper()
+	r, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	id, err := r.Create(title, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func withRepo(t *testing.T, dir string, f func(r *Repo)) {
+	t.Helper()
+	r, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = r.Close() }()
+	f(r)
+}
+
+func TestListRefsHidesANewerEntity(t *testing.T) {
+	dir := newBoardRepo(t)
+	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
+	testrepo.MakeNewer(t, dir, a)
+
+	withRepo(t, dir, func(r *Repo) {
+		ctx := context.Background()
+		refs, err := r.board.ListRefs(ctx, "bugs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := refs[b]; !ok {
+			t.Errorf("B is missing from %v", refs)
+		}
+		if _, ok := refs[a]; ok {
+			t.Errorf("A is listed")
+		}
+		if _, err := r.board.ResolveRef(ctx, "bugs", a); !errors.Is(err, repository.ErrNotFound) {
+			t.Errorf("ResolveRef(A) = %v, want ErrNotFound", err)
+		}
+		if got := r.board.hidden("bugs"); !slices.Equal(got, []string{a}) {
+			t.Errorf("hidden = %v, want [%s]", got, a)
+		}
+	})
+}
+
+func TestNewerEntityFolderSurvivesWrites(t *testing.T) {
+	dir := newBoardRepo(t)
+	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
+	testrepo.MakeNewer(t, dir, a)
+	before := testrepo.BoardFolder(t, dir, a)
+
+	withRepo(t, dir, func(r *Repo) {
+		if err := r.SetTitle(b, "B2"); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.SetTitle(b, "B3"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.Create("C", "", nil); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if after := testrepo.BoardFolder(t, dir, a); after != before {
+		t.Errorf("A's folder changed: %s -> %s", before, after)
+	}
+}
+
+func TestMarkerCheckIsCachedByHead(t *testing.T) {
+	dir := newBoardRepo(t)
+	createTask(t, dir, "A")
+	createTask(t, dir, "B")
+
+	var reads atomic.Int32
+	readMarkerHook = func() { reads.Add(1) }
+	t.Cleanup(func() { readMarkerHook = nil })
+
+	withRepo(t, dir, func(r *Repo) {
+		ctx := context.Background()
+		reads.Store(0)
+		for range 2 {
+			if _, err := r.board.ListRefs(ctx, "bugs"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := reads.Load(); got > 2 {
+			t.Errorf("marker reads = %d, want at most 2 (one per head)", got)
+		}
+	})
+}
+
+func TestNewerEntityIsNotReportedByTheWatcher(t *testing.T) {
+	dir := newBoardRepo(t)
+	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
+	testrepo.MakeNewer(t, dir, a)
+
+	withRepo(t, dir, func(r *Repo) {
+		heads := boardSource{storage: r.board}.heads(context.Background(), []string{"bugs"})
+		if _, ok := heads["bugs"][a]; ok {
+			t.Errorf("A is reported")
+		}
+		if _, ok := heads["bugs"][b]; !ok {
+			t.Errorf("B is not reported")
+		}
+	})
+}
+
+func TestFreshCloneOpensWithANewerEntity(t *testing.T) {
+	dir := newBoardRepo(t)
+	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
+	testrepo.MakeNewer(t, dir, a)
+	testrepo.DropCache(t, dir)
+
+	withRepo(t, dir, func(r *Repo) {
+		refs, err := r.board.ListRefs(context.Background(), "bugs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := refs[b]; !ok || len(refs) != 1 {
+			t.Errorf("refs = %v, want only B", refs)
+		}
+	})
+}
+
+func TestNewerIdentityRefusesToOpen(t *testing.T) {
+	dir := newBoardRepo(t)
+	createTask(t, dir, "A")
+	var id string
+	withRepo(t, dir, func(r *Repo) {
+		var err error
+		if id, err = r.Identity(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	testrepo.MakeNewerIdentity(t, dir, id)
+
+	_, err := Open(dir)
+	if !errors.Is(err, ErrNeedsNewer) {
+		t.Fatalf("Open error = %v, want ErrNeedsNewer", err)
+	}
+	if want := "identity " + id[:7] + " uses a newer format"; !strings.Contains(err.Error(), want) {
+		t.Errorf("error %q lacks %q", err, want)
+	}
+}
+
+func TestMissingMarkerIsNotNewer(t *testing.T) {
+	dir := newBoardRepo(t)
+	createTask(t, dir, "A")
+	withRepo(t, dir, func(r *Repo) {
+		ctx := context.Background()
+		// A node tree without its marker is damage, not a newer format.
+		blob, err := r.board.StoreData(ctx, []byte("x"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree, err := r.board.StoreTree(ctx, []repository.TreeEntry{{ObjectType: repository.Blob, Hash: blob, Name: "data"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.board.isNewer(ctx, tree) {
+			t.Error("a head without a marker is newer")
+		}
+		heads := r.board.visible(ctx, "bugs", map[string]repository.Hash{"aa": tree})
+		if len(heads) != 1 || len(r.board.hidden("bugs")) != 0 {
+			t.Errorf("heads = %v, hidden = %v", heads, r.board.hidden("bugs"))
+		}
+	})
+}

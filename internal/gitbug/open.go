@@ -29,6 +29,7 @@ var (
 	ErrReftable       = errors.New("tasker: this repository stores refs as reftable, which tasker cannot read yet")
 	ErrSHA256         = errors.New("tasker: this repository uses SHA-256 object names, which tasker cannot read yet")
 	ErrUnknownStorage = errors.New("tasker: unknown tasker.storage value")
+	ErrNeedsNewer     = errors.New("tasker: this board needs a newer tasker")
 	ErrOldRefsOnBoard = errors.New("tasker: tasker.storage=board is set, but this repository has tasks in the old storage")
 )
 
@@ -91,6 +92,14 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 
 	storage := newBoardStorage(objects, openBoardRef(objects, gitDir))
 	composed.RepoData = storage
+	if _, err := storage.ListRefs(context.Background(), "identities"); err != nil {
+		_ = repo.Close()
+		return nil, fmt.Errorf("tasker: listing the identities of %s: %w", gitDir, err)
+	}
+	if ids := storage.hidden("identities"); len(ids) > 0 {
+		_ = repo.Close()
+		return nil, fmt.Errorf("%w: identity %s uses a newer format", ErrNeedsNewer, ids[0][:7])
+	}
 	r, err := openCache(composed, gitDir, func(gitDir string) repository.ChangeSource {
 		if inner := source(gitDir); inner != nil {
 			return boardSource{inner: withBackstop(inner), storage: storage}

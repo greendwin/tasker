@@ -29,6 +29,9 @@ type boardStorage struct {
 	// mu guards cur, the open command scope, nil outside one (see scope.go).
 	mu  sync.Mutex
 	cur *scope
+	// newer and hiddenKeys are what unreadable.go knows, also under mu.
+	newer      map[repository.Hash]bool
+	hiddenKeys map[string][]string
 }
 
 var _ repository.RepoData = (*boardStorage)(nil)
@@ -133,7 +136,11 @@ func (s *boardStorage) ListRefs(ctx context.Context, namespace string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	return boardHeads(ctx, s.objects, root, namespace)
+	heads, err := boardHeads(ctx, s.objects, root, namespace)
+	if err != nil {
+		return nil, err
+	}
+	return s.visible(ctx, namespace, heads), nil
 }
 
 func (s *boardStorage) ResolveRef(ctx context.Context, namespace string, key string) (repository.Hash, error) {
@@ -145,7 +152,7 @@ func (s *boardStorage) ResolveRef(ctx context.Context, namespace string, key str
 	if err != nil {
 		return "", err
 	}
-	if head == "" {
+	if head == "" || s.isNewer(ctx, head) {
 		return "", repository.ErrNotFound
 	}
 	return head, nil

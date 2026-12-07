@@ -124,3 +124,108 @@ func output(t *testing.T, dir string, args ...string) string {
 	}
 	return strings.TrimSpace(string(out))
 }
+
+// BoardFolder is the tree hash of task id's folder in refs/tasker/data.
+func BoardFolder(t *testing.T, dir, id string) string {
+	t.Helper()
+	return output(t, dir, "rev-parse", "refs/tasker/data:"+boardPath(t, id))
+}
+
+// DropCache removes the local storage the board and git-bug keep in the git
+// directory, as on a fresh clone.
+func DropCache(t *testing.T, dir string) {
+	t.Helper()
+	gitDir := output(t, dir, "rev-parse", "--absolute-git-dir")
+	for _, name := range []string{"tasker", "git-bug"} {
+		if err := os.RemoveAll(filepath.Join(gitDir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// MakeNewer makes task id look as if a newer tasker wrote it (board only): a
+// node with marker "2\n", the head node's data and the head as parent becomes
+// its head, in a new board commit. restore points the head back at the old
+// node in another commit, on top of whatever the board is by then.
+func MakeNewer(t *testing.T, dir, id string) (restore func()) {
+	t.Helper()
+	return makeNewer(t, dir, "bugs", id)
+}
+
+// MakeNewerIdentity is MakeNewer for the identity id.
+func MakeNewerIdentity(t *testing.T, dir, id string) (restore func()) {
+	t.Helper()
+	return makeNewer(t, dir, "identities", id)
+}
+
+func makeNewer(t *testing.T, dir, ns, id string) func() {
+	t.Helper()
+	folder := ns + "/" + id[:2] + "/" + id
+	tip := output(t, dir, "rev-parse", "refs/tasker/data")
+	old := output(t, dir, "cat-file", "blob", tip+":"+folder+"/head")
+	data := output(t, dir, "rev-parse", old+":data")
+
+	marker := hashBlob(t, dir, "2\n")
+	parents := hashBlob(t, dir, old+"\n")
+	mk := exec.Command("git", "mktree")
+	mk.Dir = dir
+	mk.Stdin = strings.NewReader("100644 blob " + marker + "\ttasker-node\n" +
+		"040000 tree " + data + "\tdata\n" +
+		"100644 blob " + parents + "\tparents\n")
+	out, err := mk.Output()
+	if err != nil {
+		t.Fatalf("git mktree: %v", err)
+	}
+	newer := strings.TrimSpace(string(out))
+
+	boardCommit(t, dir, folder, newer, newer)
+	return func() {
+		t.Helper()
+		boardCommit(t, dir, folder, old, "")
+	}
+}
+
+func hashBlob(t *testing.T, dir, content string) string {
+	t.Helper()
+	cmd := exec.Command("git", "hash-object", "-w", "--stdin")
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(content)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git hash-object: %v", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// boardCommit makes head the head of the entity folder in a new board commit
+// on the current tip; addNode, when not empty, is a node tree added to its
+// nodes/. It works on a temporary index so the repository's own is untouched.
+func boardCommit(t *testing.T, dir, folder, head, addNode string) {
+	t.Helper()
+	index := filepath.Join(t.TempDir(), "index")
+	run := func(stdin string, args ...string) string {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+index,
+			"GIT_AUTHOR_NAME=Test User", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test User", "GIT_COMMITTER_EMAIL=test@example.com")
+		if stdin != "" {
+			cmd.Stdin = strings.NewReader(stdin)
+		}
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v in %s: %v", args, dir, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	tip := output(t, dir, "rev-parse", "refs/tasker/data")
+	run("", "read-tree", tip)
+	if addNode != "" {
+		run("", "read-tree", "--prefix="+folder+"/nodes/"+addNode+"/", addNode)
+	}
+	blob := hashBlob(t, dir, head+"\n")
+	run("", "update-index", "--add", "--cacheinfo", "100644,"+blob+","+folder+"/head")
+	tree := run("", "write-tree")
+	next := run("", "commit-tree", "-p", tip, "-m", "test: move a head", tree)
+	run("", "update-ref", "refs/tasker/data", next, tip)
+}
