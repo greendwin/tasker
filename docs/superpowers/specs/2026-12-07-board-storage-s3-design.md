@@ -28,7 +28,7 @@ other builds.
 - Reading any part of an unreadable entity (title, status, alias): its format is unknown by
   definition.
 - Reserving the aliases of unreadable entities (h0/82c91d3: an alias may be reused; a newer
-  build clears the later claimant's alias with the existing duplicate repair).
+  build clears the higher-id claimant's alias with the existing duplicate repair).
 - Newer-format detection on the old storage: it has no version marker. Only the damaged-entity
   handling applies there.
 - Changing the board layout or the node format; raising the node version.
@@ -127,7 +127,9 @@ category).
 - Automatic changes skip stubs and stop there: a pull-back that walks up the ancestors stops
   at a stub (nothing above it is known to need a change); a heal repair never targets a stub.
 - A readable task under a stub stays fully usable, and can be moved out (that writes only the
-  moved task's labels).
+  moved task's labels). A task taken out to the root beside a story filed under a stub (`move
+  --root`, `order`) is filed under the same stub: its `t:cat:` is the stub's id, never the
+  group's name.
 - `App` exposes the unreadable set from the last reload, for the warning.
 
 ### Showing them (`internal/render`, CLI, TUI)
@@ -155,7 +157,9 @@ needs a newer tasker                                     3 tasks
   rename, reorder, delete and moving into it are refused like on `(uncategorized)`. Status
   keys, edit, move and order on a `??` row are refused with the same message; marks may
   include a stub only to be refused when the batch runs (the whole batch is refused, as for
-  any refused ref). The detail panel shows the stub's line and message.
+  any refused ref); a key that would prompt or confirm refuses before it asks. `c` beside a
+  story filed under a stub would file a new story under the stub, which `new --cat` refuses,
+  so it is refused the same way. The detail panel shows the stub's line and message.
 - A damaged stub's row reads `?? <id7> cannot be read` instead of a bare `?? <id7>` (my
   call); it sits in the same group.
 - **Warning**, once per command, in every command including reads: `tasker: warning: N tasks
@@ -183,7 +187,7 @@ needs a newer tasker                                     3 tasks
 - Commands: every write path refuses a stub by id and by prefix; a pull-back stops at a stub;
   a readable subtask under a stub can change status and be moved out.
 - Alias reuse: the alias of a hidden entity may be allocated; with the entity readable again
-  (marker back to `1`), the duplicate repair clears the alias of the later claimant (the task is addressed by its id).
+  (marker back to `1`), the duplicate repair clears the alias of the higher-id claimant (the task is addressed by its id).
 - Render: the virtual group after `(uncategorized)`, its rows and order, in CLI list and TUI
   lines; `view` of a stub; the warning line in CLI and TUI.
 - Old storage: unchanged except the damaged-entity path.

@@ -336,7 +336,7 @@ format, damaged data. Today one such entity fails every command.
   Category links get the same protection.
 - **Aliases may be reused (h0/82c91d3).** The alias of a newer-format entity is not
   reserved: it is hidden, so this build may hand it out again. A newer build that later sees
-  two tasks with one alias has the later claimant's alias cleared (the task is then addressed by its id), through the existing duplicate
+  two tasks with one alias has the higher-id claimant's alias cleared (the task is then addressed by its id), through the existing duplicate
   repair. Lasting text names tasks by `alias/id`, so a reused alias misleads no one.
 - **Unreadable identities** are not skipped: a board with an identity this build cannot read
   refuses to open, with the same "needs a newer tasker" message. The board layout does not
@@ -358,10 +358,16 @@ format, damaged data. Today one such entity fails every command.
   reason) plus per-id load failures (with a reason).
 - Warnings count newer entities only; damaged ones are named, one per line.
 - Commands refuse stubs and never write to them; `order` refuses to reparent under a stub and
-  the pull-back walk stops before one. The duplicate-alias repair clears the alias of the
-  later claimant (no fresh alias is given), and never names a stub.
-- Known limit: a damaged head lacking git-bug's clock entries can still make a fresh cache's
-  Open fail (git-bug rebuilds clocks from every entity); left for a follow-up.
+  the pull-back walk stops before one. The duplicate-alias repair keeps the alias on the
+  lowest id and clears the higher-id claimant's (no fresh alias is given), and never names a
+  stub.
+- Known limit: whenever a clock file is missing or corrupt (a fresh clone, a dropped cache, a
+  broken clock file), git-bug's clock rebuild reads the head of every entity it can see and
+  walks its first parents, so an unreadable commit or tree on that path, or a missing or
+  malformed clock entry, fails Open. Newer-format entities are not affected: they are hidden
+  from git-bug. Left for a follow-up.
+- Known limit: in a watching TUI, an entity damaged after the board was loaded keeps its
+  stale snapshot until the TUI restarts; writes stay safe.
 
 ### S4: migrating an existing board (outline)
 
