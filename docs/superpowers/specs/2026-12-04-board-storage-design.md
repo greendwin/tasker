@@ -347,6 +347,22 @@ format, damaged data. Today one such entity fails every command.
   tasker" message. Hiding the entity from git-bug must never let git-bug create a second
   entity in its place, which it cannot since ids come from the first operation.
 
+**How S3 was built** (details: `2026-12-07-board-storage-s3-design.md`; k7/0c85d8f):
+
+- Unreadable entities are stubs in `task.Board` (`Task.Unreadable`, holding no alias). They
+  render in a virtual `needs a newer tasker` group after `(uncategorized)`; stories filed
+  under a stub are drawn beneath it.
+- The board storage hides newer-format entities from git-bug (marker check cached per head
+  hash); a newer identity refuses to open (`ErrNeedsNewer`).
+- Damaged entities are found by comparing refs with the ids git-bug loaded (never loaded: no
+  reason) plus per-id load failures (with a reason).
+- Warnings count newer entities only; damaged ones are named, one per line.
+- Commands refuse stubs and never write to them; `order` refuses to reparent under a stub and
+  the pull-back walk stops before one. The duplicate-alias repair clears the alias of the
+  later claimant (no fresh alias is given), and never names a stub.
+- Known limit: a damaged head lacking git-bug's clock entries can still make a fresh cache's
+  Open fail (git-bug rebuilds clocks from every entity); left for a follow-up.
+
 ### S4: migrating an existing board (outline)
 
 Designed in detail when S1–S3 are done; this spec fixes only what it must keep:

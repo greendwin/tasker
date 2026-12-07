@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"errors"
+	"math/rand"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -203,4 +204,114 @@ func TestSiblingsOfAStubCanBeReordered(t *testing.T) {
 	if got := testrepo.BoardFolder(t, dir, p); got != before {
 		t.Errorf("the stub's folder changed")
 	}
+}
+
+func TestNewerTaskSurvivesAWriteAndAHealByteForByte(t *testing.T) {
+	dir, p, k, _ := stubFixture(t)
+	before := testrepo.BoardFolder(t, dir, p)
+	unchanged := func(step string) {
+		t.Helper()
+		if got := testrepo.BoardFolder(t, dir, p); got != before {
+			t.Errorf("after %s the newer task's folder changed", step)
+		}
+	}
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.SetStatuses([]string{k}, task.StatusDone, true); err != nil {
+			t.Fatalf("done K: %v", err)
+		}
+	})
+	unchanged("done K")
+	withApp(t, dir, func(a *app.App) { mustCreate(t, a, "X", "") })
+	unchanged("new X")
+	if got := boardOf(t, dir).Tasks[k].ParentID; got != p {
+		t.Errorf("K's parent = %q, want %q kept until the move", got, p)
+	}
+	withApp(t, dir, func(a *app.App) {
+		if _, _, err := a.Move(k, ""); err != nil {
+			t.Fatalf("move K: %v", err)
+		}
+	})
+	unchanged("move K")
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Command(func() (render.Summary, error) { return render.Summary{}, nil }); err != nil {
+			t.Fatalf("Command: %v", err)
+		}
+	})
+	unchanged("a heal")
+	if got := boardOf(t, dir).Tasks[k].ParentID; got != "" {
+		t.Errorf("K's parent = %q, want root", got)
+	}
+}
+
+func TestHiddenAliasMayBeReusedAndIsRepairedLater(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("board storage only")
+	}
+	dir := testrepo.New(t)
+	var p, pAlias string
+	withApp(t, dir, func(a *app.App) {
+		p = mustCreate(t, a, "P", "")
+		pAlias = a.Board().Tasks[p].Alias
+	})
+	restore := testrepo.MakeNewer(t, dir, p)
+
+	// Find a seed whose first allocation, while P is hidden, is P's alias.
+	var seed int64 = -1
+	b := boardOf(t, dir)
+	for s := int64(0); s < 100000; s++ {
+		alias, _, err := b.AllocateAlias(rand.New(rand.NewSource(s)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if alias == pAlias {
+			seed = s
+			break
+		}
+	}
+	if seed < 0 {
+		t.Fatal("no seed hands out the hidden alias")
+	}
+	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(seed)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := a.Create("Q", "", "", "")
+	closeApp(t, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := c.Task.ID
+	if got := c.Task.Alias; got != pAlias {
+		t.Fatalf("Q's alias = %q, want the hidden %q", got, pAlias)
+	}
+
+	restore()
+	var repairs int
+	withApp(t, dir, func(a *app.App) { repairs = len(a.Board().Repairs) })
+	if repairs == 0 {
+		t.Error("no repair recorded for the duplicate alias")
+	}
+	b = boardOf(t, dir)
+	pt, qt := b.Tasks[p], b.Tasks[q]
+	// The duplicate repair keeps the alias on one task and clears it from the
+	// other, which is then addressed by its id.
+	if (pt.Alias == pAlias) == (qt.Alias == pAlias) {
+		t.Errorf("want exactly one of P=%q, Q=%q to keep %q", pt.Alias, qt.Alias, pAlias)
+	}
+	if pt.Alias != "" && qt.Alias != "" {
+		t.Errorf("both still hold an alias: P=%q Q=%q", pt.Alias, qt.Alias)
+	}
+}
+
+func TestFreshCloneWithNewerTaskListsAndWrites(t *testing.T) {
+	dir, p, _, _ := stubFixture(t)
+	testrepo.DropCache(t, dir)
+
+	withApp(t, dir, func(a *app.App) {
+		if st := a.Board().Tasks[p]; st == nil || st.Unreadable == nil {
+			t.Fatalf("P = %+v, want a stub", st)
+		}
+		mustCreate(t, a, "Y", "")
+	})
 }
