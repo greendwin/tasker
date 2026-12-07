@@ -179,6 +179,11 @@ func (a *App) resolveAll(refs []string) ([]*task.Task, error) {
 func (a *App) checkReparenting(moving []*task.Task, newParentID string, newParent *task.Task) (map[string]bool, error) {
 	reparenting := make(map[string]bool, len(moving))
 	for _, m := range moving {
+		if newParent != nil && newParent.Unreadable != nil && m.ParentID != newParentID {
+			// Only joining a stub's children is refused: ordering a stub's
+			// existing children among themselves writes nothing to the stub.
+			return nil, &task.UnreadableError{Task: newParent}
+		}
 		if err := a.checkMove(m, newParent); err != nil {
 			return nil, err
 		}

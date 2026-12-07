@@ -103,8 +103,8 @@ func TestPullBackStopsAtAStub(t *testing.T) {
 		if _, err := a.SetStatuses([]string{l}, task.StatusPending, false); err != nil {
 			t.Fatalf("reopen L: %v", err)
 		}
-		if got := a.Board().Tasks[k].Status; got == task.StatusDone {
-			t.Errorf("K = %v, want pulled back", got)
+		if got := a.Board().Tasks[k].Status; got != task.StatusInProgress {
+			t.Errorf("K = %v, want in-progress", got)
 		}
 	})
 	if got := testrepo.BoardFolder(t, dir, p); got != before {
@@ -146,5 +146,61 @@ func TestHealNeverTouchesAStub(t *testing.T) {
 	}
 	if got := boardOf(t, dir).Tasks[k].ParentID; got != p {
 		t.Errorf("K's parent = %q, want %q", got, p)
+	}
+}
+
+func TestOrderNeverReparentsUnderAStub(t *testing.T) {
+	dir, p, k, _ := stubFixture(t)
+	var x string
+	withApp(t, dir, func(a *app.App) { x = mustCreate(t, a, "X", "") })
+	before := testrepo.BoardFolder(t, dir, p)
+
+	for name, run := range map[string]func(a *app.App) error{
+		"Order":      func(a *app.App) error { _, err := a.Order(k, []string{x}); return err },
+		"OrderFront": func(a *app.App) error { _, err := a.OrderFront([]string{k, x}); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			withApp(t, dir, func(a *app.App) {
+				if err := run(a); !errors.Is(err, task.ErrUnreadable) {
+					t.Errorf("err = %v, want ErrUnreadable", err)
+				}
+			})
+			if got := boardOf(t, dir).Tasks[x].ParentID; got != "" {
+				t.Errorf("X's parent = %q, want root", got)
+			}
+			if got := testrepo.BoardFolder(t, dir, p); got != before {
+				t.Errorf("the stub's folder changed")
+			}
+		})
+	}
+}
+
+func TestSiblingsOfAStubCanBeReordered(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("board storage only")
+	}
+	dir := testrepo.New(t)
+	var p, k, k2 string
+	withApp(t, dir, func(a *app.App) {
+		p = mustCreate(t, a, "P", "")
+		k = mustCreate(t, a, "K", p)
+		k2 = mustCreate(t, a, "K2", p)
+	})
+	testrepo.MakeNewer(t, dir, p)
+	before := testrepo.BoardFolder(t, dir, p)
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Order(k2, []string{k}); err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if _, err := a.OrderFront([]string{k2}); err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+	})
+	if got := boardOf(t, dir).Children[p]; len(got) != 2 || got[0].ID != k2 {
+		t.Errorf("children = %v, want K2 first", got)
+	}
+	if got := testrepo.BoardFolder(t, dir, p); got != before {
+		t.Errorf("the stub's folder changed")
 	}
 }
