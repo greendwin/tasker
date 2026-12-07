@@ -212,7 +212,7 @@ All tests skip unless `testrepo.BoardStorage()`. Fixture: story P with subtask K
 
 - [ ] **Step 1: Write the tests** (board only):
   - `TestNewerTaskSurvivesAWriteAndAHealByteForByte`: P with subtask K, `MakeNewer(P)`; `BoardFolder(P)` recorded; run `done K`, `new X`, `move K ""`, a heal-only `Command` → `BoardFolder(P)` unchanged; until the move, K keeps `t:parent:<P>`.
-  - `TestHiddenAliasMayBeReusedAndIsRepairedLater`: P has alias `ab`; `restore := MakeNewer(P)`; create tasks with a seeded rand until one gets `ab` (or allocate directly through `Board.AllocateAlias` with a rand that yields `ab`); `restore()`, reopen → exactly one of the two keeps `ab`, the other has a fresh alias, and `Repairs` records it.
+  - `TestHiddenAliasMayBeReusedAndIsRepairedLater`: P has alias `ab`; `restore := MakeNewer(P)`; create tasks with a seeded rand until one gets `ab` (or allocate directly through `Board.AllocateAlias` with a rand that yields `ab`); `restore()`, reopen → exactly one of the two keeps `ab`, the other has none (addressed by its id), and `Repairs` records it.
   - `TestFreshCloneWithNewerTaskListsAndWrites`: `MakeNewer(P)`, `DropCache` → `list` succeeds with the group, `new Y` succeeds.
 
 - [ ] **Step 2: Run** `TASKER_TEST_STORAGE=board go test ./internal/app/ -run 'Newer|HiddenAlias|FreshClone'` — expected: PASS (they exercise finished work; if one fails, fix the owning code, not the test).

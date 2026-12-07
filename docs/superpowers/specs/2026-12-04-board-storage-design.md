@@ -336,7 +336,7 @@ format, damaged data. Today one such entity fails every command.
   Category links get the same protection.
 - **Aliases may be reused (h0/82c91d3).** The alias of a newer-format entity is not
   reserved: it is hidden, so this build may hand it out again. A newer build that later sees
-  two tasks with one alias gives one of them a fresh alias, through the existing duplicate
+  two tasks with one alias has the later claimant's alias cleared (the task is then addressed by its id), through the existing duplicate
   repair. Lasting text names tasks by `alias/id`, so a reused alias misleads no one.
 - **Unreadable identities** are not skipped: a board with an identity this build cannot read
   refuses to open, with the same "needs a newer tasker" message. The board layout does not
