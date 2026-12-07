@@ -197,11 +197,11 @@ func (a *App) checkReparenting(moving []*task.Task, newParentID string, newParen
 // siblingsWith is parentID's sibling set — Roots, or Children[parentID] — with
 // every task in moving present in it, even one not actually there yet because
 // it is about to be reparented in. Stubs are left out: they have no order key
-// to keep, and a renormalisation must never write to one. PlaceAfter and PlaceFront both require
-// every member of moving to already be a member of the siblings they are
-// given; a task pulled in from elsewhere earns that membership here, rather
-// than being refused as ErrNotSibling for the very reason this command
-// exists.
+// to keep, and a renormalisation must never write to one. PlaceAfter and
+// PlaceFront both require every member of moving to already be a member of
+// the siblings they are given; a task pulled in from elsewhere earns that
+// membership here, rather than being refused as ErrNotSibling for the very
+// reason this command exists.
 func siblingsWith(b *task.Board, parentID string, moving []*task.Task) []*task.Task {
 	real := b.Roots
 	if parentID != "" {
