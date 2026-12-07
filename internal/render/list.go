@@ -188,8 +188,10 @@ func contextOf(b *task.Board, affected []*task.Task) map[string]bool {
 	vis := make(map[string]bool, len(affected))
 	for _, t := range affected {
 		vis[t.ID] = true
+		showStub(b, t, vis)
 		for _, a := range b.Ancestors(t.ID) {
 			vis[a.ID] = true
+			showStub(b, a, vis)
 			for _, c := range b.Children[a.ID] {
 				if !c.Status.Closed() {
 					vis[c.ID] = true
@@ -198,6 +200,16 @@ func contextOf(b *task.Board, affected []*task.Task) map[string]bool {
 		}
 	}
 	return vis
+}
+
+// showStub makes the stub a filed story hangs beneath visible, so the story
+// can be drawn in the virtual group.
+func showStub(b *task.Board, t *task.Task, vis map[string]bool) {
+	if t.CatID == task.UnreadableGroup {
+		if s, ok := b.Tasks[t.Cat]; ok {
+			vis[s.ID] = true
+		}
+	}
 }
 
 // visible decides which tasks are rendered: with all, every task; without
@@ -348,6 +360,9 @@ func isSubtask(b *task.Board, t *task.Task) bool { return b.Depth(t.ID) >= 3 }
 // has work beneath it. vis nil means nothing beneath the row is drawn.
 func expandCount(b *task.Board, t *task.Task, vis map[string]bool, keep Filter) int {
 	kids := b.Children[t.ID]
+	if t.Unreadable != nil {
+		kids = append(append([]*task.Task(nil), kids...), b.FiledUnder[t.ID]...)
+	}
 	n, hidden, drawn := 0, false, false
 	for _, c := range kids {
 		if vis[c.ID] {

@@ -146,3 +146,29 @@ func TestUnreadableStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestContextShowsAStoryFiledUnderAStub(t *testing.T) {
+	b := unreadableBoard(t, "")
+	got := render.Context(b, []*task.Task{b.Tasks[idF]}, render.Options{})
+	for _, w := range []string{"needs a newer tasker", "?? " + stubS2[:7], "f1: Filed"} {
+		if !strings.Contains(got, w) {
+			t.Fatalf("missing %q:\n%s", w, got)
+		}
+	}
+}
+
+func TestStubAnnotationCountsFiledStories(t *testing.T) {
+	b := unreadableBoard(t, "")
+	got := render.ListAll(b, render.Options{})
+	if !strings.Contains(got, "?? "+stubS1[:7]) {
+		t.Fatal(got)
+	}
+	// all drawn: no "(+N subtasks)" on S2, whose only content is the filed story
+	if strings.Contains(got, "(+") {
+		t.Fatalf("unexpected annotation:\n%s", got)
+	}
+	got = render.List(b, render.Options{})
+	if strings.Contains(got, "(+") {
+		t.Fatalf("unexpected annotation:\n%s", got)
+	}
+}
