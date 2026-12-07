@@ -19,4 +19,7 @@ type Task struct {
 	Labels    []string
 	Comments  []Comment
 	CreatedAt time.Time
+	// Unreadable is set on a stub: an entity this build cannot read. nil on
+	// every readable task.
+	Unreadable *Unreadable
 }

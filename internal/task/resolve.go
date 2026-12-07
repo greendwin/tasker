@@ -34,7 +34,14 @@ func (e *AmbiguousError) Error() string {
 func (e *AmbiguousError) Candidates() string {
 	parts := make([]string, len(e.Matches))
 	for i, t := range e.Matches {
-		parts[i] = fmt.Sprintf("%s (%s)", t.ID, t.Title)
+		title := t.Title
+		if t.Unreadable != nil {
+			title = "needs a newer tasker"
+			if !t.Unreadable.Newer {
+				title = "cannot be read"
+			}
+		}
+		parts[i] = fmt.Sprintf("%s (%s)", t.ID, title)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -75,7 +82,7 @@ func (b *Board) resolveID(ref string) (*Task, error) {
 		return nil, ErrNotFound
 	}
 	if t, ok := b.Tasks[ref]; ok {
-		return t, nil
+		return refuseStub(t)
 	}
 
 	ids := make([]string, 0, len(b.Tasks))
@@ -95,8 +102,16 @@ func (b *Board) resolveID(ref string) (*Task, error) {
 	case 0:
 		return nil, ErrNotFound
 	case 1:
-		return matches[0], nil
+		return refuseStub(matches[0])
 	default:
 		return nil, &AmbiguousError{Matches: matches}
 	}
+}
+
+// refuseStub returns t, or an *UnreadableError when t is a stub.
+func refuseStub(t *Task) (*Task, error) {
+	if t.Unreadable != nil {
+		return nil, &UnreadableError{Task: t}
+	}
+	return t, nil
 }

@@ -266,6 +266,9 @@ func (b *Board) StoriesIn(catID string) []*Task {
 // the name <slug>, then exact name, then a unique name prefix of at least
 // three runes.
 func (b *Board) ResolveCategory(ref string) (*Category, error) {
+	if t, ok := b.Tasks[ref]; ok && t.Unreadable != nil {
+		return nil, &UnreadableError{Task: t}
+	}
 	for _, c := range b.Categories {
 		if strings.EqualFold(c.ID, ref) {
 			return c, nil

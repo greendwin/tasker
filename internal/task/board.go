@@ -53,6 +53,9 @@ type Board struct {
 	// Conversions are the legacy categories still needing a category bug,
 	// in slug order.
 	Conversions []Conversion
+	// FiledUnder maps a stub id to the readable root stories whose t:cat:
+	// names it, sorted (Ord, ID); those stories have CatID UnreadableGroup.
+	FiledUnder map[string][]*Task
 }
 
 // NewBoard builds a Board from a flat set of snapshots. A reserved field a
@@ -63,7 +66,12 @@ type Board struct {
 // sorts it last among its siblings, where it already sorted; each such
 // repair is recorded in Repairs, along with the label edit that would make
 // it permanent.
-func NewBoard(snaps []Snapshot) *Board {
+func NewBoard(snaps []Snapshot) *Board { return NewBoardWith(snaps, nil) }
+
+// NewBoardWith is NewBoard plus a stub task for each entity this build could
+// not read. A stub is a pending root with no title, alias or order key; it
+// keeps its children and is never named by a repair.
+func NewBoardWith(snaps []Snapshot, unreadable []Unreadable) *Board {
 	b := &Board{
 		Tasks:    make(map[string]*Task, len(snaps)),
 		Children: make(map[string][]*Task),
@@ -100,6 +108,10 @@ func NewBoard(snaps []Snapshot) *Board {
 		}
 		ids = append(ids, s.ID)
 	}
+	for _, u := range unreadable {
+		b.Tasks[u.ID] = stubOf(u)
+		ids = append(ids, u.ID)
+	}
 	// Every later pass walks ids in sorted order so the result (which
 	// repairs happen, and in what order they're reported) does not depend
 	// on map iteration order.
@@ -112,6 +124,7 @@ func NewBoard(snaps []Snapshot) *Board {
 	fillMissingOrderKeys(b)
 	healAheadParents(b, ids)
 	healCategories(b)
+	fillFiledUnder(b)
 
 	return b
 }
@@ -257,9 +270,15 @@ func fillMissingOrderKeys(b *Board) {
 // key among its keyed siblings by the time the first unkeyed task is
 // reached, and the key just assigned for every unkeyed task after that.
 func fillSiblingOrderKeys(b *Board, ts []*Task) {
-	fillOrderKeys(b, "task", len(ts),
-		func(i int) (string, string) { return ts[i].ID, ts[i].Ord },
-		func(i int, key string) { ts[i].Ord = key })
+	var keyable []*Task // a stub never gets a key
+	for _, t := range ts {
+		if !t.isStub() {
+			keyable = append(keyable, t)
+		}
+	}
+	fillOrderKeys(b, "task", len(keyable),
+		func(i int) (string, string) { return keyable[i].ID, keyable[i].Ord },
+		func(i int, key string) { keyable[i].Ord = key })
 }
 
 // fillOrderKeys is the key repair shared by tasks and categories: over n
@@ -378,7 +397,7 @@ func healAheadParents(b *Board, ids []string) {
 	for _, id := range order {
 		t := b.Tasks[id]
 		children := b.Children[id]
-		if len(children) == 0 {
+		if len(children) == 0 || t.isStub() {
 			continue
 		}
 		least := children[0].Status.Rank()
