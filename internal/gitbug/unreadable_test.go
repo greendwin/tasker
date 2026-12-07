@@ -111,14 +111,38 @@ func TestMarkerCheckIsCachedByHead(t *testing.T) {
 
 	withRepo(t, dir, func(r *Repo) {
 		ctx := context.Background()
+		// Opening may have listed the heads already: start from a cold cache.
+		r.board.mu.Lock()
+		r.board.newer = nil
+		r.board.mu.Unlock()
 		reads.Store(0)
 		for range 2 {
 			if _, err := r.board.ListRefs(ctx, "bugs"); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if got := reads.Load(); got > 2 {
-			t.Errorf("marker reads = %d, want at most 2 (one per head)", got)
+		if got := reads.Load(); got != 2 {
+			t.Errorf("marker reads = %d, want 2 (one per head)", got)
+		}
+	})
+}
+
+// A head whose node cannot be read is not hidden, and the failure is not
+// cached: the next listing reads it again.
+func TestFailedMarkerReadIsNotCached(t *testing.T) {
+	dir := newBoardRepo(t)
+	createTask(t, dir, "A")
+
+	withRepo(t, dir, func(r *Repo) {
+		missing := repository.Hash(strings.Repeat("0", 40))
+		if r.board.isNewer(context.Background(), missing) {
+			t.Error("an unreadable head counts as newer")
+		}
+		r.board.mu.Lock()
+		_, cached := r.board.newer[missing]
+		r.board.mu.Unlock()
+		if cached {
+			t.Error("the failed read was cached")
 		}
 	})
 }
