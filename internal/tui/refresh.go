@@ -6,6 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/greendwin/tasker/internal/render"
 )
 
 // changedMsg says the stored tasks changed.
@@ -36,7 +38,7 @@ func (m *Model) reload() tea.Cmd {
 }
 
 // statusRight is the status bar's right-hand text, already styled: a transient
-// message, a reload error, or else the count of repairs the board made for display.
+// message, a reload error, the unreadable tasks, or else the count of repairs the board made for display.
 func (m *Model) statusRight() (text string, width int) {
 	st := m.styles()
 	if m.msg != "" {
@@ -47,6 +49,9 @@ func (m *Model) statusRight() (text string, width int) {
 	}
 	if m.status != "" {
 		return st.Warn(m.status), ansi.StringWidth(m.status)
+	}
+	if s := render.UnreadableStatus(m.src.Board()); s != "" {
+		return st.Warn(s), ansi.StringWidth(s)
 	}
 	if n := len(m.src.Board().Repairs); n > 0 {
 		s := fmt.Sprintf("%d repaired for display", n)

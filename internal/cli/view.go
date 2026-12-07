@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 
-	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/spf13/cobra"
 )
@@ -25,7 +24,7 @@ func newViewCmd(e *env) *cobra.Command {
 // runView follows runList: the deferred Close reports its own failure through
 // the named return, so a stale cache index never exits 0.
 func runView(e *env, ref string) (err error) {
-	a, err := app.Open(e.dir)
+	a, err := e.open()
 	if err != nil {
 		return err
 	}

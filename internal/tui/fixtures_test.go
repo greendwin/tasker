@@ -92,6 +92,17 @@ func (s *fakeSource) write(line string) error {
 	return nil
 }
 
+// refuseStub is the App's refusal of a write that names a stub: the same
+// error, before anything is logged or written.
+func (s *fakeSource) refuseStub(refs ...string) error {
+	for _, ref := range refs {
+		if t := s.Board().Tasks[ref]; t != nil && t.Unreadable != nil {
+			return &task.UnreadableError{Task: t}
+		}
+	}
+	return nil
+}
+
 func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Task, *task.Task, []*task.Task, error) {
 	err := s.write(fmt.Sprintf("Create %q parent=%q cat=%q desc=%q", title, parentRef, cat, description))
 	if err != nil {
@@ -104,6 +115,9 @@ func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Ta
 // behind the target rank that is not itself a target is refused. A refusal is
 // logged but is not a write.
 func (s *fakeSource) SetStatuses(refs []string, st task.Status, force bool) ([]*task.Task, error) {
+	if err := s.refuseStub(refs...); err != nil {
+		return nil, err
+	}
 	line := fmt.Sprintf("SetStatuses %v %s force=%t", refs, st, force)
 	if !force {
 		isTarget := map[string]bool{}
@@ -126,6 +140,9 @@ func (s *fakeSource) SetStatuses(refs []string, st task.Status, force bool) ([]*
 }
 
 func (s *fakeSource) Edit(ref string, title, description *string) (bool, error) {
+	if err := s.refuseStub(ref); err != nil {
+		return false, err
+	}
 	line := "Edit " + ref
 	if title != nil {
 		line += fmt.Sprintf(" title=%q", *title)
@@ -138,6 +155,9 @@ func (s *fakeSource) Edit(ref string, title, description *string) (bool, error) 
 }
 
 func (s *fakeSource) MoveToCategory(ref, catRef string) (bool, error) {
+	if err := s.refuseStub(ref); err != nil {
+		return false, err
+	}
 	err := s.write(fmt.Sprintf("MoveToCategory %s %q", ref, catRef))
 	return err == nil, err
 }
@@ -163,6 +183,9 @@ func (s *fakeSource) OrderCategoriesFront(refs []string) ([]*task.Category, erro
 }
 
 func (s *fakeSource) CheckMove(ref, parentRef string) error {
+	if err := s.refuseStub(ref, parentRef); err != nil {
+		return err
+	}
 	line := fmt.Sprintf("CheckMove %s %s", ref, parentRef)
 	s.calls = append(s.calls, line)
 	if !s.open {
@@ -172,15 +195,24 @@ func (s *fakeSource) CheckMove(ref, parentRef string) error {
 }
 
 func (s *fakeSource) Move(ref, parentRef string) (bool, []*task.Task, error) {
+	if err := s.refuseStub(ref, parentRef); err != nil {
+		return false, nil, err
+	}
 	err := s.write(fmt.Sprintf("Move %s %q", ref, parentRef))
 	return err == nil, s.pulled, err
 }
 
 func (s *fakeSource) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) {
+	if err := s.refuseStub(append([]string{anchorRef}, movedRefs...)...); err != nil {
+		return nil, err
+	}
 	return nil, s.write(fmt.Sprintf("Order %s %v", anchorRef, movedRefs))
 }
 
 func (s *fakeSource) OrderFront(refs []string) ([]*task.Task, error) {
+	if err := s.refuseStub(refs...); err != nil {
+		return nil, err
+	}
 	return nil, s.write(fmt.Sprintf("OrderFront %v", refs))
 }
 
@@ -270,6 +302,21 @@ func standardSpecs() []taskSpec {
 		{id: idCJ5, alias: "cj5", title: "Lint config", ord: "b", cat: "tooling", status: task.StatusPending},
 		{id: idZZ1, alias: "zz1", title: "Loose ends", ord: "c", status: task.StatusPending},
 	}
+}
+
+// stubBoard is standardBoard plus the entities in unreadable, as stubs.
+func stubBoard(t *testing.T, unreadable ...task.Unreadable) *task.Board {
+	t.Helper()
+	var snaps []task.Snapshot
+	for _, s := range standardSpecs() {
+		snaps = append(snaps, task.Snapshot{ID: s.id, Title: s.title,
+			Labels: []string{task.AliasPrefix + s.alias, task.OrdPrefix + s.ord}})
+	}
+	b := task.NewBoardWith(snaps, unreadable)
+	if len(b.Repairs) != 0 {
+		t.Fatalf("fixture board needed repairs: %v", b.Repairs)
+	}
+	return b
 }
 
 func standardBoard(t *testing.T) *task.Board { return board(t, standardSpecs()...) }

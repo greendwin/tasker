@@ -7,7 +7,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/tui"
 )
@@ -34,7 +33,7 @@ func runTUI(e *env) (err error) {
 	if !isTerminal(e.stdout) {
 		return errors.New("tui needs a terminal")
 	}
-	a, err := app.OpenWatching(e.dir)
+	a, err := e.openWatching()
 	if err != nil {
 		return err
 	}

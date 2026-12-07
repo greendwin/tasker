@@ -47,7 +47,7 @@ func given(cmd *cobra.Command, name, value string) *string {
 }
 
 func runEdit(e *env, ref string, title, desc *string) (err error) {
-	a, err := app.Open(e.dir)
+	a, err := e.open()
 	if err != nil {
 		return err
 	}

@@ -41,6 +41,12 @@ func (m *Model) reorder(down bool) {
 		}
 		return
 	}
+	for _, t := range targets {
+		if t.Unreadable != nil {
+			m.setError(&task.UnreadableError{Task: t})
+			return
+		}
+	}
 	sibs := m.visibleSiblings(targets[0])
 	isTarget := make(map[string]bool, len(targets))
 	for _, t := range targets {

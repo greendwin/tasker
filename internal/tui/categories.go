@@ -38,12 +38,27 @@ func (m *Model) newCategory() {
 // (uncategorized) group: it is where stories without one are shown.
 const notACategory = "(uncategorized) is not a category"
 
+// groupNotACategory is the same for the needs-a-newer-tasker group.
+const groupNotACategory = task.UnreadableGroup + " is not a category"
+
+// notACategoryMsg is why a category action does nothing on the virtual group
+// with category cat, or "" when cat is a real category.
+func notACategoryMsg(cat string) string {
+	switch cat {
+	case "":
+		return notACategory
+	case task.UnreadableGroup:
+		return groupNotACategory
+	}
+	return ""
+}
+
 // renameCategory asks for the name of the category the cursor's header
 // stands for, prefilled with the current one. The uncategorized group has no
 // category to rename.
 func (m *Model) renameCategory(l render.Line) {
-	if l.Cat == "" {
-		m.setStatus(notACategory, true)
+	if msg := notACategoryMsg(l.Cat); msg != "" {
+		m.setStatus(msg, true)
 		return
 	}
 	c := m.src.Board().CategoryByID[l.Cat]
@@ -74,7 +89,7 @@ func (m *Model) reorderCategory(down bool) {
 	var heads []string
 	at := -1
 	for i, l := range m.lines {
-		if m.isHeader(l) && l.Cat != "" {
+		if m.isHeader(l) && notACategoryMsg(l.Cat) == "" {
 			if i == m.cursor {
 				at = len(heads)
 			}
@@ -82,8 +97,8 @@ func (m *Model) reorderCategory(down bool) {
 		}
 	}
 	if at < 0 {
-		if l := m.cursorLine(); m.isHeader(l) && l.Cat == "" {
-			m.setStatus(notACategory, true)
+		if l := m.cursorLine(); m.isHeader(l) {
+			m.setStatus(notACategoryMsg(l.Cat), true)
 		}
 		return
 	}

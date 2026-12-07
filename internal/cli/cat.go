@@ -112,7 +112,7 @@ func newCatCmd(e *env) *cobra.Command {
 // withApp opens the repository, runs fn against it and closes it again,
 // keeping the first error.
 func withApp(e *env, fn func(a *app.App) error) (err error) {
-	a, err := app.Open(e.dir)
+	a, err := e.open()
 	if err != nil {
 		return err
 	}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/spf13/cobra"
@@ -51,7 +50,7 @@ func newListCmd(e *env) *cobra.Command {
 // 0 over a stale index — harmless to lose for a read, and not for a write.
 // The named return is what lets Close speak without displacing a real error.
 func runList(e *env, refs []string, all, rev bool) (err error) {
-	a, err := app.Open(e.dir)
+	a, err := e.open()
 	if err != nil {
 		return err
 	}

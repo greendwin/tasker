@@ -29,6 +29,10 @@ func (m *Model) setCategory() {
 	}
 	m.ask(prompt{label: "category: ", input: []rune(prefill), submit: func(cat string) tea.Cmd {
 		cat = strings.TrimSpace(cat)
+		if cat == task.UnreadableGroup {
+			m.setStatus(groupNotACategory, true)
+			return nil
+		}
 		cur := m.cursorLine().TaskID
 		live := m.visible(targets)
 		if len(live) == 0 {

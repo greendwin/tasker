@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/greendwin/tasker/internal/editor"
+	"github.com/greendwin/tasker/internal/task"
 )
 
 // editedMsg reports that the editor has exited. done receives the text the
@@ -70,6 +71,10 @@ func (m *Model) edited(msg editedMsg) {
 func (m *Model) editTask() tea.Cmd {
 	t := m.src.Board().Tasks[m.cursorLine().TaskID]
 	if t == nil {
+		return nil
+	}
+	if t.Unreadable != nil {
+		m.setError(&task.UnreadableError{Task: t})
 		return nil
 	}
 	return m.editExternally(editor.TaskText(t.Title, t.Description), func(text string) {

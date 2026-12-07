@@ -27,15 +27,42 @@ type env struct {
 	// onOpen, when set, is given each app a command opens before it is
 	// used, so a test can set the app's failure seams. Tests only.
 	onOpen func(a *app.App)
+	// opened is the app the command opened last; Run reads its board for
+	// the unreadable-task warnings once the command is done.
+	opened *app.App
 }
 
 // open is app.Open(e.dir), handed to onOpen when one is set.
 func (e *env) open() (*app.App, error) {
-	a, err := app.Open(e.dir)
-	if err == nil && e.onOpen != nil {
+	return e.opening(app.Open)
+}
+
+// openWatching is open for the app that also watches the board for changes.
+func (e *env) openWatching() (*app.App, error) {
+	return e.opening(app.OpenWatching)
+}
+
+func (e *env) opening(open func(dir string) (*app.App, error)) (*app.App, error) {
+	a, err := open(e.dir)
+	if err != nil {
+		return a, err
+	}
+	e.opened = a
+	if e.onOpen != nil {
 		e.onOpen(a)
 	}
-	return a, err
+	return a, nil
+}
+
+// warnUnreadable prints the warnings about the tasks the board could not read,
+// once per run, from the app the command opened.
+func (e *env) warnUnreadable() {
+	if e.opened == nil {
+		return
+	}
+	for _, w := range render.UnreadableWarnings(e.opened.Board()) {
+		printWarning(e, w)
+	}
 }
 
 // command runs fn as one user command on a: the board is healed, then fn's
@@ -112,7 +139,11 @@ func Run(args []string, stdout, stderr io.Writer, dir string) int {
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 
-	if err := cmd.Execute(); err != nil {
+	err := cmd.Execute()
+	// The warnings come last: after the command's own output and, when it
+	// failed, after the error line.
+	defer e.warnUnreadable()
+	if err != nil {
 		// A command that printed its own refusal has already said everything
 		// there is to say; the one-line form would only repeat part of it.
 		if errors.Is(err, errRefused) {
