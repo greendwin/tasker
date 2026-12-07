@@ -326,7 +326,7 @@ func rawLabels(t *testing.T, dir, id string) []string {
 		}
 	}()
 
-	snaps, err := r.Snapshots()
+	snaps, _, err := r.Snapshots()
 	if err != nil {
 		t.Fatalf("Snapshots: %v", err)
 	}

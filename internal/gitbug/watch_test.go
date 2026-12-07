@@ -40,7 +40,7 @@ func waitChanged(t *testing.T, w *gitbug.Repo) {
 
 func titles(t *testing.T, r *gitbug.Repo) map[string]bool {
 	t.Helper()
-	snaps, err := r.Snapshots()
+	snaps, _, err := r.Snapshots()
 	if err != nil {
 		t.Fatal(err)
 	}

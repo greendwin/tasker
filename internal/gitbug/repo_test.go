@@ -18,7 +18,7 @@ func TestSnapshotsRoundTrip(t *testing.T) {
 	}
 	defer r.Close()
 
-	if snaps, err := r.Snapshots(); err != nil || len(snaps) != 0 {
+	if snaps, _, err := r.Snapshots(); err != nil || len(snaps) != 0 {
 		t.Fatalf("empty repo: got %d snapshots, err %v", len(snaps), err)
 	}
 
@@ -27,7 +27,7 @@ func TestSnapshotsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snaps, err := r.Snapshots()
+	snaps, _, err := r.Snapshots()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestOpenTwiceConcurrently(t *testing.T) {
 	}
 	defer third.Close()
 
-	snaps, err := third.Snapshots()
+	snaps, _, err := third.Snapshots()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestOpenFromNestedDirectory(t *testing.T) {
 	}
 	defer fromNested.Close()
 
-	snaps, err := fromNested.Snapshots()
+	snaps, _, err := fromNested.Snapshots()
 	if err != nil {
 		t.Fatal(err)
 	}

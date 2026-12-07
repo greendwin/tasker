@@ -229,3 +229,54 @@ func boardCommit(t *testing.T, dir, folder, head, addNode string) {
 	next := run("", "commit-tree", "-p", tip, "-m", "test: move a head", tree)
 	run("", "update-ref", "refs/tasker/data", next, tip)
 }
+
+// Damage makes task id unreadable to git-bug on either storage: a new head
+// whose git-bug data is a tree holding one blob, junk (and an edit clock, so
+// that only loading the entity fails). On the board the head
+// is a version-1 node with that data and the old head as parent; on the old
+// storage it is a commit with that tree on refs/bugs/<id>. It writes through
+// git plumbing because the board refuses a head that is not a valid node.
+func Damage(t *testing.T, dir, id string) {
+	t.Helper()
+	junk := hashBlob(t, dir, "junk\n")
+	mkTree := func(entries string) string {
+		cmd := exec.Command("git", "mktree")
+		cmd.Dir = dir
+		cmd.Stdin = strings.NewReader(entries)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git mktree: %v", err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	// The edit-clock entry keeps git-bug's clock scan, which a rebuilt local
+	// storage runs over every entity before anything is loaded, from failing
+	// Open; the junk blob alone is what makes the entity unloadable.
+	bad := mkTree("100644 blob " + hashBlob(t, dir, "") + "\tedit-clock-1\n" +
+		"100644 blob " + junk + "\tjunk\n")
+
+	if !BoardStorage() {
+		old := output(t, dir, "rev-parse", "refs/bugs/"+id)
+		commit := exec.Command("git", "commit-tree", bad, "-p", old, "-m", "test: damage")
+		commit.Dir = dir
+		commit.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test User", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test User", "GIT_COMMITTER_EMAIL=test@example.com")
+		out, err := commit.Output()
+		if err != nil {
+			t.Fatalf("git commit-tree: %v", err)
+		}
+		git(t, dir, "update-ref", "refs/bugs/"+id, strings.TrimSpace(string(out)), old)
+		return
+	}
+
+	folder := boardPath(t, id)
+	tip := output(t, dir, "rev-parse", "refs/tasker/data")
+	old := output(t, dir, "cat-file", "blob", tip+":"+folder+"/head")
+	marker := hashBlob(t, dir, "1\n")
+	parents := hashBlob(t, dir, old+"\n")
+	node := mkTree("100644 blob " + marker + "\ttasker-node\n" +
+		"040000 tree " + bad + "\tdata\n" +
+		"100644 blob " + parents + "\tparents\n")
+	boardCommit(t, dir, folder, node, node)
+}

@@ -320,7 +320,7 @@ func closeRepo(t *testing.T, r *gitbug.Repo) {
 func snapshotOf(t *testing.T, r *gitbug.Repo, id string) task.Snapshot {
 	t.Helper()
 
-	snaps, err := r.Snapshots()
+	snaps, _, err := r.Snapshots()
 	if err != nil {
 		t.Fatalf("Snapshots: %v", err)
 	}

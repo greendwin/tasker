@@ -44,7 +44,7 @@ func TestCommentMapping(t *testing.T) {
 	}
 	after := time.Now().Add(time.Minute)
 
-	snaps, err := r.Snapshots()
+	snaps, _, err := r.Snapshots()
 	if err != nil {
 		t.Fatalf("Snapshots: %v", err)
 	}

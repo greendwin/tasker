@@ -11,6 +11,7 @@ import (
 
 	"github.com/git-bug/git-bug/repository"
 
+	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
@@ -196,6 +197,139 @@ func TestMissingMarkerIsNotNewer(t *testing.T) {
 		heads := r.board.visible(ctx, "bugs", map[string]repository.Hash{"aa": tree})
 		if len(heads) != 1 || len(r.board.hidden("bugs")) != 0 {
 			t.Errorf("heads = %v, hidden = %v", heads, r.board.hidden("bugs"))
+		}
+	})
+}
+
+func requireBoard(t *testing.T) {
+	t.Helper()
+	if !testrepo.BoardStorage() {
+		t.Skip("board storage only")
+	}
+}
+
+func snapshotIDs(snaps []task.Snapshot) []string {
+	ids := []string{}
+	for _, s := range snaps {
+		ids = append(ids, s.ID)
+	}
+	return ids
+}
+
+func TestSnapshotsReportsANewerEntity(t *testing.T) {
+	requireBoard(t)
+	dir := testrepo.New(t)
+	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
+	testrepo.MakeNewer(t, dir, a)
+	testrepo.DropCache(t, dir)
+
+	withRepo(t, dir, func(r *Repo) {
+		snaps, unreadable, err := r.Snapshots()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := snapshotIDs(snaps); !slices.Equal(got, []string{b}) {
+			t.Errorf("snapshots = %v, want [%s]", got, b)
+		}
+		want := []task.Unreadable{{ID: a, Newer: true}}
+		if !slices.Equal(unreadable, want) {
+			t.Errorf("unreadable = %v, want %v", unreadable, want)
+		}
+	})
+}
+
+func TestSnapshotsReportsAnIndexedEntityThatTurnedNewer(t *testing.T) {
+	requireBoard(t)
+	dir := testrepo.New(t)
+	a := createTask(t, dir, "A")
+	withRepo(t, dir, func(r *Repo) {
+		if snaps, _, err := r.Snapshots(); err != nil || len(snaps) != 1 {
+			t.Fatalf("first read = %v, %v", snaps, err)
+		}
+	})
+	testrepo.MakeNewer(t, dir, a)
+
+	withRepo(t, dir, func(r *Repo) {
+		snaps, unreadable, err := r.Snapshots()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(snaps) != 0 {
+			t.Errorf("snapshots = %v, want none", snaps)
+		}
+		want := []task.Unreadable{{ID: a, Newer: true}}
+		if !slices.Equal(unreadable, want) {
+			t.Errorf("unreadable = %v, want %v", unreadable, want)
+		}
+	})
+}
+
+func TestSnapshotsReportsADamagedEntity(t *testing.T) {
+	dir := testrepo.New(t)
+	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
+	withRepo(t, dir, func(r *Repo) {
+		if snaps, _, err := r.Snapshots(); err != nil || len(snaps) != 2 {
+			t.Fatalf("first read = %v, %v", snaps, err)
+		}
+	})
+	testrepo.Damage(t, dir, a)
+
+	withRepo(t, dir, func(r *Repo) {
+		snaps, unreadable, err := r.Snapshots()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := snapshotIDs(snaps); !slices.Equal(got, []string{b}) {
+			t.Errorf("snapshots = %v, want [%s]", got, b)
+		}
+		if len(unreadable) != 1 || unreadable[0].ID != a || unreadable[0].Newer || unreadable[0].Reason == "" {
+			t.Errorf("unreadable = %+v, want A damaged with a reason", unreadable)
+		}
+	})
+}
+
+func TestSnapshotsReportsANeverLoadedDamagedEntity(t *testing.T) {
+	dir := testrepo.New(t)
+	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
+	testrepo.Damage(t, dir, a)
+	testrepo.DropCache(t, dir)
+
+	withRepo(t, dir, func(r *Repo) {
+		snaps, unreadable, err := r.Snapshots()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := snapshotIDs(snaps); !slices.Equal(got, []string{b}) {
+			t.Errorf("snapshots = %v, want [%s]", got, b)
+		}
+		want := []task.Unreadable{{ID: a}}
+		if !slices.Equal(unreadable, want) {
+			t.Errorf("unreadable = %+v, want %+v", unreadable, want)
+		}
+	})
+}
+
+func TestSnapshotsSkipsAVanishedTask(t *testing.T) {
+	dir := testrepo.New(t)
+	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
+
+	withRepo(t, dir, func(r *Repo) {
+		// Nothing is resolved yet, so the cache holds the id but not the
+		// entity.
+		withRepo(t, dir, func(other *Repo) {
+			if err := other.Remove(a); err != nil {
+				t.Fatal(err)
+			}
+		})
+		snaps, unreadable, err := r.Snapshots()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := snapshotIDs(snaps); !slices.Equal(got, []string{b}) {
+			t.Errorf("snapshots = %v, want [%s]", got, b)
+		}
+		if len(unreadable) != 0 {
+			t.Errorf("unreadable = %v, want none", unreadable)
 		}
 	})
 }

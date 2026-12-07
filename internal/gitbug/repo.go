@@ -95,25 +95,66 @@ func (r *Repo) Close() error {
 	return r.cache.Close()
 }
 
-// Snapshots returns the current state of every task in the repository, ordered
-// by id. The order carries no meaning beyond being stable: git-bug enumerates
-// its cache in map order, and callers that want a meaningful order sort for
-// themselves.
-func (r *Repo) Snapshots() ([]task.Snapshot, error) {
+// Snapshots returns the current state of every task in the repository that
+// this build can read, ordered by id. The order carries no meaning beyond being
+// stable: git-bug enumerates its cache in map order, and callers that want a
+// meaningful order sort for themselves.
+//
+// A task that cannot be read does not fail the read: it is listed, sorted by
+// id, beside the snapshots. It is Newer when a newer tasker wrote it (board
+// only), and otherwise damaged, with the load error as Reason, or no Reason
+// when it was never loaded. A task that vanished while reading is in neither.
+func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 	ctx := context.Background()
+
+	var refs map[string]repository.Hash
+	var hidden []string
+	var err error
+	if r.board != nil {
+		refs, err = r.board.ListRefs(ctx, bugsNamespace)
+		hidden = r.board.hidden(bugsNamespace)
+	} else {
+		refs, err = r.git.ListRefs(ctx, bugsNamespace)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("tasker: listing tasks: %w", err)
+	}
+	newer := make(map[string]bool, len(hidden))
+	for _, id := range hidden {
+		newer[id] = true
+	}
 
 	ids := r.cache.Bugs().AllIds()
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 
 	snaps := make([]task.Snapshot, 0, len(ids))
+	var unreadable []task.Unreadable
+	indexed := make(map[string]bool, len(ids))
 	for _, id := range ids {
+		key := id.String()
+		indexed[key] = true
+		if newer[key] {
+			continue
+		}
 		cached, err := r.cache.Bugs().Resolve(ctx, id)
 		if err != nil {
-			return nil, fmt.Errorf("tasker: reading task %s: %w", id.Human(), err)
+			if _, ok := refs[key]; ok {
+				unreadable = append(unreadable, task.Unreadable{ID: key, Reason: err.Error()})
+			}
+			continue
 		}
 		snaps = append(snaps, toTaskSnapshot(cached.Snapshot()))
 	}
-	return snaps, nil
+	for key := range refs {
+		if !indexed[key] {
+			unreadable = append(unreadable, task.Unreadable{ID: key})
+		}
+	}
+	for _, id := range hidden {
+		unreadable = append(unreadable, task.Unreadable{ID: id, Newer: true})
+	}
+	sort.Slice(unreadable, func(i, j int) bool { return unreadable[i].ID < unreadable[j].ID })
+	return snaps, unreadable, nil
 }
 
 // OperationCount returns the number of operations in one task's log: the

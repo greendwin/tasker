@@ -104,10 +104,10 @@ func (a *App) Board() *task.Board {
 // Reload rebuilds the board from the repository, replacing the one Board
 // returns. A command that writes calls it to see its own writes.
 func (a *App) Reload() error {
-	snaps, err := a.repo.Snapshots()
+	snaps, unreadable, err := a.repo.Snapshots()
 	if err != nil {
 		return err
 	}
-	a.board = task.NewBoard(snaps)
+	a.board = task.NewBoardWith(snaps, unreadable)
 	return nil
 }

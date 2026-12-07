@@ -327,7 +327,7 @@ func statusLabelsOf(t *testing.T, dir, id string) (closed bool, labels []string)
 		}
 	}()
 
-	snaps, err := r.Snapshots()
+	snaps, _, err := r.Snapshots()
 	if err != nil {
 		t.Fatalf("Snapshots: %v", err)
 	}

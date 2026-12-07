@@ -63,7 +63,7 @@ func TestRemoveDropsTheTask(t *testing.T) {
 	if err := r.Remove(id); err != nil {
 		t.Fatal(err)
 	}
-	snaps, err := r.Snapshots()
+	snaps, _, err := r.Snapshots()
 	if err != nil {
 		t.Fatal(err)
 	}

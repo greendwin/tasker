@@ -112,7 +112,7 @@ func TestBoardRoundTripsThroughOpen(t *testing.T) {
 
 	r := openRepo(t, dir)
 	defer closeRepo(t, r)
-	snaps, err := r.Snapshots()
+	snaps, _, err := r.Snapshots()
 	if err != nil {
 		t.Fatal(err)
 	}
