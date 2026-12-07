@@ -110,7 +110,8 @@ func (m *Model) finishCreate(parentRef, cat, title, description string) {
 	}
 }
 
-// rootCat is the category of the root story that id belongs to.
+// rootCat is the group key of the root story that id belongs to: a stub
+// root, like a story filed under one, is drawn in the unreadable group.
 func (m *Model) rootCat(id string) string {
 	b := m.src.Board()
 	t := b.Tasks[id]
@@ -119,6 +120,9 @@ func (m *Model) rootCat(id string) string {
 	}
 	if t == nil {
 		return ""
+	}
+	if t.Unreadable != nil {
+		return task.UnreadableGroup
 	}
 	return t.CatID
 }

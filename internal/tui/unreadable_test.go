@@ -208,3 +208,22 @@ func TestBatchWithAStubIsRefused(t *testing.T) {
 		t.Errorf("readable task changed: %v", tk.Status)
 	}
 }
+
+func TestRootCatOfATaskUnderAStub(t *testing.T) {
+	const (
+		idChild = "7ch0000000000000000000000000000000000ch0"
+		idStory = "6st0000000000000000000000000000000000st0"
+		idSub   = "5sb0000000000000000000000000000000000sb0"
+	)
+	b := task.NewBoardWith([]task.Snapshot{
+		{ID: idChild, Title: "child", Labels: []string{task.AliasPrefix + "c1", task.OrdPrefix + "m", task.ParentPrefix + idNewer}},
+		{ID: idStory, Title: "story", Labels: []string{task.AliasPrefix + "s1", task.OrdPrefix + "n", task.CatPrefix + idNewer}},
+		{ID: idSub, Title: "sub", Labels: []string{task.AliasPrefix + "s2", task.OrdPrefix + "m", task.ParentPrefix + idStory}},
+	}, []task.Unreadable{{ID: idNewer, Newer: true}})
+	m := sized(New(source(b), Options{}), 80, 20)
+	for _, id := range []string{idNewer, idChild, idStory, idSub} {
+		if got := m.rootCat(id); got != task.UnreadableGroup {
+			t.Errorf("rootCat(%s) = %q, want %q", id[:3], got, task.UnreadableGroup)
+		}
+	}
+}
