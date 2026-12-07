@@ -88,13 +88,16 @@ category).
   heads git-bug can see, so a hidden entity's change is not passed on either.
 - **Damaged (both storages).** git-bug v0.12 handles a damaged entity two ways, and both
   must reach the unreadable set:
-  - *Never loaded* (fresh clone, or an entity whose first head is already bad): git-bug's
-    cache build drops it with a warning that `NewRepoCacheNoEvents` discards, so it is
-    missing from `AllIds()`. `Repo.Snapshots` therefore compares the ids that have a ref
+  - *Never loaded* (an entity whose first head is already bad, on a repository whose clock
+    files exist): git-bug's cache build drops it with a warning that `NewRepoCacheNoEvents`
+    discards, so it is missing from `AllIds()`. `Repo.Snapshots` therefore compares the ids that have a ref
     (the storage's `ListRefs` for `bugs`, which already omits newer-format entities) with
     `AllIds()`: every id with a ref but no cache entry is damaged, reason "cannot be read"
     with no further detail (my call: option (b) of the builder check — it works on both
     storages and needs no change to how the cache is opened).
+    On a fresh clone (no clock files yet) git-bug rebuilds its clocks from every visible
+    entity before this runs, so a damaged entity there still fails Open: a known limit,
+    recorded in `2026-12-04-board-storage-design.md` §S3.
   - *Damaged after indexing*: the id is in `AllIds()` and `Resolve` fails. `Snapshots`
     catches that per id instead of failing the whole read, and records the load error.
 - **Identities.** An identity in the newer format refuses to open the board:
@@ -139,12 +142,16 @@ One virtual category, **`needs a newer tasker`**, after every real category and 
 
 ```text
 needs a newer tasker                                     3 tasks
-  ?? 1a2b3c4            unreadable entity
-    k9: subtask         a readable task whose parent it is
-  ?? 9f8e7d6            unreadable entity (a category, judging by its stories)
-    m2: story           a readable story filed under it
-  ?? 5c4b3a2            unreadable entity with nothing under it
+  ?? 1a2b3c4
+    k9: subtask
+  ?? 9f8e7d6
+    m2: story
+  ?? 5c4b3a2 cannot be read
 ```
+
+Here `1a2b3c4` is a newer-format entity with a readable subtask `k9`, `9f8e7d6` a
+newer-format entity with a story `m2` filed under it (so it was a category), and `5c4b3a2`
+a damaged entity with nothing under it.
 
 - Every stub is one dimmed `?? <id7>` row there, in id order, whatever it is.
 - Beneath a stub: its readable children (parent links), then the readable stories whose
@@ -183,7 +190,8 @@ needs a newer tasker                                     3 tasks
   under them keep their parent links through a heal.
 - Board: stubs nest children; `t:parent:` and `t:cat:` links to a stub survive `NewBoard` with
   no repair recorded, and survive a write and a heal on the board storage; no repair ever
-  names a stub; cycles through a stub still break.
+  names a stub; a cycle among readable tasks beside a stub still breaks (a stub has no
+  parent, so no cycle can pass through one).
 - Commands: every write path refuses a stub by id and by prefix; a pull-back stops at a stub;
   a readable subtask under a stub can change status and be moved out.
 - Alias reuse: the alias of a hidden entity may be allocated; with the entity readable again
