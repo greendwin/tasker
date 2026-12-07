@@ -49,7 +49,7 @@ func (m *Model) setError(err error) {
 // when the user says yes.
 func (m *Model) applyStatus(s task.Status) {
 	targets := m.targets()
-	if len(targets) == 0 {
+	if len(targets) == 0 || m.refuseStubs(targets...) {
 		return
 	}
 	if n := m.subtasksBehind(targets, s); n > 0 {

@@ -15,10 +15,17 @@ import (
 // (c) or its child (C). A sibling of a root story is a story in the same
 // category; on a header it is a story in that header's category, and on an
 // empty tree an uncategorised one. A child needs a task to hang from.
+//
+// Nothing is made on or under a stub, nor filed under one: such a create is
+// refused before the prompt, with the message the source would give, and on
+// the needs-a-newer-tasker header with the one every category action gives.
 func (m *Model) create(child bool) {
 	l := m.cursorLine()
 	b := m.src.Board()
 	t := b.Tasks[l.TaskID]
+	if m.refuseStubs(t) {
+		return
+	}
 	var parentID, cat string
 	switch {
 	case child && t == nil:
@@ -28,9 +35,15 @@ func (m *Model) create(child bool) {
 	case t != nil && t.ParentID != "":
 		parentID = t.ParentID
 	case t != nil:
-		cat = t.CatID
+		cat = t.CatToWrite()
+	case l.Cat == task.UnreadableGroup:
+		m.setStatus(groupNotACategory, true)
+		return
 	default:
 		cat = l.Cat // a header's category; "" on an empty tree
+	}
+	if m.refuseStubs(b.Tasks[parentID], b.Tasks[cat]) {
+		return
 	}
 	label := "new story: "
 	if parentID != "" {
@@ -132,7 +145,7 @@ func (m *Model) writeEdit(id string, title, description *string) error {
 // editTitle asks for the cursor task's title, prefilled, and writes it.
 func (m *Model) editTitle() {
 	t := m.src.Board().Tasks[m.cursorLine().TaskID]
-	if t == nil {
+	if t == nil || m.refuseStubs(t) {
 		return
 	}
 	m.ask(prompt{label: "title: ", input: []rune(t.Title), submit: func(title string) tea.Cmd {

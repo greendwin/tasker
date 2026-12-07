@@ -50,7 +50,7 @@ func TestStatusBarOnlyDamaged(t *testing.T) {
 
 func TestUnreadableGroupIsNotACategory(t *testing.T) {
 	const want = "needs a newer tasker is not a category"
-	for _, key := range []string{"e", "J", "K"} {
+	for _, key := range []string{"e", "J", "K", "c"} {
 		src := source(newerBoard(t))
 		m := sized(New(src, Options{}), 80, 20)
 		cursorTo(t, m, "", task.UnreadableGroup)
@@ -85,15 +85,98 @@ func TestUnreadableGroupIsNotACategory(t *testing.T) {
 	}
 }
 
+// Every writing key on a ?? row refuses before it prompts or confirms.
 func TestStubRowRefusesActions(t *testing.T) {
-	for _, keys := range [][]string{{"d"}, {"s"}, {"J"}, {"K"}, {"m", "e", "enter"}} {
+	for _, key := range []string{"s", "r", "d", "x", "o", "J", "K", "m", "e", "#", "c", "C"} {
 		src := source(newerBoard(t))
 		m := sized(New(src, Options{}), 80, 20)
 		cursorTo(t, m, idNewer, "")
-		send(m, keys...)
+		send(m, key)
 		wantCalls(t, src)
-		if want := idNewer[:7] + " needs a newer tasker"; m.msg != want {
-			t.Errorf("%v: status = %q, want %q", keys, m.msg, want)
+		if m.mode != modeNormal {
+			t.Errorf("%s opened a prompt or question", key)
+		}
+		if want := idNewer[:7] + " needs a newer tasker"; m.msg != want || !m.msgWarn {
+			t.Errorf("%s: status = %q, want %q", key, m.msg, want)
+		}
+	}
+}
+
+// # over a batch holding a stub is refused whole, before the prompt.
+func TestSetCategoryBatchWithAStubIsRefused(t *testing.T) {
+	src := source(newerBoard(t))
+	m := sized(New(src, Options{}), 80, 20)
+	cursorTo(t, m, idAB1, "")
+	send(m, "space")
+	cursorTo(t, m, idNewer, "")
+	send(m, "space")
+	cursorTo(t, m, idAB1, "")
+	send(m, "#")
+	if m.mode != modeNormal {
+		t.Fatal("# opened a prompt")
+	}
+	wantCalls(t, src)
+	if want := idNewer[:7] + " needs a newer tasker"; m.msg != want {
+		t.Errorf("status = %q, want %q", m.msg, want)
+	}
+}
+
+const idNewer2 = "9nw2000000000000000000000000000000000nw2"
+
+// filedBoard is the standard stories plus stubs N1 and N2, story F1 filed
+// under N1 and F2 under N2.
+func filedBoard(t *testing.T) *task.Board {
+	t.Helper()
+	var snaps []task.Snapshot
+	for _, s := range standardSpecs() {
+		snaps = append(snaps, task.Snapshot{ID: s.id, Title: s.title,
+			Labels: []string{task.AliasPrefix + s.alias, task.OrdPrefix + s.ord}})
+	}
+	snaps = append(snaps,
+		task.Snapshot{ID: idAF9[:36] + "f001", Title: "Filed one",
+			Labels: []string{task.AliasPrefix + "f1", task.OrdPrefix + "d", task.CatPrefix + idNewer}},
+		task.Snapshot{ID: idAF9[:36] + "f002", Title: "Filed two",
+			Labels: []string{task.AliasPrefix + "f2", task.OrdPrefix + "e", task.CatPrefix + idNewer2}})
+	b := task.NewBoardWith(snaps, []task.Unreadable{{ID: idNewer, Newer: true}, {ID: idNewer2, Newer: true}})
+	if len(b.Repairs) != 0 {
+		t.Fatalf("fixture board needed repairs: %v", b.Repairs)
+	}
+	return b
+}
+
+// c beside a story filed under a stub would file a new story under it, which
+// the source refuses as it refuses the stub: the TUI says so before asking.
+func TestCreateBesideAFiledStoryIsRefused(t *testing.T) {
+	src := source(filedBoard(t))
+	m := sized(New(src, Options{}), 80, 30)
+	cursorTo(t, m, idAF9[:36]+"f001", "")
+	send(m, "c")
+	if m.mode != modeNormal {
+		t.Fatal("c opened a prompt")
+	}
+	wantCalls(t, src)
+	if want := idNewer[:7] + " needs a newer tasker"; m.msg != want {
+		t.Errorf("status = %q, want %q", m.msg, want)
+	}
+}
+
+// J and K never treat a stub, or a story filed under another stub, as a
+// sibling: at that edge nothing is written and nothing is said.
+func TestStubsAreNotSiblings(t *testing.T) {
+	for name, c := range map[string]struct {
+		id, key string
+	}{
+		"last uncategorized J": {idZZ1, "J"},
+		"filed J":              {idAF9[:36] + "f001", "J"},
+		"filed K":              {idAF9[:36] + "f002", "K"},
+	} {
+		src := source(filedBoard(t))
+		m := sized(New(src, Options{}), 80, 30)
+		cursorTo(t, m, c.id, "")
+		send(m, c.key)
+		wantCalls(t, src)
+		if m.msg != "" {
+			t.Errorf("%s: status = %q, want none", name, m.msg)
 		}
 	}
 }

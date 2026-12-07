@@ -8,8 +8,10 @@ import (
 // visibleSiblings returns the tasks that share t's parent and have a line in
 // the tree, in tree order, t included. Root stories must also share t's
 // category, because a category is only a grouping over the one root sequence
-// and a story must not jump into another group. Hidden siblings (closed
-// tasks, folded rows) are left out, so a move is always visible.
+// and a story must not jump into another group; stories filed under a stub
+// are siblings only under the same stub (CatToWrite), and a stub is no one's
+// sibling. Hidden siblings (closed tasks, folded rows) are left out, so a
+// move is always visible.
 func (m *Model) visibleSiblings(t *task.Task) []*task.Task {
 	b := m.src.Board()
 	var out []*task.Task
@@ -18,10 +20,10 @@ func (m *Model) visibleSiblings(t *task.Task) []*task.Task {
 			continue
 		}
 		s := b.Tasks[l.TaskID]
-		if s == nil || s.ParentID != t.ParentID {
+		if s == nil || s.Unreadable != nil || s.ParentID != t.ParentID {
 			continue
 		}
-		if t.ParentID == "" && s.CatID != t.CatID {
+		if t.ParentID == "" && s.CatToWrite() != t.CatToWrite() {
 			continue
 		}
 		out = append(out, s)
@@ -41,11 +43,8 @@ func (m *Model) reorder(down bool) {
 		}
 		return
 	}
-	for _, t := range targets {
-		if t.Unreadable != nil {
-			m.setError(&task.UnreadableError{Task: t})
-			return
-		}
+	if m.refuseStubs(targets...) {
+		return
 	}
 	sibs := m.visibleSiblings(targets[0])
 	isTarget := make(map[string]bool, len(targets))

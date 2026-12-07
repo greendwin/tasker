@@ -38,6 +38,20 @@ func (m *Model) pruneMarks() {
 	}
 }
 
+// refuseStubs shows the source's refusal of the first stub among ts and
+// reports whether there was one. A key that writes calls it before it
+// prompts or confirms, so a batch holding a stub is refused whole and the
+// user is never asked for an answer that cannot be written.
+func (m *Model) refuseStubs(ts ...*task.Task) bool {
+	for _, t := range ts {
+		if t != nil && t.Unreadable != nil {
+			m.setError(&task.UnreadableError{Task: t})
+			return true
+		}
+	}
+	return false
+}
+
 // targets is what a batch key acts on: the marked tasks in tree order, else
 // the cursor's task, else nil (on a header or an empty tree).
 func (m *Model) targets() []*task.Task {

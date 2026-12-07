@@ -14,11 +14,11 @@ import (
 // is prefilled with the cursor story's category, which is empty when the
 // cursor is not on a root story; an empty answer ungroups. Only root stories
 // have a category, so a batch with any other task is refused before the
-// first write. Targets that left the view while the prompt was open are
-// skipped (see visible).
+// first write, and so is one holding a stub, before the prompt. Targets that
+// left the view while the prompt was open are skipped (see visible).
 func (m *Model) setCategory() {
 	targets := m.targets()
-	if len(targets) == 0 {
+	if len(targets) == 0 || m.refuseStubs(targets...) {
 		return
 	}
 	var prefill string
@@ -69,7 +69,7 @@ func (m *Model) setCategory() {
 // Targets that left the view while the prompt was open are skipped.
 func (m *Model) reparent() {
 	targets := m.targets()
-	if len(targets) == 0 {
+	if len(targets) == 0 || m.refuseStubs(targets...) {
 		return
 	}
 	m.ask(prompt{label: "move under (empty for root): ", submit: func(parent string) tea.Cmd {
