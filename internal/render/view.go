@@ -38,7 +38,11 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 	// Pending markers are shown here, unlike in a list row: on a single
 	// task there is no column of rows to keep quiet, and "[ ]" is the
 	// task's state.
-	out.WriteString(row(t, HeaderRef(t), 0, isSubtask(b, t), true, nil, st))
+	if t.Unreadable != nil {
+		out.WriteString(stubHeadline(t))
+	} else {
+		out.WriteString(row(t, HeaderRef(t), 0, isSubtask(b, t), true, nil, st))
+	}
 	out.WriteString("\n")
 
 	// Everything below comes from the store as the title does, so it is
@@ -54,7 +58,11 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 		}
 		fmt.Fprintf(&out, "\n%s %s\n", st.Section("Labels:"), strings.Join(labels, ", "))
 	}
-	if children := b.Children[t.ID]; len(children) > 0 {
+	children := b.Children[t.ID]
+	if t.Unreadable != nil {
+		children = append(append([]*task.Task(nil), children...), b.FiledUnder[t.ID]...)
+	}
+	if len(children) > 0 {
 		fmt.Fprintf(&out, "\n%s\n", st.Section("Subtasks:"))
 		for _, c := range children {
 			// Closed children are listed too — this is the one place that

@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -160,12 +161,20 @@ func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, 
 	if !vis[t.ID] {
 		return out
 	}
-	out = append(out, Line{
-		TaskID: t.ID,
-		Cat:    cat,
-		Text:   Row(t, level, isSubtask(b, t), showPending, annotations(b, t, vis, keep, o, st), st),
-	})
-	for _, c := range b.Children[t.ID] {
+	text := ""
+	if t.Unreadable != nil {
+		text = stubRow(t, level, annotations(b, t, vis, keep, o, st), st)
+	} else {
+		text = Row(t, level, isSubtask(b, t), showPending, annotations(b, t, vis, keep, o, st), st)
+	}
+	out = append(out, Line{TaskID: t.ID, Cat: cat, Text: text})
+	kids := b.Children[t.ID]
+	if t.Unreadable != nil {
+		// The stories filed under a stub hang beneath it, after its
+		// readable children.
+		kids = append(append([]*task.Task(nil), kids...), b.FiledUnder[t.ID]...)
+	}
+	for _, c := range kids {
 		out = appendTree(out, b, c, cat, level+1, vis, keep, showPending, o, st)
 	}
 	return out
@@ -230,7 +239,19 @@ type group struct {
 // categorised stories are closed prints no headers.
 func groupRoots(b *task.Board, vis map[string]bool, empties bool) []group {
 	byCat := make(map[string][]*task.Task)
+	var stubs []*task.Task
 	for _, t := range b.Roots {
+		// Stubs and the stories filed under one are drawn in the virtual
+		// group only.
+		if t.Unreadable != nil {
+			if vis[t.ID] {
+				stubs = append(stubs, t)
+			}
+			continue
+		}
+		if t.CatID == task.UnreadableGroup {
+			continue
+		}
 		if vis[t.ID] {
 			byCat[t.CatID] = append(byCat[t.CatID], t)
 		}
@@ -244,6 +265,10 @@ func groupRoots(b *task.Board, vis map[string]bool, empties bool) []group {
 	}
 	if rest, ok := byCat[""]; ok {
 		out = append(out, group{roots: rest})
+	}
+	if len(stubs) > 0 {
+		sort.Slice(stubs, func(i, j int) bool { return stubs[i].ID < stubs[j].ID })
+		out = append(out, group{cat: task.UnreadableGroup, name: task.UnreadableGroup, roots: stubs})
 	}
 	return out
 }
@@ -267,17 +292,21 @@ func header(g group, glyph string, tui, folded bool, st Styles) string {
 		name = uncategorizedHeader
 	}
 	n := len(g.roots)
+	count := storyCount
+	if g.cat == task.UnreadableGroup {
+		count = taskCount
+	}
 	switch {
 	case n == 0 && tui:
 		return annotate(glyph+name, glyph+st.Cat(name), []string{st.Count("empty")})
 	case n == 0:
 		return glyph + st.Cat(name)
 	case tui && folded:
-		return glyph + st.Cat(name) + st.Count(" ("+storyCount(n)+")")
+		return glyph + st.Cat(name) + st.Count(" ("+count(n)+")")
 	case tui:
 		return glyph + st.Cat(name)
 	}
-	return annotate(glyph+name, glyph+st.Cat(name), []string{st.Count(storyCount(n))})
+	return annotate(glyph+name, glyph+st.Cat(name), []string{st.Count(count(n))})
 }
 
 // annotations assembles a row's annotation column, already styled, in the
