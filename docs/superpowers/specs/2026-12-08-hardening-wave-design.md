@@ -1,6 +1,6 @@
 # Hardening wave — design
 
-Date: 2026-12-08. Status: draft. Size: small changes, in three groups, two plans.
+Date: 2026-12-08. Status: approved. Size: small changes, in three groups, two plans.
 
 ## Intent
 
