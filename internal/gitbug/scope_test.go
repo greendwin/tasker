@@ -78,8 +78,8 @@ func TestScopeSquashesACommandIntoOneCommit(t *testing.T) {
 	if got := gitOut(t, dir, "log", "-1", "--format=%B", boardData); got+"\n" != "tasker: done x\n" {
 		t.Errorf("message = %q, want %q", got, "tasker: done x")
 	}
-	raw := gitOut(t, dir, "cat-file", "-p", boardData)
-	if !strings.HasSuffix(raw, "tasker: done x") {
+	raw := gitRaw(t, dir, "cat-file", "commit", boardData)
+	if !strings.HasSuffix(raw, "\n\ntasker: done x\n") || strings.HasSuffix(raw, "\n\n") {
 		t.Errorf("commit = %q", raw)
 	}
 	gitOut(t, dir, "fsck", "--strict")

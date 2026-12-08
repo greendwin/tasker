@@ -75,10 +75,15 @@ func (r *Repo) Unsquashable() {
 	if r.board == nil {
 		return
 	}
-	r.board.mu.Lock()
-	defer r.board.mu.Unlock()
-	if r.board.cur != nil {
-		r.board.cur.unsquashable = true
+	r.board.markUnsquashable()
+}
+
+// markUnsquashable marks the open scope, if any, under the storage lock.
+func (s *boardStorage) markUnsquashable() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur != nil {
+		s.cur.unsquashable = true
 	}
 }
 

@@ -193,13 +193,9 @@ func (s *boardStorage) write(ctx context.Context, namespace, key string,
 	cur := s.cur
 	s.mu.Unlock()
 	var who commitIdentity
+	haveWho := false
 	if cur != nil {
-		who = cur.who
-	} else {
-		var err error
-		if who, err = readIdentity(s.ref.configDir); err != nil {
-			return err
-		}
+		who, haveWho = cur.who, true
 	}
 	for round := range boardRetries {
 		if round > 0 {
@@ -214,6 +210,14 @@ func (s *boardStorage) write(ctx context.Context, namespace, key string,
 		next, changed, err := edit(root)
 		if err != nil || !changed {
 			return err
+		}
+		// Outside a scope the author is read once, and only for a write
+		// that has something to commit.
+		if !haveWho {
+			if who, err = readIdentity(s.ref.configDir); err != nil {
+				return err
+			}
+			haveWho = true
 		}
 		commit, err := s.ref.commit(ctx, next, tip, boardMessage(namespace, key), who)
 		if err != nil {
