@@ -231,8 +231,7 @@ func boardCommit(t *testing.T, dir, folder, head, addNode string) {
 }
 
 // Damage makes task id unreadable to git-bug on either storage: a new head
-// whose git-bug data is a tree holding one blob, junk (and an edit clock, so
-// that only loading the entity fails). On the board the head
+// whose git-bug data is a tree holding one blob, junk. On the board the head
 // is a version-1 node with that data and the old head as parent; on the old
 // storage it is a commit with that tree on refs/bugs/<id>. It writes through
 // git plumbing because the board refuses a head that is not a valid node.
@@ -249,11 +248,7 @@ func Damage(t *testing.T, dir, id string) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	// The edit-clock entry keeps git-bug's clock scan, which a rebuilt local
-	// storage runs over every entity before anything is loaded, from failing
-	// Open; the junk blob alone is what makes the entity unloadable.
-	bad := mkTree("100644 blob " + hashBlob(t, dir, "") + "\tedit-clock-1\n" +
-		"100644 blob " + junk + "\tjunk\n")
+	bad := mkTree("100644 blob " + junk + "\tjunk\n")
 
 	if !BoardStorage() {
 		old := output(t, dir, "rev-parse", "refs/bugs/"+id)

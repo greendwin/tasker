@@ -109,8 +109,14 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 	return r, nil
 }
 
-// openCache loads the git-bug cache over repo, closing repo on failure.
+// openCache loads the git-bug cache over repo, closing repo on failure. It
+// rebuilds the task clocks first if they are missing or corrupt, so git-bug's
+// own rebuild, which fails on a damaged task, never runs.
 func openCache(repo repository.Repo, gitDir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
+	if err := ensureClocks(context.Background(), repo); err != nil {
+		_ = repo.Close()
+		return nil, fmt.Errorf("tasker: rebuilding the task clocks of %s: %w", gitDir, err)
+	}
 	c, err := cache.NewRepoCacheNoEvents(repo, source(gitDir))
 	if err != nil {
 		_ = repo.Close()

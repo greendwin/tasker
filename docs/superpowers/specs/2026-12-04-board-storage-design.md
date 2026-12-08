@@ -361,11 +361,9 @@ format, damaged data. Today one such entity fails every command.
   the pull-back walk stops before one. The duplicate-alias repair keeps the alias on the
   lowest id and clears the higher-id claimant's (no fresh alias is given), and never names a
   stub.
-- Known limit: whenever a clock file is missing or corrupt (a fresh clone, a dropped cache, a
-  broken clock file), git-bug's clock rebuild reads the head of every entity it can see and
-  walks its first parents, so an unreadable commit or tree on that path, or a missing or
-  malformed clock entry, fails Open. Newer-format entities are not affected: they are hidden
-  from git-bug. Left for a follow-up.
+- When a clock file is missing or corrupt, tasker rebuilds the clocks before git-bug opens,
+  skipping entities it cannot read, so a damaged entity is a stub on a fresh cache too
+  (f2/80d82cf).
 - Known limit: in a watching TUI, an entity damaged after the board was loaded keeps its
   stale snapshot until the TUI restarts; writes stay safe.
 

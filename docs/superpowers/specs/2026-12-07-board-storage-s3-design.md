@@ -95,9 +95,9 @@ category).
     `AllIds()`: every id with a ref but no cache entry is damaged, reason "cannot be read"
     with no further detail (my call: option (b) of the builder check — it works on both
     storages and needs no change to how the cache is opened).
-    On a fresh clone (no clock files yet) git-bug rebuilds its clocks from every visible
-    entity before this runs, so a damaged entity there still fails Open: a known limit,
-    recorded in `2026-12-04-board-storage-design.md` §S3.
+    When a clock file is missing or corrupt (a fresh clone included), tasker rebuilds the
+    clocks before git-bug opens, skipping entities it cannot read, so a damaged entity is a
+    stub on a fresh cache too (f2/80d82cf).
   - *Damaged after indexing*: the id is in `AllIds()` and `Resolve` fails. `Snapshots`
     catches that per id instead of failing the whole read, and records the load error.
 - **Identities.** An identity in the newer format refuses to open the board:
