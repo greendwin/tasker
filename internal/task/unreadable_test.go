@@ -68,6 +68,35 @@ func TestStoryFiledUnderAStub(t *testing.T) {
 	}
 }
 
+const stubID2 = "4ab0000000000000000000000000000000000000"
+
+// filed is a root story with the given ord key filed under stub.
+func filed(id, ord, stub string) Snapshot {
+	return Snapshot{ID: id, Labels: []string{"t:ord:" + ord, "t:cat:" + stub}}
+}
+
+func TestFiledUnderOrdersSeveralStoriesUnderOneStub(t *testing.T) {
+	b := stubBoard(filed("s3", "c", stubID), filed("s1", "a", stubID), filed("s2", "b", stubID))
+	if got := idsOf(b.FiledUnder[stubID]); !reflect.DeepEqual(got, []string{"s1", "s2", "s3"}) {
+		t.Errorf("FiledUnder = %v, want the stories in Ord order", got)
+	}
+}
+
+func TestFiledUnderSortsSeveralStubs(t *testing.T) {
+	b := NewBoardWith(
+		[]Snapshot{filed("s1", "b", stubID), filed("s2", "a", stubID2), filed("s3", "a", stubID)},
+		[]Unreadable{{ID: stubID, Newer: true}, {ID: stubID2, Newer: true}})
+	if got := idsOf(b.FiledUnder[stubID]); !reflect.DeepEqual(got, []string{"s3", "s1"}) {
+		t.Errorf("FiledUnder[%s] = %v, want [s3 s1]", stubID[:7], got)
+	}
+	if got := idsOf(b.FiledUnder[stubID2]); !reflect.DeepEqual(got, []string{"s2"}) {
+		t.Errorf("FiledUnder[%s] = %v, want [s2]", stubID2[:7], got)
+	}
+	if got := idsOf(b.Stubs()); !reflect.DeepEqual(got, []string{stubID2, stubID}) {
+		t.Errorf("Stubs = %v, want them sorted by id", got)
+	}
+}
+
 func TestResolveRefusesAStub(t *testing.T) {
 	b := stubBoard()
 	for _, ref := range []string{stubID, stubID[:7], "/" + stubID} {

@@ -209,3 +209,31 @@ func TestSubtreeSetShowsAStoryFiledUnderAStub(t *testing.T) {
 		}
 	}
 }
+
+func TestContextOfASubtaskOfAFiledStory(t *testing.T) {
+	b := filedReviewBoard()
+	got := render.Context(b, []*task.Task{b.Tasks[idK]}, render.Options{})
+	want := "\n" +
+		pad("needs a newer tasker", "1 task") + "\n" +
+		pad("  ?? "+stubS2[:7], "") + "\n" +
+		pad("    f1: Filed", "") + "\n" +
+		pad("      k1: [~] **review** Kid", "") + "\n"
+	diffLines(t, got, want)
+}
+
+func TestStubRowDimmedInColor(t *testing.T) {
+	b := unreadableBoard(t, "")
+	label := "?? " + stubS1[:7]
+	dim := render.NewStyles(true).Done(label)
+	if dim == label {
+		t.Fatal("the done style adds no escape sequence")
+	}
+	got := render.ListAll(b, render.Options{Color: true})
+	if !strings.Contains(got, dim) {
+		t.Errorf("the stub row is not drawn in the done style %q:\n%q", dim, got)
+	}
+	plain := render.ListAll(b, render.Options{})
+	if strings.Contains(plain, "\x1b") {
+		t.Errorf("plain output carries escapes: %q", plain)
+	}
+}

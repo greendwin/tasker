@@ -53,7 +53,9 @@ func TestEveryCommandWarnsOnce(t *testing.T) {
 		if lastLine(errOut) != newerLine {
 			t.Errorf("%v: warning is not last on stderr: %q", args, errOut)
 		}
-		_ = out
+		if out == "" {
+			t.Errorf("%v: the command's own output is missing", args)
+		}
 	}
 
 	_, errOut, code := run(t, dir, "done", pID[:7])
@@ -76,8 +78,13 @@ func TestDamagedTaskWarnsByName(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d\n%s", code, errOut)
 	}
-	if !strings.Contains(errOut, "tasker: warning: task "+id[:7]+" cannot be read") {
-		t.Errorf("stderr lacks the damaged warning:\n%s", errOut)
+	reason := boardOf(t, dir).Tasks[id].Unreadable.Reason
+	if reason == "" {
+		t.Fatal("the damaged task carries no load error")
+	}
+	want := "tasker: warning: task " + id[:7] + " cannot be read: " + reason + "\n"
+	if errOut != want {
+		t.Errorf("stderr = %q, want %q", errOut, want)
 	}
 	if strings.Contains(errOut, "needs a newer tasker") {
 		t.Errorf("stderr has a count line:\n%s", errOut)

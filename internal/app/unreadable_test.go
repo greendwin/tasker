@@ -3,7 +3,9 @@ package app_test
 import (
 	"errors"
 	"math/rand"
+	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -315,8 +317,19 @@ func TestRenormalisingRootsSkipsAStub(t *testing.T) {
 	}
 }
 
+// lastCommitSubject is the subject of the newest commit on the board's data
+// ref (board storage only).
+func lastCommitSubject(t *testing.T, dir string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "log", "-1", "--format=%s", "refs/tasker/data").Output()
+	if err != nil {
+		t.Fatalf("git log: %v", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
 func TestNewerTaskSurvivesAWriteAndAHealByteForByte(t *testing.T) {
-	dir, p, k, _ := stubFixture(t)
+	dir, p, k, l := stubFixture(t)
 	before := testrepo.BoardFolder(t, dir, p)
 	unchanged := func(step string) {
 		t.Helper()
@@ -331,7 +344,8 @@ func TestNewerTaskSurvivesAWriteAndAHealByteForByte(t *testing.T) {
 		}
 	})
 	unchanged("done K")
-	withApp(t, dir, func(a *app.App) { mustCreate(t, a, "X", "") })
+	var x string
+	withApp(t, dir, func(a *app.App) { x = mustCreate(t, a, "X", "") })
 	unchanged("new X")
 	if got := boardOf(t, dir).Tasks[k].ParentID; got != p {
 		t.Errorf("K's parent = %q, want %q kept until the move", got, p)
@@ -342,12 +356,20 @@ func TestNewerTaskSurvivesAWriteAndAHealByteForByte(t *testing.T) {
 		}
 	})
 	unchanged("move K")
+	// Give the heal something to write: two parents on X, one of them K.
+	setRawLabels(t, dir, x, []string{task.ParentPrefix + k, task.ParentPrefix + l}, nil)
 	withApp(t, dir, func(a *app.App) {
+		if len(a.Board().Repairs) == 0 {
+			t.Fatal("no repair to heal")
+		}
 		if _, err := a.Command(func() (render.Summary, error) { return render.Summary{}, nil }); err != nil {
 			t.Fatalf("Command: %v", err)
 		}
 	})
 	unchanged("a heal")
+	if subject := lastCommitSubject(t, dir); !strings.HasPrefix(subject, "tasker: heal") {
+		t.Errorf("last commit on the board = %q, want the heal's own", subject)
+	}
 	if got := boardOf(t, dir).Tasks[k].ParentID; got != "" {
 		t.Errorf("K's parent = %q, want root", got)
 	}
