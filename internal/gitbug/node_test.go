@@ -135,3 +135,35 @@ func TestNodeSignedDataIsStable(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestMarkerFolderIsNotANode(t *testing.T) {
+	dir := newBoardRepo(t)
+	withRepo(t, dir, func(r *Repo) {
+		ctx := context.Background()
+		empty, err := r.board.StoreTree(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inner, err := r.board.StoreData(ctx, []byte("x"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		folder, err := r.board.StoreTree(ctx, []repository.TreeEntry{{ObjectType: repository.Blob, Hash: inner, Name: "f"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree, err := r.board.StoreTree(ctx, []repository.TreeEntry{
+			{ObjectType: repository.Tree, Hash: folder, Name: nodeMarker},
+			{ObjectType: repository.Tree, Hash: empty, Name: nodeDataName},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := readNode(ctx, r.board.objects, tree); ok || err != nil {
+			t.Errorf("readNode ok = %v, err = %v", ok, err)
+		}
+		if newer, ok := r.board.markerIsNewer(ctx, tree); newer || !ok {
+			t.Errorf("markerIsNewer newer = %v, ok = %v", newer, ok)
+		}
+	})
+}

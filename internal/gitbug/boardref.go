@@ -20,6 +20,7 @@ const (
 	boardRefNamespace = "tasker"
 	boardRefKey       = "data"
 	shortKeyLen       = 7
+	boardRefName      = "refs/" + boardRefNamespace + "/" + boardRefKey
 )
 
 // commitIdentity is the author and committer of board commits.
@@ -70,11 +71,11 @@ func (b *boardRef) tip(ctx context.Context) (commit, tree repository.Hash, err e
 		return "", "", nil
 	}
 	if err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("tasker: %s: %w", boardRefName, err)
 	}
 	c, err := b.git.ReadCommit(ctx, commit)
 	if err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("tasker: %s: %w", boardRefName, err)
 	}
 	return commit, c.TreeHash, nil
 }

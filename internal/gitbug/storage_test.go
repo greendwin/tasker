@@ -219,3 +219,15 @@ func TestUnscopedWriteThatChangesNothingReadsNoIdentity(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 }
+
+func TestReadCommitOnABlobIsNotFound(t *testing.T) {
+	ctx := context.Background()
+	s := openStorage(t, testrepo.New(t))
+	blob, err := s.StoreData(ctx, []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReadCommit(ctx, blob); !errors.Is(err, repository.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}

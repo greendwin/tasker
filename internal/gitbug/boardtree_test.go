@@ -2,7 +2,12 @@ package gitbug
 
 import (
 	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/git-bug/git-bug/repository"
@@ -194,5 +199,73 @@ func TestEntityPathRejectsShortKeys(t *testing.T) {
 	}
 	if p, err := entityPath("bugs", "ab12"); err != nil || p != "bugs/ab/ab12" {
 		t.Fatalf("%q %v", p, err)
+	}
+}
+
+func TestEntityPathRefusesBadNames(t *testing.T) {
+	for _, c := range [][2]string{
+		{"", "ab12"}, {"bu/gs", "ab12"}, {"bugs", "ab/12"},
+		{"bugs", "ab\x0012"}, {"bugs", "ab\n12"}, {"bu\tgs", "ab12"}, {"bugs", "ab\x7f12"},
+	} {
+		if _, err := entityPath(c[0], c[1]); !errors.Is(err, errBadEntityName) {
+			t.Errorf("entityPath(%q, %q) = %v, want errBadEntityName", c[0], c[1], err)
+		}
+	}
+	if p, err := entityPath("bugs", "ab12"); err != nil || p != "bugs/ab/ab12" {
+		t.Fatalf("%q %v", p, err)
+	}
+}
+
+// gitIn runs git in dir with a temporary index, so the repository's own is untouched.
+func gitIn(t *testing.T, dir, index, stdin string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+index,
+		"GIT_AUTHOR_NAME=Test User", "GIT_AUTHOR_EMAIL=test@example.com",
+		"GIT_COMMITTER_NAME=Test User", "GIT_COMMITTER_EMAIL=test@example.com")
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestBrokenBoardRefNamesTheRef(t *testing.T) {
+	dir := newBoardRepo(t)
+	createTask(t, dir, "A")
+	index := filepath.Join(t.TempDir(), "index")
+	blob := gitIn(t, dir, index, "x", "hash-object", "-w", "--stdin")
+	gitIn(t, dir, index, "", "update-ref", "refs/tasker/data", blob)
+
+	_, err := openStorage(t, dir).ListRefs(context.Background(), "bugs")
+	if err == nil || !strings.Contains(err.Error(), "refs/tasker/data") {
+		t.Fatalf("err = %v, want it to name refs/tasker/data", err)
+	}
+}
+
+func TestMalformedHeadNamesTheEntity(t *testing.T) {
+	dir := newBoardRepo(t)
+	id := createTask(t, dir, "A")
+	index := filepath.Join(t.TempDir(), "index")
+	tip := gitIn(t, dir, index, "", "rev-parse", "refs/tasker/data")
+	gitIn(t, dir, index, "", "read-tree", tip)
+	junk := gitIn(t, dir, index, "junk\n", "hash-object", "-w", "--stdin")
+	gitIn(t, dir, index, "", "update-index", "--add", "--cacheinfo",
+		"100644,"+junk+",bugs/"+id[:2]+"/"+id+"/head")
+	tree := gitIn(t, dir, index, "", "write-tree")
+	next := gitIn(t, dir, index, "", "commit-tree", "-p", tip, "-m", "test: junk head", tree)
+	gitIn(t, dir, index, "", "update-ref", "refs/tasker/data", next, tip)
+
+	s := openStorage(t, dir)
+	for name, call := range map[string]func() error{
+		"ListRefs":   func() error { _, err := s.ListRefs(context.Background(), "bugs"); return err },
+		"ResolveRef": func() error { _, err := s.ResolveRef(context.Background(), "bugs", id); return err },
+	} {
+		err := call()
+		if err == nil || !strings.Contains(err.Error(), "refs/tasker/data") || !strings.Contains(err.Error(), id) {
+			t.Errorf("%s: err = %v, want it to name refs/tasker/data and %s", name, err, id)
+		}
 	}
 }

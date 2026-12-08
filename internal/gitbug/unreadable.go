@@ -46,7 +46,7 @@ func (s *boardStorage) markerIsNewer(ctx context.Context, head repository.Hash) 
 		return false, false
 	}
 	i := indexOf(entries, nodeMarker)
-	if i < 0 {
+	if i < 0 || entries[i].ObjectType != repository.Blob {
 		return false, true
 	}
 	if readMarkerHook != nil {

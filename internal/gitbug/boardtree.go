@@ -9,6 +9,7 @@ package gitbug
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -20,8 +21,18 @@ const (
 	boardNodesName = "nodes"
 )
 
-// entityPath is "<ns>/<key[0:2]>/<key>"; error for len(key) < 2.
+var errBadEntityName = errors.New("tasker: bad entity name")
+
+// badNamePart reports a part holding "/", NUL or a control character.
+func badNamePart(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r == '/' || r < 0x20 || r == 0x7f })
+}
+
+// entityPath is "<ns>/<key[0:2]>/<key>"; error for a bad name or len(key) < 2.
 func entityPath(ns, key string) (string, error) {
+	if ns == "" || badNamePart(ns) || badNamePart(key) {
+		return "", fmt.Errorf("%w: namespace %q, key %q", errBadEntityName, ns, key)
+	}
 	if len(key) < 2 {
 		return "", fmt.Errorf("tasker: entity id %q is too short to shard", key)
 	}
@@ -107,22 +118,22 @@ func boardHeads(ctx context.Context, s objectStore, root repository.Hash, ns str
 	for _, shard := range shards {
 		folders, err := s.ReadTree(ctx, shard.Hash)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("tasker: %s: shard %s/%s: %w", boardRefName, ns, shard.Name, err)
 		}
 		for _, folder := range folders {
 			files, err := s.ReadTree(ctx, folder.Hash)
 			if err != nil {
-				return nil, err
+				return nil, entityErr(ns, folder.Name, err)
 			}
 			j := indexOf(files, boardHeadName)
 			if j < 0 {
-				return nil, fmt.Errorf("tasker: board entity %s/%s/%s has no head", ns, shard.Name, folder.Name)
+				return nil, entityErr(ns, folder.Name, errors.New("no head"))
 			}
-			raw, err := readBlob(ctx, s, files[j].Hash)
+			head, err := readHead(ctx, s, files[j].Hash, ns, folder.Name)
 			if err != nil {
 				return nil, err
 			}
-			heads[folder.Name] = repository.Hash(strings.TrimSpace(string(raw)))
+			heads[folder.Name] = head
 		}
 	}
 	return heads, nil
@@ -142,7 +153,7 @@ func boardHead(ctx context.Context, s objectStore, root repository.Hash, ns, key
 		}
 		entries, err := s.ReadTree(ctx, h)
 		if err != nil {
-			return "", err
+			return "", entityErr(ns, key, err)
 		}
 		i := indexOf(entries, name)
 		if i < 0 {
@@ -150,11 +161,36 @@ func boardHead(ctx context.Context, s objectStore, root repository.Hash, ns, key
 		}
 		h = entries[i].Hash
 	}
-	raw, err := readBlob(ctx, s, h)
+	return readHead(ctx, s, h, ns, key)
+}
+
+// readHead reads the head blob of ns/key; errors name the board ref and the entity.
+func readHead(ctx context.Context, s objectStore, blob repository.Hash, ns, key string) (repository.Hash, error) {
+	raw, err := readBlob(ctx, s, blob)
 	if err != nil {
-		return "", err
+		return "", entityErr(ns, key, err)
 	}
-	return repository.Hash(strings.TrimSpace(string(raw))), nil
+	text := strings.TrimSuffix(string(raw), "\n")
+	if !validHash(text) {
+		return "", entityErr(ns, key, fmt.Errorf("malformed head %q", strings.TrimSpace(string(raw))))
+	}
+	return repository.Hash(text), nil
+}
+
+func validHash(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func entityErr(ns, key string, err error) error {
+	return fmt.Errorf("tasker: %s: entity %s/%s: %w", boardRefName, ns, key, err)
 }
 
 // boardWithHead sets ns/key's head and copies head and every ancestor node not yet in the

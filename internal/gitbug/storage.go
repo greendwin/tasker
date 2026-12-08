@@ -89,6 +89,11 @@ func (s *boardStorage) StoreSignedCommit(ctx context.Context, treeHash repositor
 func (s *boardStorage) ReadCommit(ctx context.Context, hash repository.Hash) (repository.Commit, error) {
 	n, ok, err := readNode(ctx, s.objects, hash)
 	if err != nil {
+		// ReadTree answers a blob with a plain error; a blob is not a commit.
+		if rc, rerr := s.objects.ReadData(ctx, hash); rerr == nil {
+			_ = rc.Close()
+			return repository.Commit{}, repository.ErrNotFound
+		}
 		return repository.Commit{}, err
 	}
 	if !ok {

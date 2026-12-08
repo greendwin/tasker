@@ -86,7 +86,7 @@ func readNode(ctx context.Context, s objectStore, h repository.Hash) (n node, ok
 		byName[e.Name] = e
 	}
 	marker, found := byName[nodeMarker]
-	if !found {
+	if !found || marker.ObjectType != repository.Blob {
 		return node{}, false, nil
 	}
 	version, err := readBlob(ctx, s, marker.Hash)
