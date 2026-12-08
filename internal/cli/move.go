@@ -187,13 +187,15 @@ func moveRun(e *env, a *app.App, refs []string, dest moveDest) (render.Summary, 
 
 		moved, pulled, merr := move(id)
 		pulledBack = append(pulledBack, pulled...)
-		if merr != nil {
+		if merr != nil && !moved {
 			// The ancestors pulled back before the failure stay pulled back,
 			// and are drawn marked; the task itself did not move.
 			changed = append(changed, idsOf(pulled)...)
 			writeErr = merr
 			break
 		}
+		// moved with merr set is a move that landed and only the read-back
+		// failed: it is reported before the error is (p0).
 		if moved {
 			changed = append(changed, id)
 			changed = append(changed, idsOf(pulled)...)
@@ -201,9 +203,15 @@ func moveRun(e *env, a *app.App, refs []string, dest moveDest) (render.Summary, 
 		named = append(named, id)
 		namedTasks = append(namedTasks, before)
 		fmt.Fprint(e.stdout, render.Headline(before, verb(before, moved), o))
+		if merr != nil {
+			writeErr = merr
+			break
+		}
 	}
 
-	if len(named)+len(changed) > 0 {
+	if readBackFailed(writeErr) {
+		printPulledBack(e, pulledBack, o)
+	} else if len(named)+len(changed) > 0 {
 		o.Highlight = setOf(changed)
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
 	}

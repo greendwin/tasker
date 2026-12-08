@@ -132,11 +132,23 @@ func createRun(e *env, a *app.App, parentRef, title, desc, cat, verb string, edi
 		// The task was not made, but the ancestors pulled back for it were:
 		// they are drawn marked, with no headline for a task that is not there.
 		o := render.Options{Color: e.color(), Highlight: setOf(idsOf(created.Pulled))}
+		if readBackFailed(err) {
+			printPulledBack(e, created.Pulled, o)
+			return render.Summary{}, err
+		}
 		fmt.Fprint(e.stdout, render.Context(a.Board(), created.Pulled, o))
 		return render.Summary{}, err
 	}
 	// From here err is a failure after the task was made: it is reported
 	// with the task, not instead of it.
+	if readBackFailed(err) {
+		// The board is as it was before the write: the task cannot be found
+		// to edit or to draw, and is reported by the copy Create returned.
+		o := render.Options{Color: e.color()}
+		fmt.Fprint(e.stdout, render.Headline(created.Task, verb, o))
+		printPulledBack(e, created.Pulled, o)
+		return createSummary(created, target), err
+	}
 	if err == nil && edit {
 		err = editCreated(e, a, created.Task.ID)
 	}
@@ -154,6 +166,12 @@ func createRun(e *env, a *app.App, parentRef, title, desc, cat, verb string, edi
 	}
 	fmt.Fprint(e.stdout, render.Context(a.Board(), append([]*task.Task{created.Task}, created.Pulled...), o))
 
+	return createSummary(created, target), err
+}
+
+// createSummary names the task made, by the title it ends with, and the
+// ancestors it pulled back.
+func createSummary(created *app.Creation, target string) render.Summary {
 	summary := render.Summary{
 		Verb:   "new",
 		Named:  []*task.Task{created.Task},
@@ -163,7 +181,7 @@ func createRun(e *env, a *app.App, parentRef, title, desc, cat, verb string, edi
 	if len(created.Pulled) > 0 {
 		summary.Also = []render.SummaryGroup{{Label: "pulled back", Tasks: created.Pulled}}
 	}
-	return summary, err
+	return summary
 }
 
 // editCreated opens the task just made in the editor and writes what changed.

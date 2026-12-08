@@ -115,6 +115,11 @@ func orderRun(e *env, a *app.App, args []string, front bool) (render.Summary, er
 	named := append([]string{anchor.ID}, ids...)
 
 	written, werr := a.Order(anchor.ID, ids)
+	if readBackFailed(werr) {
+		fmt.Fprintf(e.stdout, "Grouping after %s: %s\n", render.Ref(anchor), strings.Join(refsOf(moved), ", "))
+		printPulledBack(e, notIn(written, ids), o)
+		return render.Summary{Verb: "order", Named: moved, Target: "after " + render.HeaderRef(anchor)}, werr
+	}
 	if werr != nil {
 		// A mid-run failure still leaves the context tree worth drawing: the
 		// board a.Board() reads is the one Order reloaded, partial write or
@@ -294,6 +299,11 @@ func runOrderFront(e *env, a *app.App, args []string, o render.Options) (render.
 	ids := idsOf(moved)
 
 	written, werr := a.OrderFront(ids)
+	if readBackFailed(werr) {
+		fmt.Fprintf(e.stdout, "Moved to the front: %s\n", strings.Join(refsOf(moved), ", "))
+		printPulledBack(e, notIn(written, ids), o)
+		return render.Summary{Verb: "order", Named: moved, Target: "first"}, werr
+	}
 	if werr != nil {
 		o.Highlight = setOf(idsOf(written))
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), ids, idsOf(written)), o))
@@ -317,6 +327,18 @@ func idsOf(ts []*task.Task) []string {
 	out := make([]string, 0, len(ts))
 	for _, t := range ts {
 		out = append(out, t.ID)
+	}
+	return out
+}
+
+// notIn is ts without the tasks whose ids are in ids.
+func notIn(ts []*task.Task, ids []string) []*task.Task {
+	skip := setOf(ids)
+	var out []*task.Task
+	for _, t := range ts {
+		if !skip[t.ID] {
+			out = append(out, t)
+		}
 	}
 	return out
 }

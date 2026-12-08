@@ -237,4 +237,110 @@ func TestStatusReloadFailureStillPrintsHeadlines(t *testing.T) {
 			t.Errorf("no headline for %s, which landed:\n%s", render.Ref(tk), out)
 		}
 	}
+	if strings.Contains(out.String(), "<<<") {
+		t.Errorf("a tree drawn off a board that could not be read back:\n%s", out)
+	}
+}
+
+// failReload makes every reload after a write fail.
+func failReload(a *app.App) {
+	a.SetReloadForTest(func(func() error) error { return errDiskFull })
+}
+
+func TestMoveReadBackFailurePrintsNoTree(t *testing.T) {
+	dir := testrepo.New(t)
+	a1, b1 := twoOpen(t, dir)
+	e, out := testEnv(dir, failReload)
+
+	err := runMove(e, []string{b1.ID}, moveDest{parentRef: a1.ID})
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(b1)) {
+		t.Errorf("no headline for the task that moved:\n%s", out)
+	}
+	if strings.Contains(out.String(), "<<<") {
+		t.Errorf("a tree drawn off a board that could not be read back:\n%s", out)
+	}
+}
+
+func TestMoveReportsTheMoveWhenTheParentWriteFails(t *testing.T) {
+	dir := testrepo.New(t)
+	story, _, open := doneStory(t, dir)
+	calls := 0
+	e, out := testEnv(dir, func(a *app.App) {
+		// The pull-back's read-back succeeds; the read-back after the
+		// move's own label write is the one that fails.
+		a.SetReloadForTest(func(next func() error) error {
+			calls++
+			if calls == 1 {
+				return next()
+			}
+			return errDiskFull
+		})
+	})
+
+	err := runMove(e, []string{open.ID}, moveDest{parentRef: story.ID})
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(open)+" moved under") {
+		t.Errorf("no headline for the task that moved:\n%s", out)
+	}
+	if strings.Contains(out.String(), "<<<") {
+		t.Errorf("a tree drawn:\n%s", out)
+	}
+}
+
+func TestAddReadBackFailurePrintsTheCreatedTask(t *testing.T) {
+	dir := testrepo.New(t)
+	story, _, _ := doneStory(t, dir)
+	calls := 0
+	e, out := testEnv(dir, func(a *app.App) {
+		// The pull-back's read-back succeeds; the final one fails.
+		a.SetReloadForTest(func(next func() error) error {
+			calls++
+			if calls == 1 {
+				return next()
+			}
+			return errDiskFull
+		})
+	})
+
+	err := runCreate(e, story.ID, "Child", "", "", "added", false)
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	var added bool
+	for _, line := range strings.Split(out.String(), "\n") {
+		if strings.HasPrefix(line, "Task ") && strings.HasSuffix(line, " added") {
+			added = true
+		}
+	}
+	if !added {
+		t.Errorf("no headline for the created task:\n%s", out)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(story)+" pulled back") {
+		t.Errorf("no headline for the pulled-back parent:\n%s", out)
+	}
+	if strings.Contains(out.String(), "<<<") {
+		t.Errorf("a tree drawn:\n%s", out)
+	}
+}
+
+func TestOrderReadBackFailurePrintsNoTree(t *testing.T) {
+	dir := testrepo.New(t)
+	a1, b1 := twoOpen(t, dir)
+	e, out := testEnv(dir, failReload)
+
+	err := runOrder(e, []string{b1.ID, a1.ID}, false)
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	if !strings.Contains(out.String(), "Grouping after "+render.Ref(b1)+": "+render.Ref(a1)) {
+		t.Errorf("no report of the moved task:\n%s", out)
+	}
+	if strings.Contains(out.String(), "<<<") {
+		t.Errorf("a tree drawn off a board that could not be read back:\n%s", out)
+	}
 }

@@ -256,7 +256,7 @@ func statusRun(e *env, a *app.App, v verb, refs []string, force, rev bool) (rend
 	// of no tasks is still a leading blank line, which on an otherwise empty
 	// stdout reads as output where there is none. The refusal is on stderr,
 	// and stdout stays empty.
-	if len(named)+len(changed) > 0 {
+	if len(named)+len(changed) > 0 && !readBackFailed(writeErr) {
 		o.Highlight = wrote
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
 	}
@@ -342,4 +342,18 @@ func setOf(ids []string) map[string]bool {
 		out[id] = true
 	}
 	return out
+}
+
+// readBackFailed reports whether err is a write that landed but whose board
+// could not be read back: a command then prints headlines for what it set
+// and draws no tree, since the tree would come off a stale board.
+func readBackFailed(err error) bool {
+	return errors.Is(err, app.ErrReadBack)
+}
+
+// printPulledBack prints a headline for each ancestor a write pulled back.
+func printPulledBack(e *env, pulled []*task.Task, o render.Options) {
+	for _, p := range dedupe(pulled) {
+		fmt.Fprint(e.stdout, render.Headline(p, "pulled back", o))
+	}
 }
