@@ -48,15 +48,21 @@ func (m *Model) setCategory() {
 		if cat != "" {
 			target = "to " + m.categoryName(cat)
 		}
+		var landed []*task.Task
 		err := m.command(func() (render.Summary, error) {
 			summary := render.Summary{Verb: "move", Named: m.tasksByID(idsOf(live)), Target: target}
 			return summary, m.writeEach(live, func(t *task.Task) error {
-				_, err := m.src.MoveToCategory(t.ID, cat)
+				moved, err := m.src.MoveToCategory(t.ID, cat)
+				if moved {
+					landed = append(landed, t)
+				}
 				return err
 			})
 		})
 		if m.finishWrite(err) {
 			m.follow(idsOf(live), cur)
+		} else {
+			m.reportLanded(err, landed)
 		}
 		return nil
 	}})
@@ -79,6 +85,9 @@ func (m *Model) reparent() {
 		if len(live) == 0 {
 			return nil
 		}
+		// landed is every task the moves wrote: each one moved, and the
+		// ancestors pulled back for it.
+		var landed []*task.Task
 		err := m.command(func() (render.Summary, error) {
 			for _, t := range live {
 				if err := m.src.CheckMove(t.ID, parent); err != nil {
@@ -88,7 +97,11 @@ func (m *Model) reparent() {
 			summary := render.Summary{Verb: "move", Named: m.tasksByID(idsOf(live)), Target: m.moveTarget(parent)}
 			var pulledBack []*task.Task
 			err := m.writeEach(live, func(t *task.Task) error {
-				_, pulled, err := m.src.Move(t.ID, parent)
+				moved, pulled, err := m.src.Move(t.ID, parent)
+				if moved {
+					landed = append(landed, t)
+				}
+				landed = append(landed, pulled...)
 				pulledBack = append(pulledBack, pulled...)
 				return err
 			})
@@ -99,6 +112,8 @@ func (m *Model) reparent() {
 		})
 		if m.finishWrite(err) {
 			m.follow(idsOf(live), cur)
+		} else {
+			m.reportLanded(err, landed)
 		}
 		return nil
 	}})

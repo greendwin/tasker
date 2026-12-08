@@ -246,3 +246,98 @@ func TestOrderReadBackFailureReturnsCopies(t *testing.T) {
 		}
 	})
 }
+
+var errUnreadable = errors.New("tasker: board unreadable")
+
+// wantBoth is a write failure and a failed read-back together: both stay in
+// the error, so the caller still knows the board it holds is stale.
+func wantBoth(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) || !errors.Is(err, errUnreadable) {
+		t.Fatalf("err = %v, want %v joined with ErrReadBack wrapping %v", err, errDiskFull, errUnreadable)
+	}
+}
+
+func TestWriteAndReadBackFailingTogetherKeepBothErrors(t *testing.T) {
+	failReload := func(a *app.App) {
+		a.SetReloadForTest(func(func() error) error { return errUnreadable })
+	}
+
+	t.Run("status", func(t *testing.T) {
+		withApp(t, testrepo.New(t), func(a *app.App) {
+			x := mustCreate(t, a, "X", "")
+			y := mustCreate(t, a, "Y", "")
+			a.SetWriteForTest(func(id string, to task.Status, next func() error) error {
+				if id == y {
+					return errDiskFull
+				}
+				return next()
+			})
+			failReload(a)
+
+			got, err := a.SetStatuses([]string{x, y}, task.StatusDone, false)
+			wantBoth(t, err)
+			if !slices.Equal(idsOf(got), []string{x}) {
+				t.Errorf("returned %v, want only %s", idsOf(got), x)
+			}
+		})
+	})
+
+	t.Run("pull-back", func(t *testing.T) {
+		withApp(t, testrepo.New(t), func(a *app.App) {
+			story, child := doneChain(t, a)
+			writes := 0
+			a.SetWriteForTest(func(id string, to task.Status, next func() error) error {
+				writes++
+				if writes == 2 {
+					return errDiskFull
+				}
+				return next()
+			})
+			failReload(a)
+
+			created, err := a.Create("x", child, "", "")
+			wantBoth(t, err)
+			if created == nil || !slices.Equal(idsOf(created.Pulled), []string{story}) {
+				t.Errorf("created = %+v, want the pulled story %s", created, story)
+			}
+		})
+	})
+
+	t.Run("order", func(t *testing.T) {
+		withApp(t, testrepo.New(t), func(a *app.App) {
+			anchor := mustCreate(t, a, "Anchor", "")
+			first := mustCreate(t, a, "First", "")
+			second := mustCreate(t, a, "Second", "")
+			placed := 0
+			a.SetPlaceForTest(func(id string, next func() error) error {
+				placed++
+				if placed == 2 {
+					return errDiskFull
+				}
+				return next()
+			})
+			failReload(a)
+
+			got, err := a.Order(anchor, []string{second, first})
+			wantBoth(t, err)
+			if len(got) != 1 {
+				t.Errorf("returned %v, want the one placed task", idsOf(got))
+			}
+		})
+	})
+}
+
+func TestReadBackErrorNamesTheCauseWithoutASecondPrefix(t *testing.T) {
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		x := mustCreate(t, a, "X", "")
+		failReadBack(a)
+
+		_, err := a.SetStatuses([]string{x}, task.StatusDone, false)
+		wantReadBack(t, err)
+		want := "tasker: written, but the board could not be read back: disk full"
+		if err.Error() != want {
+			t.Fatalf("err = %q, want %q", err.Error(), want)
+		}
+	})
+}

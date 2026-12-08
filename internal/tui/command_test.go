@@ -2,9 +2,11 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -211,5 +213,87 @@ func TestNoticeIsAppendedAfterAWarning(t *testing.T) {
 	}
 	if !m.msgWarn {
 		t.Error("the warning lost its style")
+	}
+}
+
+// errReadBack is a write that landed but whose board could not be read back.
+var errReadBack = fmt.Errorf("%w: disk full", app.ErrReadBack)
+
+// wantLanded fails the test unless the status bar holds the error and lists
+// ids as landed, in that order.
+func wantLanded(t *testing.T, m *Model, src *fakeSource, ids ...string) {
+	t.Helper()
+	refs := make([]string, len(ids))
+	for i, id := range ids {
+		refs[i] = headerRefOf(t, src, id)
+	}
+	want := "landed: " + strings.Join(refs, ", ")
+	if !strings.Contains(m.msg, "disk full") || !strings.Contains(m.msg, " · "+want) || !m.msgWarn {
+		t.Errorf("status = %q, want the error and %q", m.msg, want)
+	}
+}
+
+func TestStatusReadBackFailureListsWhatLanded(t *testing.T) {
+	src := newCommandSource(t)
+	src.landed = []*task.Task{src.Board().Tasks[idZZ1], src.Board().Tasks[idAB1]}
+	src.writeErr = errReadBack
+	m := sized(New(src, Options{}), 120, 16)
+	cursorTo(t, m, idZZ1, "")
+	send(m, "s")
+	wantLanded(t, m, src, idZZ1, idAB1)
+}
+
+func TestStatusFailureWithoutReadBackListsNothing(t *testing.T) {
+	src := newCommandSource(t)
+	src.landed = []*task.Task{src.Board().Tasks[idZZ1]}
+	src.writeErr = errors.New("tasker: disk full")
+	m := sized(New(src, Options{}), 120, 16)
+	cursorTo(t, m, idZZ1, "")
+	send(m, "s")
+	if m.msg != "disk full" {
+		t.Errorf("status = %q, want only the error: the tree shows what landed", m.msg)
+	}
+}
+
+func TestMoveReadBackFailureListsWhatLanded(t *testing.T) {
+	src := newCommandSource(t)
+	src.pulled = []*task.Task{src.Board().Tasks[idAB1]}
+	src.writeErr = errReadBack
+	m := sized(New(src, Options{}), 120, 16)
+	cursorTo(t, m, idZZ1, "")
+	send(m, "m", "a", "e", "2", "enter")
+	wantLanded(t, m, src, idZZ1, idAB1)
+}
+
+func TestMoveToCategoryReadBackFailureListsWhatLanded(t *testing.T) {
+	src := newCommandSource(t)
+	src.writeErr = errReadBack
+	m := sized(New(src, Options{}), 120, 16)
+	cursorTo(t, m, idZZ1, "")
+	send(m, "#", "x", "enter")
+	wantLanded(t, m, src, idZZ1)
+}
+
+func TestOrderReadBackFailureListsWhatLanded(t *testing.T) {
+	m, src := orderModel(t, false)
+	src.landed = []*task.Task{src.Board().Tasks[idAD7]}
+	src.writeErr = errReadBack
+	cursorTo(t, m, idAD7, "")
+	send(m, "J")
+	wantLanded(t, m, src, idAD7)
+}
+
+func TestCreateReadBackFailureListsTheCreatedTask(t *testing.T) {
+	src := newCommandSource(t)
+	src.pulled = []*task.Task{src.Board().Tasks[idAB1]}
+	src.createdOnFail = &task.Task{ID: idNW1, Alias: "nw1", Title: "t"}
+	src.writeErr = errReadBack
+	m := sized(New(src, Options{}), 160, 16)
+	cursorTo(t, m, idAD7, "")
+	send(m, "C", "t", "enter")
+	want := " · landed: " + render.HeaderRef(src.createdOnFail) +
+		" · pulled back: " + render.HeaderRef(src.Board().Tasks[idAB1])
+	if !strings.HasSuffix(m.msg, want) || !strings.Contains(m.msg, "disk full") {
+		t.Errorf("status = %q, want the error, then %q", m.msg, want)
 	}
 }

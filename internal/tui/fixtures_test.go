@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -39,6 +41,11 @@ type fakeSource struct {
 
 	// pulled is the ancestors Create and Move report as pulled back.
 	pulled []*task.Task
+	// landed is what SetStatuses, Order and OrderFront return, error or not.
+	// createdOnFail is the task a failing Create still reports as made, as
+	// the App's does when only the read-back failed.
+	landed        []*task.Task
+	createdOnFail *task.Task
 
 	// newCategory is what NewCategory returns; it should exist on the board
 	// the write advances to.
@@ -106,7 +113,7 @@ func (s *fakeSource) refuseStub(refs ...string) error {
 func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Task, *task.Task, []*task.Task, error) {
 	err := s.write(fmt.Sprintf("Create %q parent=%q cat=%q desc=%q", title, parentRef, cat, description))
 	if err != nil {
-		return nil, nil, s.pulled, err
+		return s.createdOnFail, nil, s.pulled, err
 	}
 	return s.Board().Tasks[s.createdID], s.reclaimedFrom, s.pulled, nil
 }
@@ -136,7 +143,7 @@ func (s *fakeSource) SetStatuses(refs []string, st task.Status, force bool) ([]*
 			}
 		}
 	}
-	return nil, s.write(line)
+	return s.landed, s.write(line)
 }
 
 func (s *fakeSource) Edit(ref string, title, description *string) (bool, error) {
@@ -159,7 +166,7 @@ func (s *fakeSource) MoveToCategory(ref, catRef string) (bool, error) {
 		return false, err
 	}
 	err := s.write(fmt.Sprintf("MoveToCategory %s %q", ref, catRef))
-	return err == nil, err
+	return err == nil || errors.Is(err, app.ErrReadBack), err
 }
 
 func (s *fakeSource) NewCategory(name string) (*task.Category, error) {
@@ -199,21 +206,22 @@ func (s *fakeSource) Move(ref, parentRef string) (bool, []*task.Task, error) {
 		return false, nil, err
 	}
 	err := s.write(fmt.Sprintf("Move %s %q", ref, parentRef))
-	return err == nil, s.pulled, err
+	// A move whose only failure is the read-back landed, as the App's does.
+	return err == nil || errors.Is(err, app.ErrReadBack), s.pulled, err
 }
 
 func (s *fakeSource) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) {
 	if err := s.refuseStub(append([]string{anchorRef}, movedRefs...)...); err != nil {
 		return nil, err
 	}
-	return nil, s.write(fmt.Sprintf("Order %s %v", anchorRef, movedRefs))
+	return s.landed, s.write(fmt.Sprintf("Order %s %v", anchorRef, movedRefs))
 }
 
 func (s *fakeSource) OrderFront(refs []string) ([]*task.Task, error) {
 	if err := s.refuseStub(refs...); err != nil {
 		return nil, err
 	}
-	return nil, s.write(fmt.Sprintf("OrderFront %v", refs))
+	return s.landed, s.write(fmt.Sprintf("OrderFront %v", refs))
 }
 
 func (s *fakeSource) Board() *task.Board { return s.boards[0] }

@@ -225,8 +225,9 @@ func moveRun(e *env, a *app.App, refs []string, dest moveDest) (render.Summary, 
 // runDelete is `tasker move --delete`: every reference is checked before the
 // first removal, then each task is removed in turn. A task already removed
 // with a forced parent earlier in the run is skipped. Each named task gets a
-// "deleted" headline, and the parents left behind are drawn in context. A run
-// that fails part-way also reports every other task it removed before then.
+// "deleted" headline, and the parents left behind are drawn in context, unless
+// the board could not be read back after the removal. A run that fails
+// part-way also reports every other task it removed before then.
 func runDelete(e *env, a *app.App, refs []string, force bool) (render.Summary, error) {
 	ids := make([]string, 0, len(refs))
 	for _, ref := range refs {
@@ -293,7 +294,9 @@ func runDelete(e *env, a *app.App, refs []string, force bool) (render.Summary, e
 	}
 	report(writeErr != nil)
 
-	if left := tasksOf(a.Board(), parents); len(left) > 0 {
+	// A board that could not be read back still holds the removed tasks:
+	// the headlines stand alone.
+	if left := tasksOf(a.Board(), parents); len(left) > 0 && !readBackFailed(writeErr) {
 		fmt.Fprint(e.stdout, render.Context(a.Board(), left, o))
 	}
 	// The removed subtasks are listed apart from the tasks the user named.

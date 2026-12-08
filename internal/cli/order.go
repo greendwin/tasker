@@ -116,9 +116,12 @@ func orderRun(e *env, a *app.App, args []string, front bool) (render.Summary, er
 
 	written, werr := a.Order(anchor.ID, ids)
 	if readBackFailed(werr) {
-		fmt.Fprintf(e.stdout, "Grouping after %s: %s\n", render.Ref(anchor), strings.Join(refsOf(moved), ", "))
+		landed := landedOf(moved, written, werr)
+		if len(landed) > 0 {
+			fmt.Fprintf(e.stdout, "Grouping after %s: %s\n", render.Ref(anchor), strings.Join(refsOf(landed), ", "))
+		}
 		printPulledBack(e, notIn(written, ids), o)
-		return render.Summary{Verb: "order", Named: moved, Target: "after " + render.HeaderRef(anchor)}, werr
+		return render.Summary{Verb: "order", Named: landed, Target: "after " + render.HeaderRef(anchor)}, werr
 	}
 	if werr != nil {
 		// A mid-run failure still leaves the context tree worth drawing: the
@@ -300,9 +303,12 @@ func runOrderFront(e *env, a *app.App, args []string, o render.Options) (render.
 
 	written, werr := a.OrderFront(ids)
 	if readBackFailed(werr) {
-		fmt.Fprintf(e.stdout, "Moved to the front: %s\n", strings.Join(refsOf(moved), ", "))
+		landed := landedOf(moved, written, werr)
+		if len(landed) > 0 {
+			fmt.Fprintf(e.stdout, "Moved to the front: %s\n", strings.Join(refsOf(landed), ", "))
+		}
 		printPulledBack(e, notIn(written, ids), o)
-		return render.Summary{Verb: "order", Named: moved, Target: "first"}, werr
+		return render.Summary{Verb: "order", Named: landed, Target: "first"}, werr
 	}
 	if werr != nil {
 		o.Highlight = setOf(idsOf(written))
@@ -327,6 +333,24 @@ func idsOf(ts []*task.Task) []string {
 	out := make([]string, 0, len(ts))
 	for _, t := range ts {
 		out = append(out, t.ID)
+	}
+	return out
+}
+
+// landedOf is the tasks of moved that an order whose board could not be read
+// back reports as placed. With only the read-back failing, all of moved is
+// in place, a task already where it belonged included; when a write failed
+// as well, only the tasks written holds landed.
+func landedOf(moved, written []*task.Task, err error) []*task.Task {
+	if !writeFailedToo(err) {
+		return moved
+	}
+	wrote := setOf(idsOf(written))
+	var out []*task.Task
+	for _, t := range moved {
+		if wrote[t.ID] {
+			out = append(out, t)
+		}
 	}
 	return out
 }

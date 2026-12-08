@@ -94,13 +94,10 @@ func (m *Model) finishCreate(parentRef, cat, title, description string) {
 	if err != nil {
 		m.rebuild()
 		m.setError(err)
-		if len(pulled) > 0 {
-			refs := make([]string, len(pulled))
-			for i, p := range pulled {
-				refs[i] = render.HeaderRef(p)
-			}
-			m.msg += " · pulled back: " + strings.Join(refs, ", ")
+		if created != nil {
+			m.reportLanded(err, []*task.Task{created})
 		}
+		m.appendRefs("pulled back", pulled)
 		return
 	}
 	if created != nil {

@@ -103,10 +103,12 @@ func (m *Model) reorder(down bool) {
 			anchorID = sibs[pp].ID
 		}
 	}
+	var landed []*task.Task
 	err := m.command(func() (render.Summary, error) {
 		summary := render.Summary{Verb: "order", Named: m.tasksByID(refs), Target: "first"}
+		var err error
 		if anchorID == "" {
-			_, err := m.src.OrderFront(refs)
+			landed, err = m.src.OrderFront(refs)
 			return summary, err
 		}
 		// The heal may have reloaded the board, and another process may have
@@ -115,11 +117,12 @@ func (m *Model) reorder(down bool) {
 		if anchor := m.src.Board().Tasks[anchorID]; anchor != nil {
 			summary.Target = "after " + render.HeaderRef(anchor)
 		}
-		_, err := m.src.Order(anchorID, refs)
+		landed, err = m.src.Order(anchorID, refs)
 		return summary, err
 	})
 	m.rebuild()
 	if err != nil {
 		m.setError(err)
+		m.reportLanded(err, landed)
 	}
 }

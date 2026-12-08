@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"strings"
 	"time"
 
 	"github.com/greendwin/tasker/internal/gitbug"
@@ -117,10 +118,21 @@ func (a *App) reloadAfterWrite() error {
 		reload = func() error { return a.reloadHook(a.Reload) }
 	}
 	if err := reload(); err != nil {
-		return fmt.Errorf("%w: %w", ErrReadBack, err)
+		return fmt.Errorf("%w: %w", ErrReadBack, readBackCause{err})
 	}
 	return nil
 }
+
+// readBackCause is the cause of a failed read-back, named inside the
+// ErrReadBack message: its text drops the cause's own "tasker: " prefix, which
+// the message already carries, and the cause stays wrapped for errors.Is/As.
+type readBackCause struct{ err error }
+
+func (c readBackCause) Error() string {
+	return strings.TrimPrefix(c.err.Error(), "tasker: ")
+}
+
+func (c readBackCause) Unwrap() error { return c.err }
 
 // Reload rebuilds the board from the repository, replacing the one Board
 // returns. A command that writes calls it to see its own writes.

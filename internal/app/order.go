@@ -358,10 +358,7 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 			}
 			placed = append(placed, &c)
 		}
-		if writeErr != nil {
-			err = writeErr
-		}
-		return append(placed, pulled...), err
+		return append(placed, pulled...), errors.Join(writeErr, err)
 	}
 	return append(a.tasksByID(writtenIDs), a.reread(pulled)...), writeErr
 }

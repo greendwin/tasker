@@ -251,6 +251,9 @@ func statusRun(e *env, a *app.App, v verb, refs []string, force, rev bool) (rend
 		named = append(named, id)
 		fmt.Fprint(e.stdout, render.Headline(&prior, action, o))
 	}
+	if readBackFailed(writeErr) {
+		printAlsoWritten(e, a.Board(), v, written, named, o)
+	}
 
 	// A run that wrote nothing and named nothing has no tree to draw: a tree
 	// of no tasks is still a leading blank line, which on an otherwise empty
@@ -265,6 +268,30 @@ func statusRun(e *env, a *app.App, v verb, refs []string, force, rev bool) (rend
 		summary.Also = []render.SummaryGroup{{Label: "also " + v.changed, Tasks: also}}
 	}
 	return summary, writeErr
+}
+
+// printAlsoWritten prints a headline for each written task that was not
+// named: the ancestors a lowered task pulled back, and the subtasks --force
+// carried along. It stands in for the tree when the board could not be read
+// back, so b is the board as it was before the write.
+func printAlsoWritten(e *env, b *task.Board, v verb, written []*task.Task, named []string, o render.Options) {
+	skip := setOf(named)
+	above := map[string]bool{}
+	for _, id := range named {
+		for _, anc := range b.Ancestors(id) {
+			above[anc.ID] = true
+		}
+	}
+	for _, t := range dedupe(written) {
+		if skip[t.ID] {
+			continue
+		}
+		action := "pulled back"
+		if prior := b.Tasks[t.ID]; !above[t.ID] && prior != nil {
+			action = v.action(prior.Status)
+		}
+		fmt.Fprint(e.stdout, render.Headline(t, action, o))
+	}
 }
 
 // dedupe is ts without a task already listed, by id.
@@ -349,6 +376,22 @@ func setOf(ids []string) map[string]bool {
 // and draws no tree, since the tree would come off a stale board.
 func readBackFailed(err error) bool {
 	return errors.Is(err, app.ErrReadBack)
+}
+
+// writeFailedToo reports whether err, a failed read-back, has a write
+// failure joined to it: the command then stopped part way, and only what it
+// returns landed.
+func writeFailedToo(err error) bool {
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return false
+	}
+	for _, e := range joined.Unwrap() {
+		if !errors.Is(e, app.ErrReadBack) {
+			return true
+		}
+	}
+	return false
 }
 
 // printPulledBack prints a headline for each ancestor a write pulled back.

@@ -83,11 +83,9 @@ func (a *App) SetStatuses(refs []string, s task.Status, force bool) ([]*task.Tas
 	written, writeErr := a.writeAll(changes)
 	if err := a.reloadAfterWrite(); err != nil {
 		// The board cannot be read back: what was written is reported off
-		// the board as it was, at the status each write set.
-		if writeErr == nil {
-			writeErr = err
-		}
-		return plannedTasks(changes[:len(written)]), writeErr
+		// the board as it was, at the status each write set. A write error
+		// is joined with it, so the caller still sees the board is stale.
+		return plannedTasks(changes[:len(written)]), errors.Join(writeErr, err)
 	}
 	out := make([]*task.Task, 0, len(written))
 	for _, id := range written {
@@ -299,10 +297,7 @@ func (a *App) pullBackUnder(parentID string, under []*task.Task) ([]*task.Task, 
 	}
 
 	if err := a.reloadAfterWrite(); err != nil {
-		if writeErr == nil {
-			writeErr = err
-		}
-		return plannedTasks(landedChanges), writeErr
+		return plannedTasks(landedChanges), errors.Join(writeErr, err)
 	}
 	ids := make([]string, 0, len(landedChanges))
 	for _, c := range landedChanges {

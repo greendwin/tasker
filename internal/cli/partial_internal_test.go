@@ -344,3 +344,136 @@ func TestOrderReadBackFailurePrintsNoTree(t *testing.T) {
 		t.Errorf("a tree drawn off a board that could not be read back:\n%s", out)
 	}
 }
+
+var errUnreadable = errors.New("tasker: board unreadable")
+
+// failWriteOf fails the status write of id; failReloadToo fails every reload
+// after a write as well.
+func failWriteOf(id string) func(a *app.App) {
+	return func(a *app.App) {
+		a.SetWriteForTest(func(wid string, _ task.Status, next func() error) error {
+			if wid == id {
+				return errDiskFull
+			}
+			return next()
+		})
+		a.SetReloadForTest(func(func() error) error { return errUnreadable })
+	}
+}
+
+// noTree fails the test when out draws a row for any of titles: a headline
+// names a task by its ref, so a title only shows up in a tree.
+func noTree(t *testing.T, out string, titles ...string) {
+	t.Helper()
+	for _, title := range titles {
+		if row := rowFor(out, title); row != "" {
+			t.Errorf("a tree drawn off a board that could not be read back (%q):\n%s", row, out)
+		}
+	}
+}
+
+func TestStatusWriteAndReadBackFailurePrintsNoTree(t *testing.T) {
+	dir := testrepo.New(t)
+	x, y := twoOpen(t, dir)
+	e, out := testEnv(dir, failWriteOf(y.ID))
+
+	err := runStatus(e, verbNamed(t, "done"), []string{x.ID, y.ID}, false, false)
+	if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want %v and ErrReadBack", err, errDiskFull)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(x)+" finished") {
+		t.Errorf("no headline for the task that landed:\n%s", out)
+	}
+	noTree(t, out.String(), "Alpha", "Beta")
+}
+
+func TestOrderWriteAndReadBackFailureReportsOnlyWhatLanded(t *testing.T) {
+	dir := testrepo.New(t)
+	story, child, first := doneStory(t, dir)
+	second := seedApp(t, dir, func(a *app.App) *task.Task { return mustCreate(t, a, "Second", "") })
+	e, out := testEnv(dir, func(a *app.App) {
+		a.SetPlaceForTest(func(id string, next func() error) error {
+			if id == second.ID {
+				return errDiskFull
+			}
+			return next()
+		})
+		// The pull-back's read-back succeeds; the one after the
+		// placements fails.
+		calls := 0
+		a.SetReloadForTest(func(next func() error) error {
+			calls++
+			if calls == 1 {
+				return next()
+			}
+			return errUnreadable
+		})
+	})
+
+	err := runOrder(e, []string{child.ID, first.ID, second.ID}, false)
+	if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want %v and ErrReadBack", err, errDiskFull)
+	}
+	if !strings.Contains(out.String(), "Grouping after "+render.Ref(child)+": "+render.Ref(first)+"\n") {
+		t.Errorf("no report of only the task that landed:\n%s", out)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(story)+" pulled back") {
+		t.Errorf("no headline for the pulled-back story:\n%s", out)
+	}
+	noTree(t, out.String(), "Story", "Loose", "Second")
+}
+
+func TestStatusReadBackFailureReportsThePulledBackStory(t *testing.T) {
+	dir := testrepo.New(t)
+	story, child, _ := doneStory(t, dir)
+	e, out := testEnv(dir, failReload)
+
+	err := runStatus(e, verbNamed(t, "start"), []string{child.ID}, false, false)
+	if !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want ErrReadBack", err)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(child)+" restarted") {
+		t.Errorf("no headline for the named task:\n%s", out)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(story)+" pulled back") {
+		t.Errorf("no headline for the pulled-back story:\n%s", out)
+	}
+}
+
+func TestStatusReadBackFailureReportsForcedSubtasks(t *testing.T) {
+	dir := testrepo.New(t)
+	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
+		s := mustCreate(t, a, "Story", "")
+		return []*task.Task{s, mustCreate(t, a, "Child", s.ID)}
+	})
+	story, child := ts[0], ts[1]
+	e, out := testEnv(dir, failReload)
+
+	err := runStatus(e, verbNamed(t, "done"), []string{story.ID}, true, false)
+	if !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want ErrReadBack", err)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(child)+" finished") {
+		t.Errorf("no headline for the subtask --force finished:\n%s", out)
+	}
+	noTree(t, out.String(), "Story", "Child")
+}
+
+func TestDeleteReadBackFailurePrintsNoTree(t *testing.T) {
+	dir := testrepo.New(t)
+	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
+		s := mustCreate(t, a, "Story", "")
+		return []*task.Task{s, mustCreate(t, a, "Child", s.ID)}
+	})
+	child := ts[1]
+	e, out := testEnv(dir, failReload)
+
+	err := runMove(e, []string{child.ID}, moveDest{delete: true})
+	if !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want ErrReadBack", err)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(child)+" deleted") {
+		t.Errorf("no headline for the deleted task:\n%s", out)
+	}
+	noTree(t, out.String(), "Story")
+}

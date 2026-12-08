@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -41,6 +43,29 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 // is cut to one line and loses its "tasker: " prefix, as the CLI's does.
 func (m *Model) setError(err error) {
 	m.show(oneLine(strings.TrimPrefix(err.Error(), "tasker: ")), rankError)
+}
+
+// appendRefs adds " · <label>: <refs>" to the error setError just showed;
+// with no tasks it adds nothing.
+func (m *Model) appendRefs(label string, ts []*task.Task) {
+	if len(ts) == 0 {
+		return
+	}
+	refs := make([]string, len(ts))
+	for i, t := range ts {
+		refs[i] = render.HeaderRef(t)
+	}
+	m.msg += " · " + label + ": " + strings.Join(refs, ", ")
+}
+
+// reportLanded lists landed after the error setError just showed, when err
+// says the board could not be read back: the tree is redrawn off the board
+// as it was, so the status bar is the one place that says what landed. The
+// next refresh redraws the tree.
+func (m *Model) reportLanded(err error, landed []*task.Task) {
+	if errors.Is(err, app.ErrReadBack) {
+		m.appendRefs("landed", dedupe(landed))
+	}
 }
 
 // applyStatus sets every target's status in one call, so the source judges
@@ -97,14 +122,18 @@ func (m *Model) subtasksBehind(targets []*task.Task, s task.Status) int {
 func (m *Model) writeStatus(targets []*task.Task, s task.Status, force bool) {
 	ids := idsOf(targets)
 	words := statusWords[s]
+	var written []*task.Task
 	err := m.command(func() (render.Summary, error) {
 		named := m.tasksByID(ids)
-		written, err := m.src.SetStatuses(ids, s, force)
+		var err error
+		written, err = m.src.SetStatuses(ids, s, force)
 		summary := render.Summary{Verb: words.verb, Named: named}
 		if also := notNamed(written, ids); len(also) > 0 {
 			summary.Also = []render.SummaryGroup{{Label: "also " + words.changed, Tasks: also}}
 		}
 		return summary, err
 	})
-	m.finishWrite(err)
+	if !m.finishWrite(err) {
+		m.reportLanded(err, written)
+	}
 }
