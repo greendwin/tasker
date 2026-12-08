@@ -114,10 +114,8 @@ func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
 	if err := a.repo.SetLabels(t.ID, add, remove); err != nil {
 		return false, err
 	}
-	if err := a.Reload(); err != nil {
-		return false, err
-	}
-	return true, nil
+	// The labels landed: a failed read-back still reports the move.
+	return true, a.reloadAfterWrite()
 }
 
 // Move reparents a task — and the subtree hanging off it — under a new
@@ -139,6 +137,9 @@ func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
 // placement, so no state has the task beneath a parent that is ahead of it, and
 // those ancestors are returned, nearest first — also with an error from the
 // pull-back or the placement after it, so the caller can say what landed.
+// When the labels landed and only the final read-back failed, moved is true
+// with ErrReadBack; when the pull-back's read-back failed, the ancestors are
+// copies at the status each write set.
 // Leaving a parent changes nothing about it.
 func (a *App) Move(ref, parentRef string) (moved bool, pulled []*task.Task, err error) {
 	if _, err := a.Heal(); err != nil {
@@ -196,19 +197,19 @@ func (a *App) Move(ref, parentRef string) (moved bool, pulled []*task.Task, err 
 	}
 	// The ancestors the task joins drop first, so no state in between has
 	// the task beneath a parent that is ahead of it.
-	pulledIDs, err := a.pullBackUnder(newParentID, []*task.Task{t})
+	pulled, err = a.pullBackUnder(newParentID, []*task.Task{t})
 	if err != nil {
-		return false, a.tasksByID(pulledIDs), err
+		return false, pulled, err
 	}
 	add = append(add, task.OrdPrefix+ordAfter(a.board, parent))
 
 	if err := a.place(t.ID, func() error { return a.repo.SetLabels(t.ID, add, remove) }); err != nil {
-		return false, a.tasksByID(pulledIDs), err
+		return false, pulled, err
 	}
-	if err := a.Reload(); err != nil {
-		return false, nil, err
+	if err := a.reloadAfterWrite(); err != nil {
+		return true, pulled, err
 	}
-	return true, a.tasksByID(pulledIDs), nil
+	return true, a.reread(pulled), nil
 }
 
 // checkMove is the validation CheckMove and Move share, once ref and

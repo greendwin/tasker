@@ -79,5 +79,5 @@ func (a *App) Edit(ref string, title, description *string) (bool, error) {
 	if !changed {
 		return false, nil
 	}
-	return true, a.Reload()
+	return true, a.reloadAfterWrite()
 }

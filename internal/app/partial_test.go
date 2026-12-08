@@ -141,8 +141,8 @@ func TestSetStatusesReloadFailureReturnsTheWrittenTasks(t *testing.T) {
 		a.SetReloadForTest(func(next func() error) error { return errDiskFull })
 
 		got, err := a.SetStatuses([]string{first, second}, task.StatusDone, false)
-		if !errors.Is(err, errDiskFull) {
-			t.Fatalf("err = %v, want %v", err, errDiskFull)
+		if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) {
+			t.Fatalf("err = %v, want %v and ErrReadBack", err, errDiskFull)
 		}
 		if ids := idsOf(got); !slices.Equal(ids, []string{first, second}) {
 			t.Fatalf("returned %v, want %v", ids, []string{first, second})
@@ -151,6 +151,98 @@ func TestSetStatusesReloadFailureReturnsTheWrittenTasks(t *testing.T) {
 			if tk.Status != task.StatusDone {
 				t.Errorf("%s returned as %v, want done", tk.ID, tk.Status)
 			}
+		}
+	})
+}
+
+func failReadBack(a *app.App) {
+	a.SetReloadForTest(func(func() error) error { return errDiskFull })
+}
+
+func wantReadBack(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, app.ErrReadBack) || !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want ErrReadBack wrapping %v", err, errDiskFull)
+	}
+}
+
+func TestMoveReadBackFailureReportsTheMove(t *testing.T) {
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		first := mustCreate(t, a, "First", "")
+		second := mustCreate(t, a, "Second", "")
+		failReadBack(a)
+
+		moved, _, err := a.Move(second, first)
+		wantReadBack(t, err)
+		if !moved {
+			t.Fatal("moved = false, want true: the labels were written")
+		}
+	})
+}
+
+func TestMovePullBackReadBackFailureReportsCopies(t *testing.T) {
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		parent := mustCreate(t, a, "Parent", "")
+		other := mustCreate(t, a, "Other", "")
+		if _, err := a.SetStatuses([]string{parent}, task.StatusDone, false); err != nil {
+			t.Fatal(err)
+		}
+		failReadBack(a)
+
+		moved, pulled, err := a.Move(other, parent)
+		wantReadBack(t, err)
+		if moved {
+			t.Fatal("moved = true, want false: the move itself was not written")
+		}
+		if len(pulled) != 1 || pulled[0].ID != parent || pulled[0].Status != task.StatusInProgress {
+			t.Fatalf("pulled = %v, want the parent in progress", pulled)
+		}
+	})
+}
+
+func TestMoveToCategoryReadBackFailureReportsTheMove(t *testing.T) {
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		parent := mustCreate(t, a, "Parent", "")
+		child := mustCreate(t, a, "Child", parent)
+		failReadBack(a)
+
+		moved, err := a.MoveToCategory(child, "")
+		wantReadBack(t, err)
+		if !moved {
+			t.Fatal("moved = false, want true")
+		}
+	})
+}
+
+func TestCreateReadBackFailureReturnsACopy(t *testing.T) {
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		failReadBack(a)
+
+		c, err := a.Create("New", "", "", "")
+		wantReadBack(t, err)
+		if c == nil || c.Task == nil {
+			t.Fatalf("Creation = %+v, want a task", c)
+		}
+		if c.Task.Title != "New" || c.Task.ID == "" || c.Task.Status != task.StatusPending {
+			t.Fatalf("task = %+v", c.Task)
+		}
+		if c.ReclaimedFrom != nil {
+			t.Fatalf("ReclaimedFrom = %v, want nil", c.ReclaimedFrom)
+		}
+	})
+}
+
+func TestOrderReadBackFailureReturnsCopies(t *testing.T) {
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		first := mustCreate(t, a, "First", "")
+		mustCreate(t, a, "Second", "")
+		third := mustCreate(t, a, "Third", "")
+		failReadBack(a)
+
+		got, err := a.Order(first, []string{third})
+		wantReadBack(t, err)
+		if !slices.Equal(idsOf(got), []string{third}) {
+			t.Fatalf("returned %v, want %v", idsOf(got), []string{third})
 		}
 	})
 }

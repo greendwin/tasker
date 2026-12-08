@@ -127,18 +127,18 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 	// pull-back goes first so that no state has the new task beneath a parent
 	// that is ahead of it. If creation then fails, the parent stays pulled
 	// back, which is a valid board.
-	var pulledIDs []string
+	var pulled []*task.Task
 	// failed is a failure after the pull-back: the ancestors that landed are
 	// still reported, in a Creation with no Task, so the caller can show them.
 	failed := func(err error) (*Creation, error) {
-		if len(pulledIDs) == 0 {
+		if len(pulled) == 0 {
 			return nil, err
 		}
-		return &Creation{Pulled: a.tasksByID(pulledIDs)}, err
+		return &Creation{Pulled: pulled}, err
 	}
 	if parent != nil {
 		var perr error
-		if pulledIDs, perr = a.pullBackUnder(parent.ID, []*task.Task{{Status: task.StatusPending}}); perr != nil {
+		if pulled, perr = a.pullBackUnder(parent.ID, []*task.Task{{Status: task.StatusPending}}); perr != nil {
 			return failed(perr)
 		}
 	}
@@ -160,8 +160,13 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 	if err != nil {
 		return failed(releasedAliasError(err, alias, reclaimed))
 	}
-	if err := a.Reload(); err != nil {
-		return nil, err
+	if err := a.reloadAfterWrite(); err != nil {
+		// The task landed but the board cannot say how it reads: report it
+		// as it was written, without the alias's previous holder.
+		return &Creation{Task: &task.Task{
+			ID: id, Alias: alias, Title: title, Description: description,
+			ParentID: parentID(parent), CatID: catID, Status: task.StatusPending,
+		}, Pulled: pulled}, err
 	}
 
 	created, ok := a.board.Tasks[id]
@@ -169,7 +174,7 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 		return nil, fmt.Errorf("tasker: the new task %s is not in the repository it was written to", id)
 	}
 
-	out := &Creation{Task: created, Pulled: a.tasksByID(pulledIDs)}
+	out := &Creation{Task: created, Pulled: a.reread(pulled)}
 	if reclaimed != nil {
 		out.ReclaimedFrom = a.board.Tasks[reclaimed.ID]
 	}
@@ -292,4 +297,12 @@ func ordAfter(b *task.Board, parent *task.Task) string {
 		}
 	}
 	return task.KeyAfter(last)
+}
+
+// parentID is the id of parent, "" for a root.
+func parentID(parent *task.Task) string {
+	if parent == nil {
+		return ""
+	}
+	return parent.ID
 }

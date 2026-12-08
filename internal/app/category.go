@@ -113,7 +113,7 @@ func (a *App) NewCategory(name string) (*task.Category, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := a.Reload(); err != nil {
+	if err := a.reloadAfterWrite(); err != nil {
 		return nil, err
 	}
 	return a.board.CategoryByID[id], nil
@@ -143,7 +143,7 @@ func (a *App) RenameCategory(ref, name string) (changed bool, err error) {
 	if err := a.repo.SetTitle(c.ID, name); err != nil {
 		return false, err
 	}
-	if err := a.Reload(); err != nil {
+	if err := a.reloadAfterWrite(); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -164,7 +164,7 @@ func (a *App) RemoveCategory(ref string) error {
 	if err := a.repo.SetClosed(c.ID, true); err != nil {
 		return err
 	}
-	return a.Reload()
+	return a.reloadAfterWrite()
 }
 
 // OrderCategories groups refs, in the order given, directly after anchorRef.
@@ -268,7 +268,7 @@ func (a *App) writeCategoryOrder(placements []task.Placement) ([]*task.Category,
 		written = append(written, p.Task.ID)
 	}
 	// Reload even after a partial write, so the board reflects what landed.
-	if err := a.Reload(); err != nil {
+	if err := a.reloadAfterWrite(); err != nil {
 		if writeErr != nil {
 			return nil, writeErr
 		}

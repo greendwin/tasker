@@ -320,9 +320,9 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 			reparented = append(reparented, m)
 		}
 	}
-	pulledIDs, err := a.pullBackUnder(newParentID, reparented)
+	pulled, err := a.pullBackUnder(newParentID, reparented)
 	if err != nil {
-		return a.tasksByID(pulledIDs), err
+		return pulled, err
 	}
 
 	var writtenIDs []string
@@ -339,11 +339,29 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 	// Reload runs whether or not the loop above broke early: a partial write
 	// already landed in the repository, and what is returned is read off the
 	// board it left.
-	if err := a.Reload(); err != nil {
-		if writeErr != nil {
-			return nil, writeErr
+	if err := a.reloadAfterWrite(); err != nil {
+		// Copies of what was placed, as it stood before, then the pulled ones.
+		byID := make(map[string]*task.Task, len(moving))
+		for _, m := range moving {
+			byID[m.ID] = m
 		}
-		return nil, err
+		for _, p := range placements {
+			if _, ok := byID[p.Task.ID]; !ok {
+				byID[p.Task.ID] = p.Task
+			}
+		}
+		placed := make([]*task.Task, 0, len(writtenIDs))
+		for _, id := range writtenIDs {
+			c := *byID[id]
+			if reparenting[id] {
+				c.ParentID = newParentID
+			}
+			placed = append(placed, &c)
+		}
+		if writeErr != nil {
+			err = writeErr
+		}
+		return append(placed, pulled...), err
 	}
-	return append(a.tasksByID(writtenIDs), a.tasksByID(pulledIDs)...), writeErr
+	return append(a.tasksByID(writtenIDs), a.reread(pulled)...), writeErr
 }

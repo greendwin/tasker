@@ -30,7 +30,7 @@ func (a *App) SetPlaceForTest(f func(id string, next func() error) error) {
 	a.placeHook = f
 }
 
-// SetReloadForTest wraps the reload SetStatuses makes after its writes, so a
+// SetReloadForTest wraps every reload a command makes after its writes, so a
 // test can make it fail once everything landed. Tests only: nil restores the
 // plain reload.
 func (a *App) SetReloadForTest(f func(next func() error) error) {

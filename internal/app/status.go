@@ -81,11 +81,7 @@ func (a *App) SetStatuses(refs []string, s task.Status, force bool) ([]*task.Tas
 	}
 
 	written, writeErr := a.writeAll(changes)
-	reload := a.Reload
-	if a.reloadHook != nil {
-		reload = func() error { return a.reloadHook(a.Reload) }
-	}
-	if err := reload(); err != nil {
+	if err := a.reloadAfterWrite(); err != nil {
 		// The board cannot be read back: what was written is reported off
 		// the board as it was, at the status each write set.
 		if writeErr == nil {
@@ -262,14 +258,18 @@ func pullAlong(chains []pullChain, after map[string]task.Status) []change {
 // tasks under, which are about to become children of parentID, pull that parent
 // and the chain above it back to what they are. It writes before the
 // placement does, so no state in between has a task ahead of its work, and
-// returns the ids of the ancestors it wrote, nearest first — after a failed
-// write, only those that landed. A root placement, an empty parentID, writes
-// nothing.
+// returns the ancestors it wrote, nearest first — after a failed write, only
+// those that landed. A root placement, an empty parentID, writes nothing.
+//
+// The tasks are read off the reloaded board. When the board cannot be read
+// back (ErrReadBack) they are copies off the board as it was, at the status
+// each write set, as SetStatuses reports them. A caller that goes on to
+// write re-reads them by id after its own final read-back.
 //
 // The pull-back is planned and written ahead of the reparent because a board
 // reloaded after it already shows the ancestors healed in memory: nothing
 // would be left to plan.
-func (a *App) pullBackUnder(parentID string, under []*task.Task) ([]string, error) {
+func (a *App) pullBackUnder(parentID string, under []*task.Task) ([]*task.Task, error) {
 	parent := a.board.Tasks[parentID]
 	if parent == nil {
 		return nil, nil
@@ -286,18 +286,29 @@ func (a *App) pullBackUnder(parentID string, under []*task.Task) ([]string, erro
 
 	ordered := slices.Clone(planned)
 	a.shallowFirst(ordered)
-	written, err := a.applyChanges(ordered)
+	written, writeErr := a.writeAll(ordered)
 	landed := make(map[string]bool, len(written))
 	for _, id := range written {
 		landed[id] = true
 	}
-	pulled := make([]string, 0, len(written))
+	var landedChanges []change
 	for _, c := range planned {
 		if landed[c.task.ID] {
-			pulled = append(pulled, c.task.ID)
+			landedChanges = append(landedChanges, c)
 		}
 	}
-	return pulled, err
+
+	if err := a.reloadAfterWrite(); err != nil {
+		if writeErr == nil {
+			writeErr = err
+		}
+		return plannedTasks(landedChanges), writeErr
+	}
+	ids := make([]string, 0, len(landedChanges))
+	for _, c := range landedChanges {
+		ids = append(ids, c.task.ID)
+	}
+	return a.tasksByID(ids), writeErr
 }
 
 // tasksByID reads ids off the board as it stands now, skipping any gone.
@@ -311,18 +322,14 @@ func (a *App) tasksByID(ids []string) []*task.Task {
 	return out
 }
 
-// applyChanges writes each change in order and reloads the board, also after
-// a failed write, so the board shows whatever landed, and returns the ids it
-// wrote. An empty plan writes and reloads nothing.
-func (a *App) applyChanges(changes []change) ([]string, error) {
-	if len(changes) == 0 {
-		return nil, nil
+// reread is ts read off the board as it stands now, by id: what a caller
+// that reloaded after pullBackUnder reports instead of its copies.
+func (a *App) reread(ts []*task.Task) []*task.Task {
+	ids := make([]string, 0, len(ts))
+	for _, t := range ts {
+		ids = append(ids, t.ID)
 	}
-	written, writeErr := a.writeAll(changes)
-	if err := a.Reload(); writeErr == nil {
-		return written, err
-	}
-	return written, writeErr
+	return a.tasksByID(ids)
 }
 
 // writeAll writes each change in order, stopping at the first failure, and

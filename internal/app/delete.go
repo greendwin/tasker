@@ -108,7 +108,7 @@ func (a *App) Delete(ref string, force bool) ([]*task.Task, error) {
 		}
 		removed = append(removed, d)
 	}
-	if err := a.Reload(); err != nil {
+	if err := a.reloadAfterWrite(); err != nil {
 		return removed, errors.Join(removeErr, err)
 	}
 	if removeErr != nil {

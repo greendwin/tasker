@@ -4,6 +4,8 @@
 package app
 
 import (
+	"errors"
+	"fmt"
 	"math/rand"
 	"time"
 
@@ -28,8 +30,8 @@ type App struct {
 	// placeHook, when set, wraps each placement write (a move's or order's
 	// SetLabels, a create's Create): SetPlaceForTest's seam.
 	placeHook func(id string, next func() error) error
-	// reloadHook, when set, wraps the reload SetStatuses makes after its
-	// writes: SetReloadForTest's seam.
+	// reloadHook, when set, wraps every reload that follows a write
+	// (reloadAfterWrite): SetReloadForTest's seam.
 	reloadHook func(next func() error) error
 	// scope is which command scope Command has open, scopeNone outside one.
 	scope scopeKind
@@ -99,6 +101,25 @@ func (a *App) Close() error {
 // Open returned.
 func (a *App) Board() *task.Board {
 	return a.board
+}
+
+// ErrReadBack is the errors.Is target for a write that landed but whose
+// board could not be read back afterwards. The cause is wrapped alongside it,
+// so errors.Is finds both.
+var ErrReadBack = errors.New("tasker: written, but the board could not be read back")
+
+// reloadAfterWrite is the Reload every command makes after it has written,
+// through reloadHook when a test set one. A failure is ErrReadBack wrapping
+// the cause: the write itself landed, and the caller reports what it set.
+func (a *App) reloadAfterWrite() error {
+	reload := a.Reload
+	if a.reloadHook != nil {
+		reload = func() error { return a.reloadHook(a.Reload) }
+	}
+	if err := reload(); err != nil {
+		return fmt.Errorf("%w: %w", ErrReadBack, err)
+	}
+	return nil
 }
 
 // Reload rebuilds the board from the repository, replacing the one Board
