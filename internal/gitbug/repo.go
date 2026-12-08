@@ -63,9 +63,15 @@ func Open(dir string) (*Repo, error) {
 // polling every poll otherwise, and Changed signals each change it sees.
 // git-bug takes no lock, so other processes keep writing meanwhile.
 func OpenWatching(dir string, poll time.Duration) (*Repo, error) {
-	r, err := open(dir, func(gitDir string) repository.ChangeSource {
+	return openWatching(dir, func(gitDir string) repository.ChangeSource {
 		return repository.NewAutoSource(gitDir, poll)
 	})
+}
+
+// openWatching is OpenWatching over any change source, so a test can stand in
+// for the filesystem watcher.
+func openWatching(dir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
+	r, err := open(dir, source)
 	if err != nil {
 		return nil, err
 	}

@@ -91,6 +91,37 @@ func TestPeriodicBackstopSeesAMissedChange(t *testing.T) {
 	}
 }
 
+// silentSource is a ChangeSource that never reports anything, a watcher that
+// misses every change.
+type silentSource struct{}
+
+func (silentSource) Subscribe(ctx context.Context, _ []string) (<-chan repository.Change, error) {
+	ch := make(chan repository.Change)
+	go func() { <-ctx.Done(); close(ch) }()
+	return ch, nil
+}
+
+func TestBoardWatcherHasABackstop(t *testing.T) {
+	old := backstopPeriod
+	backstopPeriod = 50 * time.Millisecond
+	t.Cleanup(func() { backstopPeriod = old })
+
+	dir := newBoardRepo(t)
+	r, err := openWatching(dir, func(string) repository.ChangeSource { return silentSource{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+
+	createTask(t, dir, "created by another process")
+
+	select {
+	case <-r.Changed():
+	case <-time.After(2 * time.Second):
+		t.Fatal("no change: the board watcher has no backstop")
+	}
+}
+
 func TestBoardSourceIgnoresOtherNamespaces(t *testing.T) {
 	dir := testrepo.New(t)
 	ch := subscribeBoard(t, dir, "bugs")
