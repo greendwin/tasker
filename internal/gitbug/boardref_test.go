@@ -24,7 +24,7 @@ func newBoardRef(t *testing.T) (*boardRef, string) {
 		t.Fatal(err)
 	}
 	git := repo.(*repository.ComposedRepo).RepoData.(*repository.GoGitRepo)
-	return openBoardRef(git, gitDir), dir
+	return openBoardRef(git, gitDir, dir), dir
 }
 
 func emptyTree(t *testing.T, b *boardRef) repository.Hash {

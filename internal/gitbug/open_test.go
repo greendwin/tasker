@@ -442,6 +442,25 @@ func TestOpenRefusesPartialClone(t *testing.T) {
 	}
 }
 
+func TestOpenRefusesImplicitPartialClone(t *testing.T) {
+	for _, storage := range []string{"", "board"} {
+		t.Run("storage="+storage, func(t *testing.T) {
+			dir := newRepo(t, storage)
+			f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.WriteString("[extensions]\n\tpartialClone\n"); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			expectOpenError(t, dir, gitbug.ErrPartialClone)
+		})
+	}
+}
+
 // initWith runs git init with extra flags in a fresh directory, skipping the
 // test when this git does not know them.
 func initWith(t *testing.T, flags ...string) string {

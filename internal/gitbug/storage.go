@@ -197,7 +197,7 @@ func (s *boardStorage) write(ctx context.Context, namespace, key string,
 		who = cur.who
 	} else {
 		var err error
-		if who, err = readIdentity(s.ref.gitDir); err != nil {
+		if who, err = readIdentity(s.ref.configDir); err != nil {
 			return err
 		}
 	}

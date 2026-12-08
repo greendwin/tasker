@@ -49,14 +49,18 @@ type boardRef struct {
 	objects *filesystem.ObjectStorage
 	// gitDir is the common git directory the ref lives in.
 	gitDir string
+	// configDir is the directory the git config is read from: the one given to
+	// loadConfig, a worktree or a git directory.
+	configDir string
 }
 
 // openBoardRef prepares board commits and ref moves. gitDir must be the common
 // git directory (git rev-parse --git-common-dir), shared by every worktree,
-// and the same one git was opened on. No go-git repository is opened.
-func openBoardRef(git *repository.GoGitRepo, gitDir string) *boardRef {
+// and the same one git was opened on. configDir is where the git config is
+// read from (see loadConfig). No go-git repository is opened.
+func openBoardRef(git *repository.GoGitRepo, gitDir, configDir string) *boardRef {
 	objects := filesystem.NewObjectStorage(dotgit.New(osfs.New(gitDir)), cache.NewObjectLRUDefault())
-	return &boardRef{git: git, objects: objects, gitDir: gitDir}
+	return &boardRef{git: git, objects: objects, gitDir: gitDir, configDir: configDir}
 }
 
 // tip returns the board commit and its tree; both are "" when the ref is absent.

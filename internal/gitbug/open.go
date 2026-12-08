@@ -41,13 +41,9 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		return nil, fmt.Errorf("tasker: %w", err)
 	}
 
-	env, err := gitconfig.Discover(gitDir)
+	cfg, err := loadConfig(dir)
 	if err != nil {
-		return nil, fmt.Errorf("tasker: reading the git config of %s: %w", gitDir, err)
-	}
-	cfg, err := env.Load()
-	if err != nil {
-		return nil, fmt.Errorf("tasker: reading the git config of %s: %w", gitDir, err)
+		return nil, err
 	}
 	if err := checkRepoFormat(cfg); err != nil {
 		return nil, err
@@ -90,7 +86,7 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		return nil, oldRefsError(old, setIn)
 	}
 
-	storage := newBoardStorage(objects, openBoardRef(objects, gitDir))
+	storage := newBoardStorage(objects, openBoardRef(objects, gitDir, dir))
 	composed.RepoData = storage
 	if _, err := storage.ListRefs(context.Background(), "identities"); err != nil {
 		_ = repo.Close()
@@ -125,7 +121,7 @@ func openCache(repo repository.Repo, gitDir string, source func(gitDir string) r
 
 // checkRepoFormat refuses what neither storage can read.
 func checkRepoFormat(cfg *gitconfig.Config) error {
-	if repoValue(cfg, "extensions.partialClone") != "" {
+	if _, ok := repoEntry(cfg, "extensions.partialClone"); ok {
 		return ErrPartialClone
 	}
 	for _, remote := range cfg.Subsections("remote") {
@@ -146,13 +142,21 @@ func checkRepoFormat(cfg *gitconfig.Config) error {
 // repoValue is the last value of key in the repository's own config, "" if
 // none: git reads a repository's format and extensions nowhere else.
 func repoValue(cfg *gitconfig.Config, key string) string {
-	value := ""
+	e, _ := repoEntry(cfg, key)
+	return e.Value
+}
+
+// repoEntry is the last entry of key in the repository's own config, and
+// whether there is one: a valueless or empty entry is still present.
+func repoEntry(cfg *gitconfig.Config, key string) (gitconfig.Entry, bool) {
+	var found gitconfig.Entry
+	ok := false
 	for _, e := range cfg.GetAll(key) {
 		if e.Origin.Scope == gitconfig.ScopeLocal || e.Origin.Scope == gitconfig.ScopeWorktree {
-			value = e.Value
+			found, ok = e, true
 		}
 	}
-	return value
+	return found, ok
 }
 
 // shownOldRefs is how many old refs the ErrOldRefsOnBoard message lists.

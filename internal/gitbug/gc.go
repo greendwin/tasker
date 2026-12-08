@@ -9,8 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-
-	"github.com/git-bug/gitconfig"
 )
 
 // defaultGCAuto is git's gc.auto when the config does not set it.
@@ -40,7 +38,7 @@ func SetGCForTest(f func(gitDir string) error) (restore func()) {
 // rounded up. A gc.auto of 0 turns it off.
 func (s *boardStorage) collect() error {
 	gitDir := s.ref.gitDir
-	limit, err := gcAuto(gitDir)
+	limit, err := gcAuto(s.ref.configDir)
 	if err != nil {
 		return err
 	}
@@ -57,16 +55,12 @@ func (s *boardStorage) collect() error {
 	return runGC(gitDir)
 }
 
-// gcAuto reads gc.auto from the git config of gitDir; a value git would not
-// read as a number counts as unset.
-func gcAuto(gitDir string) (int, error) {
-	env, err := gitconfig.Discover(gitDir)
+// gcAuto reads gc.auto from the git config in effect in configDir; a value git
+// would not read as a number counts as unset.
+func gcAuto(configDir string) (int, error) {
+	cfg, err := loadConfig(configDir)
 	if err != nil {
-		return 0, fmt.Errorf("tasker: reading the git config of %s: %w", gitDir, err)
-	}
-	cfg, err := env.Load()
-	if err != nil {
-		return 0, fmt.Errorf("tasker: reading the git config of %s: %w", gitDir, err)
+		return 0, err
 	}
 	n, err := strconv.Atoi(cfg.Value("gc.auto", ""))
 	if err != nil {

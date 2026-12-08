@@ -20,7 +20,7 @@ func TestBoardStorageConformance(t *testing.T) {
 	fresh := func(t *testing.T) *boardStorage {
 		repo := repotest.NewGoGitRepo(t, false)
 		git := repo.RepoData.(*repository.GoGitRepo)
-		return newBoardStorage(git, openBoardRef(git, repo.GitDir))
+		return newBoardStorage(git, openBoardRef(git, repo.GitDir, repo.GitDir))
 	}
 	t.Run("RepoData", func(t *testing.T) { repotest.RepoDataTest(t, fresh(t)) })
 	t.Run("UpdateRef", func(t *testing.T) { repotest.RepoDataUpdateRefTest(t, fresh(t)) })
@@ -37,7 +37,7 @@ func openStorage(t *testing.T, dir string) *boardStorage {
 	}
 	t.Cleanup(func() { _ = repo.Close() })
 	git := repo.(*repository.ComposedRepo).RepoData.(*repository.GoGitRepo)
-	return newBoardStorage(git, openBoardRef(git, gitDir))
+	return newBoardStorage(git, openBoardRef(git, gitDir, dir))
 }
 
 func hexKey(t *testing.T) string {

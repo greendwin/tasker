@@ -11,7 +11,6 @@ import (
 	"fmt"
 
 	"github.com/git-bug/git-bug/repository"
-	"github.com/git-bug/gitconfig"
 )
 
 // ErrScopeOpen reports a Begin while a command scope is already open.
@@ -29,16 +28,12 @@ type scope struct {
 // scopeWrite is one board commit of the scope and the tip it was written on.
 type scopeWrite struct{ parent, commit repository.Hash }
 
-// readIdentity reads the author of board commits from the git config of
-// gitDir, as it is now.
-func readIdentity(gitDir string) (commitIdentity, error) {
-	env, err := gitconfig.Discover(gitDir)
+// readIdentity reads the author of board commits from the git config in
+// effect in configDir, as it is now.
+func readIdentity(configDir string) (commitIdentity, error) {
+	cfg, err := loadConfig(configDir)
 	if err != nil {
-		return commitIdentity{}, fmt.Errorf("tasker: reading the git config of %s: %w", gitDir, err)
-	}
-	cfg, err := env.Load()
-	if err != nil {
-		return commitIdentity{}, fmt.Errorf("tasker: reading the git config of %s: %w", gitDir, err)
+		return commitIdentity{}, err
 	}
 	return sanitizeIdentity(commitIdentity{
 		Name:  cfg.Value("user.name", ""),
@@ -88,7 +83,7 @@ func (r *Repo) Unsquashable() {
 }
 
 func (s *boardStorage) begin() error {
-	who, err := readIdentity(s.ref.gitDir)
+	who, err := readIdentity(s.ref.configDir)
 	if err != nil {
 		return err
 	}
