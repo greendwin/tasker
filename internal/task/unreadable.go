@@ -18,6 +18,15 @@ type Unreadable struct {
 	Reason string
 }
 
+// Text is the stub's one-phrase description: "needs a newer tasker" or
+// "cannot be read".
+func (u *Unreadable) Text() string {
+	if u.Newer {
+		return "needs a newer tasker"
+	}
+	return "cannot be read"
+}
+
 // ErrUnreadable is the errors.Is target for an *UnreadableError.
 var ErrUnreadable = errors.New("task: unreadable")
 
@@ -26,10 +35,10 @@ type UnreadableError struct{ Task *Task }
 
 // Error says what is wrong with the entity, naming it by its id prefix.
 func (e *UnreadableError) Error() string {
-	if e.Task.Unreadable != nil && !e.Task.Unreadable.Newer {
-		return shortID(e.Task.ID) + " cannot be read"
+	if e.Task.Unreadable == nil {
+		return shortID(e.Task.ID) + " needs a newer tasker"
 	}
-	return shortID(e.Task.ID) + " needs a newer tasker"
+	return shortID(e.Task.ID) + " " + e.Task.Unreadable.Text()
 }
 
 // Is lets errors.Is(err, ErrUnreadable) recognise an *UnreadableError.

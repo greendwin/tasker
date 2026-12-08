@@ -149,3 +149,12 @@ func TestCatToWrite(t *testing.T) {
 		}
 	}
 }
+
+func TestUnreadableText(t *testing.T) {
+	if got := (&Unreadable{Newer: true}).Text(); got != "needs a newer tasker" {
+		t.Errorf("newer Text = %q", got)
+	}
+	if got := (&Unreadable{}).Text(); got != "cannot be read" {
+		t.Errorf("damaged Text = %q", got)
+	}
+}

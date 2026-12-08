@@ -37,6 +37,7 @@ func runTUI(e *env) (err error) {
 	if err != nil {
 		return err
 	}
+	e.tuiRan = true
 	defer func() {
 		if cerr := a.Close(); err == nil {
 			err = cerr

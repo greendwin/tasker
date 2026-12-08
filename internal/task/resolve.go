@@ -36,10 +36,7 @@ func (e *AmbiguousError) Candidates() string {
 	for i, t := range e.Matches {
 		title := t.Title
 		if t.Unreadable != nil {
-			title = "needs a newer tasker"
-			if !t.Unreadable.Newer {
-				title = "cannot be read"
-			}
+			title = t.Unreadable.Text()
 		}
 		parts[i] = fmt.Sprintf("%s (%s)", t.ID, title)
 	}

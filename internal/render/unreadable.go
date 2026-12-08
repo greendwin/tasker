@@ -23,7 +23,7 @@ func stubLabel(t *task.Task) string { return "?? " + shortID(t) }
 func stubRow(t *task.Task, level int, annots []string, st Styles) string {
 	text := stubLabel(t)
 	if !t.Unreadable.Newer {
-		text += " cannot be read"
+		text += " " + t.Unreadable.Text()
 	}
 	indent := ""
 	for i := 0; i < level; i++ {
@@ -43,13 +43,9 @@ func stubHeadline(t *task.Task) string {
 	return stubLabel(t) + ": cannot be read"
 }
 
-// UnreadableWarnings is the CLI's warning lines, without the
-// "tasker: warning: " prefix: one line counting the entities that need a newer
-// tasker, then one line per damaged entity.
-func UnreadableWarnings(b *task.Board) []string {
-	var out []string
-	newer := 0
-	var damaged []*task.Task
+// unreadableCounts splits the board's stubs into the number written by a newer
+// tasker and the damaged ones, in id order.
+func unreadableCounts(b *task.Board) (newer int, damaged []*task.Task) {
 	for _, s := range b.Stubs() {
 		if s.Unreadable.Newer {
 			newer++
@@ -57,11 +53,28 @@ func UnreadableWarnings(b *task.Board) []string {
 			damaged = append(damaged, s)
 		}
 	}
+	return newer, damaged
+}
+
+// newerLine counts the tasks that need a newer tasker, "" for none.
+func newerLine(n int) string {
 	switch {
-	case newer == 1:
-		out = append(out, "1 task needs a newer tasker")
-	case newer > 1:
-		out = append(out, fmt.Sprintf("%d tasks need a newer tasker", newer))
+	case n == 1:
+		return "1 task needs a newer tasker"
+	case n > 1:
+		return fmt.Sprintf("%d tasks need a newer tasker", n)
+	}
+	return ""
+}
+
+// UnreadableWarnings is the CLI's warning lines, without the
+// "tasker: warning: " prefix: one line counting the entities that need a newer
+// tasker, then one line per damaged entity.
+func UnreadableWarnings(b *task.Board) []string {
+	var out []string
+	newer, damaged := unreadableCounts(b)
+	if line := newerLine(newer); line != "" {
+		out = append(out, line)
 	}
 	for _, s := range damaged {
 		line := "task " + shortID(s) + " cannot be read"
@@ -76,26 +89,13 @@ func UnreadableWarnings(b *task.Board) []string {
 // UnreadableStatus is the TUI's one-line summary, "" when nothing is
 // unreadable.
 func UnreadableStatus(b *task.Board) string {
-	newer, damaged := 0, 0
-	for _, s := range b.Stubs() {
-		if s.Unreadable.Newer {
-			newer++
-		} else {
-			damaged++
-		}
-	}
-	var out string
-	switch {
-	case newer == 1:
-		out = "1 task needs a newer tasker"
-	case newer > 1:
-		out = fmt.Sprintf("%d tasks need a newer tasker", newer)
-	}
-	if damaged > 0 {
+	newer, damaged := unreadableCounts(b)
+	out := newerLine(newer)
+	if len(damaged) > 0 {
 		if out != "" {
 			out += "; "
 		}
-		out += fmt.Sprintf("%d cannot be read", damaged)
+		out += fmt.Sprintf("%d cannot be read", len(damaged))
 	}
 	return out
 }

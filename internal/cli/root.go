@@ -30,6 +30,9 @@ type env struct {
 	// opened is the app the command opened last; Run reads its board for
 	// the unreadable-task warnings once the command is done.
 	opened *app.App
+	// tuiRan is set once the TUI has opened the board: its status bar already
+	// showed the unreadable tasks, so they are not warned about again.
+	tuiRan bool
 }
 
 // open is app.Open(e.dir), handed to onOpen when one is set.
@@ -55,9 +58,10 @@ func (e *env) opening(open func(dir string) (*app.App, error)) (*app.App, error)
 }
 
 // warnUnreadable prints the warnings about the tasks the board could not read,
-// once per run, from the app the command opened.
+// once per run, from the app the command opened. It prints nothing after the
+// TUI ran, however the TUI ended.
 func (e *env) warnUnreadable() {
-	if e.opened == nil {
+	if e.opened == nil || e.tuiRan {
 		return
 	}
 	for _, w := range render.UnreadableWarnings(e.opened.Board()) {
