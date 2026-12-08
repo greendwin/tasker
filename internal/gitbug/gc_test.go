@@ -109,3 +109,58 @@ func TestGCFailureIsAWarning(t *testing.T) {
 		t.Errorf("board has %s commits, want 1 (the squash)", got)
 	}
 }
+
+func TestGCAutoReadsAsGitDoes(t *testing.T) {
+	for _, tc := range []struct {
+		name, config string
+		want         int
+	}{
+		{"kilo", "[gc]\n\tauto = 6k\n", 6144},
+		{"mega", "[gc]\n\tauto = 1m\n", 1048576},
+		{"giga", "[gc]\n\tauto = 1g\n", 1073741824},
+		{"zero", "[gc]\n\tauto = 0\n", 0},
+		{"not a number", "[gc]\n\tauto = lots\n", defaultGCAuto},
+		{"bare key", "[gc]\n\tauto\n", defaultGCAuto},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := testrepo.New(t)
+			f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0o644)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.WriteString("\n" + tc.config); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			got, err := gcAuto(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("gcAuto = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCollectAtTheThreshold(t *testing.T) {
+	r, dir, calls := gcRepo(t, "1k", 4)
+	if err := r.board.collect(); err != nil {
+		t.Fatal(err)
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("collect at the threshold ran gc: %v", *calls)
+	}
+	name := strings.Repeat("0", 37) + "999"
+	if err := os.WriteFile(filepath.Join(dir, ".git", "objects", "17", name), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.board.collect(); err != nil {
+		t.Fatal(err)
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("collect past the threshold ran gc %d times, want 1", len(*calls))
+	}
+}

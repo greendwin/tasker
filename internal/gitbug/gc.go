@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 )
 
 // defaultGCAuto is git's gc.auto when the config does not set it.
@@ -56,15 +55,15 @@ func (s *boardStorage) collect() error {
 }
 
 // gcAuto reads gc.auto from the git config in effect in configDir; a value git
-// would not read as a number counts as unset.
+// would not read as a number (k, m and g suffixes included) counts as unset.
 func gcAuto(configDir string) (int, error) {
 	cfg, err := loadConfig(configDir)
 	if err != nil {
 		return 0, err
 	}
-	n, err := strconv.Atoi(cfg.Value("gc.auto", ""))
+	n, err := cfg.Int("gc.auto", defaultGCAuto)
 	if err != nil {
 		return defaultGCAuto, nil
 	}
-	return n, nil
+	return int(n), nil
 }
