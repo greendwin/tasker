@@ -249,9 +249,10 @@ per command, at the start of its scope, so every commit of a command has the sam
 **Loose objects (c5/3ff66d7).** Every board commit leaves loose objects, and a squash leaves
 dangling ones. After a command that wrote, the board storage reads `gc.auto` (default 6700;
 `0` disables), counts the entries of `objects/17` and, past `ceil(gc.auto / 256)` (git's own
-estimate), runs `git gc --auto` and waits for it. Git for Windows cannot detach gc (`gc.autoDetach`), so
-there `git gc --auto` runs in the foreground and the command waits for it, as `git commit` does. A gc failure never fails the command: it is a
-warning, one stderr line in the CLI and the status bar in the TUI. The old storage is untouched.
+estimate), runs `git gc --auto` and waits for it. Git for Windows cannot detach gc
+(`gc.autoDetach`), so there `git gc --auto` runs in the foreground and the command waits for
+it, as `git commit` does. A gc failure never fails the command: it is a warning, one stderr
+line in the CLI and the status bar in the TUI. The old storage is untouched.
 
 **Change watching** for the TUI's live refresh: a `repository.ChangeSource` that watches
 `refs/tasker/data` (loose ref file and `packed-refs` in the common git directory) with
