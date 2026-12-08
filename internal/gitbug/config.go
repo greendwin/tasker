@@ -25,6 +25,10 @@ func loadConfig(dir string) (*gitconfig.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasker: reading the git config of %s: %w", dir, err)
 	}
+	// repository.FindGitDir resolves symlinks before it walks up.
+	if p, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = p
+	}
 	root, err := configRoot(abs)
 	if err != nil {
 		return nil, fmt.Errorf("tasker: reading the git config of %s: %w", dir, err)

@@ -77,6 +77,40 @@ func TestIncludeIfOnBranchMatchesTheWorktree(t *testing.T) {
 	expectBoardOnly(t, main)
 }
 
+func TestIncludeIfGitdirMatchesTheGitDir(t *testing.T) {
+	main, wt := newWorktree(t, "")
+	setStorage(t, main, "")
+	file := filepath.Join(t.TempDir(), "board.conf")
+	if err := os.WriteFile(file, []byte("[tasker]\n\tstorage = board\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	phys, err := filepath.EvalSymlinks(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A trailing "/" matches every git directory below it, as git documents.
+	git(t, main, "config", "includeIf.gitdir:"+filepath.ToSlash(phys)+"/.path", filepath.ToSlash(file))
+	create(t, wt, "x")
+	expectBoardOnly(t, main)
+}
+
+// A start directory that is a symlink into a repository's subfolder is found
+// as repository.FindGitDir finds it: through the resolved path.
+func TestOpenThroughASymlinkIntoASubfolder(t *testing.T) {
+	repo := testrepo.New(t)
+	setStorage(t, repo, "board")
+	sub := filepath.Join(repo, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(sub, link); err != nil {
+		t.Skipf("cannot create symlinks: %v", err)
+	}
+	create(t, link, "x")
+	expectBoardOnly(t, repo)
+}
+
 func TestBareRepoReadsItsConfig(t *testing.T) {
 	src := testrepo.NewBare(t)
 	bare := filepath.Join(t.TempDir(), "bare.git")
