@@ -184,3 +184,32 @@ func TestMoveToACategoryNameIsNamedAsOne(t *testing.T) {
 		t.Errorf("subject = %q, want %q", got, want)
 	}
 }
+
+func TestFailedCreateReportsPulledBackAncestors(t *testing.T) {
+	src := newCommandSource(t)
+	src.pulled = []*task.Task{src.Board().Tasks[idAB1]}
+	src.writeErr = errors.New("tasker: boom")
+	m := sized(New(src, Options{}), 100, 16)
+	cursorTo(t, m, idAD7, "")
+	send(m, "C", "t", "enter")
+	want := "pulled back: " + render.HeaderRef(src.Board().Tasks[idAB1])
+	if !strings.Contains(m.msg, "boom") || !strings.Contains(m.msg, want) {
+		t.Errorf("status = %q, want the error and %q", m.msg, want)
+	}
+}
+
+func TestNoticeIsAppendedAfterAWarning(t *testing.T) {
+	src := newCommandSource(t)
+	src.commandWarning = "w"
+	src.reclaimedFrom = &task.Task{ID: idCJ5, Alias: "old"}
+	m := sized(New(src, Options{}), 100, 16)
+	cursorTo(t, m, idZZ1, "")
+	send(m, "c", "t", "enter")
+	want := "w · alias nw1 reclaimed from closed " + render.Ref(src.reclaimedFrom)
+	if m.msg != want {
+		t.Errorf("status = %q, want %q", m.msg, want)
+	}
+	if !m.msgWarn {
+		t.Error("the warning lost its style")
+	}
+}

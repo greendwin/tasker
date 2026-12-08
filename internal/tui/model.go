@@ -109,6 +109,7 @@ type Model struct {
 	status  string
 	msg     string
 	msgWarn bool
+	msgRank msgRank
 
 	// mode says what keys mean. In modeConfirm the status row shows question
 	// and a y runs pending; see confirm.
@@ -146,7 +147,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.edited(msg)
 	case tea.KeyPressMsg:
 		if m.mode == modePrompt {
-			m.msg = ""
+			m.clearMsg()
 			return m, m.promptKey(msg)
 		}
 		return m, m.key(msg.String())
@@ -167,7 +168,7 @@ func (m *Model) View() tea.View {
 
 // key applies one key press.
 func (m *Model) key(k string) tea.Cmd {
-	m.msg = ""
+	m.clearMsg()
 	if m.mode == modeConfirm {
 		return m.confirmKey(k)
 	}

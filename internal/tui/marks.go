@@ -93,8 +93,47 @@ func (m *Model) visible(targets []*task.Task) []*task.Task {
 	return out
 }
 
+// msgRank says how much the status bar's message matters: a message never
+// replaces one of a higher rank, until the next key press clears the bar.
+type msgRank int
+
+const (
+	rankNone msgRank = iota
+	rankNotice
+	rankWarning
+	rankError
+)
+
 // setStatus shows a transient message on the status bar, in warn style when
-// warn is set and dimmed otherwise. The next key press clears it.
+// warn is set and dimmed otherwise. The next key press clears it. A warning
+// replaces a notice but not an error.
 func (m *Model) setStatus(text string, warn bool) {
-	m.msg, m.msgWarn = text, warn
+	if warn {
+		m.show(text, rankWarning)
+		return
+	}
+	m.show(text, rankNotice)
+}
+
+// setNotice shows text dimmed. After a warning from the same key press it is
+// appended to it ("<warning> · <notice>"), never shown in its place.
+func (m *Model) setNotice(text string) {
+	if m.msgRank >= rankWarning && m.msg != "" {
+		m.msg += " · " + text
+		return
+	}
+	m.show(text, rankNotice)
+}
+
+// show replaces the message unless the bar holds a higher rank.
+func (m *Model) show(text string, rank msgRank) {
+	if rank < m.msgRank {
+		return
+	}
+	m.msg, m.msgRank, m.msgWarn = text, rank, rank >= rankWarning
+}
+
+// clearMsg empties the bar's message and its rank.
+func (m *Model) clearMsg() {
+	m.msg, m.msgRank, m.msgWarn = "", rankNone, false
 }

@@ -94,6 +94,13 @@ func (m *Model) finishCreate(parentRef, cat, title, description string) {
 	if err != nil {
 		m.rebuild()
 		m.setError(err)
+		if len(pulled) > 0 {
+			refs := make([]string, len(pulled))
+			for i, p := range pulled {
+				refs[i] = render.HeaderRef(p)
+			}
+			m.msg += " · pulled back: " + strings.Join(refs, ", ")
+		}
 		return
 	}
 	if created != nil {
@@ -106,7 +113,7 @@ func (m *Model) finishCreate(parentRef, cat, title, description string) {
 		}
 	}
 	if created != nil && reclaimed != nil {
-		m.setStatus("alias "+created.Alias+" reclaimed from closed "+render.Ref(reclaimed), false)
+		m.setNotice("alias " + created.Alias + " reclaimed from closed " + render.Ref(reclaimed))
 	}
 }
 

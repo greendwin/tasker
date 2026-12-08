@@ -106,7 +106,7 @@ func (s *fakeSource) refuseStub(refs ...string) error {
 func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Task, *task.Task, []*task.Task, error) {
 	err := s.write(fmt.Sprintf("Create %q parent=%q cat=%q desc=%q", title, parentRef, cat, description))
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, s.pulled, err
 	}
 	return s.Board().Tasks[s.createdID], s.reclaimedFrom, s.pulled, nil
 }
