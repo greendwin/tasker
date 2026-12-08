@@ -54,13 +54,29 @@ func (a *App) Command(fn func() (render.Summary, error)) (warning string, err er
 	if err := a.repo.Begin(); err != nil {
 		return joinWarnings(healWarn, nil), err
 	}
-	summary, ferr := fn()
-	cmdWarn, endErr := a.repo.End(summary.Message(), ferr == nil)
+	ferr, cmdWarn, endErr := a.runScoped(fn)
 	warning = joinWarnings(healWarn, cmdWarn)
 	if ferr != nil {
 		return warning, ferr
 	}
 	return warning, endErr
+}
+
+// runScoped runs fn inside the open command scope and ends it. The scope is
+// closed even when fn panics: the writes stay as separate commits, and the
+// panic goes on.
+func (a *App) runScoped(fn func() (render.Summary, error)) (ferr, warning, endErr error) {
+	open := true
+	defer func() {
+		if open {
+			_, _ = a.repo.End("", false)
+		}
+	}()
+	summary, ferr := fn()
+	open = false
+	message := summary.Message()
+	warning, endErr = a.repo.End(message, ferr == nil && message != "")
+	return ferr, warning, endErr
 }
 
 // healMessage is the commit message of a heal: "tasker: heal", then the

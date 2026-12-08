@@ -65,3 +65,10 @@ func TestSummaryTaskWithoutAliasUsesShortID(t *testing.T) {
 		t.Errorf("Message = %q, want %q", got, want)
 	}
 }
+
+func TestEmptyVerbHasNoMessage(t *testing.T) {
+	s := render.Summary{Named: []*task.Task{sumTask("y1", "527a4fb99", "A")}}
+	if got := s.Message(); got != "" {
+		t.Errorf("Message = %q, want empty", got)
+	}
+}

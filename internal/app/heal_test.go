@@ -123,8 +123,8 @@ func TestHealIsASingleOperationPerTask(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Heal: %v", err)
 		}
-		if len(repaired) != 2 {
-			t.Fatalf("Heal returned %d repairs, want 2", len(repaired))
+		if len(repaired) != 1 {
+			t.Fatalf("Heal returned %d repairs, want 1 (the task's two combined)", len(repaired))
 		}
 	})
 

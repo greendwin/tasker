@@ -171,3 +171,60 @@ func TestCommandInsideCommandFails(t *testing.T) {
 		}
 	})
 }
+
+func TestPanicInsideCommandClosesTheScope(t *testing.T) {
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("the panic did not propagate out of Command")
+				}
+			}()
+			_, _ = a.Command(func() (render.Summary, error) {
+				panic("boom")
+			})
+		}()
+
+		_, err := a.Command(func() (render.Summary, error) {
+			mustCreate(t, a, "After", "")
+			return render.Summary{Verb: "new"}, nil
+		})
+		if err != nil {
+			t.Fatalf("Command after a panic: %v", err)
+		}
+		if errors.Is(err, app.ErrCommandOpen) {
+			t.Fatal("scope left open by the panic")
+		}
+	})
+}
+
+func TestCommandWithAnEmptySummaryDoesNotSquash(t *testing.T) {
+	requireBoard(t)
+	dir := testrepo.New(t)
+	var id string
+	withApp(t, dir, func(a *app.App) {
+		id = mustCreate(t, a, "Task", "")
+	})
+	before := testrepo.WriteCount(t, dir, id)
+	withApp(t, dir, func(a *app.App) {
+		_, err := a.Command(func() (render.Summary, error) {
+			if _, err := a.SetStatuses([]string{id}, task.StatusDone, false); err != nil {
+				return render.Summary{}, err
+			}
+			_, err := a.SetStatuses([]string{id}, task.StatusPending, false)
+			return render.Summary{}, err
+		})
+		if err != nil {
+			t.Fatalf("Command: %v", err)
+		}
+	})
+	if got := testrepo.WriteCount(t, dir, id) - before; got != 2 {
+		t.Errorf("writes grew by %d, want 2 (not squashed)", got)
+	}
+	for _, s := range boardSubjects(t, dir) {
+		if strings.HasPrefix(s, "tasker:  ") {
+			t.Errorf("commit subject %q comes from an empty summary", s)
+		}
+	}
+}

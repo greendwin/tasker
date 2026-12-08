@@ -38,8 +38,11 @@ type SummaryGroup struct {
 
 // Message is the commit message: "tasker: <verb> <tasks> <words> <target>",
 // then, when there is something to list, a blank line and the tasks one per
-// line. It ends in a newline.
+// line. It ends in a newline. A summary with no Verb has no message: "".
 func (s Summary) Message() string {
+	if s.Verb == "" {
+		return ""
+	}
 	parts := []string{"tasker:", s.Verb}
 	for i, t := range s.Named {
 		if i == summaryNamedMax {

@@ -64,28 +64,16 @@ func (a *App) Heal() ([]task.Repair, error) {
 		}
 	}
 
-	var order []string
+	repairs = netRepairs(repairs)
+	order := make([]string, len(repairs))
 	byTask := make(map[string]*task.Repair, len(repairs))
-	for _, r := range repairs {
-		combined, ok := byTask[r.TaskID]
-		if !ok {
-			combined = &task.Repair{TaskID: r.TaskID}
-			byTask[r.TaskID] = combined
-			order = append(order, r.TaskID)
-		}
-		combined.Add = append(combined.Add, r.Add...)
-		combined.Remove = append(combined.Remove, r.Remove...)
-		combined.Close = combined.Close || r.Close
-		combined.Reopen = combined.Reopen || r.Reopen
+	for i := range repairs {
+		order[i] = repairs[i].TaskID
+		byTask[order[i]] = &repairs[i]
 	}
 
 	for _, id := range order {
 		c := byTask[id]
-		// Repairs of one entity can contradict each other (one drops a
-		// label another adds); the label ends up held, not removed.
-		c.Remove = slices.DeleteFunc(c.Remove, func(l string) bool {
-			return slices.Contains(c.Add, l)
-		})
 		if len(c.Add) == 0 && len(c.Remove) == 0 {
 			continue
 		}
@@ -142,4 +130,38 @@ func (a *App) convert(c task.Conversion) error {
 		}
 	}
 	return nil
+}
+
+// netRepairs is one repair per task: each task's repairs combined, in the
+// order the tasks first appear. Repairs of one entity can contradict each
+// other (one drops a label another adds); the label ends up held, not
+// removed. A task whose combined repair writes nothing is dropped.
+func netRepairs(repairs []task.Repair) []task.Repair {
+	var order []string
+	byTask := make(map[string]*task.Repair, len(repairs))
+	for _, r := range repairs {
+		combined, ok := byTask[r.TaskID]
+		if !ok {
+			combined = &task.Repair{TaskID: r.TaskID}
+			byTask[r.TaskID] = combined
+			order = append(order, r.TaskID)
+		}
+		combined.Add = append(combined.Add, r.Add...)
+		combined.Remove = append(combined.Remove, r.Remove...)
+		combined.Close = combined.Close || r.Close
+		combined.Reopen = combined.Reopen || r.Reopen
+	}
+
+	var net []task.Repair
+	for _, id := range order {
+		c := byTask[id]
+		c.Remove = slices.DeleteFunc(c.Remove, func(l string) bool {
+			return slices.Contains(c.Add, l)
+		})
+		if len(c.Add) == 0 && len(c.Remove) == 0 && !c.Close && !c.Reopen {
+			continue
+		}
+		net = append(net, *c)
+	}
+	return net
 }
