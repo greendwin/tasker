@@ -206,7 +206,7 @@ func TestCommandWithAnEmptySummaryDoesNotSquash(t *testing.T) {
 	withApp(t, dir, func(a *app.App) {
 		id = mustCreate(t, a, "Task", "")
 	})
-	before := testrepo.WriteCount(t, dir, id)
+	before := len(boardSubjects(t, dir))
 	withApp(t, dir, func(a *app.App) {
 		_, err := a.Command(func() (render.Summary, error) {
 			if _, err := a.SetStatuses([]string{id}, task.StatusDone, false); err != nil {
@@ -219,11 +219,12 @@ func TestCommandWithAnEmptySummaryDoesNotSquash(t *testing.T) {
 			t.Fatalf("Command: %v", err)
 		}
 	})
-	if got := testrepo.WriteCount(t, dir, id) - before; got != 2 {
-		t.Errorf("writes grew by %d, want 2 (not squashed)", got)
+	subjects := boardSubjects(t, dir)
+	if got := len(subjects) - before; got != 2 {
+		t.Errorf("board commits grew by %d, want 2 (not squashed)", got)
 	}
-	for _, s := range boardSubjects(t, dir) {
-		if strings.HasPrefix(s, "tasker:  ") {
+	for _, s := range subjects {
+		if strings.TrimSpace(s) == "tasker:" {
 			t.Errorf("commit subject %q comes from an empty summary", s)
 		}
 	}

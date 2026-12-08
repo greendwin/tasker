@@ -64,7 +64,11 @@ func (a *App) Heal() ([]task.Repair, error) {
 		}
 	}
 
-	repairs = netRepairs(repairs)
+	snaps, _, err := a.repo.Snapshots()
+	if err != nil {
+		return nil, err
+	}
+	repairs = netRepairs(repairs, snaps)
 	order := make([]string, len(repairs))
 	byTask := make(map[string]*task.Repair, len(repairs))
 	for i := range repairs {
@@ -132,11 +136,20 @@ func (a *App) convert(c task.Conversion) error {
 	return nil
 }
 
-// netRepairs is one repair per task: each task's repairs combined, in the
-// order the tasks first appear. Repairs of one entity can contradict each
-// other (one drops a label another adds); the label ends up held, not
-// removed. A task whose combined repair writes nothing is dropped.
-func netRepairs(repairs []task.Repair) []task.Repair {
+// netRepairs is one repair per task, holding only what writing it would
+// change: each task's repairs combined, in the order the tasks first appear;
+// then, against the stored state in snaps, the Adds the task already holds,
+// the Removes it does not hold and a Close or Reopen that matches its state
+// dropped. Repairs of one entity can contradict each other (one drops a label
+// another adds); the label ends up held, not removed. A task left with
+// nothing to write is dropped, so the result is exactly what Heal writes.
+// A task missing from snaps is not trimmed.
+func netRepairs(repairs []task.Repair, snaps []task.Snapshot) []task.Repair {
+	stored := make(map[string]task.Snapshot, len(snaps))
+	for _, s := range snaps {
+		stored[s.ID] = s
+	}
+
 	var order []string
 	byTask := make(map[string]*task.Repair, len(repairs))
 	for _, r := range repairs {
@@ -158,6 +171,16 @@ func netRepairs(repairs []task.Repair) []task.Repair {
 		c.Remove = slices.DeleteFunc(c.Remove, func(l string) bool {
 			return slices.Contains(c.Add, l)
 		})
+		if s, ok := stored[id]; ok {
+			c.Add = slices.DeleteFunc(c.Add, func(l string) bool {
+				return slices.Contains(s.Labels, l)
+			})
+			c.Remove = slices.DeleteFunc(c.Remove, func(l string) bool {
+				return !slices.Contains(s.Labels, l)
+			})
+			c.Close = c.Close && !s.Closed
+			c.Reopen = c.Reopen && s.Closed
+		}
 		if len(c.Add) == 0 && len(c.Remove) == 0 && !c.Close && !c.Reopen {
 			continue
 		}
