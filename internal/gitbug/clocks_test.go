@@ -83,8 +83,9 @@ func TestCorruptClockIsRebuiltPastADamagedTask(t *testing.T) {
 
 func TestRebuiltClocksCoverTheReadableTasks(t *testing.T) {
 	dir := testrepo.New(t)
-	createTask(t, dir, "A")
+	a := createTask(t, dir, "A")
 	b := createTask(t, dir, "B")
+	testrepo.Damage(t, dir, a)
 	testrepo.DropCache(t, dir)
 
 	withRepo(t, dir, func(r *Repo) {

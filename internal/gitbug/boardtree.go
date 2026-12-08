@@ -23,9 +23,9 @@ const (
 
 var errBadEntityName = errors.New("tasker: bad entity name")
 
-// badNamePart reports a part holding "/", NUL or a control character.
+// badNamePart reports a part that is "." or "..", or holds "/", NUL or a control character.
 func badNamePart(s string) bool {
-	return strings.ContainsFunc(s, func(r rune) bool { return r == '/' || r < 0x20 || r == 0x7f })
+	return s == "." || s == ".." || strings.ContainsFunc(s, func(r rune) bool { return r == '/' || r < 0x20 || r == 0x7f })
 }
 
 // entityPath is "<ns>/<key[0:2]>/<key>"; error for a bad name or len(key) < 2.
@@ -105,7 +105,7 @@ func boardHeads(ctx context.Context, s objectStore, root repository.Hash, ns str
 	}
 	rootEntries, err := s.ReadTree(ctx, root)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("tasker: %s: %w", boardRefName, err)
 	}
 	i := indexOf(rootEntries, ns)
 	if i < 0 {
@@ -113,7 +113,7 @@ func boardHeads(ctx context.Context, s objectStore, root repository.Hash, ns str
 	}
 	shards, err := s.ReadTree(ctx, rootEntries[i].Hash)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("tasker: %s: namespace %s: %w", boardRefName, ns, err)
 	}
 	for _, shard := range shards {
 		folders, err := s.ReadTree(ctx, shard.Hash)

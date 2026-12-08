@@ -206,6 +206,7 @@ func TestEntityPathRefusesBadNames(t *testing.T) {
 	for _, c := range [][2]string{
 		{"", "ab12"}, {"bu/gs", "ab12"}, {"bugs", "ab/12"},
 		{"bugs", "ab\x0012"}, {"bugs", "ab\n12"}, {"bu\tgs", "ab12"}, {"bugs", "ab\x7f12"},
+		{".", "ab12"}, {"..", "ab12"}, {"bugs", "."}, {"bugs", ".."},
 	} {
 		if _, err := entityPath(c[0], c[1]); !errors.Is(err, errBadEntityName) {
 			t.Errorf("entityPath(%q, %q) = %v, want errBadEntityName", c[0], c[1], err)
