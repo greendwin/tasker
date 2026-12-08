@@ -3,9 +3,12 @@
 package gitbug
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/git-bug/git-bug/repository"
 	"github.com/git-bug/gitconfig"
@@ -13,28 +16,18 @@ import (
 
 // loadConfig reads the git config in effect in dir, which is any directory
 // inside a worktree, or a git directory. It starts from the nearest directory
-// at or above dir that holds a .git entry, file or folder: that is where git
-// reads config.worktree and matches includeIf and safe.directory for a linked
-// worktree. With none, dir is looked up as a git directory.
+// at or above dir that is a worktree or a git directory, as
+// repository.FindGitDir finds a repository: that is where git reads
+// config.worktree and matches includeIf and safe.directory for a linked
+// worktree.
 func loadConfig(dir string) (*gitconfig.Config, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, fmt.Errorf("tasker: reading the git config of %s: %w", dir, err)
 	}
-	root := ""
-	for d := abs; ; d = filepath.Dir(d) {
-		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
-			root = d
-			break
-		}
-		if filepath.Dir(d) == d {
-			break
-		}
-	}
-	if root == "" {
-		if root, err = repository.FindGitDir(abs); err != nil {
-			return nil, fmt.Errorf("tasker: reading the git config of %s: %w", dir, err)
-		}
+	root, err := configRoot(abs)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: reading the git config of %s: %w", dir, err)
 	}
 	env, err := gitconfig.Discover(root)
 	if err != nil {
@@ -45,4 +38,41 @@ func loadConfig(dir string) (*gitconfig.Config, error) {
 		return nil, fmt.Errorf("tasker: reading the git config of %s: %w", dir, err)
 	}
 	return cfg, nil
+}
+
+// configRoot walks up from abs and returns the first directory that holds a
+// .git file or a .git folder that is a git directory, or is itself a git
+// directory. A .git folder that is not a git directory is skipped, as git does.
+func configRoot(abs string) (string, error) {
+	for d := abs; ; d = filepath.Dir(d) {
+		dot := filepath.Join(d, ".git")
+		fi, err := os.Stat(dot)
+		switch {
+		case err == nil && fi.Mode().IsRegular():
+			return d, nil
+		case err == nil && fi.IsDir() && isGitDir(dot):
+			return d, nil
+		case err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR):
+			return "", err
+		}
+		if isGitDir(d) {
+			return d, nil
+		}
+		if filepath.Dir(d) == d {
+			return "", fmt.Errorf("%w: %s, or any of its parents", repository.ErrNotARepo, abs)
+		}
+	}
+}
+
+// isGitDir tells if dir holds a HEAD file and objects and refs folders.
+func isGitDir(dir string) bool {
+	if _, err := os.Lstat(filepath.Join(dir, "HEAD")); err != nil {
+		return false
+	}
+	for _, name := range []string{"objects", "refs"} {
+		if fi, err := os.Stat(filepath.Join(dir, name)); err != nil || !fi.IsDir() {
+			return false
+		}
+	}
+	return true
 }

@@ -87,3 +87,29 @@ func TestBareRepoReadsItsConfig(t *testing.T) {
 	create(t, bare, "x")
 	expectBoardOnly(t, bare)
 }
+
+// A git directory nested under a worktree reads its own config, not the outer
+// repository's.
+func TestNestedBareRepoReadsItsOwnConfig(t *testing.T) {
+	outer := testrepo.New(t)
+	setStorage(t, outer, "bogus")
+	inner := filepath.Join(outer, "inner.git")
+	git(t, outer, "init", "--quiet", "--bare", inner)
+	git(t, inner, "config", "tasker.storage", "board")
+	git(t, inner, "config", "user.name", "Test User")
+	git(t, inner, "config", "user.email", "test@example.com")
+	create(t, inner, "x")
+	expectBoardOnly(t, inner)
+}
+
+// A .git folder that is not a git directory is skipped, as git does.
+func TestNonGitDotGitFolderIsSkipped(t *testing.T) {
+	outer := testrepo.New(t)
+	setStorage(t, outer, "board")
+	sub := filepath.Join(outer, "sub")
+	if err := os.MkdirAll(filepath.Join(sub, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	create(t, sub, "x")
+	expectBoardOnly(t, outer)
+}
