@@ -3,10 +3,12 @@ package gitbug
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/git-bug/git-bug/entities/identity"
 	"github.com/git-bug/git-bug/repository"
 
 	"github.com/greendwin/tasker/internal/testrepo"
@@ -190,7 +192,7 @@ func TestParityChecksTrackingBoards(t *testing.T) {
 func TestParityErrorListsTheFirstFive(t *testing.T) {
 	var diffs []string
 	for i := range 7 {
-		diffs = append(diffs, "bugs 000000"+string(rune('0'+i))+": missing")
+		diffs = append(diffs, fmt.Sprintf("bugs %07d: missing", i))
 	}
 	got := (&ParityError{Diffs: diffs}).Error()
 	if !strings.HasPrefix(got, ErrParity.Error()) {
@@ -198,5 +200,176 @@ func TestParityErrorListsTheFirstFive(t *testing.T) {
 	}
 	if !strings.Contains(got, diffs[4]) || strings.Contains(got, diffs[5]) || !strings.HasSuffix(got, "and 2 more") {
 		t.Errorf("Error() = %q, want the first five diffs and \"and 2 more\"", got)
+	}
+}
+
+// fetchTracking copies dir's own old refs into refs/remotes/<remote>/.
+func fetchTracking(t *testing.T, dir, remote string) {
+	t.Helper()
+	runGit(t, dir, "fetch", "--quiet", dir,
+		"refs/bugs/*:refs/remotes/"+remote+"/bugs/*",
+		"refs/identities/*:refs/remotes/"+remote+"/identities/*")
+}
+
+// convertTracking converts remote's tracking refs in dir, sharing nodes.
+func convertTracking(t *testing.T, dir, remote string, nodes map[repository.Hash]repository.Hash) trackingPair {
+	t.Helper()
+	ctx := context.Background()
+	git := oldGit(t, dir)
+	heads, err := oldHeadsOf(ctx, git, "remotes/"+remote+"/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := convert(ctx, git, heads, nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return trackingPair{heads: heads, root: root, nodes: nodes}
+}
+
+func TestParityCatchesAnOmittedRemote(t *testing.T) {
+	dir, _ := parityRepo(t)
+	fetchTracking(t, dir, "origin")
+	fetchTracking(t, dir, "backup")
+	root, nodes, err := convertLocal(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := convertTracking(t, dir, "origin", nodes)
+	staged := stageBoard(t, dir, root)
+
+	diffs := parityDiffs(t, openOld(t, dir), staged, nodes, map[string]trackingPair{"origin": origin})
+	if want := []string{"remotes backup: missing"}; !slices.Equal(diffs, want) {
+		t.Errorf("diffs %v, want %v", diffs, want)
+	}
+}
+
+func TestParityReadsTrackingRefsAfresh(t *testing.T) {
+	dir, ids := parityRepo(t)
+	fetchTracking(t, dir, "origin")
+	root, nodes, err := convertLocal(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := convertTracking(t, dir, "origin", nodes)
+	staged := stageBoard(t, dir, root)
+	// The remote's ref goes after the conversion read it.
+	runGit(t, dir, "update-ref", "-d", "refs/remotes/origin/bugs/"+ids[1])
+
+	diffs := parityDiffs(t, openOld(t, dir), staged, nodes, map[string]trackingPair{"origin": origin})
+	if want := []string{"remotes/origin/bugs " + ids[1][:7] + ": extra"}; !slices.Equal(diffs, want) {
+		t.Errorf("diffs %v, want %v", diffs, want)
+	}
+}
+
+func TestParityCatchesAnIdentityAtAnOlderVersion(t *testing.T) {
+	dir, _ := parityRepo(t)
+	var who string
+	withRepo(t, dir, func(r *Repo) {
+		ctx := context.Background()
+		me, err := r.cache.GetUserIdentity(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		who = me.Id().String()
+		if err := me.Mutate(r.git, func(m *identity.Mutator) { m.Name = "Renamed User" }); err != nil {
+			t.Fatal(err)
+		}
+		if err := me.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+	root, nodes, err := convertLocal(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	git := oldGit(t, dir)
+	head, err := boardHead(ctx, git, "staged", root, "identities", who)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, ok, err := readNode(ctx, git, head)
+	if err != nil || !ok || len(n.Parents) != 1 {
+		t.Fatalf("identity head node %s: %+v, ok %v, err %v", head, n, ok, err)
+	}
+	if root, err = boardWithHead(ctx, git, root, "identities", who, n.Parents[0]); err != nil {
+		t.Fatal(err)
+	}
+
+	staged := stageBoard(t, dir, root)
+	diffs := parityDiffs(t, openOld(t, dir), staged, nodes, nil)
+	for _, field := range []string{"head", "name"} {
+		if want := "identities " + who[:7] + ": " + field; !slices.Contains(diffs, want) {
+			t.Errorf("diffs %v, want %q among them", diffs, want)
+		}
+	}
+}
+
+func TestParityCatchesATaskNewerOnTheBoard(t *testing.T) {
+	dir, ids := parityRepo(t)
+	root, nodes, err := convertLocal(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The task's head on the board becomes a node a newer tasker wrote,
+	// with the converted head as its parent.
+	ctx := context.Background()
+	git := oldGit(t, dir)
+	head, err := boardHead(ctx, git, "staged", root, bugsNamespace, ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _, err := readNode(ctx, git, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker, err := git.StoreData(ctx, []byte("2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parents, err := git.StoreData(ctx, []byte(string(head)+"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer, err := git.StoreTree(ctx, []repository.TreeEntry{
+		{ObjectType: repository.Blob, Hash: marker, Name: nodeMarker},
+		{ObjectType: repository.Tree, Hash: n.Data, Name: nodeDataName},
+		{ObjectType: repository.Blob, Hash: parents, Name: nodeParents},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	headBlob, err := git.StoreData(ctx, []byte(string(newer)+"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := entityPath(bugsNamespace, ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err = editTree(ctx, git, root, strings.Split(p, "/"), func(entries []repository.TreeEntry) ([]repository.TreeEntry, error) {
+		return setEntry(entries, repository.TreeEntry{ObjectType: repository.Blob, Hash: headBlob, Name: boardHeadName}), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	staged := stageBoard(t, dir, root)
+	if _, unreadable, err := staged.Snapshots(); err != nil || len(unreadable) != 1 || !unreadable[0].Newer {
+		t.Fatalf("staged Snapshots: unreadable %v, err %v; want the task newer", unreadable, err)
+	}
+	diffs := parityDiffs(t, openOld(t, dir), staged, nodes, nil)
+	if want := "bugs " + ids[0][:7] + ": readable"; !slices.Contains(diffs, want) {
+		t.Errorf("diffs %v, want %q among them", diffs, want)
+	}
+}
+
+func TestParityRefusesTheOldStorageAsStaged(t *testing.T) {
+	dir, _ := parityRepo(t)
+	old := openOld(t, dir)
+	err := checkParity(context.Background(), old, old, nil, nil)
+	if err == nil || errors.Is(err, ErrParity) || !strings.HasPrefix(err.Error(), "tasker: ") {
+		t.Errorf("checkParity on the old storage twice: %v, want a tasker: error", err)
 	}
 }

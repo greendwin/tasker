@@ -52,22 +52,27 @@ type trackingPair struct {
 // checkParity compares the old storage old with staged, the board converted
 // from it, and returns a *ParityError listing every difference, nil when
 // there is none. nodes is the conversion's old commit → node map, tracking
-// each remote's tracking board.
+// each remote's tracking board. The remotes and their tracking refs are read
+// afresh from old, not taken from tracking, so a remote the caller left out
+// is a difference too.
 //
 // Every entity must be on both sides, with its board head at the node of its
 // old ref's commit; that pins each history node by node. Read through
 // git-bug, a task must be readable on both sides or neither, with the same
 // newer verdict, and when readable have the same operations in the same
 // order, the same task.Snapshot and the same create author; an identity the
-// same name, email, login, avatar and last-modification lamports. A tracking
-// board must hold exactly the remote's tracking refs, each at its commit's
-// node.
+// same name, email, login, avatar and last-modification lamports. Every
+// remote with old tracking refs must have a tracking board, holding exactly
+// those refs, each at its commit's node.
 func checkParity(ctx context.Context, old, staged *Repo, nodes map[repository.Hash]repository.Hash, tracking map[string]trackingPair) error {
 	var diffs []string
 	diff := func(ns, key, field string) {
 		diffs = append(diffs, fmt.Sprintf("%s %s: %s", ns, key[:min(len(key), 7)], field))
 	}
 
+	if staged.board == nil {
+		return errors.New("tasker: the parity check needs the converted board, not the old storage")
+	}
 	_, root, err := staged.board.ref.tip(ctx)
 	if err != nil {
 		return err
@@ -105,12 +110,31 @@ func checkParity(ctx context.Context, old, staged *Repo, nodes map[repository.Ha
 		}
 	}
 
-	for _, remote := range sortedKeys(tracking) {
-		pair := tracking[remote]
-		for _, ns := range oldNamespaces {
-			label := "remotes/" + remote + "/" + ns
-			if _, err := checkHeads(ctx, staged, "the tracking board of "+remote, pair.root, ns, label, pair.heads[ns], pair.nodes, diff); err != nil {
-				return err
+	remotes, err := oldTracking(ctx, old)
+	if err != nil {
+		return err
+	}
+	names := sortedKeys(remotes)
+	for remote := range tracking {
+		if _, ok := remotes[remote]; !ok {
+			names = append(names, remote)
+		}
+	}
+	slices.Sort(names)
+	for _, remote := range names {
+		heads, inOld := remotes[remote]
+		pair, converted := tracking[remote]
+		switch {
+		case !converted:
+			diffs = append(diffs, "remotes "+remote+": missing")
+		case !inOld:
+			diffs = append(diffs, "remotes "+remote+": extra")
+		default:
+			for _, ns := range oldNamespaces {
+				label := "remotes/" + remote + "/" + ns
+				if _, err := checkHeads(ctx, staged, "the tracking board of "+remote, pair.root, ns, label, heads[ns], pair.nodes, diff); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -156,6 +180,33 @@ func checkHeads(ctx context.Context, staged *Repo, ref string, root repository.H
 	return both, nil
 }
 
+// oldTracking reads old's tracking refs, refs/remotes/<r>/<ns>/<key> for
+// the old namespaces, as remote → its old heads.
+func oldTracking(ctx context.Context, old *Repo) (map[string]oldHeads, error) {
+	refs, err := old.git.ListRefs(ctx, "remotes")
+	if err != nil {
+		return nil, fmt.Errorf("tasker: listing the old tracking refs: %w", err)
+	}
+	remotes := map[string]oldHeads{}
+	for name, commit := range refs {
+		// Like oldRefs, <r> is one path segment.
+		parts := strings.SplitN(name, "/", 3)
+		if len(parts) != 3 || !slices.Contains(oldNamespaces, parts[1]) {
+			continue
+		}
+		heads := remotes[parts[0]]
+		if heads == nil {
+			heads = oldHeads{}
+			remotes[parts[0]] = heads
+		}
+		if heads[parts[1]] == nil {
+			heads[parts[1]] = map[string]repository.Hash{}
+		}
+		heads[parts[1]][parts[2]] = commit
+	}
+	return remotes, nil
+}
+
 // readability maps each task id r lists to its unreadable entry, or nil when
 // it is readable.
 func readability(r *Repo) (map[string]*task.Unreadable, error) {
@@ -177,8 +228,12 @@ func readability(r *Repo) (map[string]*task.Unreadable, error) {
 func bugDiffs(ctx context.Context, old, staged *Repo, key string, oldBugs, stagedBugs map[string]*task.Unreadable) ([]string, error) {
 	o, inOld := oldBugs[key]
 	s, onBoard := stagedBugs[key]
-	if !inOld || !onBoard {
-		// Vanished while listing on one side; the heads already agree.
+	if inOld != onBoard {
+		return []string{"readable"}, nil
+	}
+	if !inOld {
+		// Listed on neither side: gone from both while reading. The head
+		// check already compared what the refs hold.
 		return nil, nil
 	}
 	if (o == nil) != (s == nil) {
@@ -222,7 +277,8 @@ func opIDs[Op interface{ Id() entity.Id }](ops []Op) []entity.Id {
 }
 
 // identityDiffs is the fields in which identity key differs between old and
-// staged; an identity unreadable on both sides has none.
+// staged; an identity unreadable on both sides has none here, and is covered
+// by the head check alone.
 func identityDiffs(ctx context.Context, old, staged *Repo, key string) ([]string, error) {
 	a, errA := old.cache.Identities().Resolve(ctx, entity.Id(key))
 	b, errB := staged.cache.Identities().Resolve(ctx, entity.Id(key))
