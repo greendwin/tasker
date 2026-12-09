@@ -126,8 +126,8 @@ func Upgrade(dir string) (UpgradeResult, error) {
 	case data != "" && staging != data:
 		err = fmt.Errorf("%w:\n%s%s", ErrBoardBesideOldRefs, shownRefs(sortedKeys(refs)), leftoversHint(gitDir))
 	default:
-		// A full run, or with data at staging, a resumed one. The upgrader
-		// owns repo from here.
+		// A full run, or with a staging ref (and data absent or at it), a
+		// resumed one. The upgrader owns repo from here.
 		u := &upgrader{ctx: ctx, dir: dir, gitDir: gitDir, composed: composed, objects: objects}
 		return u.run(refs, staging, data)
 	}
@@ -173,17 +173,18 @@ func (u *upgrader) close() {
 	u.composed = nil
 }
 
-// run upgrades the old refs refs, with the leftover staging ref at staging
-// ("" for none) replaced. With board "" it is a full run, steps 1–8. With
-// board at staging (an earlier run switched refs/tasker/data but stopped
-// before finishing) it resumes: steps 2–8, moving refs/tasker/data on from
-// board.
+// run upgrades the old refs refs, replacing the staging ref at staging. With
+// no staging ref it is a full run, steps 1–8. With one, an earlier run took
+// the backup and stopped, and this run resumes: steps 2–8. If that run also
+// switched refs/tasker/data (board, at staging), this one moves it on from
+// board, and carries over the board's entities that have no old ref now:
+// that run may have deleted their old refs before it stopped.
 func (u *upgrader) run(refs map[string]repository.Hash, staging, board repository.Hash) (res UpgradeResult, err error) {
 	defer u.close()
 	ctx := u.ctx
 
 	// 1. Backup, which a resumed run took already.
-	if board == "" {
+	if staging == "" {
 		if res.Backup, err = backupOldRefs(u.gitDir, sortedKeys(refs)); err != nil {
 			return UpgradeResult{}, err
 		}
@@ -219,15 +220,28 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging, board repositor
 	if err != nil {
 		return res, err
 	}
+	earlier, err := u.earlierBoards(board, remotes)
+	if err != nil {
+		return res, err
+	}
+	root, carried, err := carryOver(ctx, u.objects, root, earlier[""], local)
+	if err != nil {
+		return res, err
+	}
 	tracking := map[string]trackingPair{}
 	for _, r := range sortedKeys(remotes) {
 		troot, err := convert(ctx, u.objects, remotes[r], nodes)
 		if err != nil {
 			return res, err
 		}
-		tracking[r] = trackingPair{heads: remotes[r], root: troot, nodes: nodes}
+		troot, tcarried, err := carryOver(ctx, u.objects, troot, earlier[r], remotes[r])
+		if err != nil {
+			return res, err
+		}
+		tracking[r] = trackingPair{heads: remotes[r], root: troot, nodes: nodes, carried: tcarried}
 	}
-	res.Tasks, res.Identities = len(local[bugsNamespace]), len(local["identities"])
+	res.Tasks = len(local[bugsNamespace]) + len(carried[bugsNamespace])
+	res.Identities = len(local["identities"]) + len(carried["identities"])
 	staged, err := u.writeBoards(root, staging, tracking, res.Tasks, res.Identities)
 	if err != nil {
 		return res, err
@@ -238,7 +252,7 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging, board repositor
 	}
 
 	// 4. Parity check, on a fresh throwaway cache removed afterwards.
-	if err := u.parity(nodes, tracking); err != nil {
+	if err := u.parity(nodes, carried, tracking); err != nil {
 		return res, err
 	}
 	if err := upgradeStep("parity"); err != nil {
@@ -279,16 +293,12 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging, board repositor
 		return res, fmt.Errorf("tasker: deleting the old refs: %w", err)
 	}
 	// The transaction only deletes refs it knows: one created since step 3
-	// (an old binary still open) survives it. A resumed run converts the old
-	// refs alone, so the deleted ones are put back first: with every old ref
-	// beside the staging ref the board points at, a rerun resumes and
-	// converts them all.
+	// (an old binary still open) survives it. The staging ref stays, so a
+	// rerun resumes: it converts the late refs and carries the board's other
+	// entities over.
 	if left, err := oldRefNames(u.gitDir); err != nil {
 		return res, err
 	} else if len(left) > 0 {
-		if err := restoreOldRefs(u.gitDir, snapshot); err != nil {
-			return res, err
-		}
 		return res, fmt.Errorf("%w:\n%s", ErrOldStorageChanged, shownRefs(left))
 	}
 	if err := upgradeStep("delete"); err != nil {
@@ -303,30 +313,83 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging, board repositor
 	return res, nil
 }
 
-// restoreOldRefs creates again, at its commit in snapshot, each old ref of
-// snapshot that is absent now, in one transaction.
-func restoreOldRefs(gitDir string, snapshot map[string]repository.Hash) error {
-	now, err := oldRefsNow(gitDir)
-	if err != nil {
-		return err
+// carriedHeads is the entities a resumed upgrade carries over from the
+// board an earlier run wrote: namespace → key → head node.
+type carriedHeads map[string]map[string]repository.Hash
+
+// earlierBoards is, for a run resuming after the switch (board, the commit
+// refs/tasker/data is at, not ""), the trees of the boards the earlier run
+// wrote: "" → the local board, and each remote with a tracking board → its
+// tree. Such a remote is added to remotes, with no old heads if it has no
+// old tracking refs now, so its tracking board is rewritten, not dropped.
+// With board "" it is nil.
+func (u *upgrader) earlierBoards(board repository.Hash, remotes map[string]oldHeads) (map[string]repository.Hash, error) {
+	if board == "" {
+		return nil, nil
 	}
-	var cmds strings.Builder
-	for _, name := range sortedKeys(snapshot) {
-		if _, ok := now[name]; !ok {
-			fmt.Fprintf(&cmds, "create %s %s\n", name, snapshot[name])
+	trees := map[string]repository.Hash{}
+	c, err := u.objects.ReadCommit(u.ctx, board)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: reading %s: %w", boardRefName, err)
+	}
+	trees[""] = c.TreeHash
+	ns := boardRefNamespace + "/remotes"
+	refs, err := u.objects.ListRefs(u.ctx, ns)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: listing refs/%s: %w", ns, err)
+	}
+	for name, h := range refs {
+		r, key, _ := strings.Cut(name, "/")
+		if key != boardRefKey {
+			continue
+		}
+		c, err := u.objects.ReadCommit(u.ctx, h)
+		if err != nil {
+			return nil, fmt.Errorf("tasker: reading refs/%s/%s: %w", ns, name, err)
+		}
+		trees[r] = c.TreeHash
+		if remotes[r] == nil {
+			remotes[r] = oldHeads{}
 		}
 	}
-	if cmds.Len() == 0 {
-		return nil
+	return trees, nil
+}
+
+// carryOver adds to the board tree root each entity of the earlier board tree
+// earlier ("" for none) that has no old head in heads, at its earlier head,
+// and returns the new root with the entities it carried. Those passed the
+// parity check of the run that wrote earlier, and nodes are content-addressed,
+// so their histories stay valid as they are. An entity that has an old head
+// is not carried: the conversion of its old ref, the old storage's newer
+// history, wins.
+func carryOver(ctx context.Context, git *repository.GoGitRepo, root, earlier repository.Hash, heads oldHeads) (repository.Hash, carriedHeads, error) {
+	carried := carriedHeads{}
+	if earlier == "" {
+		return root, carried, nil
 	}
-	if err := updateRefs(gitDir, cmds.String()); err != nil {
-		return fmt.Errorf("%w; putting back the deleted old refs failed: %w", ErrOldStorageChanged, err)
+	for _, ns := range oldNamespaces {
+		prev, err := boardHeads(ctx, git, "the earlier board", earlier, ns)
+		if err != nil {
+			return "", nil, err
+		}
+		for _, key := range sortedKeys(prev) {
+			if _, ok := heads[ns][key]; ok {
+				continue
+			}
+			if root, err = boardWithHead(ctx, git, root, ns, key, prev[key]); err != nil {
+				return "", nil, fmt.Errorf("tasker: carrying %s/%s over: %w", ns, key, err)
+			}
+			if carried[ns] == nil {
+				carried[ns] = map[string]repository.Hash{}
+			}
+			carried[ns][key] = prev[key]
+		}
 	}
-	return nil
+	return root, carried, nil
 }
 
 // movedRefs lists, sorted, the old refs that are no longer at their commit
-// in snapshot, or that are not in it at all; nil if they cannot be read.
+// in snapshot, or that are not in it at all. A failed listing returns nil.
 func movedRefs(gitDir string, snapshot map[string]repository.Hash) []string {
 	now, err := oldRefsNow(gitDir)
 	if err != nil {
@@ -368,9 +431,9 @@ func finishUpgrade(gitDir string, board, staging repository.Hash) error {
 
 // leftoversHint is the way out for old refs beside a finished board.
 func leftoversHint(gitDir string) string {
-	return "The board already exists. If these are leftovers, delete them with\n" +
-		"git update-ref -d <ref>; the backup from tasker upgrade is in " +
-		filepath.Join(gitDir, boardNamespace) + string(filepath.Separator) + "."
+	return "If these are leftovers, delete them with git update-ref -d <ref>;\n" +
+		"the backups from tasker upgrade are in " +
+		filepath.Join(gitDir, boardNamespace, "backup-*.bundle") + "."
 }
 
 // mergeFilter is the old storage's git data with the tracking refs of skipped
@@ -497,9 +560,9 @@ func (u *upgrader) writeBoards(root, staging repository.Hash, tracking map[strin
 		if err != nil {
 			return "", err
 		}
-		heads := tracking[r].heads
+		heads, carried := tracking[r].heads, tracking[r].carried
 		msg := fmt.Sprintf("tasker upgrade: %d tasks, %d identities from the old tracking refs of %s\n",
-			len(heads[bugsNamespace]), len(heads["identities"]), r)
+			len(heads[bugsNamespace])+len(carried[bugsNamespace]), len(heads["identities"])+len(carried["identities"]), r)
 		commit, err := ref.commit(ctx, tracking[r].root, "", msg, who)
 		if err != nil {
 			return "", err
@@ -540,7 +603,7 @@ func (u *upgrader) dropStaleTracking(tracking map[string]trackingPair) error {
 // parity checks the staged board against the old storage, on a fresh cache in
 // <gitdir>/tasker-upgrade. Pass or fail, it closes both storages and then
 // removes that cache.
-func (u *upgrader) parity(nodes map[repository.Hash]repository.Hash, tracking map[string]trackingPair) error {
+func (u *upgrader) parity(nodes map[repository.Hash]repository.Hash, carried carriedHeads, tracking map[string]trackingPair) error {
 	cacheDir := filepath.Join(u.gitDir, upgradeCacheNamespace)
 	if err := os.RemoveAll(cacheDir); err != nil {
 		return fmt.Errorf("tasker: removing a stale %s: %w", cacheDir, err)
@@ -554,7 +617,7 @@ func (u *upgrader) parity(nodes map[repository.Hash]repository.Hash, tracking ma
 			return err
 		}
 		defer func() { _ = staged.Close() }()
-		return checkParity(u.ctx, u.old, staged, nodes, tracking)
+		return checkParity(u.ctx, u.old, staged, nodes, carried, tracking)
 	}()
 	u.close()
 	if rmErr := os.RemoveAll(cacheDir); rmErr != nil && err == nil {

@@ -49,7 +49,7 @@ func openOld(t *testing.T, dir string) *Repo {
 // parityDiffs runs checkParity and returns its diffs, nil when it passes.
 func parityDiffs(t *testing.T, old, staged *Repo, nodes map[repository.Hash]repository.Hash, tracking map[string]trackingPair) []string {
 	t.Helper()
-	err := checkParity(context.Background(), old, staged, nodes, tracking)
+	err := checkParity(context.Background(), old, staged, nodes, nil, tracking)
 	if err == nil {
 		return nil
 	}
@@ -368,7 +368,7 @@ func TestParityCatchesATaskNewerOnTheBoard(t *testing.T) {
 func TestParityRefusesTheOldStorageAsStaged(t *testing.T) {
 	dir, _ := parityRepo(t)
 	old := openOld(t, dir)
-	err := checkParity(context.Background(), old, old, nil, nil)
+	err := checkParity(context.Background(), old, old, nil, nil, nil)
 	if err == nil || errors.Is(err, ErrParity) || !strings.HasPrefix(err.Error(), "tasker: ") {
 		t.Errorf("checkParity on the old storage twice: %v, want a tasker: error", err)
 	}

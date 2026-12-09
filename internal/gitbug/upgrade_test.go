@@ -582,8 +582,16 @@ func TestUpgradeResumesAfterEachStep(t *testing.T) {
 			if step == "delete" {
 				want = AlreadyOnBoard
 			}
-			if res := upgrade(t, dir); res.State != want {
+			bundles := len(backups(t, dir))
+			res := upgrade(t, dir)
+			if res.State != want {
 				t.Errorf("rerun: state %v, want %v", res.State, want)
+			}
+			// From config on, the rerun resumes or finishes: no new backup.
+			if step == "config" || step == "switch" || step == "delete" {
+				if res.Backup != "" || len(backups(t, dir)) != bundles {
+					t.Errorf("rerun backup %q, bundles %v; want none new", res.Backup, backups(t, dir))
+				}
 			}
 			expectUpgraded(t, dir, wantSnaps, wantUnreadable)
 		})
@@ -640,8 +648,12 @@ func TestUpgradeRerunAfterOldStorageChanged(t *testing.T) {
 	}
 
 	t.Cleanup(SetUpgradeStepForTest(func(string) error { return nil }))
-	if res := upgrade(t, dir); res.State != Upgraded {
-		t.Errorf("rerun: state %v, want Upgraded", res.State)
+	bundles := len(backups(t, dir))
+	if res := upgrade(t, dir); res.State != Upgraded || res.Backup != "" {
+		t.Errorf("rerun: %+v, want Upgraded with no new backup", res)
+	}
+	if n := len(backups(t, dir)); n != bundles {
+		t.Errorf("%d backups after the rerun, want %d", n, bundles)
 	}
 	snaps, _ := snapshotsOf(t, dir)
 	i := slices.IndexFunc(snaps, func(s task.Snapshot) bool { return s.ID == ids[1] })
@@ -650,12 +662,11 @@ func TestUpgradeRerunAfterOldStorageChanged(t *testing.T) {
 	}
 }
 
-// An old ref created after the snapshot survives the delete, and the deleted
-// ones are put back; the rerun resumes from the staging ref the board points
-// at and converts them all.
+// An old ref created after the snapshot survives the delete, which took the
+// others; the staging ref is kept. The rerun resumes from it: it converts the
+// late ref and carries the board's other entities over.
 func TestUpgradeResumesAfterAnOldRefAppears(t *testing.T) {
 	dir, ids := upgradeRepo(t)
-	before := refValues(t, dir, "refs/bugs", "refs/identities")
 	var late string
 	stopAt(t, "switch", func() error {
 		withOldStorage(t, dir, func(r *Repo) {
@@ -672,11 +683,8 @@ func TestUpgradeResumesAfterAnOldRefAppears(t *testing.T) {
 	if data, staging := runGit(t, dir, "rev-parse", boardRefName), runGit(t, dir, "rev-parse", "refs/tasker/upgrade"); data != staging {
 		t.Fatalf("%s at %s, staging at %s; want them equal", boardRefName, data, staging)
 	}
-	after := refValues(t, dir, "refs/bugs", "refs/identities")
-	for _, line := range strings.Split(before, "\n") {
-		if !slices.Contains(strings.Split(after, "\n"), line) {
-			t.Errorf("old ref %s was not put back:\n%s", line, after)
-		}
+	if left := runGit(t, dir, "for-each-ref", "--format=%(refname)", "refs/bugs", "refs/identities"); left != "refs/bugs/"+late {
+		t.Fatalf("old refs left:\n%s\nwant the late one only", left)
 	}
 
 	t.Cleanup(SetUpgradeStepForTest(func(string) error { return nil }))
@@ -692,6 +700,49 @@ func TestUpgradeResumesAfterAnOldRefAppears(t *testing.T) {
 	if refExistsIn(t, dir, "refs/tasker/upgrade") {
 		t.Error("the staging ref is still there")
 	}
+}
+
+// Killed after the switch, with the old refs then deleted and a late one
+// created (as a run killed inside the delete would leave it, an old binary
+// writing meanwhile): the rerun keeps every entity the board had, local and
+// tracking, and adds the late task.
+func TestUpgradeResumeCarriesTheBoardsEntities(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	runGit(t, dir, "remote", "add", "origin", t.TempDir())
+	runGit(t, dir, "update-ref", "refs/remotes/origin/bugs/"+ids[0], "refs/bugs/"+ids[0])
+	stopAt(t, "switch", func() error { return errInterrupt })
+	if _, err := Upgrade(dir); !errors.Is(err, errInterrupt) {
+		t.Fatalf("Upgrade: %v, want the interrupt", err)
+	}
+	var late string
+	var wantSnaps []task.Snapshot
+	var wantUnreadable []task.Unreadable
+	withOldStorage(t, dir, func(r *Repo) {
+		var err error
+		if late, err = r.Create("Late", "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if wantSnaps, wantUnreadable, err = r.Snapshots(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, ref := range strings.Split(runGit(t, dir, "for-each-ref", "--format=%(refname)", "refs/bugs", "refs/identities", "refs/remotes"), "\n") {
+		if ref != "refs/bugs/"+late {
+			runGit(t, dir, "update-ref", "-d", ref)
+		}
+	}
+
+	t.Cleanup(SetUpgradeStepForTest(func(string) error { return nil }))
+	res := upgrade(t, dir)
+	if res.State != Upgraded || res.Tasks != 4 || res.Identities != 1 || !slices.Equal(res.Remotes, []string{"origin"}) {
+		t.Errorf("rerun: %+v, want Upgraded with 4 tasks, 1 identity and remote origin", res)
+	}
+	expectUpgraded(t, dir, wantSnaps, wantUnreadable)
+	withRepo(t, dir, func(r *Repo) {
+		if pushed, err := r.Pushed(ids[0]); err != nil || !pushed {
+			t.Errorf("Pushed(%s) = %v, %v; want the tracking board carried over", ids[0], pushed, err)
+		}
+	})
 }
 
 // Old refs beside a board with no staging ref are refused, not resumed.

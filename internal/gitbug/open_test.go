@@ -300,9 +300,8 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 
 		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
 		want := "  " + stray + "\n" +
-			"The board already exists. If these are leftovers, delete them with\n" +
-			"git update-ref -d <ref>; the backup from tasker upgrade is in " +
-			filepath.Join(dir, ".git", "tasker") + string(filepath.Separator) + "."
+			"The board already exists. If these are leftovers, delete them with git update-ref -d <ref>;\n" +
+			"the backups from tasker upgrade are in " + filepath.Join(dir, ".git", "tasker", "backup-*.bundle") + "."
 		if !strings.HasSuffix(err.Error(), want) {
 			t.Errorf("the message does not end with %q:\n%s", want, err)
 		}

@@ -47,6 +47,9 @@ type trackingPair struct {
 	heads oldHeads
 	root  repository.Hash
 	nodes map[repository.Hash]repository.Hash
+	// carried is the entities a resumed upgrade carried over from the
+	// earlier tracking board, beside the converted heads.
+	carried carriedHeads
 }
 
 // checkParity compares the old storage old with staged, the board converted
@@ -64,7 +67,14 @@ type trackingPair struct {
 // same name, email, login, avatar and last-modification lamports. Every
 // remote with old tracking refs must have a tracking board, holding exactly
 // those refs, each at its commit's node.
-func checkParity(ctx context.Context, old, staged *Repo, nodes map[repository.Hash]repository.Hash, tracking map[string]trackingPair) error {
+//
+// carried (and each tracking pair's carried) is the entities a resumed upgrade
+// carried over from the board an earlier run wrote, which passed that run's
+// check: each must be on the board at its carried head, and is not compared
+// with the old storage, which no longer holds it. A task the old storage
+// cannot read but the board can is no difference when one of its authors is
+// a carried identity.
+func checkParity(ctx context.Context, old, staged *Repo, nodes map[repository.Hash]repository.Hash, carried carriedHeads, tracking map[string]trackingPair) error {
 	var diffs []string
 	diff := func(ns, key, field string) {
 		diffs = append(diffs, fmt.Sprintf("%s %s: %s", ns, key[:min(len(key), 7)], field))
@@ -90,14 +100,14 @@ func checkParity(ctx context.Context, old, staged *Repo, nodes map[repository.Ha
 		if err != nil {
 			return fmt.Errorf("tasker: listing the old %s: %w", ns, err)
 		}
-		both, err := checkHeads(ctx, staged, staged.board.ref.name(), root, ns, ns, oldRefs, nodes, diff)
+		both, err := checkHeads(ctx, staged, staged.board.ref.name(), root, ns, ns, oldRefs, nodes, carried[ns], diff)
 		if err != nil {
 			return err
 		}
 		for _, key := range both {
 			var fields []string
 			if ns == bugsNamespace {
-				fields, err = bugDiffs(ctx, old, staged, key, oldBugs, stagedBugs)
+				fields, err = bugDiffs(ctx, old, staged, key, oldBugs, stagedBugs, carried["identities"])
 			} else {
 				fields, err = identityDiffs(ctx, old, staged, key)
 			}
@@ -127,12 +137,12 @@ func checkParity(ctx context.Context, old, staged *Repo, nodes map[repository.Ha
 		switch {
 		case !converted:
 			diffs = append(diffs, "remotes "+remote+": missing")
-		case !inOld:
+		case !inOld && len(pair.carried) == 0:
 			diffs = append(diffs, "remotes "+remote+": extra")
 		default:
 			for _, ns := range oldNamespaces {
 				label := "remotes/" + remote + "/" + ns
-				if _, err := checkHeads(ctx, staged, "the tracking board of "+remote, pair.root, ns, label, heads[ns], pair.nodes, diff); err != nil {
+				if _, err := checkHeads(ctx, staged, "the tracking board of "+remote, pair.root, ns, label, heads[ns], pair.nodes, pair.carried[ns], diff); err != nil {
 					return err
 				}
 			}
@@ -146,10 +156,12 @@ func checkParity(ctx context.Context, old, staged *Repo, nodes map[repository.Ha
 }
 
 // checkHeads compares the old refs of ns with the heads of ns in the board
-// tree root, each head being due at the node of its ref's commit, reporting
-// differences under label. both is the keys on both sides, sorted.
+// tree root, each head being due at the node of its ref's commit, and each
+// carried entity (key → head) at its carried head, reporting differences
+// under label. both is the keys on both sides, sorted; carried keys are not
+// in it.
 func checkHeads(ctx context.Context, staged *Repo, ref string, root repository.Hash, ns, label string,
-	oldRefs map[string]repository.Hash, nodes map[repository.Hash]repository.Hash,
+	oldRefs map[string]repository.Hash, nodes map[repository.Hash]repository.Hash, carried map[string]repository.Hash,
 	diff func(ns, key, field string)) (both []string, err error) {
 	heads, err := boardHeads(ctx, staged.board.objects, ref, root, ns)
 	if err != nil {
@@ -161,13 +173,24 @@ func checkHeads(ctx context.Context, staged *Repo, ref string, root repository.H
 			keys = append(keys, key)
 		}
 	}
+	for key := range carried {
+		_, inOld := oldRefs[key]
+		if _, onBoard := heads[key]; !inOld && !onBoard {
+			keys = append(keys, key)
+		}
+	}
 	slices.Sort(keys)
 	for _, key := range keys {
 		commit, inOld := oldRefs[key]
 		head, onBoard := heads[key]
+		want, isCarried := carried[key]
 		switch {
 		case !onBoard:
 			diff(label, key, "missing")
+		case !inOld && isCarried:
+			if head != want {
+				diff(label, key, "head")
+			}
 		case !inOld:
 			diff(label, key, "extra")
 		default:
@@ -225,7 +248,7 @@ func readability(r *Repo) (map[string]*task.Unreadable, error) {
 }
 
 // bugDiffs is the fields in which task key differs between old and staged.
-func bugDiffs(ctx context.Context, old, staged *Repo, key string, oldBugs, stagedBugs map[string]*task.Unreadable) ([]string, error) {
+func bugDiffs(ctx context.Context, old, staged *Repo, key string, oldBugs, stagedBugs map[string]*task.Unreadable, carriedIdentities map[string]repository.Hash) ([]string, error) {
 	o, inOld := oldBugs[key]
 	s, onBoard := stagedBugs[key]
 	if inOld != onBoard {
@@ -235,6 +258,20 @@ func bugDiffs(ctx context.Context, old, staged *Repo, key string, oldBugs, stage
 		// Listed on neither side: gone from both while reading. The head
 		// check already compared what the refs hold.
 		return nil, nil
+	}
+	if o != nil && s == nil && !o.Newer && len(carriedIdentities) > 0 {
+		// The old storage may have lost an author of the task with the
+		// identity refs an earlier run deleted; the board carries them.
+		// Its history is pinned node by node by the head check.
+		b, err := staged.cache.Bugs().Resolve(ctx, entity.Id(key))
+		if err != nil {
+			return nil, fmt.Errorf("tasker: reading converted task %s: %w", key, err)
+		}
+		for _, op := range b.Snapshot().Operations {
+			if _, ok := carriedIdentities[op.Author().Id().String()]; ok {
+				return nil, nil
+			}
+		}
 	}
 	if (o == nil) != (s == nil) {
 		return []string{"readable"}, nil

@@ -324,7 +324,7 @@ func oldRefsError(refs []string, setIn, gitDir string, data, staging repository.
 	case staging == data:
 		way = "Run tasker upgrade to finish the upgrade."
 	default:
-		way = leftoversHint(gitDir)
+		way = "The board already exists. " + leftoversHint(gitDir)
 	}
 	return fmt.Errorf("%w:\n%s%s", ErrOldRefsOnBoard, shownRefs(refs), way)
 }
