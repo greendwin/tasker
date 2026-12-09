@@ -1,0 +1,358 @@
+package gitbug
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
+
+	"github.com/greendwin/tasker/internal/task"
+)
+
+// upgradeRepo is an old-storage repository with three tasks: the first with
+// labels and a comment, the third a child of the first.
+func upgradeRepo(t *testing.T) (dir string, ids []string) {
+	t.Helper()
+	dir = newOldRepo(t)
+	withRepo(t, dir, func(r *Repo) {
+		for _, title := range []string{"One", "Two", "Three"} {
+			id, err := r.Create(title, "body of "+title, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, id)
+		}
+		if err := r.SetLabels(ids[0], []string{"t:status:wip", "t:cat:features"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.SetLabels(ids[2], []string{"t:parent:" + ids[0]}, nil); err != nil {
+			t.Fatal(err)
+		}
+		comment(t, r, ids[0], "a note")
+	})
+	return dir, ids
+}
+
+// snapshotsOf reads every task of dir through Open.
+func snapshotsOf(t *testing.T, dir string) ([]task.Snapshot, []task.Unreadable) {
+	t.Helper()
+	var snaps []task.Snapshot
+	var unreadable []task.Unreadable
+	withRepo(t, dir, func(r *Repo) {
+		var err error
+		if snaps, unreadable, err = r.Snapshots(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	return snaps, unreadable
+}
+
+// localStorage is tasker.storage in dir's own config, "" when unset.
+func localStorage(t *testing.T, dir string) string {
+	t.Helper()
+	cmd := exec.Command("git", "config", "--local", "--get", "tasker.storage")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return ""
+	}
+	if err != nil {
+		t.Fatalf("git config --local --get tasker.storage: %v", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// backups lists the backup bundles in dir's git directory.
+func backups(t *testing.T, dir string) []string {
+	t.Helper()
+	found, err := filepath.Glob(filepath.Join(dir, ".git", "tasker", "backup-*.bundle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func upgrade(t *testing.T, dir string) UpgradeResult {
+	t.Helper()
+	res, err := Upgrade(dir)
+	if err != nil {
+		t.Fatalf("Upgrade: %v", err)
+	}
+	return res
+}
+
+func TestUpgradeConvertsTheOldStorage(t *testing.T) {
+	dir, _ := upgradeRepo(t)
+	wantSnaps, wantUnreadable := snapshotsOf(t, dir)
+
+	res := upgrade(t, dir)
+	if res.State != Upgraded || res.Tasks != 3 || res.Identities != 1 || len(res.Remotes) != 0 {
+		t.Errorf("result %+v, want Upgraded with 3 tasks, 1 identity and no remotes", res)
+	}
+
+	refs := runGit(t, dir, "for-each-ref", "--format=%(refname)")
+	if !slices.Contains(strings.Split(refs, "\n"), boardRefName) {
+		t.Errorf("no %s in\n%s", boardRefName, refs)
+	}
+	for _, prefix := range []string{"refs/bugs/", "refs/identities/", "refs/tasker/upgrade"} {
+		if strings.Contains(refs, prefix) {
+			t.Errorf("%s still present in\n%s", prefix, refs)
+		}
+	}
+	if got := localStorage(t, dir); got != "board" {
+		t.Errorf("tasker.storage = %q, want board", got)
+	}
+	if res.Backup == "" || filepath.Dir(res.Backup) != filepath.Join(dir, ".git", "tasker") {
+		t.Errorf("backup at %q, want it in <gitdir>/tasker", res.Backup)
+	}
+	heads := runGit(t, dir, "bundle", "list-heads", res.Backup)
+	if n := len(strings.Split(heads, "\n")); n != 4 {
+		t.Errorf("the backup lists %d refs, want 4:\n%s", n, heads)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git", upgradeCacheNamespace)); !os.IsNotExist(err) {
+		t.Errorf("the staged board's cache is still there: %v", err)
+	}
+
+	gotSnaps, gotUnreadable := snapshotsOf(t, dir)
+	if !reflect.DeepEqual(gotSnaps, wantSnaps) || !reflect.DeepEqual(gotUnreadable, wantUnreadable) {
+		t.Errorf("after the upgrade\n%+v %+v\nwant\n%+v %+v", gotSnaps, gotUnreadable, wantSnaps, wantUnreadable)
+	}
+}
+
+func TestUpgradeNothingToUpgrade(t *testing.T) {
+	dir := newOldRepo(t)
+	if res := upgrade(t, dir); res.State != NothingToUpgrade {
+		t.Errorf("state %v, want NothingToUpgrade", res.State)
+	}
+	if b := backups(t, dir); len(b) > 0 {
+		t.Errorf("backups written: %v", b)
+	}
+	if got := localStorage(t, dir); got != "" {
+		t.Errorf("tasker.storage = %q, want it unset", got)
+	}
+}
+
+func TestUpgradeTwiceIsNoop(t *testing.T) {
+	dir, _ := upgradeRepo(t)
+	upgrade(t, dir)
+	board := runGit(t, dir, "rev-parse", boardRefName)
+
+	if res := upgrade(t, dir); res.State != AlreadyOnBoard {
+		t.Errorf("second run: state %v, want AlreadyOnBoard", res.State)
+	}
+	if got := runGit(t, dir, "rev-parse", boardRefName); got != board {
+		t.Errorf("%s moved from %s to %s", boardRefName, board, got)
+	}
+	if b := backups(t, dir); len(b) != 1 {
+		t.Errorf("backups %v, want the first run's only", b)
+	}
+}
+
+func TestUpgradeAlreadyOnBoardSetsConfig(t *testing.T) {
+	dir := newOldRepo(t)
+	runGit(t, dir, "config", "tasker.storage", "board")
+	createTask(t, dir, "On the board")
+	runGit(t, dir, "config", "--unset", "tasker.storage")
+
+	if res := upgrade(t, dir); res.State != AlreadyOnBoard {
+		t.Errorf("state %v, want AlreadyOnBoard", res.State)
+	}
+	if got := localStorage(t, dir); got != "board" {
+		t.Errorf("tasker.storage = %q, want board", got)
+	}
+}
+
+func TestUpgradeRefusesBoardBesideOldRefs(t *testing.T) {
+	dir := newOldRepo(t)
+	runGit(t, dir, "config", "tasker.storage", "board")
+	createTask(t, dir, "On the board")
+	stray := "refs/bugs/" + strings.Repeat("a", 64)
+	runGit(t, dir, "update-ref", stray, boardRefName)
+	before := runGit(t, dir, "for-each-ref")
+
+	_, err := Upgrade(dir)
+	if !errors.Is(err, ErrBoardBesideOldRefs) {
+		t.Fatalf("Upgrade: %v, want ErrBoardBesideOldRefs", err)
+	}
+	if !strings.Contains(err.Error(), stray) {
+		t.Errorf("%q does not name %s", err, stray)
+	}
+	if after := runGit(t, dir, "for-each-ref"); after != before {
+		t.Errorf("refs changed:\n%s\nwant\n%s", after, before)
+	}
+	if b := backups(t, dir); len(b) > 0 {
+		t.Errorf("backups written: %v", b)
+	}
+}
+
+func TestUpgradeWithGlobalBoardSetting(t *testing.T) {
+	dir, _ := upgradeRepo(t)
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(global, []byte("[tasker]\n\tstorage = board\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+
+	if res := upgrade(t, dir); res.State != Upgraded || res.Tasks != 3 {
+		t.Errorf("result %+v, want Upgraded with 3 tasks", res)
+	}
+	if got := localStorage(t, dir); got != "board" {
+		t.Errorf("tasker.storage = %q, want board in the local config too", got)
+	}
+}
+
+func TestUpgradeMergesAndConvertsTracking(t *testing.T) {
+	a, ids := upgradeRepo(t)
+	b := newOldRepo(t)
+	runGit(t, b, "remote", "add", "origin", a)
+	runGit(t, b, "fetch", "--quiet", "origin", "refs/bugs/*:refs/bugs/*", "refs/identities/*:refs/identities/*")
+	withRepo(t, a, func(r *Repo) {
+		if err := r.SetTitle(ids[1], "Two, edited in A"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	runGit(t, b, "fetch", "--quiet", "origin",
+		"refs/bugs/*:refs/remotes/origin/bugs/*", "refs/identities/*:refs/remotes/origin/identities/*")
+	onlyB := createTask(t, b, "Only in B")
+
+	res := upgrade(t, b)
+	if res.State != Upgraded || res.Tasks != 4 || !slices.Equal(res.Remotes, []string{"origin"}) {
+		t.Errorf("result %+v, want Upgraded with 4 tasks and remote origin", res)
+	}
+	if !refExistsIn(t, b, "refs/tasker/remotes/origin/data") {
+		t.Fatal("no tracking board for origin")
+	}
+	if refs := runGit(t, b, "for-each-ref", "refs/remotes"); refs != "" {
+		t.Errorf("old tracking refs left:\n%s", refs)
+	}
+	withRepo(t, b, func(r *Repo) {
+		snaps, _, err := r.Snapshots()
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(snaps, func(s task.Snapshot) bool { return s.ID == ids[1] })
+		if i < 0 || snaps[i].Title != "Two, edited in A" {
+			t.Errorf("task %s on B's board: %+v, want A's edit", ids[1], snaps)
+		}
+		for _, id := range ids {
+			if pushed, err := r.Pushed(id); err != nil || !pushed {
+				t.Errorf("Pushed(%s) = %v, %v; want true", id, pushed, err)
+			}
+		}
+		if pushed, err := r.Pushed(onlyB); err != nil || pushed {
+			t.Errorf("Pushed(%s) = %v, %v; want false", onlyB, pushed, err)
+		}
+	})
+}
+
+func refExistsIn(t *testing.T, dir, ref string) bool {
+	t.Helper()
+	cmd := exec.Command("git", "show-ref", "--verify", "--quiet", ref)
+	cmd.Dir = dir
+	return cmd.Run() == nil
+}
+
+// signedOnTop stores a commit signed with a stand-in PGP signature, with
+// head's tree and head as its parent, and returns its hash.
+func signedOnTop(t *testing.T, dir, head string) string {
+	t.Helper()
+	tree := runGit(t, dir, "rev-parse", head+"^{tree}")
+	sig := object.Signature{Name: "Test User", Email: "test@example.com", When: time.Unix(1700000000, 0).UTC()}
+	c := object.Commit{
+		Author:       sig,
+		Committer:    sig,
+		Message:      "signed\n",
+		TreeHash:     plumbing.NewHash(tree),
+		ParentHashes: []plumbing.Hash{plumbing.NewHash(head)},
+		// git-bug reads a commit's signature as PGP armor.
+		PGPSignature: "-----BEGIN PGP SIGNATURE-----\n\neA==\n-----END PGP SIGNATURE-----\n",
+	}
+	obj := &plumbing.MemoryObject{}
+	if err := c.Encode(obj); err != nil {
+		t.Fatal(err)
+	}
+	ref := openBoardRefAt(oldGit(t, dir), filepath.Join(dir, ".git"), dir, "tasker", "test")
+	h, err := ref.objects.SetEncodedObject(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h.String()
+}
+
+// damageOld makes old-storage task id unreadable: a commit whose tree holds
+// junk becomes its head.
+func damageOld(t *testing.T, dir, id string) {
+	t.Helper()
+	junk := runGitIn(t, dir, "junk\n", "hash-object", "-w", "--stdin")
+	tree := runGitIn(t, dir, "100644 blob "+junk+"\tjunk\n", "mktree")
+	head := runGit(t, dir, "rev-parse", "refs/bugs/"+id)
+	commit := runGit(t, dir, "commit-tree", tree, "-p", head, "-m", "test: damage")
+	runGit(t, dir, "update-ref", "refs/bugs/"+id, commit, head)
+}
+
+func runGitIn(t *testing.T, dir, stdin string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// expectSignedAbort checks an upgrade refused for signed history and left
+// nothing but the backup.
+func expectSignedAbort(t *testing.T, dir string, id string) {
+	t.Helper()
+	before := runGit(t, dir, "for-each-ref")
+	_, err := Upgrade(dir)
+	var signed *SignedError
+	if !errors.Is(err, ErrSignedHistory) || !errors.As(err, &signed) || !slices.Contains(signed.IDs, id) {
+		t.Fatalf("Upgrade: %v, want a SignedError naming %s", err, id)
+	}
+	if out := runGit(t, dir, "for-each-ref", "refs/tasker"); out != "" {
+		t.Errorf("refs written under refs/tasker:\n%s", out)
+	}
+	if after := runGit(t, dir, "for-each-ref"); after != before {
+		t.Errorf("refs changed:\n%s\nwant\n%s", after, before)
+	}
+	if got := localStorage(t, dir); got != "" {
+		t.Errorf("tasker.storage = %q, want it unset", got)
+	}
+	if b := backups(t, dir); len(b) != 1 {
+		t.Errorf("backups %v, want one", b)
+	}
+}
+
+func TestUpgradeAbortsOnSignedHistory(t *testing.T) {
+	dir := newOldRepo(t)
+	id := createTask(t, dir, "Signed")
+	head := runGit(t, dir, "rev-parse", "refs/bugs/"+id)
+	runGit(t, dir, "update-ref", "refs/bugs/"+id, signedOnTop(t, dir, head), head)
+
+	expectSignedAbort(t, dir, id)
+}
+
+// The signed commit is reachable from a tracking ref alone: the local copy is
+// damaged, so it is not merged, and only the tracking board's conversion
+// walks the signed commit.
+func TestUpgradeAbortsOnSignedTrackingOnlyCommit(t *testing.T) {
+	dir := newOldRepo(t)
+	id := createTask(t, dir, "Signed on the remote")
+	head := runGit(t, dir, "rev-parse", "refs/bugs/"+id)
+	runGit(t, dir, "update-ref", "refs/remotes/origin/bugs/"+id, signedOnTop(t, dir, head))
+	damageOld(t, dir, id)
+
+	expectSignedAbort(t, dir, id)
+}

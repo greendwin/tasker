@@ -245,15 +245,23 @@ func usesBoard(cfg *gitconfig.Config) (board bool, setIn string, err error) {
 // refs/remotes/<r>/bugs and refs/remotes/<r>/identities for any remote r,
 // configured or not, so tracking refs a removed remote left behind count too.
 func oldRefs(ctx context.Context, git *repository.GoGitRepo) ([]string, error) {
-	oldNamespaces := []string{bugsNamespace, "identities"}
-	var names []string
+	refs, err := oldRefHashes(ctx, git)
+	if err != nil {
+		return nil, err
+	}
+	return sortedKeys(refs), nil
+}
+
+// oldRefHashes is the refs oldRefs lists, by full name, with their commits.
+func oldRefHashes(ctx context.Context, git *repository.GoGitRepo) (map[string]repository.Hash, error) {
+	out := map[string]repository.Hash{}
 	for _, ns := range oldNamespaces {
 		refs, err := git.ListRefs(ctx, ns)
 		if err != nil {
 			return nil, err
 		}
-		for key := range refs {
-			names = append(names, "refs/"+ns+"/"+key)
+		for key, h := range refs {
+			out["refs/"+ns+"/"+key] = h
 		}
 	}
 	// Keys are <r>/<namespace>/<key>; like the glob refs/remotes/*/bugs/,
@@ -262,20 +270,18 @@ func oldRefs(ctx context.Context, git *repository.GoGitRepo) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	for name := range tracking {
+	for name, h := range tracking {
 		parts := strings.SplitN(name, "/", 3)
 		if len(parts) == 3 && slices.Contains(oldNamespaces, parts[1]) {
-			names = append(names, "refs/remotes/"+name)
+			out["refs/remotes/"+name] = h
 		}
 	}
-	slices.Sort(names)
-	return names, nil
+	return out, nil
 }
 
-// oldRefsError is ErrOldRefsOnBoard with the old refs found and the two ways
-// out: they may be leftovers beside a real board, or the repository's tasks.
-// setIn is where tasker.storage=board was set, so it can be unset there.
-func oldRefsError(refs []string, setIn string) error {
+// shownRefs lists the first shownOldRefs of refs, one per line, then how
+// many more there are.
+func shownRefs(refs []string) string {
 	var b strings.Builder
 	for _, ref := range refs[:min(len(refs), shownOldRefs)] {
 		b.WriteString("  " + ref + "\n")
@@ -283,9 +289,16 @@ func oldRefsError(refs []string, setIn string) error {
 	if len(refs) > shownOldRefs {
 		fmt.Fprintf(&b, "  and %d more\n", len(refs)-shownOldRefs)
 	}
+	return b.String()
+}
+
+// oldRefsError is ErrOldRefsOnBoard with the old refs found and the two ways
+// out: they may be leftovers beside a real board, or the repository's tasks.
+// setIn is where tasker.storage=board was set, so it can be unset there.
+func oldRefsError(refs []string, setIn string) error {
 	return fmt.Errorf("%w:\n%s"+
 		"If these are leftovers beside a board in refs/tasker/data, delete them with\n"+
 		"git update-ref -d <ref> and the board opens. If they hold this repository's tasks,\n"+
 		"unset tasker.storage in %s to keep using them until migration is available.",
-		ErrOldRefsOnBoard, b.String(), setIn)
+		ErrOldRefsOnBoard, shownRefs(refs), setIn)
 }
