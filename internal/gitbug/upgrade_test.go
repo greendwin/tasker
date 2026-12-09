@@ -356,3 +356,161 @@ func TestUpgradeAbortsOnSignedTrackingOnlyCommit(t *testing.T) {
 
 	expectSignedAbort(t, dir, id)
 }
+
+// stopAt runs f as the seam at step, the others doing nothing.
+func stopAt(t *testing.T, step string, f func() error) {
+	t.Helper()
+	t.Cleanup(SetUpgradeStepForTest(func(s string) error {
+		if s == step {
+			return f()
+		}
+		return nil
+	}))
+}
+
+// refValues is every ref of dir with its commit, one per line.
+func refValues(t *testing.T, dir string, patterns ...string) string {
+	t.Helper()
+	return runGit(t, dir, append([]string{"for-each-ref", "--format=%(refname) %(objectname)"}, patterns...)...)
+}
+
+func TestUpgradeStopsWhenAnOldRefMovesBeforeTheDelete(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	var want string
+	stopAt(t, "switch", func() error {
+		head := runGit(t, dir, "rev-parse", "refs/bugs/"+ids[1])
+		moved := runGit(t, dir, "commit-tree", head+"^{tree}", "-p", head, "-m", "test: an old binary's write")
+		runGit(t, dir, "update-ref", "refs/bugs/"+ids[1], moved, head)
+		want = refValues(t, dir, "refs/bugs", "refs/identities")
+		return nil
+	})
+
+	res, err := Upgrade(dir)
+	if err == nil {
+		t.Fatal("Upgrade succeeded with an old ref moved under it")
+	}
+	if got := refValues(t, dir, "refs/bugs", "refs/identities"); got != want || len(strings.Split(got, "\n")) != 4 {
+		t.Errorf("old refs\n%s\nwant\n%s", got, want)
+	}
+	if res.Backup == "" {
+		t.Error("the result does not name the backup")
+	}
+	if len(backups(t, dir)) != 1 {
+		t.Errorf("backups %v, want one", backups(t, dir))
+	}
+}
+
+func TestUpgradeStopsWhenAnOldRefAppearsBeforeTheDelete(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	created := "refs/bugs/" + strings.Repeat("b", 64)
+	var value string
+	stopAt(t, "switch", func() error {
+		value = runGit(t, dir, "rev-parse", "refs/bugs/"+ids[0])
+		runGit(t, dir, "update-ref", created, value)
+		return nil
+	})
+
+	res, err := Upgrade(dir)
+	if !errors.Is(err, ErrOldStorageChanged) || !strings.Contains(err.Error(), created) {
+		t.Fatalf("Upgrade: %v, want ErrOldStorageChanged naming %s", err, created)
+	}
+	if !refExistsIn(t, dir, "refs/tasker/upgrade") {
+		t.Error("the staging ref is gone, so a rerun cannot resume")
+	}
+	if got := runGit(t, dir, "rev-parse", created); got != value {
+		t.Errorf("%s = %s, want %s", created, got, value)
+	}
+	if res.Backup == "" {
+		t.Error("the result does not name the backup")
+	}
+}
+
+func TestUpgradeParityFailureChangesNothing(t *testing.T) {
+	dir, _ := upgradeRepo(t)
+	stopAt(t, "convert", func() error {
+		empty := runGitIn(t, dir, "", "mktree")
+		broken := runGit(t, dir, "commit-tree", empty, "-m", "test: a broken conversion")
+		runGit(t, dir, "update-ref", "refs/tasker/upgrade", broken)
+		return nil
+	})
+	before := refValues(t, dir, "refs/bugs", "refs/identities")
+
+	_, err := Upgrade(dir)
+	if !errors.Is(err, ErrParity) {
+		t.Fatalf("Upgrade: %v, want ErrParity", err)
+	}
+	if got := refValues(t, dir, "refs/bugs", "refs/identities"); got != before {
+		t.Errorf("old refs\n%s\nwant\n%s", got, before)
+	}
+	if refExistsIn(t, dir, boardRefName) {
+		t.Errorf("%s written", boardRefName)
+	}
+	if got := localStorage(t, dir); got != "" {
+		t.Errorf("tasker.storage = %q, want it unset", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git", upgradeCacheNamespace)); !os.IsNotExist(err) {
+		t.Errorf("the staged board's cache is still there: %v", err)
+	}
+}
+
+func TestBackupNeverReplacesAFile(t *testing.T) {
+	folder := t.TempDir()
+	taken := filepath.Join(folder, "backup-20261209-120000.bundle")
+	if err := os.WriteFile(taken, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"backup-20261209-120000-2.bundle", "backup-20261209-120000-3.bundle"} {
+		got, err := reserveBackup(folder, "20261209-120000")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != filepath.Join(folder, want) {
+			t.Errorf("reserved %s, want %s", got, want)
+		}
+	}
+	if b, _ := os.ReadFile(taken); string(b) != "keep" {
+		t.Errorf("the existing backup holds %q", b)
+	}
+}
+
+func TestUpgradeDropsStaleTrackingBoards(t *testing.T) {
+	dir, _ := upgradeRepo(t)
+	runGit(t, dir, "update-ref", "refs/tasker/remotes/gone/data", "refs/bugs/"+strings.Split(runGit(t, dir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/bugs"), "\n")[0])
+
+	upgrade(t, dir)
+	if refExistsIn(t, dir, "refs/tasker/remotes/gone/data") {
+		t.Error("the stale tracking board of gone is still there")
+	}
+}
+
+// An identity the old storage cannot read is not merged, as for tasks: its
+// tracking ref is converted as it is.
+func TestUpgradeSkipsAnUnreadableLocalIdentity(t *testing.T) {
+	dir, _ := upgradeRepo(t)
+	id := runGit(t, dir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/identities")
+	head := runGit(t, dir, "rev-parse", "refs/identities/"+id)
+	runGit(t, dir, "update-ref", "refs/remotes/origin/identities/"+id, head)
+	junk := runGitIn(t, dir, "junk\n", "hash-object", "-w", "--stdin")
+	tree := runGitIn(t, dir, "100644 blob "+junk+"\tjunk\n", "mktree")
+	commit := runGit(t, dir, "commit-tree", tree, "-p", head, "-m", "test: damage")
+	runGit(t, dir, "update-ref", "refs/identities/"+id, commit, head)
+	// The user identity is not the one damaged: git-bug cannot merge at all
+	// without reading that one.
+	runGit(t, dir, "config", "--unset", "git-bug.identity")
+	testrepoDropOldCache(t, dir)
+
+	res, err := Upgrade(dir)
+	if err != nil {
+		t.Fatalf("Upgrade: %v", err)
+	}
+	if res.State != Upgraded || !slices.Equal(res.Remotes, []string{"origin"}) {
+		t.Errorf("result %+v, want Upgraded with remote origin", res)
+	}
+}
+
+func testrepoDropOldCache(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.RemoveAll(filepath.Join(dir, ".git", oldNamespace)); err != nil {
+		t.Fatal(err)
+	}
+}

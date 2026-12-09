@@ -10,9 +10,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,7 +43,10 @@ type UpgradeResult struct {
 	Backup            string
 }
 
-var ErrBoardBesideOldRefs = errors.New("tasker: a board already exists beside old refs")
+var (
+	ErrBoardBesideOldRefs = errors.New("tasker: a board already exists beside old refs")
+	ErrOldStorageChanged  = errors.New("tasker: the old storage changed during the upgrade; close other tasker sessions and run tasker upgrade again")
+)
 
 const (
 	// stagingRefKey names refs/tasker/upgrade, where the converted board
@@ -179,7 +184,7 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging repository.Hash)
 		return UpgradeResult{}, err
 	}
 	if err := upgradeStep("backup"); err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 
 	// 2. Merge.
@@ -188,67 +193,67 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging repository.Hash)
 	old, err := openCache(u.composed, u.gitDir, func(string) repository.ChangeSource { return nil })
 	u.composed = nil // closed by openCache on failure, by old otherwise
 	if err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 	u.old = old
 	if err := u.merge(filter); err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 	if err := upgradeStep("merge"); err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 
 	// 3. Convert, every head set before any ref is written.
 	snapshot, err := oldRefHashes(ctx, u.objects)
 	if err != nil {
-		return UpgradeResult{}, fmt.Errorf("tasker: listing the old refs: %w", err)
+		return res, fmt.Errorf("tasker: listing the old refs: %w", err)
 	}
 	local, remotes := splitOldRefs(snapshot)
 	nodes := map[repository.Hash]repository.Hash{}
 	root, err := convert(ctx, u.objects, local, nodes)
 	if err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 	tracking := map[string]trackingPair{}
 	for _, r := range sortedKeys(remotes) {
 		troot, err := convert(ctx, u.objects, remotes[r], nodes)
 		if err != nil {
-			return UpgradeResult{}, err
+			return res, err
 		}
 		tracking[r] = trackingPair{heads: remotes[r], root: troot, nodes: nodes}
 	}
 	res.Tasks, res.Identities = len(local[bugsNamespace]), len(local["identities"])
 	staged, err := u.writeBoards(root, staging, tracking, res.Tasks, res.Identities)
 	if err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 	res.Remotes = sortedKeys(tracking)
 	if err := upgradeStep("convert"); err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 
 	// 4. Parity check, on a fresh throwaway cache removed afterwards.
 	if err := u.parity(nodes, tracking); err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 	if err := upgradeStep("parity"); err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 
 	// 5. Config.
 	if err := setBoardConfig(u.gitDir); err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 	if err := upgradeStep("config"); err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 
 	// 6. Switch.
 	if err := updateRefs(u.gitDir, "create "+boardRefName+" "+staged.String()+"\n"); err != nil {
-		return UpgradeResult{}, fmt.Errorf("tasker: pointing %s at the converted board: %w", boardRefName, err)
+		return res, fmt.Errorf("tasker: pointing %s at the converted board: %w", boardRefName, err)
 	}
 	if err := upgradeStep("switch"); err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 
 	// 7. Delete the old refs, all or none, each at its commit of step 3.
@@ -257,35 +262,44 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging repository.Hash)
 		fmt.Fprintf(&del, "delete %s %s\n", name, snapshot[name])
 	}
 	if err := updateRefs(u.gitDir, del.String()); err != nil {
-		return UpgradeResult{}, fmt.Errorf("tasker: deleting the old refs: %w", err)
+		return res, fmt.Errorf("tasker: deleting the old refs: %w", err)
+	}
+	// The transaction only deletes refs it knows: one created since step 3
+	// (an old binary still open) survives it. The staging ref stays, so a
+	// rerun resumes and converts it.
+	if left, err := oldRefNames(u.gitDir); err != nil {
+		return res, err
+	} else if len(left) > 0 {
+		return res, fmt.Errorf("%w:\n%s", ErrOldStorageChanged, shownRefs(left))
 	}
 	if err := upgradeStep("delete"); err != nil {
-		return UpgradeResult{}, err
+		return res, err
 	}
 
 	// 8. Finish.
 	stagingName := "refs/" + boardRefNamespace + "/" + stagingRefKey
 	if err := updateRefs(u.gitDir, "delete "+stagingName+" "+staged.String()+"\n"); err != nil {
-		return UpgradeResult{}, fmt.Errorf("tasker: deleting %s: %w", stagingName, err)
+		return res, fmt.Errorf("tasker: deleting %s: %w", stagingName, err)
 	}
 	res.State = Upgraded
 	return res, nil
 }
 
 // mergeFilter is the old storage's git data with the tracking refs of skipped
-// tasks hidden, so git-bug's merge leaves those tasks alone.
+// entities hidden, so git-bug's merge leaves those entities alone.
 type mergeFilter struct {
 	repository.RepoData
-	skip map[string]bool
+	// skip is namespace → keys.
+	skip map[string]map[string]bool
 }
 
 func (f *mergeFilter) ListTrackingRefs(ctx context.Context, remote string, namespace string) (map[string]repository.Hash, error) {
 	refs, err := f.RepoData.ListTrackingRefs(ctx, remote, namespace)
-	if err != nil || namespace != bugsNamespace {
+	if err != nil {
 		return refs, err
 	}
 	for key := range refs {
-		if f.skip[key] {
+		if f.skip[namespace][key] {
 			delete(refs, key)
 		}
 	}
@@ -293,7 +307,7 @@ func (f *mergeFilter) ListTrackingRefs(ctx context.Context, remote string, names
 }
 
 // merge merges each remote's old tracking refs into the local old refs, as a
-// git-bug pull would, except for the tasks whose local copy cannot be read:
+// git-bug pull would, except for the entities whose local copy cannot be read:
 // those are converted as they are. Any other entity that fails to merge fails
 // the upgrade, naming them all; the merges that succeeded stay.
 func (u *upgrader) merge(filter *mergeFilter) error {
@@ -301,9 +315,18 @@ func (u *upgrader) merge(filter *mergeFilter) error {
 	if err != nil {
 		return err
 	}
-	filter.skip = map[string]bool{}
+	filter.skip = map[string]map[string]bool{bugsNamespace: {}, "identities": {}}
 	for _, t := range unreadable {
-		filter.skip[t.ID] = true
+		filter.skip[bugsNamespace][t.ID] = true
+	}
+	ids, err := u.objects.ListRefs(u.ctx, "identities")
+	if err != nil {
+		return fmt.Errorf("tasker: listing the old identities: %w", err)
+	}
+	for key := range ids {
+		if _, err := u.old.cache.Identities().Resolve(u.ctx, entity.Id(key)); err != nil {
+			filter.skip["identities"][key] = true
+		}
 	}
 	remotes, err := oldTracking(u.ctx, u.old)
 	if err != nil {
@@ -362,8 +385,8 @@ func splitOldRefs(refs map[string]repository.Hash) (local oldHeads, remotes map[
 
 // writeBoards commits the converted board root and points refs/tasker/upgrade
 // at it, replacing staging, then writes each remote's tracking board to
-// refs/tasker/remotes/<r>/data, replacing what is there. It returns the
-// staged commit.
+// refs/tasker/remotes/<r>/data, replacing what is there, and deletes the
+// tracking boards of other remotes. It returns the staged commit.
 func (u *upgrader) writeBoards(root, staging repository.Hash, tracking map[string]trackingPair, tasks, identities int) (repository.Hash, error) {
 	ctx := u.ctx
 	who, err := readIdentity(u.dir)
@@ -397,7 +420,33 @@ func (u *upgrader) writeBoards(root, staging repository.Hash, tracking map[strin
 			return "", fmt.Errorf("tasker: writing %s: %w", ref.name(), err)
 		}
 	}
-	return staged, nil
+	return staged, u.dropStaleTracking(tracking)
+}
+
+// dropStaleTracking deletes, each at the commit it was read at, the tracking
+// boards of remotes that hold no old tracking refs now: an earlier run wrote
+// them, and nothing else does before sync.
+func (u *upgrader) dropStaleTracking(tracking map[string]trackingPair) error {
+	ns := boardRefNamespace + "/remotes"
+	refs, err := u.objects.ListRefs(u.ctx, ns)
+	if err != nil {
+		return fmt.Errorf("tasker: listing refs/%s: %w", ns, err)
+	}
+	var del strings.Builder
+	for _, name := range sortedKeys(refs) {
+		r, key, _ := strings.Cut(name, "/")
+		if _, ok := tracking[r]; ok || key != boardRefKey {
+			continue
+		}
+		fmt.Fprintf(&del, "delete refs/%s/%s %s\n", ns, name, refs[name])
+	}
+	if del.Len() == 0 {
+		return nil
+	}
+	if err := updateRefs(u.gitDir, del.String()); err != nil {
+		return fmt.Errorf("tasker: deleting stale tracking boards: %w", err)
+	}
+	return nil
 }
 
 // parity checks the staged board against the old storage, on a fresh cache in
@@ -439,18 +488,69 @@ func optionalRef(ctx context.Context, git *repository.GoGitRepo, ns, key string)
 }
 
 // backupOldRefs bundles refs into <gitdir>/tasker/backup-<UTC time>.bundle
-// and returns its path.
+// and returns its path. It never replaces a file: when that name is taken it
+// adds -2, -3, ….
 func backupOldRefs(gitDir string, refs []string) (string, error) {
 	folder := filepath.Join(gitDir, boardNamespace)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", fmt.Errorf("tasker: creating %s: %w", folder, err)
 	}
-	path := filepath.Join(folder, "backup-"+time.Now().UTC().Format("20060102-150405")+".bundle")
+	path, err := reserveBackup(folder, time.Now().UTC().Format("20060102-150405"))
+	if err != nil {
+		return "", err
+	}
 	stdin := strings.Join(refs, "\n") + "\n"
 	if _, err := gitRun(gitDir, stdin, "bundle", "create", "--quiet", path, "--stdin"); err != nil {
+		_ = os.Remove(path)
 		return "", fmt.Errorf("tasker: backing up the old refs: %w", err)
 	}
 	return path, nil
+}
+
+// reserveBackup creates an empty file backup-<stamp>.bundle in folder, or
+// backup-<stamp>-<n>.bundle for the first n from 2 whose name is free, and
+// returns its path.
+func reserveBackup(folder, stamp string) (string, error) {
+	for n := 1; ; n++ {
+		name := "backup-" + stamp + ".bundle"
+		if n > 1 {
+			name = fmt.Sprintf("backup-%s-%d.bundle", stamp, n)
+		}
+		path := filepath.Join(folder, name)
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("tasker: creating the backup %s: %w", path, err)
+		}
+		if err := f.Close(); err != nil {
+			return "", fmt.Errorf("tasker: creating the backup %s: %w", path, err)
+		}
+		return path, nil
+	}
+}
+
+// oldRefNames lists the old refs as git sees them now, sorted: the refs
+// oldRefs lists, read without the old storage open.
+func oldRefNames(gitDir string) ([]string, error) {
+	out, err := gitRun(gitDir, "", "for-each-ref", "--format=%(refname)", "refs/bugs/", "refs/identities/", "refs/remotes/")
+	if err != nil {
+		return nil, fmt.Errorf("tasker: listing the old refs: %w", err)
+	}
+	var names []string
+	for _, name := range strings.Fields(out) {
+		rest := strings.TrimPrefix(name, "refs/")
+		if tail, ok := strings.CutPrefix(rest, "remotes/"); ok {
+			parts := strings.SplitN(tail, "/", 3)
+			if len(parts) != 3 || !slices.Contains(oldNamespaces, parts[1]) {
+				continue
+			}
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 // setBoardConfig sets tasker.storage=board in the repository's own config,
