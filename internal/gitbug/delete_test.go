@@ -74,3 +74,53 @@ func TestRemoveDropsTheTask(t *testing.T) {
 		t.Error("the removed task is still in storage")
 	}
 }
+
+// h9: on the board a task is pushed when the tracking board of a remote holds it.
+func TestBoardPushedFromTrackingBoard(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("the tracking board is the board storage's")
+	}
+	dir := testrepo.New(t)
+	git(t, dir, "remote", "add", "origin", t.TempDir())
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+	a, err := r.Create("Pushed", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "update-ref", "refs/tasker/remotes/origin/data", "refs/tasker/data")
+	b, err := r.Create("Local only", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if pushed, err := r.Pushed(a); err != nil || !pushed {
+		t.Errorf("Pushed(a) = %v, %v; want true", pushed, err)
+	}
+	if pushed, err := r.Pushed(b); err != nil || pushed {
+		t.Errorf("Pushed(b) = %v, %v; want false", pushed, err)
+	}
+}
+
+func TestBoardPushedNoTrackingBoard(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("the tracking board is the board storage's")
+	}
+	dir := testrepo.New(t)
+	git(t, dir, "remote", "add", "origin", t.TempDir())
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+	id, err := r.Create("Task", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pushed, err := r.Pushed(id); err != nil || pushed {
+		t.Errorf("Pushed = %v, %v; want false", pushed, err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"sync"
@@ -256,14 +257,49 @@ func backoff(ctx context.Context, round int) error {
 	}
 }
 
-// The board keeps no tracking refs: remotes are not part of S1.
+// A remote's board is tracked at refs/tasker/remotes/<remote>/data: what a
+// later fetch or push leaves there is the board the remote is known to hold.
+
+// trackingTree is the tree of remote's tracking board and the ref's name for
+// error texts; the tree is "" when there is no such ref.
+func (s *boardStorage) trackingTree(ctx context.Context, remote string) (repository.Hash, string, error) {
+	ns := boardRefNamespace + "/remotes/" + remote
+	name := "refs/" + ns + "/" + boardRefKey
+	commit, err := s.ref.git.ResolveRef(ctx, ns, boardRefKey)
+	if errors.Is(err, repository.ErrNotFound) {
+		return "", name, nil
+	}
+	if err != nil {
+		return "", name, fmt.Errorf("tasker: %s: %w", name, err)
+	}
+	c, err := s.ref.git.ReadCommit(ctx, commit)
+	if err != nil {
+		return "", name, fmt.Errorf("tasker: %s: %w", name, err)
+	}
+	return c.TreeHash, name, nil
+}
 
 func (s *boardStorage) ListTrackingRefs(ctx context.Context, remote string, namespace string) (map[string]repository.Hash, error) {
-	return map[string]repository.Hash{}, nil
+	root, name, err := s.trackingTree(ctx, remote)
+	if err != nil {
+		return nil, err
+	}
+	return boardHeads(ctx, s.objects, name, root, namespace)
 }
 
 func (s *boardStorage) ResolveTrackingRef(ctx context.Context, remote string, namespace string, key string) (repository.Hash, error) {
-	return "", repository.ErrNotFound
+	root, name, err := s.trackingTree(ctx, remote)
+	if err != nil {
+		return "", err
+	}
+	head, err := boardHead(ctx, s.objects, name, root, namespace, key)
+	if err != nil {
+		return "", err
+	}
+	if head == "" {
+		return "", repository.ErrNotFound
+	}
+	return head, nil
 }
 
 func (s *boardStorage) RemoveTrackingRef(ctx context.Context, remote string, namespace string, key string) error {

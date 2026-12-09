@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -67,5 +68,27 @@ func TestMoveDeleteParentAndChildTogether(t *testing.T) {
 	all := mustRun(t, dir, "list", "--all")
 	if strings.Contains(all, "Story") || strings.Contains(all, "Child") || !strings.Contains(all, "Other") {
 		t.Errorf("board after delete:\n%s", all)
+	}
+}
+
+// h9: a task the tracking board of a remote holds is already pushed.
+func TestMoveDeleteRefusesTaskOnTrackingBoard(t *testing.T) {
+	requireBoard(t)
+	dir := testrepo.New(t)
+	for _, args := range [][]string{
+		{"remote", "add", "origin", t.TempDir()},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	a := refOf(t, mustRun(t, dir, "new", "Story"), "created")
+	if out, err := exec.Command("git", "-C", dir, "update-ref", "refs/tasker/remotes/origin/data", "refs/tasker/data").CombinedOutput(); err != nil {
+		t.Fatalf("update-ref: %v\n%s", err, out)
+	}
+
+	_, errOut, code := run(t, dir, "move", "--delete", a)
+	if want := "tasker: task " + a + " is already pushed; cancel it instead\n"; code != 1 || errOut != want {
+		t.Errorf("exit %d, stderr %q, want %q", code, errOut, want)
 	}
 }
