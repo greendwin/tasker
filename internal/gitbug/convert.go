@@ -52,6 +52,14 @@ func oldHeadsOf(ctx context.Context, git *repository.GoGitRepo, prefix string) (
 // board tree holding every entity of heads, with its head at the node of its
 // commit. It reads every history before it writes anything, and returns a
 // *SignedError, writing nothing, when any commit read carries a signature.
+//
+// The check covers only the commits this call walks: a later call sharing
+// nodes skips the commits already converted. So the caller runs convert for
+// every head set (the local one and each remote's tracking set) before it
+// writes any ref, so that a signed commit reachable only from tracking refs
+// is refused with nothing written. A signature git-bug cannot read as PGP
+// armor (SSH, x509) comes out as a read error naming the entity, not as a
+// *SignedError; the conversion still stops with nothing written.
 func convert(ctx context.Context, git *repository.GoGitRepo, heads oldHeads, nodes map[repository.Hash]repository.Hash) (repository.Hash, error) {
 	type entityWalk struct {
 		ns, key string
