@@ -79,7 +79,7 @@ func TestBoardWithHeadAddsAncestors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	heads, err := boardHeads(ctx, r, root, "bugs")
+	heads, err := boardHeads(ctx, r, boardRefName, root, "bugs")
 	if err != nil || len(heads) != 1 || heads[keyK] != n3 {
 		t.Fatalf("heads %v err %v", heads, err)
 	}
@@ -105,7 +105,7 @@ func TestBoardWithHeadStopsAtKnownNodes(t *testing.T) {
 	if got := names(t, r, subtree(t, r, root, "bugs", "ab", keyK, "nodes")); !slices.Equal(got, sorted(n1, n2, n3, n4, n5, n2b)) {
 		t.Fatalf("nodes %v", got)
 	}
-	heads, _ := boardHeads(ctx, r, root, "bugs")
+	heads, _ := boardHeads(ctx, r, boardRefName, root, "bugs")
 	if heads[keyK] != n5 {
 		t.Fatalf("head %v", heads)
 	}
@@ -144,7 +144,7 @@ func TestBoardKeepsOtherNamespaces(t *testing.T) {
 		}
 	}
 	for ns, k := range want {
-		got, err := boardHeads(ctx, r, root, ns)
+		got, err := boardHeads(ctx, r, boardRefName, root, ns)
 		if err != nil || len(got) != 1 || got[k] != heads[ns] {
 			t.Fatalf("%s: %v %v", ns, got, err)
 		}

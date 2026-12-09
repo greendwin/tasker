@@ -3,6 +3,7 @@ package gitbug
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -163,5 +164,34 @@ func TestHostileIdentityPassesFsck(t *testing.T) {
 	}
 	if !strings.HasSuffix(string(out), "\n") {
 		t.Errorf("the board commit does not end in a newline:\n%q", out)
+	}
+}
+
+func TestBoardStorageOnAnotherRef(t *testing.T) {
+	dir := testrepo.New(t)
+	runGit(t, dir, "config", "tasker.storage", "board")
+	createTask(t, dir, "A")
+	runGit(t, dir, "update-ref", "refs/tasker/upgrade", "refs/tasker/data")
+	runGit(t, dir, "update-ref", "-d", "refs/tasker/data")
+
+	at := func(ns, key string) func(*repository.GoGitRepo, string, string) *boardRef {
+		return func(git *repository.GoGitRepo, gitDir, configDir string) *boardRef {
+			return openBoardRefAt(git, gitDir, configDir, ns, key)
+		}
+	}
+	r, err := openBoard(dir, at("tasker", "upgrade"), "tasker-upgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	snaps, _, err := r.Snapshots()
+	if err != nil || len(snaps) != 1 {
+		t.Fatalf("Snapshots() = %d tasks, %v; want 1", len(snaps), err)
+	}
+	if out, err := exec.Command("git", "-C", dir, "rev-parse", "--verify", "-q", "refs/tasker/data").CombinedOutput(); err == nil {
+		t.Errorf("refs/tasker/data exists again: %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git", "tasker-upgrade")); err != nil {
+		t.Errorf("the cache namespace was not made: %v", err)
 	}
 }

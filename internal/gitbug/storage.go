@@ -141,7 +141,7 @@ func (s *boardStorage) ListRefs(ctx context.Context, namespace string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	heads, err := boardHeads(ctx, s.objects, root, namespace)
+	heads, err := boardHeads(ctx, s.objects, s.ref.name(), root, namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func (s *boardStorage) ResolveRef(ctx context.Context, namespace string, key str
 	if err != nil {
 		return "", err
 	}
-	head, err := boardHead(ctx, s.objects, root, namespace, key)
+	head, err := boardHead(ctx, s.objects, s.ref.name(), root, namespace, key)
 	if err != nil {
 		return "", err
 	}
@@ -167,7 +167,7 @@ func (s *boardStorage) ResolveRef(ctx context.Context, namespace string, key str
 // as one board commit.
 func (s *boardStorage) UpdateRef(ctx context.Context, namespace string, key string, old repository.Hash, commit repository.Hash) error {
 	return s.write(ctx, namespace, key, func(root repository.Hash) (repository.Hash, bool, error) {
-		head, err := boardHead(ctx, s.objects, root, namespace, key)
+		head, err := boardHead(ctx, s.objects, s.ref.name(), root, namespace, key)
 		if err != nil {
 			return "", false, err
 		}

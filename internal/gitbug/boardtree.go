@@ -98,14 +98,14 @@ func setEntry(entries []repository.TreeEntry, e repository.TreeEntry) []reposito
 }
 
 // boardHeads lists the heads of one namespace; root "" (no board) gives an empty map.
-func boardHeads(ctx context.Context, s objectStore, root repository.Hash, ns string) (map[string]repository.Hash, error) {
+func boardHeads(ctx context.Context, s objectStore, ref string, root repository.Hash, ns string) (map[string]repository.Hash, error) {
 	heads := map[string]repository.Hash{}
 	if root == "" {
 		return heads, nil
 	}
 	rootEntries, err := s.ReadTree(ctx, root)
 	if err != nil {
-		return nil, fmt.Errorf("tasker: %s: %w", boardRefName, err)
+		return nil, fmt.Errorf("tasker: %s: %w", ref, err)
 	}
 	i := indexOf(rootEntries, ns)
 	if i < 0 {
@@ -113,23 +113,23 @@ func boardHeads(ctx context.Context, s objectStore, root repository.Hash, ns str
 	}
 	shards, err := s.ReadTree(ctx, rootEntries[i].Hash)
 	if err != nil {
-		return nil, fmt.Errorf("tasker: %s: namespace %s: %w", boardRefName, ns, err)
+		return nil, fmt.Errorf("tasker: %s: namespace %s: %w", ref, ns, err)
 	}
 	for _, shard := range shards {
 		folders, err := s.ReadTree(ctx, shard.Hash)
 		if err != nil {
-			return nil, fmt.Errorf("tasker: %s: shard %s/%s: %w", boardRefName, ns, shard.Name, err)
+			return nil, fmt.Errorf("tasker: %s: shard %s/%s: %w", ref, ns, shard.Name, err)
 		}
 		for _, folder := range folders {
 			files, err := s.ReadTree(ctx, folder.Hash)
 			if err != nil {
-				return nil, entityErr(ns, folder.Name, err)
+				return nil, entityErr(ref, ns, folder.Name, err)
 			}
 			j := indexOf(files, boardHeadName)
 			if j < 0 {
-				return nil, entityErr(ns, folder.Name, errors.New("no head"))
+				return nil, entityErr(ref, ns, folder.Name, errors.New("no head"))
 			}
-			head, err := readHead(ctx, s, files[j].Hash, ns, folder.Name)
+			head, err := readHead(ctx, s, ref, files[j].Hash, ns, folder.Name)
 			if err != nil {
 				return nil, err
 			}
@@ -141,7 +141,7 @@ func boardHeads(ctx context.Context, s objectStore, root repository.Hash, ns str
 
 // boardHead is the head of ns/key in the board tree root, "" when absent
 // (or when root is "").
-func boardHead(ctx context.Context, s objectStore, root repository.Hash, ns, key string) (repository.Hash, error) {
+func boardHead(ctx context.Context, s objectStore, ref string, root repository.Hash, ns, key string) (repository.Hash, error) {
 	p, err := entityPath(ns, key)
 	if err != nil {
 		return "", err
@@ -153,7 +153,7 @@ func boardHead(ctx context.Context, s objectStore, root repository.Hash, ns, key
 		}
 		entries, err := s.ReadTree(ctx, h)
 		if err != nil {
-			return "", entityErr(ns, key, err)
+			return "", entityErr(ref, ns, key, err)
 		}
 		i := indexOf(entries, name)
 		if i < 0 {
@@ -161,18 +161,18 @@ func boardHead(ctx context.Context, s objectStore, root repository.Hash, ns, key
 		}
 		h = entries[i].Hash
 	}
-	return readHead(ctx, s, h, ns, key)
+	return readHead(ctx, s, ref, h, ns, key)
 }
 
 // readHead reads the head blob of ns/key; errors name the board ref and the entity.
-func readHead(ctx context.Context, s objectStore, blob repository.Hash, ns, key string) (repository.Hash, error) {
+func readHead(ctx context.Context, s objectStore, ref string, blob repository.Hash, ns, key string) (repository.Hash, error) {
 	raw, err := readBlob(ctx, s, blob)
 	if err != nil {
-		return "", entityErr(ns, key, err)
+		return "", entityErr(ref, ns, key, err)
 	}
 	text := strings.TrimSuffix(string(raw), "\n")
 	if !validHash(text) {
-		return "", entityErr(ns, key, fmt.Errorf("malformed head %q", strings.TrimSpace(string(raw))))
+		return "", entityErr(ref, ns, key, fmt.Errorf("malformed head %q", strings.TrimSpace(string(raw))))
 	}
 	return repository.Hash(text), nil
 }
@@ -189,8 +189,8 @@ func validHash(s string) bool {
 	return true
 }
 
-func entityErr(ns, key string, err error) error {
-	return fmt.Errorf("tasker: %s: entity %s/%s: %w", boardRefName, ns, key, err)
+func entityErr(ref, ns, key string, err error) error {
+	return fmt.Errorf("tasker: %s: entity %s/%s: %w", ref, ns, key, err)
 }
 
 // boardWithHead sets ns/key's head and copies head and every ancestor node not yet in the

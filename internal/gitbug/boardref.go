@@ -42,7 +42,7 @@ func sanitizeIdentity(who commitIdentity) commitIdentity {
 	return commitIdentity{Name: clean(who.Name, "tasker"), Email: clean(who.Email, "tasker@localhost")}
 }
 
-// boardRef is the ref refs/tasker/data, the tip of the board's commit chain,
+// boardRef is a board's ref, refs/tasker/data for the ordinary board: the tip of the board's commit chain,
 // and the means to write board commits.
 type boardRef struct {
 	git *repository.GoGitRepo
@@ -53,29 +53,39 @@ type boardRef struct {
 	// configDir is the directory the git config is read from: the one given to
 	// loadConfig, a worktree or a git directory.
 	configDir string
+	// ns and key name the ref: refs/<ns>/<key>.
+	ns, key string
 }
 
-// openBoardRef prepares board commits and ref moves. gitDir must be the common
-// git directory (git rev-parse --git-common-dir), shared by every worktree,
-// and the same one git was opened on. configDir is where the git config is
-// read from (see loadConfig). No go-git repository is opened.
+// openBoardRef prepares board commits and ref moves on refs/tasker/data. gitDir
+// must be the common git directory (git rev-parse --git-common-dir), shared by
+// every worktree, and the same one git was opened on. configDir is where the
+// git config is read from (see loadConfig). No go-git repository is opened.
 func openBoardRef(git *repository.GoGitRepo, gitDir, configDir string) *boardRef {
-	objects := filesystem.NewObjectStorage(dotgit.New(osfs.New(gitDir)), cache.NewObjectLRUDefault())
-	return &boardRef{git: git, objects: objects, gitDir: gitDir, configDir: configDir}
+	return openBoardRefAt(git, gitDir, configDir, boardRefNamespace, boardRefKey)
 }
+
+// openBoardRefAt is openBoardRef for the ref refs/<ns>/<key>.
+func openBoardRefAt(git *repository.GoGitRepo, gitDir, configDir, ns, key string) *boardRef {
+	objects := filesystem.NewObjectStorage(dotgit.New(osfs.New(gitDir)), cache.NewObjectLRUDefault())
+	return &boardRef{git: git, objects: objects, gitDir: gitDir, configDir: configDir, ns: ns, key: key}
+}
+
+// name is the full ref name, as error texts show it.
+func (b *boardRef) name() string { return "refs/" + b.ns + "/" + b.key }
 
 // tip returns the board commit and its tree; both are "" when the ref is absent.
 func (b *boardRef) tip(ctx context.Context) (commit, tree repository.Hash, err error) {
-	commit, err = b.git.ResolveRef(ctx, boardRefNamespace, boardRefKey)
+	commit, err = b.git.ResolveRef(ctx, b.ns, b.key)
 	if errors.Is(err, repository.ErrNotFound) {
 		return "", "", nil
 	}
 	if err != nil {
-		return "", "", fmt.Errorf("tasker: %s: %w", boardRefName, err)
+		return "", "", fmt.Errorf("tasker: %s: %w", b.name(), err)
 	}
 	c, err := b.git.ReadCommit(ctx, commit)
 	if err != nil {
-		return "", "", fmt.Errorf("tasker: %s: %w", boardRefName, err)
+		return "", "", fmt.Errorf("tasker: %s: %w", b.name(), err)
 	}
 	return commit, c.TreeHash, nil
 }
@@ -110,7 +120,7 @@ func (b *boardRef) commit(ctx context.Context, tree, parent repository.Hash, msg
 // move points the board ref at next if it still points at old ("" means it
 // must not exist). It fails with repository.ErrRefChanged otherwise.
 func (b *boardRef) move(ctx context.Context, old, next repository.Hash) error {
-	return b.git.UpdateRef(ctx, boardRefNamespace, boardRefKey, old, next)
+	return b.git.UpdateRef(ctx, b.ns, b.key, old, next)
 }
 
 // boardMessage is the commit message for a change to one entity: the namespace

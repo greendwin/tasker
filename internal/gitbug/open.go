@@ -70,10 +70,9 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		_ = repo.Close()
 		return nil, fmt.Errorf("tasker: opening %s: unexpected repository type %T", gitDir, repo)
 	}
-	objects, ok := composed.RepoData.(*repository.GoGitRepo)
-	if !ok {
-		_ = repo.Close()
-		return nil, fmt.Errorf("tasker: opening %s: unexpected repository data type %T", gitDir, composed.RepoData)
+	objects, err := boardObjects(repo, composed, gitDir)
+	if err != nil {
+		return nil, err
 	}
 
 	old, err := oldRefs(context.Background(), objects)
@@ -86,7 +85,57 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		return nil, oldRefsError(old, setIn)
 	}
 
-	storage := newBoardStorage(objects, openBoardRef(objects, gitDir, dir))
+	return openBoardOn(repo, composed, objects, openBoardRef(objects, gitDir, dir), gitDir, source)
+}
+
+// boardObjects is the git object store under a board's repository, closing
+// repo when there is none.
+func boardObjects(repo repository.Repo, composed *repository.ComposedRepo, gitDir string) (*repository.GoGitRepo, error) {
+	objects, ok := composed.RepoData.(*repository.GoGitRepo)
+	if !ok {
+		_ = repo.Close()
+		return nil, fmt.Errorf("tasker: opening %s: unexpected repository data type %T", gitDir, composed.RepoData)
+	}
+	return objects, nil
+}
+
+// openBoard opens the board whose ref ref returns, with its local storage in
+// <gitdir>/<cacheNamespace>. Unlike open it does not read tasker.storage or
+// look for old refs, and it watches no changes: it is for a board that is not
+// the repository's own yet, such as the one an upgrade stages. Like open, it
+// refuses a board holding an identity in a newer format.
+func openBoard(dir string, ref func(git *repository.GoGitRepo, gitDir, configDir string) *boardRef, cacheNamespace string) (*Repo, error) {
+	gitDir, err := repository.FindGitDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: %w", err)
+	}
+	cfg, err := loadConfig(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRepoFormat(cfg); err != nil {
+		return nil, err
+	}
+	repo, err := repository.OpenDefault(gitDir, cacheNamespace)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: opening %s: %w", gitDir, err)
+	}
+	composed, ok := repo.(*repository.ComposedRepo)
+	if !ok {
+		_ = repo.Close()
+		return nil, fmt.Errorf("tasker: opening %s: unexpected repository type %T", gitDir, repo)
+	}
+	objects, err := boardObjects(repo, composed, gitDir)
+	if err != nil {
+		return nil, err
+	}
+	return openBoardOn(repo, composed, objects, ref(objects, gitDir, dir), gitDir, func(string) repository.ChangeSource { return nil })
+}
+
+// openBoardOn is the end of both ways to open a board: it puts the board over
+// objects, refuses newer identities and loads the cache.
+func openBoardOn(repo repository.Repo, composed *repository.ComposedRepo, objects *repository.GoGitRepo, ref *boardRef, gitDir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
+	storage := newBoardStorage(objects, ref)
 	composed.RepoData = storage
 	if _, err := storage.ListRefs(context.Background(), "identities"); err != nil {
 		_ = repo.Close()
