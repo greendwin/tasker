@@ -292,6 +292,21 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 			t.Error("refs/tasker/data was written")
 		}
 	})
+	t.Run("beside a board", func(t *testing.T) {
+		dir := newRepo(t, "board")
+		create(t, dir, "On the board")
+		stray := "refs/bugs/" + strings.Repeat("a", 64)
+		git(t, dir, "update-ref", stray, "refs/tasker/data")
+
+		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
+		want := "  " + stray + "\n" +
+			"The board already exists. If these are leftovers, delete them with\n" +
+			"git update-ref -d <ref>; the backup from tasker upgrade is in " +
+			filepath.Join(dir, ".git", "tasker") + string(filepath.Separator) + "."
+		if !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("the message does not end with %q:\n%s", want, err)
+		}
+	})
 	t.Run("many refs", func(t *testing.T) {
 		dir := newRepo(t, "")
 		for i := range 7 {
@@ -316,14 +331,18 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 	})
 }
 
-// expectOldRefsMessage checks that the old-refs refusal names ref, gives
-// both ways out, and names the config file that set tasker.storage.
+// expectOldRefsMessage checks that the old-refs refusal with no board names
+// ref, names the config file that set tasker.storage, and points at tasker
+// upgrade.
 func expectOldRefsMessage(t *testing.T, err error, dir, ref string) {
 	t.Helper()
-	for _, s := range []string{"  " + ref + "\n", "git update-ref -d", "unset tasker.storage in " + filepath.Join(dir, ".git", "config")} {
+	for _, s := range []string{"  " + ref + "\n", "unset tasker.storage in " + filepath.Join(dir, ".git", "config")} {
 		if !strings.Contains(err.Error(), s) {
 			t.Errorf("the message lacks %q:\n%s", s, err)
 		}
+	}
+	if want := "Run tasker upgrade to move them onto the board."; !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("the message does not end with %q:\n%s", want, err)
 	}
 }
 

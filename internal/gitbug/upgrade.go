@@ -109,7 +109,11 @@ func Upgrade(dir string) (UpgradeResult, error) {
 	}
 	switch {
 	case len(refs) == 0 && staging != "":
-		err = errors.New("tasker: an interrupted upgrade left refs/tasker/upgrade; finishing it is not built yet")
+		_ = repo.Close()
+		if err := finishUpgrade(gitDir, data, staging); err != nil {
+			return UpgradeResult{}, err
+		}
+		return UpgradeResult{State: AlreadyOnBoard}, nil
 	case len(refs) == 0 && data == "":
 		_ = repo.Close()
 		return UpgradeResult{State: NothingToUpgrade}, nil
@@ -120,16 +124,12 @@ func Upgrade(dir string) (UpgradeResult, error) {
 		}
 		return UpgradeResult{State: AlreadyOnBoard}, nil
 	case data != "" && staging != data:
-		err = fmt.Errorf("%w:\n%s"+
-			"If these are leftovers, delete them with git update-ref -d <ref>; the backup\n"+
-			"from tasker upgrade is in %s.",
-			ErrBoardBesideOldRefs, shownRefs(sortedKeys(refs)), filepath.Join(gitDir, boardNamespace))
-	case data != "":
-		err = errors.New("tasker: an interrupted upgrade left refs/tasker/upgrade at the board; resuming it is not built yet")
+		err = fmt.Errorf("%w:\n%s%s", ErrBoardBesideOldRefs, shownRefs(sortedKeys(refs)), leftoversHint(gitDir))
 	default:
-		// The upgrader owns repo from here.
+		// A full run, or with data at staging, a resumed one. The upgrader
+		// owns repo from here.
 		u := &upgrader{ctx: ctx, dir: dir, gitDir: gitDir, composed: composed, objects: objects}
-		return u.run(refs, staging)
+		return u.run(refs, staging, data)
 	}
 	_ = repo.Close()
 	return UpgradeResult{}, err
@@ -173,18 +173,23 @@ func (u *upgrader) close() {
 	u.composed = nil
 }
 
-// run is a full upgrade, steps 1–8, of the old refs refs, with the leftover
-// staging ref at staging ("" for none) replaced.
-func (u *upgrader) run(refs map[string]repository.Hash, staging repository.Hash) (res UpgradeResult, err error) {
+// run upgrades the old refs refs, with the leftover staging ref at staging
+// ("" for none) replaced. With board "" it is a full run, steps 1–8. With
+// board at staging (an earlier run switched refs/tasker/data but stopped
+// before finishing) it resumes: steps 2–8, moving refs/tasker/data on from
+// board.
+func (u *upgrader) run(refs map[string]repository.Hash, staging, board repository.Hash) (res UpgradeResult, err error) {
 	defer u.close()
 	ctx := u.ctx
 
-	// 1. Backup.
-	if res.Backup, err = backupOldRefs(u.gitDir, sortedKeys(refs)); err != nil {
-		return UpgradeResult{}, err
-	}
-	if err := upgradeStep("backup"); err != nil {
-		return res, err
+	// 1. Backup, which a resumed run took already.
+	if board == "" {
+		if res.Backup, err = backupOldRefs(u.gitDir, sortedKeys(refs)); err != nil {
+			return UpgradeResult{}, err
+		}
+		if err := upgradeStep("backup"); err != nil {
+			return res, err
+		}
 	}
 
 	// 2. Merge.
@@ -248,8 +253,12 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging repository.Hash)
 		return res, err
 	}
 
-	// 6. Switch.
-	if err := updateRefs(u.gitDir, "create "+boardRefName+" "+staged.String()+"\n"); err != nil {
+	// 6. Switch, from absent or, resuming, from the earlier staging commit.
+	switchCmd := "create " + boardRefName + " " + staged.String() + "\n"
+	if board != "" {
+		switchCmd = "update " + boardRefName + " " + staged.String() + " " + board.String() + "\n"
+	}
+	if err := updateRefs(u.gitDir, switchCmd); err != nil {
 		return res, fmt.Errorf("tasker: pointing %s at the converted board: %w", boardRefName, err)
 	}
 	if err := upgradeStep("switch"); err != nil {
@@ -262,14 +271,24 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging repository.Hash)
 		fmt.Fprintf(&del, "delete %s %s\n", name, snapshot[name])
 	}
 	if err := updateRefs(u.gitDir, del.String()); err != nil {
+		// A ref that moved (an old binary still open wrote to it) fails
+		// the whole transaction; anything else is git's own error.
+		if moved := movedRefs(u.gitDir, snapshot); len(moved) > 0 {
+			return res, fmt.Errorf("%w:\n%s", ErrOldStorageChanged, shownRefs(moved))
+		}
 		return res, fmt.Errorf("tasker: deleting the old refs: %w", err)
 	}
 	// The transaction only deletes refs it knows: one created since step 3
-	// (an old binary still open) survives it. The staging ref stays, so a
-	// rerun resumes and converts it.
+	// (an old binary still open) survives it. A resumed run converts the old
+	// refs alone, so the deleted ones are put back first: with every old ref
+	// beside the staging ref the board points at, a rerun resumes and
+	// converts them all.
 	if left, err := oldRefNames(u.gitDir); err != nil {
 		return res, err
 	} else if len(left) > 0 {
+		if err := restoreOldRefs(u.gitDir, snapshot); err != nil {
+			return res, err
+		}
 		return res, fmt.Errorf("%w:\n%s", ErrOldStorageChanged, shownRefs(left))
 	}
 	if err := upgradeStep("delete"); err != nil {
@@ -277,12 +296,81 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging repository.Hash)
 	}
 
 	// 8. Finish.
-	stagingName := "refs/" + boardRefNamespace + "/" + stagingRefKey
-	if err := updateRefs(u.gitDir, "delete "+stagingName+" "+staged.String()+"\n"); err != nil {
-		return res, fmt.Errorf("tasker: deleting %s: %w", stagingName, err)
+	if err := finishUpgrade(u.gitDir, staged, staged); err != nil {
+		return res, err
 	}
 	res.State = Upgraded
 	return res, nil
+}
+
+// restoreOldRefs creates again, at its commit in snapshot, each old ref of
+// snapshot that is absent now, in one transaction.
+func restoreOldRefs(gitDir string, snapshot map[string]repository.Hash) error {
+	now, err := oldRefsNow(gitDir)
+	if err != nil {
+		return err
+	}
+	var cmds strings.Builder
+	for _, name := range sortedKeys(snapshot) {
+		if _, ok := now[name]; !ok {
+			fmt.Fprintf(&cmds, "create %s %s\n", name, snapshot[name])
+		}
+	}
+	if cmds.Len() == 0 {
+		return nil
+	}
+	if err := updateRefs(gitDir, cmds.String()); err != nil {
+		return fmt.Errorf("%w; putting back the deleted old refs failed: %w", ErrOldStorageChanged, err)
+	}
+	return nil
+}
+
+// movedRefs lists, sorted, the old refs that are no longer at their commit
+// in snapshot, or that are not in it at all; nil if they cannot be read.
+func movedRefs(gitDir string, snapshot map[string]repository.Hash) []string {
+	now, err := oldRefsNow(gitDir)
+	if err != nil {
+		return nil
+	}
+	var moved []string
+	for name, h := range snapshot {
+		if now[name] != h {
+			moved = append(moved, name)
+		}
+	}
+	for name := range now {
+		if _, ok := snapshot[name]; !ok {
+			moved = append(moved, name)
+		}
+	}
+	slices.Sort(moved)
+	return moved
+}
+
+// stagingRefName is refs/tasker/upgrade.
+const stagingRefName = "refs/" + boardRefNamespace + "/" + stagingRefKey
+
+// finishUpgrade is step 8 of an upgrade whose old refs are gone: it deletes
+// the staging ref at staging. If refs/tasker/data is absent (board ""), it
+// points it at staging first, in the same transaction; the config is set as
+// for a board.
+func finishUpgrade(gitDir string, board, staging repository.Hash) error {
+	var cmds string
+	if board == "" {
+		cmds = "create " + boardRefName + " " + staging.String() + "\n"
+	}
+	cmds += "delete " + stagingRefName + " " + staging.String() + "\n"
+	if err := updateRefs(gitDir, cmds); err != nil {
+		return fmt.Errorf("tasker: finishing the upgrade at %s: %w", stagingRefName, err)
+	}
+	return setBoardConfig(gitDir)
+}
+
+// leftoversHint is the way out for old refs beside a finished board.
+func leftoversHint(gitDir string) string {
+	return "The board already exists. If these are leftovers, delete them with\n" +
+		"git update-ref -d <ref>; the backup from tasker upgrade is in " +
+		filepath.Join(gitDir, boardNamespace) + string(filepath.Separator) + "."
 }
 
 // mergeFilter is the old storage's git data with the tracking refs of skipped
@@ -531,15 +619,28 @@ func reserveBackup(folder, stamp string) (string, error) {
 	}
 }
 
-// oldRefNames lists the old refs as git sees them now, sorted: the refs
-// oldRefs lists, read without the old storage open.
+// oldRefNames lists the old refs as git sees them now, sorted.
 func oldRefNames(gitDir string) ([]string, error) {
-	out, err := gitRun(gitDir, "", "for-each-ref", "--format=%(refname)", "refs/bugs/", "refs/identities/", "refs/remotes/")
+	refs, err := oldRefsNow(gitDir)
+	if err != nil {
+		return nil, err
+	}
+	return sortedKeys(refs), nil
+}
+
+// oldRefsNow is the refs oldRefHashes lists, with their commits, as git sees
+// them now, read without the old storage open.
+func oldRefsNow(gitDir string) (map[string]repository.Hash, error) {
+	out, err := gitRun(gitDir, "", "for-each-ref", "--format=%(objectname) %(refname)", "refs/bugs/", "refs/identities/", "refs/remotes/")
 	if err != nil {
 		return nil, fmt.Errorf("tasker: listing the old refs: %w", err)
 	}
-	var names []string
-	for _, name := range strings.Fields(out) {
+	refs := map[string]repository.Hash{}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		hash, name, ok := strings.Cut(line, " ")
+		if !ok {
+			continue
+		}
 		rest := strings.TrimPrefix(name, "refs/")
 		if tail, ok := strings.CutPrefix(rest, "remotes/"); ok {
 			parts := strings.SplitN(tail, "/", 3)
@@ -547,10 +648,9 @@ func oldRefNames(gitDir string) ([]string, error) {
 				continue
 			}
 		}
-		names = append(names, name)
+		refs[name] = repository.Hash(hash)
 	}
-	slices.Sort(names)
-	return names, nil
+	return refs, nil
 }
 
 // setBoardConfig sets tasker.storage=board in the repository's own config,

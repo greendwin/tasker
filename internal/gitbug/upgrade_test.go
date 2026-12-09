@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/git-bug/git-bug/repository"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 
@@ -513,4 +514,211 @@ func testrepoDropOldCache(t *testing.T, dir string) {
 	if err := os.RemoveAll(filepath.Join(dir, ".git", oldNamespace)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// withOldStorage opens dir's old storage directly, whatever tasker.storage
+// says, as an old binary still running would.
+func withOldStorage(t *testing.T, dir string, f func(r *Repo)) {
+	t.Helper()
+	gitDir := filepath.Join(dir, ".git")
+	repo, err := repository.OpenDefault(gitDir, oldNamespace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := openCache(repo, gitDir, func(string) repository.ChangeSource { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	f(r)
+}
+
+// expectUpgraded checks dir is on the board with nothing of the upgrade
+// left, and holds wantSnaps.
+func expectUpgraded(t *testing.T, dir string, wantSnaps []task.Snapshot, wantUnreadable []task.Unreadable) {
+	t.Helper()
+	refs := runGit(t, dir, "for-each-ref", "--format=%(refname)")
+	if !slices.Contains(strings.Split(refs, "\n"), boardRefName) {
+		t.Errorf("no %s in\n%s", boardRefName, refs)
+	}
+	for _, prefix := range []string{"refs/bugs/", "refs/identities/", "refs/tasker/upgrade"} {
+		if strings.Contains(refs, prefix) {
+			t.Errorf("%s still present in\n%s", prefix, refs)
+		}
+	}
+	if got := localStorage(t, dir); got != "board" {
+		t.Errorf("tasker.storage = %q, want board", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git", upgradeCacheNamespace)); !os.IsNotExist(err) {
+		t.Errorf("the staged board's cache is still there: %v", err)
+	}
+	gotSnaps, gotUnreadable := snapshotsOf(t, dir)
+	if !reflect.DeepEqual(gotSnaps, wantSnaps) || !reflect.DeepEqual(gotUnreadable, wantUnreadable) {
+		t.Errorf("after the upgrade\n%+v %+v\nwant\n%+v %+v", gotSnaps, gotUnreadable, wantSnaps, wantUnreadable)
+	}
+}
+
+var errInterrupt = errors.New("test: interrupted")
+
+func TestUpgradeResumesAfterEachStep(t *testing.T) {
+	for _, step := range []string{"backup", "merge", "convert", "parity", "config", "switch", "delete"} {
+		t.Run(step, func(t *testing.T) {
+			dir, _ := upgradeRepo(t)
+			wantSnaps, wantUnreadable := snapshotsOf(t, dir)
+
+			restore := SetUpgradeStepForTest(func(s string) error {
+				if s == step {
+					return errInterrupt
+				}
+				return nil
+			})
+			_, err := Upgrade(dir)
+			restore()
+			if !errors.Is(err, errInterrupt) {
+				t.Fatalf("Upgrade stopped at %s: %v, want the interrupt", step, err)
+			}
+
+			want := Upgraded
+			if step == "delete" {
+				want = AlreadyOnBoard
+			}
+			if res := upgrade(t, dir); res.State != want {
+				t.Errorf("rerun: state %v, want %v", res.State, want)
+			}
+			expectUpgraded(t, dir, wantSnaps, wantUnreadable)
+		})
+	}
+}
+
+func TestCommandsRefusedMidUpgrade(t *testing.T) {
+	for step, want := range map[string]string{
+		"config": "Run tasker upgrade to move them onto the board.",
+		"switch": "Run tasker upgrade to finish the upgrade.",
+	} {
+		t.Run(step, func(t *testing.T) {
+			dir, _ := upgradeRepo(t)
+			stopAt(t, step, func() error { return errInterrupt })
+			if _, err := Upgrade(dir); !errors.Is(err, errInterrupt) {
+				t.Fatalf("Upgrade: %v, want the interrupt", err)
+			}
+
+			r, err := Open(dir)
+			if err == nil {
+				_ = r.Close()
+			}
+			if !errors.Is(err, ErrOldRefsOnBoard) {
+				t.Fatalf("Open = %v, want ErrOldRefsOnBoard", err)
+			}
+			if !strings.HasSuffix(err.Error(), want) {
+				t.Errorf("the refusal does not end with %q:\n%s", want, err)
+			}
+		})
+	}
+}
+
+func TestUpgradeRerunAfterOldStorageChanged(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	stopAt(t, "switch", func() error {
+		withOldStorage(t, dir, func(r *Repo) {
+			if err := r.SetLabels(ids[1], []string{"t:cat:late"}, nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+		return nil
+	})
+
+	res, err := Upgrade(dir)
+	if !errors.Is(err, ErrOldStorageChanged) {
+		t.Fatalf("Upgrade: %v, want ErrOldStorageChanged", err)
+	}
+	if res.Backup == "" {
+		t.Error("the result does not name the backup")
+	}
+	before := refValues(t, dir, "refs/bugs", "refs/identities")
+	if n := len(strings.Split(before, "\n")); n != 4 {
+		t.Errorf("old refs after the failed delete:\n%s\nwant all 4", before)
+	}
+
+	t.Cleanup(SetUpgradeStepForTest(func(string) error { return nil }))
+	if res := upgrade(t, dir); res.State != Upgraded {
+		t.Errorf("rerun: state %v, want Upgraded", res.State)
+	}
+	snaps, _ := snapshotsOf(t, dir)
+	i := slices.IndexFunc(snaps, func(s task.Snapshot) bool { return s.ID == ids[1] })
+	if i < 0 || !slices.Contains(snaps[i].Labels, "t:cat:late") {
+		t.Errorf("task %s on the board: %+v, want the label written mid-upgrade", ids[1], snaps)
+	}
+}
+
+// An old ref created after the snapshot survives the delete, and the deleted
+// ones are put back; the rerun resumes from the staging ref the board points
+// at and converts them all.
+func TestUpgradeResumesAfterAnOldRefAppears(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	before := refValues(t, dir, "refs/bugs", "refs/identities")
+	var late string
+	stopAt(t, "switch", func() error {
+		withOldStorage(t, dir, func(r *Repo) {
+			var err error
+			if late, err = r.Create("Late", "", nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+		return nil
+	})
+	if _, err := Upgrade(dir); !errors.Is(err, ErrOldStorageChanged) {
+		t.Fatalf("Upgrade: %v, want ErrOldStorageChanged", err)
+	}
+	if data, staging := runGit(t, dir, "rev-parse", boardRefName), runGit(t, dir, "rev-parse", "refs/tasker/upgrade"); data != staging {
+		t.Fatalf("%s at %s, staging at %s; want them equal", boardRefName, data, staging)
+	}
+	after := refValues(t, dir, "refs/bugs", "refs/identities")
+	for _, line := range strings.Split(before, "\n") {
+		if !slices.Contains(strings.Split(after, "\n"), line) {
+			t.Errorf("old ref %s was not put back:\n%s", line, after)
+		}
+	}
+
+	t.Cleanup(SetUpgradeStepForTest(func(string) error { return nil }))
+	if res := upgrade(t, dir); res.State != Upgraded || res.Tasks != 4 {
+		t.Errorf("rerun: %+v, want Upgraded with all 4 tasks", res)
+	}
+	snaps, _ := snapshotsOf(t, dir)
+	for _, id := range append(ids, late) {
+		if !slices.ContainsFunc(snaps, func(s task.Snapshot) bool { return s.ID == id }) {
+			t.Errorf("task %s is not on the board: %+v", id, snaps)
+		}
+	}
+	if refExistsIn(t, dir, "refs/tasker/upgrade") {
+		t.Error("the staging ref is still there")
+	}
+}
+
+// Old refs beside a board with no staging ref are refused, not resumed.
+func TestUpgradeRefusesOldRefsBesideAFinishedBoard(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	upgrade(t, dir)
+	runGit(t, dir, "update-ref", "refs/bugs/"+ids[0], runGit(t, dir, "rev-parse", boardRefName))
+
+	if _, err := Upgrade(dir); !errors.Is(err, ErrBoardBesideOldRefs) {
+		t.Fatalf("Upgrade: %v, want ErrBoardBesideOldRefs", err)
+	}
+}
+
+// With the old refs gone but the staging ref left, a rerun finishes: it
+// points refs/tasker/data at the staging commit if it is absent.
+func TestUpgradeFinishesWithoutTheBoardRef(t *testing.T) {
+	dir, _ := upgradeRepo(t)
+	wantSnaps, wantUnreadable := snapshotsOf(t, dir)
+	stopAt(t, "delete", func() error { return errInterrupt })
+	if _, err := Upgrade(dir); !errors.Is(err, errInterrupt) {
+		t.Fatalf("Upgrade: %v, want the interrupt", err)
+	}
+	runGit(t, dir, "update-ref", "-d", boardRefName)
+
+	t.Cleanup(SetUpgradeStepForTest(func(string) error { return nil }))
+	if res := upgrade(t, dir); res.State != AlreadyOnBoard {
+		t.Errorf("rerun: state %v, want AlreadyOnBoard", res.State)
+	}
+	expectUpgraded(t, dir, wantSnaps, wantUnreadable)
 }
