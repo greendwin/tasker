@@ -61,6 +61,35 @@ func convertLocal(t *testing.T, dir string) (repository.Hash, map[repository.Has
 	return root, nodes, err
 }
 
+// stageBoard commits root on refs/tasker/test, as the only commit there, and
+// opens the board it holds with the cache namespace tasker-test, closed when
+// the test ends.
+func stageBoard(t *testing.T, dir string, root repository.Hash) *Repo {
+	t.Helper()
+	ctx := context.Background()
+	ref := openBoardRefAt(oldGit(t, dir), filepath.Join(dir, ".git"), dir, "tasker", "test")
+	prev, _, err := ref.tip(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := ref.commit(ctx, root, "", "converted\n", testWho)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ref.move(ctx, prev, h); err != nil {
+		t.Fatal(err)
+	}
+	at := func(git *repository.GoGitRepo, gitDir, configDir string) *boardRef {
+		return openBoardRefAt(git, gitDir, configDir, "tasker", "test")
+	}
+	board, err := openBoard(dir, at, "tasker-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = board.Close() })
+	return board
+}
+
 func comment(t *testing.T, r *Repo, id, text string) {
 	t.Helper()
 	ctx := context.Background()
@@ -160,28 +189,12 @@ func TestConvertMergeHistoryParentsFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
-	ref := openBoardRefAt(oldGit(t, b), filepath.Join(b, ".git"), b, "tasker", "test")
-	h, err := ref.commit(ctx, root, "", "converted\n", testWho)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ref.move(ctx, "", h); err != nil {
-		t.Fatal(err)
-	}
+	board := stageBoard(t, b, root)
 	nodes := runGit(t, b, "ls-tree", "--name-only", "refs/tasker/test:bugs/"+id[:2]+"/"+id+"/nodes")
 	if got := len(strings.Fields(nodes)); got != commits {
 		t.Errorf("%d nodes, want %d, one per commit", got, commits)
 	}
 
-	at := func(git *repository.GoGitRepo, gitDir, configDir string) *boardRef {
-		return openBoardRefAt(git, gitDir, configDir, "tasker", "test")
-	}
-	board, err := openBoard(b, at, "tasker-test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = board.Close() }()
 	snaps, unreadable, err := board.Snapshots()
 	if err != nil || len(unreadable) > 0 {
 		t.Fatalf("board Snapshots: %v, unreadable %v", err, unreadable)
