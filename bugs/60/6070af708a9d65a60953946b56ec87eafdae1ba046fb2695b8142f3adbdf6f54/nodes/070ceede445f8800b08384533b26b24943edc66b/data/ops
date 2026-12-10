@@ -1,0 +1,1 @@
+{"author":{"id":"36e8eab7e8d24e6fd32fac8e28ca413500e1e3ec26d123cbf856a596923e45a9"},"ops":[{"type":6,"timestamp":1796112283,"nonce":"rPzeTU4gcUbu0OP6ErlLguP6oF8=","target":"6070af708a9d65a60953946b56ec87eafdae1ba046fb2695b8142f3adbdf6f54","message":"After a move (and any operation) the cursor goes to the affected task. Part of the TUI round with n5.","files":null}]}

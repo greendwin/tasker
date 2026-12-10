@@ -1,0 +1,1 @@
+{"author":{"id":"36e8eab7e8d24e6fd32fac8e28ca413500e1e3ec26d123cbf856a596923e45a9"},"ops":[{"type":6,"timestamp":1796112282,"nonce":"AYLqL/ZApZvdUtL4RGLpIWFVcDM=","target":"7ab0a9ce9a238ca47d268b132029a3c1e8d92e21a67e1f3d316b5cb0424989e5","message":"Drop the leading blank line list prints (kept for parity with the Python tool, render/list.go tree()). Quick round.","files":null}]}
