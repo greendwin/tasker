@@ -294,7 +294,10 @@ func printAlsoWritten(e *env, b *task.Board, v verb, written []*task.Task, named
 	}
 }
 
-// dedupe is ts without a task already listed, by id.
+// dedupe is ts without a task already listed, by id. A user can name one task
+// twice (by alias and by id): the commit subject and the headlines then list
+// it once. It stays here, not in render.Summary, because the headlines use it
+// too.
 func dedupe(ts []*task.Task) []*task.Task {
 	seen := make(map[string]bool, len(ts))
 	var out []*task.Task

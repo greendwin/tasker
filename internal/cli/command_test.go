@@ -112,7 +112,7 @@ func TestOrderWritesOneCommit(t *testing.T) {
 	requireOneCommit(t, dir, before, want)
 }
 
-func TestRefusedCommandWritesNoCommand(t *testing.T) {
+func TestRefusedCommandWritesNoCommit(t *testing.T) {
 	requireBoard(t)
 	dir := testrepo.New(t)
 	story, _, _, _ := seedCommandTree(t, dir)
@@ -164,7 +164,7 @@ func TestCommandWarningGoesToStderr(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimSuffix(errOut, "\n"), "\n")
 	if len(lines) != 1 || !strings.Contains(lines[0], "boom") {
-		t.Fatalf("stderr = %q, want one line with the warning", errOut)
+		t.Fatalf("stderr = %q, want exactly one line: the gc failure, boom", errOut)
 	}
 	// The warning already says "tasker:", so it is printed as it is.
 	if want := "tasker: collecting loose objects: boom"; lines[0] != want {

@@ -16,7 +16,10 @@ func headerRefOf(t *testing.T, src *fakeSource, id string) string {
 	return render.HeaderRef(src.Board().Tasks[id])
 }
 
-func TestEachWritingActionIsOneCommand(t *testing.T) {
+// TestEachWritingActionIsOneCommandWithItsSubject: every writing action runs
+// its source calls in one Command, none outside it, and its summary has the
+// CLI's subject.
+func TestEachWritingActionIsOneCommandWithItsSubject(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(t *testing.T) (*Model, *fakeSource)
@@ -120,8 +123,9 @@ func cursorOn(id string) func(t *testing.T) (*Model, *fakeSource) {
 	}
 }
 
-// newCommandSource is the standard board, then the standard board with a new
-// task idNW1, so that a create finds the task it made; Create returns it.
+// newCommandSource is the standard board; after a write it is that board plus
+// task idNW1, the task Create returns, so that a create finds what it made.
+// A new category is named x.
 func newCommandSource(t *testing.T) *fakeSource {
 	src := afterCreate(t, taskSpec{id: idNW1, alias: "nw1", title: "New story", ord: "z", status: task.StatusPending})
 	src.newCategory = &task.Category{ID: "legacy:x", Name: "x"}
@@ -146,8 +150,8 @@ func TestErrorWinsOverWarning(t *testing.T) {
 	m := sized(New(src, Options{}), 80, 16)
 	cursorTo(t, m, idZZ1, "")
 	send(m, "s")
-	if m.msg == "w" || m.msg == "" {
-		t.Errorf("status = %q, want the error", m.msg)
+	if !strings.Contains(m.msg, "boom") || strings.Contains(m.msg, "w ·") {
+		t.Errorf("status = %q, want the error alone", m.msg)
 	}
 }
 
@@ -176,7 +180,8 @@ func TestNewSummaryListsPulledBackAncestors(t *testing.T) {
 	}
 }
 
-func TestMoveToACategoryNameIsNamedAsOne(t *testing.T) {
+// A move whose parent, typed by hand, is a category's name says "to <category>".
+func TestMoveToATypedCategoryNameSaysTo(t *testing.T) {
 	src := newCommandSource(t)
 	m := sized(New(src, Options{}), 80, 16)
 	cursorTo(t, m, idZZ1, "")
