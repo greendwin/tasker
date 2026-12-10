@@ -36,8 +36,7 @@ func printUpgrade(e *env, res gitbug.UpgradeResult) {
 	case gitbug.AlreadyOnBoard:
 		fmt.Fprintln(e.stdout, "Already on the board.")
 	case gitbug.Upgraded:
-		fmt.Fprintf(e.stdout, "Upgraded %s and %s onto the board.\n",
-			count(res.Tasks, "task"), count(res.Identities, "identity", "identities"))
+		fmt.Fprintf(e.stdout, "Upgraded %s onto the board.\n", summaryCounts(res))
 		if len(res.Remotes) > 0 {
 			fmt.Fprintf(e.stdout, "Tracking boards: %s\n", strings.Join(res.Remotes, ", "))
 		}
@@ -45,9 +44,19 @@ func printUpgrade(e *env, res gitbug.UpgradeResult) {
 			fmt.Fprintf(e.stdout, "Backup: %s\n", res.Backup)
 		} else {
 			// A rerun that resumes after the backup was taken takes none.
-			fmt.Fprintln(e.stdout, "Backup: <gitdir>/tasker/ (from the earlier run)")
+			fmt.Fprintf(e.stdout, "Backup: %s (from the earlier run)\n", res.BackupDir)
 		}
 	}
+}
+
+// summaryCounts is "3 tasks, 1 category and 1 identity": the categories part
+// is left out when there are none.
+func summaryCounts(res gitbug.UpgradeResult) string {
+	parts := []string{count(res.Tasks, "task")}
+	if res.Categories > 0 {
+		parts = append(parts, count(res.Categories, "category", "categories"))
+	}
+	return strings.Join(parts, ", ") + " and " + count(res.Identities, "identity", "identities")
 }
 
 // count is n and its noun, plural unless n is 1: forms[0] is the singular,

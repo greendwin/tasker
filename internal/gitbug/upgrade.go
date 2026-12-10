@@ -20,6 +20,8 @@ import (
 
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
+
+	"github.com/greendwin/tasker/internal/task"
 )
 
 // UpgradeState is what Upgrade found and did.
@@ -34,13 +36,16 @@ const (
 	Upgraded
 )
 
-// UpgradeResult is what an upgrade converted: the local tasks and identities,
-// the remotes given a tracking board (sorted), and the backup bundle's path.
+// UpgradeResult is what an upgrade converted: the local tasks, categories
+// (bugs the task layer marks t:kind:category, counted apart from Tasks) and
+// identities, the remotes given a tracking board (sorted), the backup bundle's
+// path (empty when this run took none) and the folder the backups are kept in.
 type UpgradeResult struct {
-	State             UpgradeState
-	Tasks, Identities int
-	Remotes           []string
-	Backup            string
+	State                         UpgradeState
+	Tasks, Categories, Identities int
+	Remotes                       []string
+	Backup                        string
+	BackupDir                     string
 }
 
 var (
@@ -229,6 +234,7 @@ func (u *upgrader) close() {
 func (u *upgrader) run(refs map[string]repository.Hash, plan runPlan) (res UpgradeResult, err error) {
 	defer u.close()
 	ctx := u.ctx
+	res.BackupDir = filepath.Join(u.gitDir, boardNamespace)
 
 	// 1. Backup.
 	if plan.backup {
@@ -299,9 +305,12 @@ func (u *upgrader) run(refs map[string]repository.Hash, plan runPlan) (res Upgra
 	}
 
 	// 4. Parity check, on a fresh throwaway cache removed afterwards.
-	if err := u.parity(nodes, carried, tracking); err != nil {
+	categories, err := u.parity(nodes, carried, tracking)
+	if err != nil {
 		return res, err
 	}
+	res.Categories = categories
+	res.Tasks -= categories
 	if err := upgradeStep("parity"); err != nil {
 		return res, err
 	}
@@ -638,28 +647,41 @@ func refUpdate(ref string, next, prev repository.Hash) string {
 
 // parity checks the staged board against the old storage, on a fresh cache in
 // <gitdir>/tasker-upgrade. Pass or fail, it closes both storages and then
-// removes that cache.
-func (u *upgrader) parity(nodes map[repository.Hash]repository.Hash, carried carriedHeads, tracking map[string]trackingPair) error {
+// removes that cache. It returns how many of the staged board's tasks are
+// categories.
+func (u *upgrader) parity(nodes map[repository.Hash]repository.Hash, carried carriedHeads, tracking map[string]trackingPair) (categories int, err error) {
 	cacheDir := filepath.Join(u.gitDir, upgradeCacheNamespace)
 	if err := os.RemoveAll(cacheDir); err != nil {
-		return fmt.Errorf("tasker: removing a stale %s: %w", cacheDir, err)
+		return 0, fmt.Errorf("tasker: removing a stale %s: %w", cacheDir, err)
 	}
 	at := func(git *repository.GoGitRepo, gitDir, configDir string) *boardRef {
 		return openBoardRefAt(git, gitDir, configDir, boardRefNamespace, stagingRefKey)
 	}
-	err := func() error {
+	err = func() error {
 		staged, err := openBoard(u.dir, at, upgradeCacheNamespace)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = staged.Close() }()
-		return checkParity(u.ctx, u.old, staged, nodes, carried, tracking)
+		if err := checkParity(u.ctx, u.old, staged, nodes, carried, tracking); err != nil {
+			return err
+		}
+		snaps, _, err := staged.Snapshots()
+		if err != nil {
+			return err
+		}
+		for _, snap := range snaps {
+			if slices.Contains(snap.Labels, task.KindPrefix+task.KindCategory) {
+				categories++
+			}
+		}
+		return nil
 	}()
 	u.close()
 	if rmErr := os.RemoveAll(cacheDir); rmErr != nil && err == nil {
 		err = fmt.Errorf("tasker: removing %s: %w", cacheDir, rmErr)
 	}
-	return err
+	return categories, err
 }
 
 // firstParent is the first parent of commit h, "" for none or for h "".

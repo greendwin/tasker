@@ -330,9 +330,6 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 	})
 }
 
-// expectOldRefsMessage checks that the old-refs refusal with no board names
-// ref, names the config file that set tasker.storage, and points at tasker
-// upgrade.
 // TestOldRefsErrorTexts pins the way out each old-refs refusal ends with.
 func TestOldRefsErrorTexts(t *testing.T) {
 	t.Run("no board", func(t *testing.T) {
@@ -367,6 +364,9 @@ func TestOldRefsErrorTexts(t *testing.T) {
 	})
 }
 
+// expectOldRefsMessage checks that the old-refs refusal with no board names
+// ref, names the config file that set tasker.storage, and points at tasker
+// upgrade.
 func expectOldRefsMessage(t *testing.T, err error, dir, ref string) {
 	t.Helper()
 	for _, s := range []string{"  " + ref + "\n", "unset tasker.storage in " + filepath.Join(dir, ".git", "config")} {

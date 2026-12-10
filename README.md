@@ -88,19 +88,21 @@ or, in `.mcp.json`:
 `tasker upgrade` moves a repository's tasks from the old per-task refs under
 `refs/bugs/` onto the board, the single ref `refs/tasker/data` that
 `git config tasker.storage board` selects. Tasks, comments, labels, authors and
-timestamps come across unchanged, and a remote's tracking refs
-become a tracking board, so "already pushed" is remembered. `tasker list` and
-`tasker view` print the same before and after.
+timestamps come across unchanged, and a remote's tracking refs become a tracking
+board, so "already pushed" is remembered. `tasker list` and `tasker view` print
+the same before and after.
 
-Before it changes anything it writes a bundle of the old refs to
+Before it changes any ref it writes a bundle of the old refs to
 `<gitdir>/tasker/backup-<date>.bundle` and keeps it. It then sets
 `tasker.storage=board` and deletes the old refs. It refuses a history signed
-with a key it cannot reproduce, and says so before touching anything.
+with a key it cannot reproduce: it stops with the old refs untouched, and the
+backup stays.
 
-If it is interrupted, run it again: it picks up where it stopped. Until it has
-finished, other commands refuse and point you back at it. Old refs that turn up
-beside a finished board, for example from an old tasker binary, are refused too,
-with the way out. `tasker upgrade` prints `Nothing to upgrade.` in a repository
+If it is interrupted, run it again: it picks up where it stopped. Until the
+config is set, the old storage keeps working and a rerun picks up what changed;
+from then on other commands refuse and point you back at `tasker upgrade`. Old
+refs that turn up beside a finished board, for example from an old tasker
+binary, are refused too, with the way out. `tasker upgrade` prints `Nothing to upgrade.` in a repository
 with no tasks and `Already on the board.` in one already moved.
 
 Importing a `.tasker/` tree is not built yet. Until it is, nothing of it is
@@ -111,7 +113,8 @@ converted, and `.tasker/` stays exactly as it is.
 In the repository you run it from. Each task is one git-bug entity under
 `refs/bugs/`, which is ordinary git data: it is committed, it is pushed and
 fetched like any other ref, and `git bug` or any other git-bug client can read
-it. tasker finds the repository the way git does, so it works from a
+it. With `tasker.storage=board` the whole board lives in one ref instead,
+`refs/tasker/data`; `tasker upgrade` moves an older repository onto it. tasker finds the repository the way git does, so it works from a
 subdirectory and from a linked worktree.
 
 Everything tasker needs beyond a title and a description it stores in labels

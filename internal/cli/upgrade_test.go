@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"errors"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -45,7 +46,7 @@ func TestUpgradeEndToEnd(t *testing.T) {
 	catBefore := mustRun(t, dir, "cat", "list")
 
 	out := mustRun(t, dir, "upgrade")
-	if !strings.HasPrefix(out, "Upgraded 4 tasks and 1 identity onto the board.\n") {
+	if !strings.HasPrefix(out, "Upgraded 3 tasks, 1 category and 1 identity onto the board.\n") {
 		t.Errorf("summary = %q", out)
 	}
 	if !strings.Contains(out, "Backup: "+filepath.Join(dir, ".git", "tasker")) {
@@ -103,5 +104,30 @@ func TestUpgradeRefusesABoardBesideOldRefs(t *testing.T) {
 	if msg := errBuf.String(); !strings.HasPrefix(msg, "tasker: ") || strings.Contains(msg, "tasker: tasker: ") ||
 		!strings.Contains(msg, stray) || out.Len() != 0 {
 		t.Errorf("stderr = %q, stdout = %q", msg, out.String())
+	}
+}
+
+func TestUpgradeVerbResumedRunNamesTheEarlierBackup(t *testing.T) {
+	dir := oldStorageRepo(t)
+	mustRun(t, dir, "new", "Old")
+	restore := gitbug.SetUpgradeStepForTest(func(step string) error {
+		if step == "config" {
+			return errors.New("interrupted")
+		}
+		return nil
+	})
+	var out, errBuf bytes.Buffer
+	if code := cli.Run([]string{"upgrade"}, &out, &errBuf, dir); code != 1 {
+		t.Fatalf("interrupted upgrade: exit %d", code)
+	}
+	restore()
+
+	got := mustRun(t, dir, "upgrade")
+	folder := filepath.Join(dir, ".git", "tasker")
+	if want := "Backup: " + folder + " (from the earlier run)\n"; !strings.HasSuffix(got, want) {
+		t.Errorf("resumed summary = %q, want it to end with %q", got, want)
+	}
+	if strings.Contains(got, "<gitdir>") {
+		t.Errorf("summary has a literal <gitdir>: %q", got)
 	}
 }
