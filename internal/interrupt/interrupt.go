@@ -21,6 +21,8 @@ var (
 	notify = signal.Notify
 	stop   = signal.Stop
 	exit   = os.Exit
+	// took, when set, is called by watch once it has handled each signal.
+	took func()
 )
 
 // session is the signal handling of one span of open holds, from the first
@@ -79,6 +81,7 @@ func releaseOne() {
 	// any still buffered and finish.
 	close(s.ch)
 	<-s.done
+	// watch is the only writer of first and exited, and it has finished.
 	if s.first != nil && !s.exited {
 		exit(status(s.first))
 	}
@@ -90,11 +93,12 @@ func (s *session) watch() {
 	for sig := range s.ch {
 		if s.first == nil {
 			s.first = sig
-			continue
-		}
-		if !s.exited {
+		} else if !s.exited {
 			s.exited = true
 			exit(status(s.first))
+		}
+		if took != nil {
+			took()
 		}
 	}
 }

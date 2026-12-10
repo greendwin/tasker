@@ -64,10 +64,10 @@ func (r *Repo) Create(title, message string, labels []string) (string, error) {
 // entity's timeline for good. That is what lets a caller name every label it
 // wants gone without knowing which of them the task actually has.
 func (r *Repo) SetLabels(id string, add, remove []string) error {
-	defer interrupt.Hold()()
 	if len(add) == 0 && len(remove) == 0 {
 		return nil
 	}
+	defer interrupt.Hold()()
 	if _, err := r.Identity(); err != nil {
 		return err
 	}

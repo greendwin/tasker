@@ -453,7 +453,14 @@ func TestSignalDuringSquashExitsAfterItLands(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	gitbug.SetBeforeSquashForTest(t, func() { send(os.Interrupt) })
+	// send returns once the hold has taken the signal, so the process is
+	// already interrupted when the squash starts.
+	gitbug.SetBeforeSquashForTest(t, func() {
+		send(os.Interrupt)
+		if len(exits) != 0 {
+			t.Errorf("the signal exited at once, during the squash: %v", exits)
+		}
+	})
 	if _, err := r.End(message, true); err != nil {
 		t.Fatal(err)
 	}

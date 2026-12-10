@@ -9,7 +9,8 @@ import (
 )
 
 // fakes replaces the seams for one test: notify captures the channel the hold
-// listens on, stop records that it was called, and exit records each status.
+// listens on, stop records that it was called, exit records each status, and
+// took lets send wait until the hold has handled the signal.
 type fakes struct {
 	mu       sync.Mutex
 	ch       chan<- os.Signal
@@ -17,12 +18,14 @@ type fakes struct {
 	stopped  int
 	exits    []int
 	exited   chan int
+	handled  chan struct{}
 }
 
 func useFakes(t *testing.T) *fakes {
 	t.Helper()
-	f := &fakes{exited: make(chan int, 4)}
+	f := &fakes{exited: make(chan int, 4), handled: make(chan struct{}, 4)}
 	oldNotify, oldStop, oldExit := notify, stop, exit
+	took = func() { f.handled <- struct{}{} }
 	notify = func(c chan<- os.Signal, _ ...os.Signal) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -41,7 +44,7 @@ func useFakes(t *testing.T) *fakes {
 		f.exited <- code
 	}
 	t.Cleanup(func() {
-		notify, stop, exit = oldNotify, oldStop, oldExit
+		notify, stop, exit, took = oldNotify, oldStop, oldExit, nil
 		if Held() {
 			t.Error("a hold is still open after the test")
 		}
@@ -58,6 +61,11 @@ func (f *fakes) send(t *testing.T, sig os.Signal) {
 		t.Fatal("no channel was registered for signals")
 	}
 	c <- sig
+	select {
+	case <-f.handled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the hold never handled the signal")
+	}
 }
 
 func (f *fakes) exitCodes() []int {
@@ -131,6 +139,9 @@ func TestSecondSignalExitsAtOnce(t *testing.T) {
 	release := Hold()
 	defer release()
 	f.send(t, os.Interrupt)
+	if got := f.exitCodes(); len(got) != 0 {
+		t.Fatalf("the first signal exited: %v", got)
+	}
 	f.send(t, os.Interrupt)
 	select {
 	case code := <-f.exited:
@@ -139,6 +150,10 @@ func TestSecondSignalExitsAtOnce(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("a second signal during a hold did not exit")
+	}
+	release()
+	if got := f.exitCodes(); !sameCodes(got, 130) {
+		t.Errorf("exits = %v after release, want [130] alone", got)
 	}
 }
 
