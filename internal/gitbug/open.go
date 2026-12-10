@@ -81,12 +81,12 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		return nil, fmt.Errorf("tasker: looking for old refs in %s: %w", gitDir, err)
 	}
 	if len(old) > 0 {
-		data, staging, err := boardAndStaging(objects)
+		data, staging, parent, err := boardAndStaging(objects)
 		_ = repo.Close()
 		if err != nil {
 			return nil, err
 		}
-		return nil, oldRefsError(old, setIn, gitDir, data, staging)
+		return nil, oldRefsError(old, setIn, gitDir, data, resumable(data, staging, parent))
 	}
 
 	return openBoardOn(repo, composed, objects, openBoardRef(objects, gitDir, dir), gitDir, source)
@@ -297,31 +297,34 @@ func shownRefs(refs []string) string {
 }
 
 // boardAndStaging is the commits of refs/tasker/data and refs/tasker/upgrade,
-// "" for an absent ref.
-func boardAndStaging(objects *repository.GoGitRepo) (data, staging repository.Hash, err error) {
+// "" for an absent ref, and the staging commit's first parent.
+func boardAndStaging(objects *repository.GoGitRepo) (data, staging, parent repository.Hash, err error) {
 	ctx := context.Background()
 	if data, err = optionalRef(ctx, objects, boardRefNamespace, boardRefKey); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if staging, err = optionalRef(ctx, objects, boardRefNamespace, stagingRefKey); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	return data, staging, nil
+	if parent, err = firstParent(ctx, objects, staging); err != nil {
+		return "", "", "", err
+	}
+	return data, staging, parent, nil
 }
 
 // oldRefsError is ErrOldRefsOnBoard with the old refs found and the way out,
-// which depends on the board ref data and the staging ref staging ("" for
-// absent): with no board, tasker upgrade moves them onto it (or unsetting
-// tasker.storage in setIn keeps the old storage); with the staging ref at the
-// board, tasker upgrade finishes an interrupted upgrade; with a board alone,
-// they are leftovers to delete.
-func oldRefsError(refs []string, setIn, gitDir string, data, staging repository.Hash) error {
+// which depends on the board ref data ("" for absent) and on resume, whether
+// an interrupted upgrade can resume: with no board, tasker upgrade moves them
+// onto it (or unsetting tasker.storage in setIn keeps the old storage); with
+// an upgrade to resume, tasker upgrade finishes it; with a board alone, they
+// are leftovers to delete.
+func oldRefsError(refs []string, setIn, gitDir string, data repository.Hash, resume bool) error {
 	var way string
 	switch {
 	case data == "":
 		way = "To keep using the old storage instead, unset tasker.storage in " + setIn + ".\n" +
 			"Run tasker upgrade to move them onto the board."
-	case staging == data:
+	case resume:
 		way = "Run tasker upgrade to finish the upgrade."
 	default:
 		way = "The board already exists. " + leftoversHint(gitDir)

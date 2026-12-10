@@ -123,16 +123,65 @@ func Upgrade(dir string) (UpgradeResult, error) {
 			return UpgradeResult{}, err
 		}
 		return UpgradeResult{State: AlreadyOnBoard}, nil
-	case data != "" && staging != data:
-		err = fmt.Errorf("%w:\n%s%s", ErrBoardBesideOldRefs, shownRefs(sortedKeys(refs)), leftoversHint(gitDir))
-	default:
-		// A full run, or with a staging ref (and data absent or at it), a
-		// resumed one. The upgrader owns repo from here.
-		u := &upgrader{ctx: ctx, dir: dir, gitDir: gitDir, composed: composed, objects: objects}
-		return u.run(refs, staging, data)
 	}
-	_ = repo.Close()
-	return UpgradeResult{}, err
+	parent, err := firstParent(ctx, objects, staging)
+	if err != nil {
+		_ = repo.Close()
+		return UpgradeResult{}, err
+	}
+	if data != "" && !resumable(data, staging, parent) {
+		_ = repo.Close()
+		return UpgradeResult{}, fmt.Errorf("%w:\n%s%s", ErrBoardBesideOldRefs, shownRefs(sortedKeys(refs)), leftoversHint(gitDir))
+	}
+	configured, err := localBoardConfig(gitDir)
+	if err != nil {
+		_ = repo.Close()
+		return UpgradeResult{}, err
+	}
+	// The upgrader owns repo from here.
+	u := &upgrader{ctx: ctx, dir: dir, gitDir: gitDir, composed: composed, objects: objects}
+	return u.run(refs, planRun(data, staging, parent, configured))
+}
+
+// resumable reports whether an upgrade that switched refs/tasker/data to
+// data can resume from the staging ref at staging, whose first parent is
+// parent: staging is data itself, or a later resume's commit built on it.
+func resumable(data, staging, parent repository.Hash) bool {
+	return staging != "" && (staging == data || parent == data)
+}
+
+// runPlan is how a run starts, from the state an earlier run left.
+type runPlan struct {
+	// staging and board are refs/tasker/upgrade and refs/tasker/data, ""
+	// for absent: the run replaces both by compare-and-swap.
+	staging, board repository.Hash
+	// base is the board commit, checked by an earlier run, whose entities
+	// with no old ref now are carried over, and which becomes the staged
+	// commit's parent; "" for none.
+	base repository.Hash
+	// backup is whether to take a backup: unless an earlier run left a
+	// staging ref and the config or the board (so the old storage has
+	// been refused since), it starts over.
+	backup bool
+}
+
+// planRun is the plan for a run that finds refs/tasker/data at data, the
+// staging ref at staging with its first parent parent, and configured
+// telling whether tasker.storage=board is in the repository's own config.
+func planRun(data, staging, parent repository.Hash, configured bool) runPlan {
+	p := runPlan{staging: staging, board: data}
+	switch {
+	case data != "":
+		p.base = data
+	case configured && parent != "":
+		p.base = parent
+	case configured:
+		// refs/tasker/data was deleted after a switch. A late ref older
+		// than the staged head still wins over it.
+		p.base = staging
+	}
+	p.backup = staging == "" || (data == "" && !configured)
+	return p
 }
 
 // upgradeRefs is what decides an upgrade's course: the old refs with their
@@ -173,18 +222,16 @@ func (u *upgrader) close() {
 	u.composed = nil
 }
 
-// run upgrades the old refs refs, replacing the staging ref at staging. With
-// no staging ref it is a full run, steps 1–8. With one, an earlier run took
-// the backup and stopped, and this run resumes: steps 2–8. If that run also
-// switched refs/tasker/data (board, at staging), this one moves it on from
-// board, and carries over the board's entities that have no old ref now:
-// that run may have deleted their old refs before it stopped.
-func (u *upgrader) run(refs map[string]repository.Hash, staging, board repository.Hash) (res UpgradeResult, err error) {
+// run upgrades the old refs refs as plan says: steps 1–8, or 2–8 when an
+// earlier run took a backup and the old storage has been refused since. With
+// a base, it carries over the base board's entities that have no old ref now:
+// an earlier run may have deleted their old refs before it stopped.
+func (u *upgrader) run(refs map[string]repository.Hash, plan runPlan) (res UpgradeResult, err error) {
 	defer u.close()
 	ctx := u.ctx
 
-	// 1. Backup, which a resumed run took already.
-	if staging == "" {
+	// 1. Backup.
+	if plan.backup {
 		if res.Backup, err = backupOldRefs(u.gitDir, sortedKeys(refs)); err != nil {
 			return UpgradeResult{}, err
 		}
@@ -220,7 +267,7 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging, board repositor
 	if err != nil {
 		return res, err
 	}
-	earlier, err := u.earlierBoards(board, remotes)
+	prevTracking, earlier, err := u.earlierBoards(plan.base, remotes)
 	if err != nil {
 		return res, err
 	}
@@ -242,7 +289,7 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging, board repositor
 	}
 	res.Tasks = len(local[bugsNamespace]) + len(carried[bugsNamespace])
 	res.Identities = len(local["identities"]) + len(carried["identities"])
-	staged, err := u.writeBoards(root, staging, tracking, res.Tasks, res.Identities)
+	staged, trackingCommits, err := u.writeBoards(root, plan, tracking, res.Tasks, res.Identities)
 	if err != nil {
 		return res, err
 	}
@@ -267,10 +314,18 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging, board repositor
 		return res, err
 	}
 
-	// 6. Switch, from absent or, resuming, from the earlier staging commit.
-	switchCmd := "create " + boardRefName + " " + staged.String() + "\n"
-	if board != "" {
-		switchCmd = "update " + boardRefName + " " + staged.String() + " " + board.String() + "\n"
+	// 6. Switch, from absent or, resuming, from the earlier board, with the
+	// tracking boards in the same transaction: they always go with the board.
+	switchCmd := refUpdate(boardRefName, staged, plan.board)
+	for _, r := range sortedKeys(trackingCommits) {
+		switchCmd += refUpdate(trackingRefName(r), trackingCommits[r], prevTracking[r])
+	}
+	for _, r := range sortedKeys(prevTracking) {
+		if _, ok := trackingCommits[r]; !ok {
+			// A remote that holds no old tracking refs now: an earlier
+			// full run wrote its board, and nothing else does before sync.
+			switchCmd += "delete " + trackingRefName(r) + " " + prevTracking[r].String() + "\n"
+		}
 	}
 	if err := updateRefs(u.gitDir, switchCmd); err != nil {
 		return res, fmt.Errorf("tasker: pointing %s at the converted board: %w", boardRefName, err)
@@ -317,42 +372,44 @@ func (u *upgrader) run(refs map[string]repository.Hash, staging, board repositor
 // board an earlier run wrote: namespace → key → head node.
 type carriedHeads map[string]map[string]repository.Hash
 
-// earlierBoards is, for a run resuming after the switch (board, the commit
-// refs/tasker/data is at, not ""), the trees of the boards the earlier run
-// wrote: "" → the local board, and each remote with a tracking board → its
-// tree. Such a remote is added to remotes, with no old heads if it has no
-// old tracking refs now, so its tracking board is rewritten, not dropped.
-// With board "" it is nil.
-func (u *upgrader) earlierBoards(board repository.Hash, remotes map[string]oldHeads) (map[string]repository.Hash, error) {
-	if board == "" {
-		return nil, nil
-	}
-	trees := map[string]repository.Hash{}
-	c, err := u.objects.ReadCommit(u.ctx, board)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: reading %s: %w", boardRefName, err)
-	}
-	trees[""] = c.TreeHash
+// earlierBoards reads the tracking boards there are, remote → commit. Step 6
+// writes them in one transaction with refs/tasker/data, so they belong to the
+// board there. With base, a board commit an earlier run checked, it also
+// returns the trees to carry entities over from: "" → base's tree, and each
+// remote with a tracking board → its tree. Such a remote is added to remotes,
+// with no old heads if it has no old tracking refs now, so its tracking board
+// is rewritten, not dropped.
+func (u *upgrader) earlierBoards(base repository.Hash, remotes map[string]oldHeads) (prev, trees map[string]repository.Hash, err error) {
 	ns := boardRefNamespace + "/remotes"
 	refs, err := u.objects.ListRefs(u.ctx, ns)
 	if err != nil {
-		return nil, fmt.Errorf("tasker: listing refs/%s: %w", ns, err)
+		return nil, nil, fmt.Errorf("tasker: listing refs/%s: %w", ns, err)
 	}
+	prev = map[string]repository.Hash{}
 	for name, h := range refs {
-		r, key, _ := strings.Cut(name, "/")
-		if key != boardRefKey {
-			continue
+		if r, key, _ := strings.Cut(name, "/"); key == boardRefKey {
+			prev[r] = h
+		}
+	}
+	if base == "" {
+		return prev, nil, nil
+	}
+	trees = map[string]repository.Hash{}
+	for _, r := range append([]string{""}, sortedKeys(prev)...) {
+		h, name := base, boardRefName
+		if r != "" {
+			h, name = prev[r], trackingRefName(r)
 		}
 		c, err := u.objects.ReadCommit(u.ctx, h)
 		if err != nil {
-			return nil, fmt.Errorf("tasker: reading refs/%s/%s: %w", ns, name, err)
+			return nil, nil, fmt.Errorf("tasker: reading %s: %w", name, err)
 		}
 		trees[r] = c.TreeHash
-		if remotes[r] == nil {
+		if r != "" && remotes[r] == nil {
 			remotes[r] = oldHeads{}
 		}
 	}
-	return trees, nil
+	return prev, trees, nil
 }
 
 // carryOver adds to the board tree root each entity of the earlier board tree
@@ -534,70 +591,50 @@ func splitOldRefs(refs map[string]repository.Hash) (local oldHeads, remotes map[
 	return local, remotes
 }
 
-// writeBoards commits the converted board root and points refs/tasker/upgrade
-// at it, replacing staging, then writes each remote's tracking board to
-// refs/tasker/remotes/<r>/data, replacing what is there, and deletes the
-// tracking boards of other remotes. It returns the staged commit.
-func (u *upgrader) writeBoards(root, staging repository.Hash, tracking map[string]trackingPair, tasks, identities int) (repository.Hash, error) {
+// writeBoards commits the converted board root, with plan's base as its
+// parent, and points refs/tasker/upgrade at it, replacing plan's staging. It
+// commits each remote's tracking board too, returning remote → commit; step
+// 6 points the tracking refs at them.
+func (u *upgrader) writeBoards(root repository.Hash, plan runPlan, tracking map[string]trackingPair, tasks, identities int) (repository.Hash, map[string]repository.Hash, error) {
 	ctx := u.ctx
 	who, err := readIdentity(u.dir)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	ref := openBoardRefAt(u.objects, u.gitDir, u.dir, boardRefNamespace, stagingRefKey)
-	msg := fmt.Sprintf("tasker upgrade: %d tasks, %d identities from the old storage\n", tasks, identities)
-	staged, err := ref.commit(ctx, root, "", msg, who)
-	if err != nil {
-		return "", err
-	}
-	if err := ref.move(ctx, staging, staged); err != nil {
-		return "", fmt.Errorf("tasker: writing %s: %w", ref.name(), err)
-	}
+	commits := map[string]repository.Hash{}
 	for _, r := range sortedKeys(tracking) {
-		ns := boardRefNamespace + "/remotes/" + r
-		ref := openBoardRefAt(u.objects, u.gitDir, u.dir, ns, boardRefKey)
-		prev, err := optionalRef(ctx, u.objects, ns, boardRefKey)
-		if err != nil {
-			return "", err
-		}
+		ref := openBoardRefAt(u.objects, u.gitDir, u.dir, boardRefNamespace+"/remotes/"+r, boardRefKey)
 		heads, carried := tracking[r].heads, tracking[r].carried
 		msg := fmt.Sprintf("tasker upgrade: %d tasks, %d identities from the old tracking refs of %s\n",
 			len(heads[bugsNamespace])+len(carried[bugsNamespace]), len(heads["identities"])+len(carried["identities"]), r)
-		commit, err := ref.commit(ctx, tracking[r].root, "", msg, who)
-		if err != nil {
-			return "", err
-		}
-		if err := ref.move(ctx, prev, commit); err != nil {
-			return "", fmt.Errorf("tasker: writing %s: %w", ref.name(), err)
+		if commits[r], err = ref.commit(ctx, tracking[r].root, "", msg, who); err != nil {
+			return "", nil, err
 		}
 	}
-	return staged, u.dropStaleTracking(tracking)
+	ref := openBoardRefAt(u.objects, u.gitDir, u.dir, boardRefNamespace, stagingRefKey)
+	msg := fmt.Sprintf("tasker upgrade: %d tasks, %d identities from the old storage\n", tasks, identities)
+	staged, err := ref.commit(ctx, root, plan.base, msg, who)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := ref.move(ctx, plan.staging, staged); err != nil {
+		return "", nil, fmt.Errorf("tasker: writing %s: %w", ref.name(), err)
+	}
+	return staged, commits, nil
 }
 
-// dropStaleTracking deletes, each at the commit it was read at, the tracking
-// boards of remotes that hold no old tracking refs now: an earlier run wrote
-// them, and nothing else does before sync.
-func (u *upgrader) dropStaleTracking(tracking map[string]trackingPair) error {
-	ns := boardRefNamespace + "/remotes"
-	refs, err := u.objects.ListRefs(u.ctx, ns)
-	if err != nil {
-		return fmt.Errorf("tasker: listing refs/%s: %w", ns, err)
+// trackingRefName is remote r's tracking board ref.
+func trackingRefName(r string) string {
+	return "refs/" + boardRefNamespace + "/remotes/" + r + "/" + boardRefKey
+}
+
+// refUpdate is the update-ref command moving ref from prev ("" for absent)
+// to next.
+func refUpdate(ref string, next, prev repository.Hash) string {
+	if prev == "" {
+		return "create " + ref + " " + next.String() + "\n"
 	}
-	var del strings.Builder
-	for _, name := range sortedKeys(refs) {
-		r, key, _ := strings.Cut(name, "/")
-		if _, ok := tracking[r]; ok || key != boardRefKey {
-			continue
-		}
-		fmt.Fprintf(&del, "delete refs/%s/%s %s\n", ns, name, refs[name])
-	}
-	if del.Len() == 0 {
-		return nil
-	}
-	if err := updateRefs(u.gitDir, del.String()); err != nil {
-		return fmt.Errorf("tasker: deleting stale tracking boards: %w", err)
-	}
-	return nil
+	return "update " + ref + " " + next.String() + " " + prev.String() + "\n"
 }
 
 // parity checks the staged board against the old storage, on a fresh cache in
@@ -624,6 +661,33 @@ func (u *upgrader) parity(nodes map[repository.Hash]repository.Hash, carried car
 		err = fmt.Errorf("tasker: removing %s: %w", cacheDir, rmErr)
 	}
 	return err
+}
+
+// firstParent is the first parent of commit h, "" for none or for h "".
+func firstParent(ctx context.Context, git *repository.GoGitRepo, h repository.Hash) (repository.Hash, error) {
+	if h == "" {
+		return "", nil
+	}
+	c, err := git.ReadCommit(ctx, h)
+	if err != nil {
+		return "", fmt.Errorf("tasker: reading %s: %w", h, err)
+	}
+	if len(c.Parents) == 0 {
+		return "", nil
+	}
+	return c.Parents[0], nil
+}
+
+// localBoardConfig reports whether the repository's own config has
+// tasker.storage=board as its last value.
+func localBoardConfig(gitDir string) (bool, error) {
+	out, err := gitRun(gitDir, "", "config", "--local", "--get-all", "tasker.storage")
+	var exit *exec.ExitError
+	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
+		return false, fmt.Errorf("tasker: reading tasker.storage: %w", err)
+	}
+	values := strings.Fields(out)
+	return len(values) > 0 && values[len(values)-1] == "board", nil
 }
 
 // optionalRef is the commit refs/<ns>/<key> points at, "" when it is absent.
@@ -719,14 +783,8 @@ func oldRefsNow(gitDir string) (map[string]repository.Hash, error) {
 // setBoardConfig sets tasker.storage=board in the repository's own config,
 // unless it is already there.
 func setBoardConfig(gitDir string) error {
-	out, err := gitRun(gitDir, "", "config", "--local", "--get-all", "tasker.storage")
-	var exit *exec.ExitError
-	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
-		return fmt.Errorf("tasker: reading tasker.storage: %w", err)
-	}
-	values := strings.Fields(out)
-	if len(values) > 0 && values[len(values)-1] == "board" {
-		return nil
+	if set, err := localBoardConfig(gitDir); err != nil || set {
+		return err
 	}
 	if _, err := gitRun(gitDir, "", "config", "--local", "--replace-all", "tasker.storage", "board"); err != nil {
 		return fmt.Errorf("tasker: setting tasker.storage=board: %w", err)

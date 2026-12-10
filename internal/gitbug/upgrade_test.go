@@ -773,3 +773,110 @@ func TestUpgradeFinishesWithoutTheBoardRef(t *testing.T) {
 	}
 	expectUpgraded(t, dir, wantSnaps, wantUnreadable)
 }
+
+// lateRefState leaves dir as a run does that met an old ref created after its
+// snapshot: the late task's ref alone, beside refs/tasker/data and the staging
+// ref at the same commit. It returns the earlier tasks and the late one.
+func lateRefState(t *testing.T) (dir string, ids []string, late string) {
+	t.Helper()
+	dir, ids = upgradeRepo(t)
+	restore := SetUpgradeStepForTest(func(s string) error {
+		if s == "switch" {
+			withOldStorage(t, dir, func(r *Repo) {
+				var err error
+				if late, err = r.Create("Late", "", nil); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+		return nil
+	})
+	defer restore()
+	if _, err := Upgrade(dir); !errors.Is(err, ErrOldStorageChanged) {
+		t.Fatalf("Upgrade: %v, want ErrOldStorageChanged", err)
+	}
+	return dir, ids, late
+}
+
+// A resume that stops again, before its switch or at a failed parity check,
+// stays resumable: the next run neither refuses nor loses a task.
+func TestUpgradeResumeStoppedAgainStaysResumable(t *testing.T) {
+	for name, seam := range map[string]func(dir string) error{
+		"convert": func(string) error { return errInterrupt },
+		"parity failure": func(dir string) error {
+			// A broken conversion, built on the board as a resume's is.
+			empty := runGitIn(t, dir, "", "mktree")
+			broken := runGit(t, dir, "commit-tree", empty, "-p", boardRefName, "-m", "test: a broken conversion")
+			runGit(t, dir, "update-ref", "refs/tasker/upgrade", broken)
+			return nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, ids, late := lateRefState(t)
+			restore := SetUpgradeStepForTest(func(s string) error {
+				if s == "convert" {
+					return seam(dir)
+				}
+				return nil
+			})
+			_, err := Upgrade(dir)
+			restore()
+			if err == nil {
+				t.Fatal("the resume did not stop")
+			}
+			if runGit(t, dir, "rev-parse", boardRefName) == runGit(t, dir, "rev-parse", "refs/tasker/upgrade") {
+				t.Fatal("the staging ref was not replaced, so the test checks nothing")
+			}
+			oerr := expectOpenErr(t, dir)
+			if want := "Run tasker upgrade to finish the upgrade."; !strings.HasSuffix(oerr.Error(), want) {
+				t.Errorf("the refusal does not end with %q:\n%s", want, oerr)
+			}
+
+			if res := upgrade(t, dir); res.State != Upgraded || res.Tasks != 4 {
+				t.Errorf("rerun: %+v, want Upgraded with 4 tasks", res)
+			}
+			snaps, _ := snapshotsOf(t, dir)
+			for _, id := range append(ids, late) {
+				if !slices.ContainsFunc(snaps, func(s task.Snapshot) bool { return s.ID == id }) {
+					t.Errorf("task %s is not on the board: %+v", id, snaps)
+				}
+			}
+		})
+	}
+}
+
+func expectOpenErr(t *testing.T, dir string) error {
+	t.Helper()
+	r, err := Open(dir)
+	if err == nil {
+		_ = r.Close()
+		t.Fatal("Open succeeded mid-upgrade")
+	}
+	if !errors.Is(err, ErrOldRefsOnBoard) {
+		t.Fatalf("Open = %v, want ErrOldRefsOnBoard", err)
+	}
+	return err
+}
+
+// A run stopped before the config leaves the old storage in use: the rerun
+// starts over with a new backup, holding what was written meanwhile.
+func TestUpgradeBacksUpAgainBeforeTheConfig(t *testing.T) {
+	dir, _ := upgradeRepo(t)
+	stopAt(t, "convert", func() error { return errInterrupt })
+	if _, err := Upgrade(dir); !errors.Is(err, errInterrupt) {
+		t.Fatalf("Upgrade: %v, want the interrupt", err)
+	}
+	added := createTask(t, dir, "Written between the runs")
+
+	t.Cleanup(SetUpgradeStepForTest(func(string) error { return nil }))
+	res := upgrade(t, dir)
+	if res.State != Upgraded || res.Backup == "" {
+		t.Fatalf("rerun: %+v, want Upgraded with a backup", res)
+	}
+	if n := len(backups(t, dir)); n != 2 {
+		t.Errorf("%d backups, want 2", n)
+	}
+	if heads := runGit(t, dir, "bundle", "list-heads", res.Backup); !strings.Contains(heads, "refs/bugs/"+added) {
+		t.Errorf("the new backup lacks refs/bugs/%s:\n%s", added, heads)
+	}
+}
