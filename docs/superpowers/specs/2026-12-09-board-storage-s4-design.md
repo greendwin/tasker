@@ -200,7 +200,9 @@ starts working on the board.
 `oldRefsError` (old refs on a board repo) drops "until migration is available". Two cases:
 - no `refs/tasker/data`: "run tasker upgrade to move them onto the board";
 - `refs/tasker/data` present: "the board already exists; if these are leftovers, delete them
-  with git update-ref -d <ref>; the backup from tasker upgrade is in <gitdir>/tasker/".
+  with git update-ref -d <ref>; to keep them, run git bundle create <file> <ref> first; the
+  backup from tasker upgrade is in <gitdir>/tasker/; it holds only the refs the upgrade
+  found".
   (Importing them is Y3.) When a staging ref matching the board is present, it says to run
   `tasker upgrade` to finish instead.
 

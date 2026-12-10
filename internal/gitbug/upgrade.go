@@ -34,6 +34,9 @@ const (
 	AlreadyOnBoard
 	// Upgraded: the old storage is now on the board.
 	Upgraded
+	// Finished: an earlier run had deleted the old refs; this one finished
+	// it. Its backup is in BackupDir.
+	Finished
 )
 
 // UpgradeResult is what an upgrade converted: the local tasks, categories
@@ -118,7 +121,7 @@ func Upgrade(dir string) (UpgradeResult, error) {
 		if err := finishUpgrade(gitDir, data, staging); err != nil {
 			return UpgradeResult{}, err
 		}
-		return UpgradeResult{State: AlreadyOnBoard}, nil
+		return UpgradeResult{State: Finished, BackupDir: filepath.Join(gitDir, boardNamespace)}, nil
 	case len(refs) == 0 && data == "":
 		_ = repo.Close()
 		return UpgradeResult{State: NothingToUpgrade}, nil
@@ -164,9 +167,9 @@ type runPlan struct {
 	// with no old ref now are carried over, and which becomes the staged
 	// commit's parent; "" for none.
 	base repository.Hash
-	// backup is whether to take a backup: unless an earlier run left a
-	// staging ref and the config or the board (so the old storage has
-	// been refused since), it starts over.
+	// backup is whether to take a backup: whenever refs/tasker/data does
+	// not exist yet. The config alone cannot tell an earlier run's switch
+	// is near: the user may have set it.
 	backup bool
 }
 
@@ -185,7 +188,7 @@ func planRun(data, staging, parent repository.Hash, configured bool) runPlan {
 		// than the staged head still wins over it.
 		p.base = staging
 	}
-	p.backup = staging == "" || (data == "" && !configured)
+	p.backup = staging == "" || data == ""
 	return p
 }
 
@@ -495,10 +498,14 @@ func finishUpgrade(gitDir string, board, staging repository.Hash) error {
 	return setBoardConfig(gitDir)
 }
 
-// leftoversHint is the way out for old refs beside a finished board.
+// leftoversHint is the way out for old refs beside a finished board. The
+// upgrade's backup holds only the refs it found, so a later one is bundled
+// before it is deleted.
 func leftoversHint(gitDir string) string {
 	return "If these are leftovers, delete them with git update-ref -d <ref>; " +
-		"the backup from tasker upgrade is in " + filepath.Join(gitDir, boardNamespace) + "."
+		"to keep them, run git bundle create <file> <ref> first. " +
+		"The backup from tasker upgrade is in " + filepath.Join(gitDir, boardNamespace) +
+		"; it holds only the refs the upgrade found."
 }
 
 // mergeFilter is the old storage's git data with the tracking refs of skipped
@@ -555,21 +562,32 @@ func (u *upgrader) merge(filter *mergeFilter) error {
 		for res := range u.old.cache.MergeAll(u.ctx, r) {
 			switch {
 			case res.Err != nil:
-				failed = append(failed, mergeFailure(r, res.Id, res.Err.Error()))
+				failed = append(failed, mergeFailure(r, remotes[r], res.Id, res.Err.Error()))
 			case res.Status == entity.MergeStatusInvalid || res.Status == entity.MergeStatusError:
-				failed = append(failed, mergeFailure(r, res.Id, res.Reason))
+				failed = append(failed, mergeFailure(r, remotes[r], res.Id, res.Reason))
 			}
 		}
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("tasker: merging the old tracking refs failed:\n  %s", strings.Join(failed, "\n  "))
+		return fmt.Errorf("tasker: merging the old tracking refs failed:\n  %s\n"+
+			"To upgrade without them, delete those tracking refs with git update-ref -d <ref> "+
+			"and run tasker upgrade again; the next fetch brings them back.",
+			strings.Join(failed, "\n  "))
 	}
 	return nil
 }
 
-func mergeFailure(remote string, id entity.Id, reason string) string {
+// mergeFailure names the tracking ref of remote whose entity id failed to
+// merge, found in heads, the remote's old heads: "<ref>: <reason>". With no
+// id, or one heads lacks, it names the remote and the id instead.
+func mergeFailure(remote string, heads oldHeads, id entity.Id, reason string) string {
 	if id == "" {
 		return remote + ": " + reason
+	}
+	for _, ns := range oldNamespaces {
+		if _, ok := heads[ns][id.String()]; ok {
+			return "refs/remotes/" + remote + "/" + ns + "/" + id.String() + ": " + reason
+		}
 	}
 	return remote + " " + id.String() + ": " + reason
 }
@@ -728,20 +746,40 @@ func optionalRef(ctx context.Context, git *repository.GoGitRepo, ns, key string)
 
 // backupOldRefs bundles refs into <gitdir>/tasker/backup-<UTC time>.bundle
 // and returns its path. It never replaces a file: when that name is taken it
-// adds -2, -3, ….
+// adds -2, -3, …. The bundle is written under a temporary name in the same
+// folder (so on the same volume) and renamed once git has finished and closed
+// it, so an interrupted run leaves no backup-*.bundle that is not whole.
 func backupOldRefs(gitDir string, refs []string) (string, error) {
 	folder := filepath.Join(gitDir, boardNamespace)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", fmt.Errorf("tasker: creating %s: %w", folder, err)
 	}
-	path, err := reserveBackup(folder, time.Now().UTC().Format("20060102-150405"))
+	stamp := time.Now().UTC().Format("20060102-150405")
+	tmp, err := os.CreateTemp(folder, "backup-"+stamp+"-*.tmp")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("tasker: creating the backup in %s: %w", folder, err)
+	}
+	tmpPath := tmp.Name()
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("tasker: creating the backup %s: %w", tmpPath, err)
 	}
 	stdin := strings.Join(refs, "\n") + "\n"
-	if _, err := gitRun(gitDir, stdin, "bundle", "create", "--quiet", path, "--stdin"); err != nil {
-		_ = os.Remove(path)
+	if _, err := gitRun(gitDir, stdin, "bundle", "create", "--quiet", tmpPath, "--stdin"); err != nil {
+		_ = os.Remove(tmpPath)
 		return "", fmt.Errorf("tasker: backing up the old refs: %w", err)
+	}
+	// The final name is claimed with O_EXCL, so no file is replaced; the
+	// rename then moves the bundle over the empty file just claimed.
+	path, err := reserveBackup(folder, stamp)
+	if err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		_ = os.Remove(path)
+		return "", fmt.Errorf("tasker: renaming the backup to %s: %w", path, err)
 	}
 	return path, nil
 }

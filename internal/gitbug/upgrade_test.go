@@ -580,18 +580,24 @@ func TestUpgradeResumesAfterEachStep(t *testing.T) {
 
 			want := Upgraded
 			if step == "delete" {
-				want = AlreadyOnBoard
+				want = Finished
 			}
 			bundles := len(backups(t, dir))
 			res := upgrade(t, dir)
 			if res.State != want {
 				t.Errorf("rerun: state %v, want %v", res.State, want)
 			}
-			// From config on, the rerun resumes or finishes: no new backup.
-			if step == "config" || step == "switch" || step == "delete" {
+			// From the switch on, the rerun resumes or finishes: no new
+			// backup. Before it, refs/tasker/data is absent: it backs up again.
+			if step == "switch" || step == "delete" {
 				if res.Backup != "" || len(backups(t, dir)) != bundles {
 					t.Errorf("rerun backup %q, bundles %v; want none new", res.Backup, backups(t, dir))
 				}
+			} else if res.Backup == "" || len(backups(t, dir)) != bundles+1 {
+				t.Errorf("rerun backup %q, bundles %v; want one new", res.Backup, backups(t, dir))
+			}
+			if res.BackupDir != filepath.Join(dir, ".git", "tasker") {
+				t.Errorf("rerun backup folder %q", res.BackupDir)
 			}
 			expectUpgraded(t, dir, wantSnaps, wantUnreadable)
 		})
@@ -768,8 +774,8 @@ func TestUpgradeFinishesWithoutTheBoardRef(t *testing.T) {
 	runGit(t, dir, "update-ref", "-d", boardRefName)
 
 	t.Cleanup(SetUpgradeStepForTest(func(string) error { return nil }))
-	if res := upgrade(t, dir); res.State != AlreadyOnBoard {
-		t.Errorf("rerun: state %v, want AlreadyOnBoard", res.State)
+	if res := upgrade(t, dir); res.State != Finished {
+		t.Errorf("rerun: state %v, want Finished", res.State)
 	}
 	expectUpgraded(t, dir, wantSnaps, wantUnreadable)
 }
@@ -963,6 +969,11 @@ func TestUpgradeMergeFailureAbortsBeforeTheConversion(t *testing.T) {
 	if out := runGit(t, dir, "for-each-ref", "refs/tasker"); out != "" {
 		t.Errorf("refs written under refs/tasker:\n%s", out)
 	}
+	for _, want := range []string{tracking, "git update-ref -d <ref>"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q does not name %s", err, want)
+		}
+	}
 	if got := runGit(t, dir, "rev-parse", tracking); got != bad {
 		t.Errorf("%s = %s, want %s", tracking, got, bad)
 	}
@@ -994,4 +1005,52 @@ func TestUpgradeCarriesAnUnreadableTaskWithATrackingRef(t *testing.T) {
 		t.Errorf("result %+v, want Upgraded with remote origin", res)
 	}
 	expectUpgraded(t, dir, wantSnaps, wantUnreadable)
+}
+
+// A tasker.storage=board the user set before the upgrade does not stand for
+// one an earlier run set: a run stopped before refs/tasker/data exists starts
+// over with a new backup.
+func TestUpgradeBacksUpAgainWithAUserSetConfig(t *testing.T) {
+	dir, _ := upgradeRepo(t)
+	runGit(t, dir, "config", "--local", "tasker.storage", "board")
+	stopAt(t, "convert", func() error { return errInterrupt })
+	if _, err := Upgrade(dir); !errors.Is(err, errInterrupt) {
+		t.Fatalf("Upgrade: %v, want the interrupt", err)
+	}
+
+	t.Cleanup(SetUpgradeStepForTest(func(string) error { return nil }))
+	if res := upgrade(t, dir); res.State != Upgraded || res.Backup == "" {
+		t.Errorf("rerun: %+v, want Upgraded with a backup", res)
+	}
+	if n := len(backups(t, dir)); n != 2 {
+		t.Errorf("%d backups, want 2", n)
+	}
+}
+
+// The bundle is written under a temporary name and renamed when complete, so
+// a backup-*.bundle is always a whole backup; a failed one leaves nothing.
+func TestBackupLeavesOnlyWholeBundles(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	gitDir := filepath.Join(dir, ".git")
+	folder := filepath.Join(gitDir, "tasker")
+
+	if _, err := backupOldRefs(gitDir, []string{"refs/bugs/" + strings.Repeat("c", 64)}); err == nil {
+		t.Fatal("a backup of a missing ref succeeded")
+	}
+	if entries, _ := os.ReadDir(folder); len(entries) != 0 {
+		t.Errorf("a failed backup left %v", entries)
+	}
+
+	path, err := backupOldRefs(gitDir, []string{"refs/bugs/" + ids[0]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || filepath.Join(folder, entries[0].Name()) != path {
+		t.Errorf("the backup folder holds %v, want %s alone", entries, path)
+	}
+	runGit(t, dir, "bundle", "verify", "--quiet", path)
 }

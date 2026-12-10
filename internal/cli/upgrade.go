@@ -14,7 +14,7 @@ func newUpgradeCmd(e *env) *cobra.Command {
 		Use:   "upgrade",
 		Short: "Move this repository's tasks onto the board",
 		Long: "Move this repository's tasks from the old per-task refs (refs/bugs) onto\n" +
-			"the board, refs/tasker/data, with their history, authors and signatures.\n\n" +
+			"the board, refs/tasker/data, with their history and authors.\n\n" +
 			"A bundle of the old refs is kept in <gitdir>/tasker/ first. If the upgrade\n" +
 			"is interrupted, run it again: it resumes.",
 		Args: cobra.NoArgs,
@@ -35,6 +35,9 @@ func printUpgrade(e *env, res gitbug.UpgradeResult) {
 		fmt.Fprintln(e.stdout, "Nothing to upgrade.")
 	case gitbug.AlreadyOnBoard:
 		fmt.Fprintln(e.stdout, "Already on the board.")
+	case gitbug.Finished:
+		fmt.Fprintln(e.stdout, "Finished the upgrade onto the board.")
+		fmt.Fprintf(e.stdout, "Backup: %s (from the earlier run)\n", res.BackupDir)
 	case gitbug.Upgraded:
 		fmt.Fprintf(e.stdout, "Upgraded %s onto the board.\n", summaryCounts(res))
 		if len(res.Remotes) > 0 {

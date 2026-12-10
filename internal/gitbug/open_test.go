@@ -301,7 +301,9 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
 		want := "  " + stray + "\n" +
 			"The board already exists. If these are leftovers, delete them with git update-ref -d <ref>; " +
-			"the backup from tasker upgrade is in " + filepath.Join(dir, ".git", "tasker") + "."
+			"to keep them, run git bundle create <file> <ref> first. " +
+			"The backup from tasker upgrade is in " + filepath.Join(dir, ".git", "tasker") +
+			"; it holds only the refs the upgrade found."
 		if !strings.HasSuffix(err.Error(), want) {
 			t.Errorf("the message does not end with %q:\n%s", want, err)
 		}
@@ -347,7 +349,9 @@ func TestOldRefsErrorTexts(t *testing.T) {
 		git(t, dir, "update-ref", "refs/bugs/"+strings.Repeat("a", 64), "refs/tasker/data")
 		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
 		want := "The board already exists. If these are leftovers, delete them with git update-ref -d <ref>; " +
-			"the backup from tasker upgrade is in " + filepath.Join(dir, ".git", "tasker") + "."
+			"to keep them, run git bundle create <file> <ref> first. " +
+			"The backup from tasker upgrade is in " + filepath.Join(dir, ".git", "tasker") +
+			"; it holds only the refs the upgrade found."
 		if !strings.HasSuffix(err.Error(), want) {
 			t.Errorf("the message does not end with %q:\n%s", want, err)
 		}

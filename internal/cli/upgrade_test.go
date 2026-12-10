@@ -111,7 +111,7 @@ func TestUpgradeVerbResumedRunNamesTheEarlierBackup(t *testing.T) {
 	dir := oldStorageRepo(t)
 	mustRun(t, dir, "new", "Old")
 	restore := gitbug.SetUpgradeStepForTest(func(step string) error {
-		if step == "config" {
+		if step == "switch" {
 			return errors.New("interrupted")
 		}
 		return nil
@@ -129,5 +129,33 @@ func TestUpgradeVerbResumedRunNamesTheEarlierBackup(t *testing.T) {
 	}
 	if strings.Contains(got, "<gitdir>") {
 		t.Errorf("summary has a literal <gitdir>: %q", got)
+	}
+}
+
+// A rerun that only finishes a run stopped after its delete says so, and
+// names the earlier run's backup.
+func TestUpgradeVerbFinishesAnInterruptedRun(t *testing.T) {
+	dir := oldStorageRepo(t)
+	mustRun(t, dir, "new", "Old")
+	restore := gitbug.SetUpgradeStepForTest(func(step string) error {
+		if step == "delete" {
+			return errors.New("interrupted")
+		}
+		return nil
+	})
+	var out, errBuf bytes.Buffer
+	if code := cli.Run([]string{"upgrade"}, &out, &errBuf, dir); code != 1 {
+		t.Fatalf("interrupted upgrade: exit %d", code)
+	}
+	restore()
+
+	got := mustRun(t, dir, "upgrade")
+	want := "Finished the upgrade onto the board.\n" +
+		"Backup: " + filepath.Join(dir, ".git", "tasker") + " (from the earlier run)\n"
+	if got != want {
+		t.Errorf("finishing run = %q, want %q", got, want)
+	}
+	if again := mustRun(t, dir, "upgrade"); again != "Already on the board.\n" {
+		t.Errorf("next run = %q", again)
 	}
 }
