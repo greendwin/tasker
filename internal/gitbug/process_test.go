@@ -165,11 +165,11 @@ func TestTwoProcessesRunningCommandsLoseNothing(t *testing.T) {
 
 	assertLinearChain(t, dir)
 	chain := map[string]bool{}
-	for _, c := range strings.Split(gitOut(t, dir, "rev-list", boardData), "\n") {
+	for _, c := range strings.Fields(gitOut(t, dir, "rev-list", boardData)) {
 		chain[c] = true
 	}
 	firstParent := map[string]bool{}
-	for _, c := range strings.Split(gitOut(t, dir, "rev-list", "--first-parent", boardData), "\n") {
+	for _, c := range strings.Fields(gitOut(t, dir, "rev-list", "--first-parent", boardData)) {
 		firstParent[c] = true
 	}
 	squashed := 0

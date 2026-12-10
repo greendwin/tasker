@@ -2,6 +2,7 @@ package gitbug
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -121,19 +122,11 @@ func TestGCAutoReadsAsGitDoes(t *testing.T) {
 		{"zero", "[gc]\n\tauto = 0\n", 0},
 		{"not a number", "[gc]\n\tauto = lots\n", defaultGCAuto},
 		{"bare key", "[gc]\n\tauto\n", defaultGCAuto},
+		{"past int32", "[gc]\n\tauto = 8g\n", math.MaxInt32},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := testrepo.New(t)
-			f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0o644)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := f.WriteString("\n" + tc.config); err != nil {
-				t.Fatal(err)
-			}
-			if err := f.Close(); err != nil {
-				t.Fatal(err)
-			}
+			appendConfig(t, dir, "\n"+tc.config)
 			got, err := gcAuto(dir)
 			if err != nil {
 				t.Fatal(err)
@@ -162,5 +155,42 @@ func TestCollectAtTheThreshold(t *testing.T) {
 	}
 	if len(*calls) != 1 {
 		t.Fatalf("collect past the threshold ran gc %d times, want 1", len(*calls))
+	}
+}
+
+// appendConfig appends text to the local git config of the repository at dir,
+// for config git config itself will not write.
+func appendConfig(t *testing.T, dir, text string) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(text); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// gc.auto set in a linked worktree's own config is the one in effect there.
+func TestGCAutoFromWorktreeConfig(t *testing.T) {
+	main := testrepo.New(t)
+	runGit(t, main, "commit", "--allow-empty", "-qm", "init")
+	wt := filepath.Join(t.TempDir(), "wt")
+	runGit(t, main, "worktree", "add", "-q", wt)
+	runGit(t, main, "config", "gc.auto", "100")
+	runGit(t, main, "config", "extensions.worktreeConfig", "true")
+	runGit(t, wt, "config", "--worktree", "gc.auto", "300")
+	for dir, want := range map[string]int{wt: 300, main: 100} {
+		got, err := gcAuto(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("gcAuto(%s) = %d, want %d", dir, got, want)
+		}
 	}
 }

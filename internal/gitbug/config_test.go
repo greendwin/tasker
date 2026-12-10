@@ -14,11 +14,11 @@ func newWorktree(t *testing.T, branch string) (main, wt string) {
 	main = testrepo.New(t)
 	git(t, main, "commit", "--allow-empty", "-m", "init")
 	wt = filepath.Join(t.TempDir(), "wt")
-	args := []string{"worktree", "add", wt}
+	args := []string{"worktree", "add"}
 	if branch != "" {
 		args = append(args, "-b", branch)
 	}
-	git(t, main, args...)
+	git(t, main, append(args, wt)...)
 	return main, wt
 }
 
@@ -111,6 +111,9 @@ func TestOpenThroughASymlinkIntoASubfolder(t *testing.T) {
 	expectBoardOnly(t, repo)
 }
 
+// A bare repository reads its own config. NewBare is only the clean git
+// environment and a directory to run git init from; the repository under test
+// is the bare one made inside a temporary folder.
 func TestBareRepoReadsItsConfig(t *testing.T) {
 	src := testrepo.NewBare(t)
 	bare := filepath.Join(t.TempDir(), "bare.git")

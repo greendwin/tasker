@@ -38,15 +38,20 @@ func wantOnlyDamaged(t *testing.T, dir, readable, damaged string) []task.Unreada
 // clocksDir is where the open repository at dir keeps its clock files.
 func clocksDir(t *testing.T, dir string) string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", dir, "rev-parse", "--absolute-git-dir").Output()
+	// The clocks live in the common git dir, shared by every worktree.
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "--git-common-dir").Output()
 	if err != nil {
 		t.Fatal(err)
+	}
+	common := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(dir, common)
 	}
 	namespace := oldNamespace
 	if testrepo.BoardStorage() {
 		namespace = boardNamespace
 	}
-	return filepath.Join(strings.TrimSpace(string(out)), namespace, "clocks")
+	return filepath.Join(common, namespace, "clocks")
 }
 
 func TestFreshCacheOpensWithADamagedTask(t *testing.T) {

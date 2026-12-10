@@ -177,6 +177,8 @@ func readHead(ctx context.Context, s objectStore, ref string, blob repository.Ha
 	return repository.Hash(text), nil
 }
 
+// validHash reports whether s is a full SHA-1 hash in lower-case hex. SHA-1
+// only: open refuses a SHA-256 repository (see checkRepoFormat).
 func validHash(s string) bool {
 	if len(s) != 40 {
 		return false

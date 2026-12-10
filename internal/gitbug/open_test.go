@@ -579,3 +579,27 @@ func TestUnknownStorageFromEnvironmentNamesGitCOrEnv(t *testing.T) {
 		t.Errorf("error %q still blames the command line", err)
 	}
 }
+
+// refs/tasker/data naming an object the repository does not hold fails Open,
+// and the error names the ref.
+func TestOpenFailsOnABoardRefToAMissingObject(t *testing.T) {
+	dir := testrepo.New(t)
+	setStorage(t, dir, "board")
+	create(t, dir, "x")
+	ref := filepath.Join(gitOut(t, dir, "rev-parse", "--absolute-git-dir"), "refs", "tasker", "data")
+	git(t, dir, "pack-refs", "--all", "--prune")
+	if err := os.MkdirAll(filepath.Dir(ref), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ref, []byte(strings.Repeat("1", 40)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := gitbug.Open(dir)
+	if err == nil {
+		_ = r.Close()
+		t.Fatal("Open succeeded on a board ref to a missing object")
+	}
+	if !strings.Contains(err.Error(), "refs/tasker/data") {
+		t.Errorf("Open = %v, want it to name refs/tasker/data", err)
+	}
+}

@@ -5,6 +5,7 @@ package gitbug
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,5 +66,6 @@ func gcAuto(configDir string) (int, error) {
 	if err != nil {
 		return defaultGCAuto, nil
 	}
-	return int(n), nil
+	// git reads gc.auto as an int too; a larger value is as good as off.
+	return int(min(n, math.MaxInt32)), nil
 }

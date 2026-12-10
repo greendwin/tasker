@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -101,13 +102,27 @@ func (silentSource) Subscribe(ctx context.Context, _ []string) (<-chan repositor
 	return ch, nil
 }
 
+// countingSource is inner, counting the subscriptions made to it.
+type countingSource struct {
+	inner      repository.ChangeSource
+	subscribed *atomic.Int32
+}
+
+func (s countingSource) Subscribe(ctx context.Context, namespaces []string) (<-chan repository.Change, error) {
+	s.subscribed.Add(1)
+	return s.inner.Subscribe(ctx, namespaces)
+}
+
 func TestBoardWatcherHasABackstop(t *testing.T) {
 	old := backstopPeriod
 	backstopPeriod = 50 * time.Millisecond
 	t.Cleanup(func() { backstopPeriod = old })
 
 	dir := newBoardRepo(t)
-	r, err := openWatching(dir, func(string) repository.ChangeSource { return silentSource{} })
+	var subscribed atomic.Int32
+	r, err := openWatching(dir, func(string) repository.ChangeSource {
+		return countingSource{inner: silentSource{}, subscribed: &subscribed}
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +134,11 @@ func TestBoardWatcherHasABackstop(t *testing.T) {
 	case <-r.Changed():
 	case <-time.After(2 * time.Second):
 		t.Fatal("no change: the board watcher has no backstop")
+	}
+	// The backstop is merged with the source open was given, not put in its
+	// place: that source is still watched.
+	if subscribed.Load() == 0 {
+		t.Error("the source open was given was never subscribed to")
 	}
 }
 

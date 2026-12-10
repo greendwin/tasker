@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -203,17 +202,8 @@ func TestTrackingRefsAreEmpty(t *testing.T) {
 func TestUnscopedWriteThatChangesNothingReadsNoIdentity(t *testing.T) {
 	dir := newBoardRepo(t)
 	s := openStorage(t, dir)
-	f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.WriteString("\n[bad\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	err = s.write(context.Background(), "bugs", "ab12",
+	appendConfig(t, dir, "\n[bad\n")
+	err := s.write(context.Background(), "bugs", "ab12",
 		func(root repository.Hash) (repository.Hash, bool, error) { return root, false, nil })
 	if err != nil {
 		t.Fatalf("write: %v", err)

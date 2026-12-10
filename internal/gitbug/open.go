@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -35,6 +36,12 @@ var (
 )
 
 func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
+	// dir becomes the board's configDir: made absolute once, here, so a
+	// later read of the config does not depend on the working directory.
+	dir, err := absDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	// For a linked worktree, FindGitDir returns the common git directory, so
 	// the board ref and the local storage are shared by every worktree.
 	gitDir, err := repository.FindGitDir(dir)
@@ -110,6 +117,10 @@ func boardObjects(repo repository.Repo, composed *repository.ComposedRepo, gitDi
 // the repository's own yet, such as the one an upgrade stages. Like open, it
 // refuses a board holding an identity in a newer format.
 func openBoard(dir string, ref func(git *repository.GoGitRepo, gitDir, configDir string) *boardRef, cacheNamespace string) (*Repo, error) {
+	dir, err := absDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	gitDir, err := repository.FindGitDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("tasker: %w", err)
@@ -349,4 +360,13 @@ func oldRefsError(refs []string, setIn, gitDir string, data repository.Hash, res
 		way = "The board already exists. " + leftoversHint(gitDir)
 	}
 	return fmt.Errorf("%w:\n%s%s", ErrOldRefsOnBoard, shownRefs(refs), way)
+}
+
+// absDir is dir made absolute, for use as a board's configDir.
+func absDir(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("tasker: %w", err)
+	}
+	return abs, nil
 }

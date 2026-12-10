@@ -55,7 +55,9 @@ func ensureClocks(ctx context.Context, repo repository.Repo) error {
 		create, edit, err := entityClocks(ctx, repo, head)
 		if err != nil {
 			// A damaged entity: git-bug never loads it, and Snapshots
-			// reports it.
+			// reports it. Its times are not folded in, not even a readable
+			// head's: git-bug witnesses an entity's times when it loads it,
+			// and this one is never loaded.
 			continue
 		}
 		createTime = max(createTime, create)
@@ -103,17 +105,15 @@ func entityClocks(ctx context.Context, repo repository.Repo, head repository.Has
 	if err != nil {
 		return 0, 0, err
 	}
-	if len(commit.Parents) > 0 {
-		for len(commit.Parents) > 0 {
-			commit, err = repo.ReadCommit(ctx, commit.Parents[0])
-			if err != nil {
-				return 0, 0, err
-			}
-		}
-		create, _, err = commitClocks(ctx, repo, commit)
+	for len(commit.Parents) > 0 {
+		commit, err = repo.ReadCommit(ctx, commit.Parents[0])
 		if err != nil {
 			return 0, 0, err
 		}
+	}
+	create, _, err = commitClocks(ctx, repo, commit)
+	if err != nil {
+		return 0, 0, err
 	}
 	if create == 0 {
 		return 0, 0, errors.New("creation lamport time not set")

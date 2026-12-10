@@ -53,6 +53,8 @@ func configRoot(abs string) (string, error) {
 		fi, err := os.Stat(dot)
 		switch {
 		case err == nil && fi.Mode().IsRegular():
+			// A .git file (a linked worktree or a submodule): its gitdir:
+			// line is not parsed here; gitconfig.Discover follows it.
 			return d, nil
 		case err == nil && fi.IsDir() && isGitDir(dot):
 			return d, nil

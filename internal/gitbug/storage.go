@@ -90,7 +90,13 @@ func (s *boardStorage) StoreSignedCommit(ctx context.Context, treeHash repositor
 func (s *boardStorage) ReadCommit(ctx context.Context, hash repository.Hash) (repository.Commit, error) {
 	n, ok, err := readNode(ctx, s.objects, hash)
 	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return repository.Commit{}, err
+		}
 		// ReadTree answers a blob with a plain error; a blob is not a commit.
+		// git-bug's GoGitRepo cannot tell an object's type, so the type is
+		// learned here, after the read failed, rather than by a probe before
+		// it that every node read would pay for.
 		if rc, rerr := s.objects.ReadData(ctx, hash); rerr == nil {
 			_ = rc.Close()
 			return repository.Commit{}, repository.ErrNotFound
