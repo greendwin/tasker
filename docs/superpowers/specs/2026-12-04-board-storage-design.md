@@ -1,10 +1,11 @@
 # Board storage on one ref — design
 
-Date: 2026-12-04. Status: approved. Size: project. Story: storage, the first story split out of f3/7a6f984.
+Date: 2026-12-04. Status: approved. Size: project. Story: storage, the first story split out
+of f3/7a6f984.
 
 This spec replaces the storage half of `2026-12-04-task-storage-and-sync-design.md` and the
-plan `2026-12-04-board-storage-adapter.md` (p3/315e551). Sync, TUI sync and the journal are not part
-of it: each becomes its own story with its own spec, after this one is finished.
+plan `2026-12-04-board-storage-adapter.md` (p3/315e551). Sync, TUI sync and the journal are
+not part of it: each becomes its own story with its own spec, after this one is finished.
 
 ## Intent
 
@@ -20,11 +21,12 @@ commits and nothing else.
 
 ### Why storage comes first, on its own
 
-f3/7a6f984 bundled storage, migration, sync, TUI sync and the journal. Two independent designs of it,
-and four reviews of those designs, found more than forty defects and gaps between them. Almost
-all of them came from the storage rewrite and the migration, not from sync. The user's
-direction: quality over speed, one thing at a time, so storage is designed, built and polished
-first, and every later story builds on a storage layer that is already proven.
+f3/7a6f984 bundled storage, migration, sync, TUI sync and the journal. Two independent
+designs of it, and four reviews of those designs, found more than forty defects and gaps
+between them. Almost all of them came from the storage rewrite and the migration, not from
+sync. The user's direction: quality over speed, one thing at a time, so storage is designed,
+built and polished first, and every later story builds on a storage layer that is already
+proven.
 
 ### Facts this design rests on
 
@@ -287,26 +289,26 @@ yet. The sync story restores the check.
 A command such as `done o2` with a cascade, or a marked TUI batch, makes several git-bug
 writes and so several board commits under S1. S2 folds them into one (z1/8713cee):
 
-- **`App.Command`** wraps every user command, in the CLI and the TUI, and `cat rm` is one too.
-  It first heals the board in its own scope, committed as `tasker: heal` with a body listing
-  the repaired tasks as `alias/id title`, so repairs never hide inside a user's command. A heal
-  error returns before the command runs. It then opens one command scope around the whole
-  command (`done a b c`, `move`, a TUI batch): `Repo.Begin` / `Repo.End(message, ok)`, with
-  `Repo.Unsquashable` to keep a command's commits apart.
+- **`App.Command`** wraps every user command, in the CLI and the TUI, and `cat rm` is one
+  too. It first heals the board in its own scope, committed as `tasker: heal` with a body
+  listing the repaired tasks as `alias/id title`, so repairs never hide inside a user's
+  command. A heal error returns before the command runs. It then opens one command scope
+  around the whole command (`done a b c`, `move`, a TUI batch): `Repo.Begin` /
+  `Repo.End(message, ok)`, with `Repo.Unsquashable` to keep a command's commits apart.
 - Each write inside a scope still commits and moves the ref at once, exactly as in S1, so the
   conflict contract above is untouched.
 - **When to squash (g8/8797cc3, n9/a5c367b).** Every write records its parent commit. At
   `End`, the command's commits are replaced by **one** commit with the same final tree, the
-  parent of the command's *first write* as its parent and the summary as its message, moved in
-  with a compare-and-swap from the last write. This happens only when the command succeeded,
-  each write sits directly on the previous one, and the tip is still the last write. Anything
-  else (a failure, an interleaved write from another process, a lost swap) keeps the separate
-  commits: correct, just less tidy. Squashing on the first write's parent rather than the tip at
-  `Begin` lets a command that waits in `$EDITOR` still squash.
-- The subject is `tasker: <verb> <tasks> <words> <target>` and names only the tasks the user
-  named (up to three, then `(+N more)` with the full list in the body); tasks changed on the
-  side (cascade, pulled-back ancestors, removed subtasks) are listed in the body under a label
-  (`render.Summary`; z1/8713cee, q0/34e920b, r3/a0accc9).
+  parent of the command's *first write* as its parent and the summary as its message, moved
+  in with a compare-and-swap from the last write. This happens only when the command
+  succeeded, each write sits directly on the previous one, and the tip is still the last
+  write. Anything else (a failure, an interleaved write from another process, a lost swap)
+  keeps the separate commits: correct, just less tidy. Squashing on the first write's parent
+  rather than the tip at `Begin` lets a command that waits in `$EDITOR` still squash.
+- The subject is `tasker: <verb> <tasks> <words> <target>` and names only the tasks the
+  user named (up to three, then `(+N more)` with the full list in the body); tasks changed on
+  the side (cascade, pulled-back ancestors, removed subtasks) are listed in the body under a
+  label (`render.Summary`; z1/8713cee, q0/34e920b, r3/a0accc9).
 - A fresh repository's identity commit is a write like any other and folds into the
   command's commit; a single-write command's one commit is rewritten to carry the summary.
 
@@ -338,8 +340,9 @@ format, damaged data. Today one such entity fails every command.
   Category links get the same protection.
 - **Aliases may be reused (h0/82c91d3).** The alias of a newer-format entity is not
   reserved: it is hidden, so this build may hand it out again. A newer build that later sees
-  two tasks with one alias has the higher-id claimant's alias cleared (the task is then addressed by its id), through the existing duplicate
-  repair. Lasting text names tasks by `alias/id`, so a reused alias misleads no one.
+  two tasks with one alias has the higher-id claimant's alias cleared (the task is then
+  addressed by its id), through the existing duplicate repair. Lasting text names tasks by
+  `alias/id`, so a reused alias misleads no one.
 - **Unreadable identities** are not skipped: a board with an identity this build cannot read
   refuses to open, with the same "needs a newer tasker" message. The board layout does not
   change for any of this.
@@ -411,9 +414,9 @@ Designed in detail when S1–S3 are done; this spec fixes only what it must keep
 - Layout: tree depth stays constant after hundreds of writes to one task; the same git-bug
   history gives the same node hashes in two repositories; a node with an unknown marker
   version is not read as valid.
-- Concurrency (goroutines in S1; two processes in S2, u5/a225176): writes to different entities both land, as a linear chain;
-  writes to the same entity end with git-bug's retry, nothing lost; the cache never holds a
-  write that did not reach the ref.
+- Concurrency (goroutines in S1; two processes in S2, u5/a225176): writes to different
+  entities both land, as a linear chain; writes to the same entity end with git-bug's retry,
+  nothing lost; the cache never holds a write that did not reach the ref.
 - The first board commit has no parent; every later one has exactly the previous tip.
 - `git log --all` in a new-storage repository shows one chain of board commits with real
   authors and messages, and `git for-each-ref` shows only `refs/tasker/data` for tasks.
@@ -421,11 +424,11 @@ Designed in detail when S1–S3 are done; this spec fixes only what it must keep
 - Linked worktrees share one board.
 - S2: a cascading command writes one board commit with the summary; a concurrent write
   during a command leaves the separate commits and loses nothing; heal gets its own commit.
-- S3: a newer-version entity is skipped with one warning and survives later writes byte for
-  byte; its subtasks keep their parent link through a write and self-heal, and show under
+- S3: a newer-version entity is skipped with one warning and survives later writes byte
+  for byte; its subtasks keep their parent link through a write and self-heal, and show under
   the placeholder unreadable task; its alias may be reused, and a newer build that reads it
-  repairs the duplicate; first open of a fresh clone with such an entity succeeds; a damaged current-version
-  entity fails only itself in `Snapshots`.
+  repairs the duplicate; first open of a fresh clone with such an entity succeeds; a damaged
+  current-version entity fails only itself in `Snapshots`.
 - The old storage still behaves exactly as today in a repository with `refs/bugs/*`.
 - Cross-OS builds (`GOOS=windows`, `GOOS=darwin`).
 

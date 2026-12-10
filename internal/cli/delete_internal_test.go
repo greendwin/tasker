@@ -154,4 +154,10 @@ func TestMoveDeleteFailedStoryIsDrawn(t *testing.T) {
 	if strings.Contains(out.String(), "Story A") {
 		t.Errorf("Story A is drawn though it went:\n%s", out.String())
 	}
+	// The survivor is drawn as what is left, not headlined as deleted.
+	for _, line := range strings.Split(out.String(), "\n") {
+		if strings.Contains(line, "Kept child") && strings.Contains(line, "deleted") {
+			t.Errorf("the surviving child is headlined as deleted: %q", line)
+		}
+	}
 }

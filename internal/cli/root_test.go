@@ -25,6 +25,8 @@ func TestRootHelpExplainsWhatTaskerIs(t *testing.T) {
 	help := out.String()
 	for _, want := range []string{
 		"refs/bugs",
+		"refs/tasker/data",
+		"tasker.storage=board",
 		"story",
 		"subtask",
 		"alias",

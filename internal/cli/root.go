@@ -173,8 +173,10 @@ func newRootCmd(e *env) *cobra.Command {
 		Use:   "tasker",
 		Short: "Track tasks as git-bug entities",
 		Long: "Track tasks in the repository you are working in.\n\n" +
-			"A task is a git-bug entity stored under refs/bugs, so the task list is\n" +
-			"versioned with the code and travels with a clone. Tasks nest as deep as you\n" +
+			"A task is a git-bug entity stored under refs/bugs, or, with the git config\n" +
+			"tasker.storage=board, kept with the rest of the board in the one ref\n" +
+			"refs/tasker/data. Either way the task list is versioned with the code and\n" +
+			"travels with a clone. Tasks nest as deep as you\n" +
 			"need — a story, a task beneath it, subtasks beneath that — and a story can\n" +
 			"be grouped under a category.\n\n" +
 			"Each task is addressed by a short alias such as a1, by its id, by any\n" +

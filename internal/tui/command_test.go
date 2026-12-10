@@ -149,8 +149,8 @@ func TestErrorWinsOverWarning(t *testing.T) {
 	m := sized(New(src, Options{}), 80, 16)
 	cursorTo(t, m, idZZ1, "")
 	send(m, "s")
-	if !strings.Contains(m.msg, "boom") || strings.Contains(m.msg, "w ·") {
-		t.Errorf("status = %q, want the error alone", m.msg)
+	if m.msg != "boom" {
+		t.Errorf("status = %q, want the error alone, %q", m.msg, "boom")
 	}
 }
 

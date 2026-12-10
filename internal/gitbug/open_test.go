@@ -19,13 +19,7 @@ import (
 // gitOut runs git in dir and returns its trimmed output.
 func gitOut(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(gitRaw(t, dir, args...))
 }
 
 // gitRaw runs git in dir and returns its output exactly as printed.
