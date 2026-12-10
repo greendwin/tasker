@@ -124,8 +124,8 @@ func TestMoveDeleteFailedStoryIsDrawn(t *testing.T) {
 	}
 	first := create("Story A", "")
 	second := create("Story B", "")
-	create("Gone child", second)
-	create("Kept child", second)
+	goneChild := create("Gone child", second)
+	keptChild := create("Kept child", second)
 	refA := render.Ref(a.Board().Tasks[first])
 	refB := render.Ref(a.Board().Tasks[second])
 	full := errors.New("tasker: disk full")
@@ -154,10 +154,23 @@ func TestMoveDeleteFailedStoryIsDrawn(t *testing.T) {
 	if strings.Contains(out.String(), "Story A") {
 		t.Errorf("Story A is drawn though it went:\n%s", out.String())
 	}
-	// The survivor is drawn as what is left, not headlined as deleted.
+	// The survivor is drawn as what is left, not headlined as deleted: the
+	// headlines name Story A and the child that went, and nobody else.
+	var survivor string
+	for _, id := range []string{goneChild, keptChild} {
+		if task, ok := a.Board().Tasks[id]; ok {
+			survivor = "Task " + task.Alias + " "
+		}
+	}
+	if survivor == "" {
+		t.Fatal("neither child of Story B is left")
+	}
 	for _, line := range strings.Split(out.String(), "\n") {
-		if strings.Contains(line, "Kept child") && strings.Contains(line, "deleted") {
+		if strings.HasSuffix(line, " deleted") && strings.Contains(line, survivor) {
 			t.Errorf("the surviving child is headlined as deleted: %q", line)
 		}
+	}
+	if got := strings.Count(out.String(), " deleted\n"); got != 2 {
+		t.Errorf("%d deleted headlines, want 2 (Story A and one child):\n%s", got, out.String())
 	}
 }

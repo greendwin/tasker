@@ -2,8 +2,8 @@
 
 ## Task board
 
-The project's own tasks live in this repository's tasker board (`refs/tasker/data`). Run the
-Go build from this checkout — `go run ./cmd/tasker <command>` — not the `tasker` on
+The project's own tasks live in this repository's tasker board (`refs/tasker/data`). Run
+the Go build from this checkout — `go run ./cmd/tasker <command>` — not the `tasker` on
 `PATH`, which may still be the old Python mcp-tasker.
 
 ### Naming tasks

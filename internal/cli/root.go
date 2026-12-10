@@ -176,9 +176,9 @@ func newRootCmd(e *env) *cobra.Command {
 			"A task is a git-bug entity stored under refs/bugs, or, with the git config\n" +
 			"tasker.storage=board, kept with the rest of the board in the one ref\n" +
 			"refs/tasker/data. Either way the task list is versioned with the code and\n" +
-			"travels with a clone. Tasks nest as deep as you\n" +
-			"need — a story, a task beneath it, subtasks beneath that — and a story can\n" +
-			"be grouped under a category.\n\n" +
+			"travels with a clone. Tasks nest as deep as you need — a story, a task\n" +
+			"beneath it, subtasks beneath that — and a story can be grouped under a\n" +
+			"category.\n\n" +
 			"Each task is addressed by a short alias such as a1, by its id, by any\n" +
 			"unambiguous prefix of its id, or as alias/id the way view prints it, which\n" +
 			"is resolved by the id. Aliases are for typing: they are reused, so notes\n" +
