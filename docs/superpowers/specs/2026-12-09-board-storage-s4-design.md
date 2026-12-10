@@ -105,11 +105,14 @@ ships one source, the git-bug refs. r7 adds `.tasker/` later as a second.
 | none | present | absent | set the config if unset; "Already on the board." |
 | none | absent/present | present | a run stopped after deleting old refs: finish it (steps 7–8) |
 | present | absent | any | full run, steps 1–8 (a leftover staging ref is replaced) |
-| present | absent/present | present, same commit as data (or data absent) | a run stopped between the config and the delete: rerun steps 2–8 (see Resuming) |
-| present | present | absent, or a different commit | refuse: a board already exists beside old refs (Y3); the message is today's refusal |
+| present | present | present, same commit as data or a child of it | a run stopped between the switch and the delete, or a stopped resume: rerun steps 2–8, carrying the board's entities that have no old ref (see Resuming) |
+| present | present | absent, or not data nor a child of it | refuse: a board already exists beside old refs (Y3); the message is today's refusal |
 
-"Old refs" are what `oldRefs` lists today: `refs/bugs/*`, `refs/identities/*` and
-`refs/remotes/<r>/{bugs,identities}/*` for any `<r>`.
+Step 1 (the backup) runs again on every run until `refs/tasker/data` exists.
+
+"Old refs" are `refs/bugs/<id>`, `refs/identities/<id>` and
+`refs/remotes/<r>/{bugs,identities}/<id>` for any `<r>`, where `<id>` is a 64-hex entity
+id; other names under those prefixes (a branch `bugs/fix-login`) are not tasker's.
 
 ### The steps
 
