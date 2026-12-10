@@ -300,8 +300,8 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 
 		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
 		want := "  " + stray + "\n" +
-			"The board already exists. If these are leftovers, delete them with git update-ref -d <ref>;\n" +
-			"the backups from tasker upgrade are in " + filepath.Join(dir, ".git", "tasker", "backup-*.bundle") + "."
+			"The board already exists. If these are leftovers, delete them with git update-ref -d <ref>; " +
+			"the backup from tasker upgrade is in " + filepath.Join(dir, ".git", "tasker") + "."
 		if !strings.HasSuffix(err.Error(), want) {
 			t.Errorf("the message does not end with %q:\n%s", want, err)
 		}
@@ -333,6 +333,40 @@ func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
 // expectOldRefsMessage checks that the old-refs refusal with no board names
 // ref, names the config file that set tasker.storage, and points at tasker
 // upgrade.
+// TestOldRefsErrorTexts pins the way out each old-refs refusal ends with.
+func TestOldRefsErrorTexts(t *testing.T) {
+	t.Run("no board", func(t *testing.T) {
+		dir := newRepo(t, "")
+		create(t, dir, "Old")
+		setStorage(t, dir, "board")
+		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
+		if want := "Run tasker upgrade to move them onto the board."; !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("the message does not end with %q:\n%s", want, err)
+		}
+	})
+	t.Run("board present", func(t *testing.T) {
+		dir := newRepo(t, "board")
+		create(t, dir, "On the board")
+		git(t, dir, "update-ref", "refs/bugs/"+strings.Repeat("a", 64), "refs/tasker/data")
+		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
+		want := "The board already exists. If these are leftovers, delete them with git update-ref -d <ref>; " +
+			"the backup from tasker upgrade is in " + filepath.Join(dir, ".git", "tasker") + "."
+		if !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("the message does not end with %q:\n%s", want, err)
+		}
+	})
+	t.Run("staging at the board", func(t *testing.T) {
+		dir := newRepo(t, "board")
+		create(t, dir, "On the board")
+		git(t, dir, "update-ref", "refs/bugs/"+strings.Repeat("a", 64), "refs/tasker/data")
+		git(t, dir, "update-ref", "refs/tasker/upgrade", "refs/tasker/data")
+		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
+		if want := "Run tasker upgrade to finish the upgrade."; !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("the message does not end with %q:\n%s", want, err)
+		}
+	})
+}
+
 func expectOldRefsMessage(t *testing.T, err error, dir, ref string) {
 	t.Helper()
 	for _, s := range []string{"  " + ref + "\n", "unset tasker.storage in " + filepath.Join(dir, ".git", "config")} {

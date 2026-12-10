@@ -488,9 +488,8 @@ func finishUpgrade(gitDir string, board, staging repository.Hash) error {
 
 // leftoversHint is the way out for old refs beside a finished board.
 func leftoversHint(gitDir string) string {
-	return "If these are leftovers, delete them with git update-ref -d <ref>;\n" +
-		"the backups from tasker upgrade are in " +
-		filepath.Join(gitDir, boardNamespace, "backup-*.bundle") + "."
+	return "If these are leftovers, delete them with git update-ref -d <ref>; " +
+		"the backup from tasker upgrade is in " + filepath.Join(gitDir, boardNamespace) + "."
 }
 
 // mergeFilter is the old storage's git data with the tracking refs of skipped

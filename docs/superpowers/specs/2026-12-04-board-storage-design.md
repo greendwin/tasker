@@ -395,8 +395,8 @@ Designed in detail when S1–S3 are done; this spec fixes only what it must keep
 - **"Already pushed" state** survives: the old remote-tracking refs are converted into
   `refs/tasker/remotes/<remote>/data`, not dropped, so `move --delete` keeps refusing tasks
   others already have (u1/b215855).
-- **Old refs appearing later** (an old binary, a teammate on 0.4) are noticed and warned
-  about, never ignored silently.
+- **Old refs appearing later** (an old binary, a teammate on 0.4) are refused with the
+  way out, never ignored silently (see 2026-12-09-board-storage-s4-design.md).
 - Before S4 lands on this repository, back up its board by hand
   (`git bundle create … --glob=refs/bugs --glob=refs/identities`).
 

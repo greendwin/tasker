@@ -83,11 +83,28 @@ or, in `.mcp.json`:
 }
 ```
 
-### Importing
+### Moving onto the board
 
-`tasker upgrade` will import a `.tasker/` tree into git-bug and print a table from the
-old ids to the new aliases. It is not built yet. Until it is, nothing is converted, and
-`.tasker/` stays exactly as it is.
+`tasker upgrade` moves a repository's tasks from the old per-task refs under
+`refs/bugs/` onto the board, the single ref `refs/tasker/data` that
+`git config tasker.storage board` selects. Tasks, comments, labels, authors and
+timestamps come across unchanged, and a remote's tracking refs
+become a tracking board, so "already pushed" is remembered. `tasker list` and
+`tasker view` print the same before and after.
+
+Before it changes anything it writes a bundle of the old refs to
+`<gitdir>/tasker/backup-<date>.bundle` and keeps it. It then sets
+`tasker.storage=board` and deletes the old refs. It refuses a history signed
+with a key it cannot reproduce, and says so before touching anything.
+
+If it is interrupted, run it again: it picks up where it stopped. Until it has
+finished, other commands refuse and point you back at it. Old refs that turn up
+beside a finished board, for example from an old tasker binary, are refused too,
+with the way out. `tasker upgrade` prints `Nothing to upgrade.` in a repository
+with no tasks and `Already on the board.` in one already moved.
+
+Importing a `.tasker/` tree is not built yet. Until it is, nothing of it is
+converted, and `.tasker/` stays exactly as it is.
 
 ## Where the tasks live
 
