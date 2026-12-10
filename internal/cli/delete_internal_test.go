@@ -104,3 +104,54 @@ func TestDeleteReportsTheSubtaskRemovedBeforeAMidwayFailure(t *testing.T) {
 		t.Errorf("the first subtask %s is still stored", ref[gone])
 	}
 }
+
+// d8: a forced delete of two stories that fails part-way through the second
+// draws that story with what is left under it: its subtasks went in part,
+// and nothing else would show what stayed.
+func TestMoveDeleteFailedStoryIsDrawn(t *testing.T) {
+	dir := testrepo.New(t)
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	create := func(title, parent string) string {
+		c, err := a.Create(title, parent, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Task.ID
+	}
+	first := create("Story A", "")
+	second := create("Story B", "")
+	create("Gone child", second)
+	create("Kept child", second)
+	refA := render.Ref(a.Board().Tasks[first])
+	refB := render.Ref(a.Board().Tasks[second])
+	full := errors.New("tasker: disk full")
+	inB := 0
+	a.SetRemoveForTest(func(id string, next func(string) error) error {
+		if id != first {
+			inB++
+			if inB == 2 {
+				return full
+			}
+		}
+		return next(id)
+	})
+
+	var out, errOut bytes.Buffer
+	e := &env{dir: dir, stdout: &out, stderr: &errOut, colorMode: "never"}
+	if _, err := runDelete(e, a, []string{refA, refB}, true); !errors.Is(err, full) {
+		t.Fatalf("err = %v, want %v", err, full)
+	}
+	// Context draws the story folded: what is left shows as its count.
+	for _, want := range []string{"Story B", "(+1 subtask)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "Story A") {
+		t.Errorf("Story A is drawn though it went:\n%s", out.String())
+	}
+}

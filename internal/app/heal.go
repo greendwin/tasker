@@ -50,12 +50,6 @@ func (a *App) Heal() ([]task.Repair, error) {
 	if _, err := a.repo.Identity(); err != nil {
 		return nil, err
 	}
-	// A heal inside a command is a write the user did not ask for: it must
-	// not vanish into the command's commit.
-	if a.scope == scopeCommand {
-		a.repo.Unsquashable()
-	}
-
 	// Conversions come first: a category bug has to exist before any story
 	// can point at it.
 	for _, c := range conversions {
@@ -69,6 +63,12 @@ func (a *App) Heal() ([]task.Repair, error) {
 		return nil, err
 	}
 	repairs = netRepairs(repairs, snaps)
+	// A heal inside a command is a write the user did not ask for: it must
+	// not vanish into the command's commit. One that writes nothing leaves
+	// the command squashable.
+	if a.scope == scopeCommand && (len(conversions) > 0 || len(repairs) > 0) {
+		a.repo.Unsquashable()
+	}
 	order := make([]string, len(repairs))
 	byTask := make(map[string]*task.Repair, len(repairs))
 	for i := range repairs {

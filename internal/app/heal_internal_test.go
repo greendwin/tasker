@@ -101,3 +101,59 @@ func TestHealCommitBodyNamesOnlyWrittenTasks(t *testing.T) {
 		t.Errorf("heal commit = %q, want it to name Written only", body)
 	}
 }
+
+// TestHealNoopRepairKeepsSquash: a heal inside a command whose only repair
+// nets to nothing writes nothing, so the command stays one board commit
+// carrying its summary.
+func TestHealNoopRepairKeepsSquash(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("one-commit commands exist on the board storage only")
+	}
+	dir := testrepo.New(t)
+	a, err := OpenWithRand(dir, rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatalf("OpenWithRand: %v", err)
+	}
+	defer func() {
+		if err := a.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+	create := func(title string) string {
+		c, err := a.Create(title, "", "", "")
+		if err != nil {
+			t.Fatalf("Create(%q): %v", title, err)
+		}
+		return c.Task.ID
+	}
+	one, two := create("One"), create("Two")
+	snaps, _, err := a.repo.Snapshots()
+	if err != nil {
+		t.Fatalf("Snapshots: %v", err)
+	}
+	var held string
+	for _, s := range snaps {
+		if s.ID == one {
+			held = s.Labels[0]
+		}
+	}
+	before := countBoardCommits(t, dir)
+
+	_, err = a.Command(func() (render.Summary, error) {
+		// Set inside the command, so the heal SetStatuses runs is the one
+		// in the command scope.
+		a.board.Repairs = []task.Repair{
+			{TaskID: one, Remove: []string{held}},
+			{TaskID: one, Add: []string{held}},
+		}
+		_, err := a.SetStatuses([]string{one, two}, task.StatusDone, false)
+		return render.Summary{Verb: "done", Named: []*task.Task{a.Board().Tasks[one], a.Board().Tasks[two]}}, err
+	})
+	if err != nil {
+		t.Fatalf("Command: %v", err)
+	}
+	if got := countBoardCommits(t, dir); got != before+1 {
+		out, _ := exec.Command("git", "-C", dir, "log", "--format=%s", "refs/tasker/data").Output()
+		t.Errorf("%d new commits, want 1:\n%s", got-before, out)
+	}
+}

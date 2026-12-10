@@ -288,6 +288,11 @@ func runDelete(e *env, a *app.App, refs []string, force bool) (render.Summary, e
 			parents = append(parents, t.ParentID)
 		}
 		if err != nil {
+			// The named task that failed to go may have lost some of its
+			// subtasks: draw it with what is left.
+			if !gone[t.ID] {
+				parents = append(parents, t.ID)
+			}
 			writeErr = err
 			break
 		}
