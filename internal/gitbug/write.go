@@ -23,12 +23,15 @@ import (
 	"github.com/git-bug/git-bug/entities/common"
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
+
+	"github.com/greendwin/tasker/internal/interrupt"
 )
 
 // Create adds a new task with the given title, description and labels, and
 // returns its entity id. The task and its labels are written together, in one
-// commit.
+// commit. Ctrl+C is held while it runs, as in every write below.
 func (r *Repo) Create(title, message string, labels []string) (string, error) {
+	defer interrupt.Hold()()
 	if _, err := r.Identity(); err != nil {
 		return "", err
 	}
@@ -61,6 +64,7 @@ func (r *Repo) Create(title, message string, labels []string) (string, error) {
 // entity's timeline for good. That is what lets a caller name every label it
 // wants gone without knowing which of them the task actually has.
 func (r *Repo) SetLabels(id string, add, remove []string) error {
+	defer interrupt.Hold()()
 	if len(add) == 0 && len(remove) == 0 {
 		return nil
 	}
@@ -170,6 +174,7 @@ func (r *Repo) SetDescription(id, body string) error {
 // would otherwise keep in the entity's timeline for good. what names the field
 // being written, for the error a failure reads as.
 func (r *Repo) change(id, what string, apply func(context.Context, *cache.BugCache) (bool, error)) error {
+	defer interrupt.Hold()()
 	if _, err := r.Identity(); err != nil {
 		return err
 	}

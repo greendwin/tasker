@@ -14,6 +14,8 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 	"github.com/go-git/go-git/v5/storage/filesystem/dotgit"
+
+	"github.com/greendwin/tasker/internal/interrupt"
 )
 
 const (
@@ -118,10 +120,18 @@ func (b *boardRef) commit(ctx context.Context, tree, parent repository.Hash, msg
 }
 
 // move points the board ref at next if it still points at old ("" means it
-// must not exist). It fails with repository.ErrRefChanged otherwise.
+// must not exist). It fails with repository.ErrRefChanged otherwise. Ctrl+C
+// is held while the ref moves, so it never leaves the ref's lock file behind.
 func (b *boardRef) move(ctx context.Context, old, next repository.Hash) error {
+	defer interrupt.Hold()()
+	if duringMove != nil {
+		duringMove()
+	}
 	return b.git.UpdateRef(ctx, b.ns, b.key, old, next)
 }
+
+// duringMove, when set, is called by every move while the move is held. Tests only.
+var duringMove func()
 
 // boardMessage is the commit message for a change to one entity: the namespace
 // and the first 7 characters of its key, or the whole key when shorter. It

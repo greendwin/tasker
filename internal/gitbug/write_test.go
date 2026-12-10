@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/interrupt"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -362,4 +363,52 @@ func sameLabels(got, want []string) bool {
 	a := slices.Sorted(slices.Values(got))
 	b := slices.Sorted(slices.Values(want))
 	return slices.Equal(a, b)
+}
+
+// TestBoardWriteHoldsInterrupts pins that Ctrl+C cannot cut a board ref move
+// short: every move, the command's own and End's squash, runs under a hold,
+// and no hold is left open once the command ends.
+func TestBoardWriteHoldsInterrupts(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("board storage only")
+	}
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	var held []bool
+	gitbug.SetDuringMoveForTest(t, func() { held = append(held, interrupt.Held()) })
+
+	if _, err := r.Create("Build authentication", "", []string{"t:alias:ab1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Begin(); err != nil {
+		t.Fatal(err)
+	}
+	id, err := r.Create("Write tests", "", []string{"t:alias:cd2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetLabels(id, []string{"urgent"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.End("tasker: add cd2", true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create, then the scope's Create and SetLabels, then End's squash.
+	if len(held) < 4 {
+		t.Fatalf("saw %d ref moves, want at least 4", len(held))
+	}
+	for i, h := range held {
+		if !h {
+			t.Errorf("ref move %d ran without a hold", i)
+		}
+	}
+	if interrupt.Held() {
+		t.Error("a hold is still open after the command")
+	}
 }

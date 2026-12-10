@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	"github.com/git-bug/git-bug/repository"
+
+	"github.com/greendwin/tasker/internal/interrupt"
 )
 
 // bugsNamespace is where git-bug keeps its bug refs: refs/bugs/<id> locally,
@@ -35,8 +37,10 @@ func (r *Repo) Pushed(id string) (bool, error) {
 }
 
 // Remove deletes the task from this clone: its ref, and its tracking refs
-// for every remote. It is not a write other clones will ever see.
+// for every remote. It is not a write other clones will ever see. Ctrl+C is
+// held while it runs.
 func (r *Repo) Remove(id string) error {
+	defer interrupt.Hold()()
 	if err := r.cache.Bugs().Remove(context.Background(), id); err != nil {
 		return fmt.Errorf("tasker: removing task %s: %w", id, err)
 	}

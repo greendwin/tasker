@@ -7,6 +7,8 @@ import (
 
 	gbidentity "github.com/git-bug/git-bug/entities/identity"
 	"github.com/git-bug/git-bug/entity"
+
+	"github.com/greendwin/tasker/internal/interrupt"
 )
 
 // ErrNoIdentity reports that git config holds no usable user.email, so tasker
@@ -40,6 +42,8 @@ func (r *Repo) Identity() (string, error) {
 		return "", err
 	}
 
+	// Ctrl+C is held while the identity is written and adopted.
+	defer interrupt.Hold()()
 	created, err := r.cache.Identities().NewFromGitUser(ctx)
 	if err != nil {
 		return "", fmt.Errorf("tasker: creating identity: %w", err)
