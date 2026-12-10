@@ -9,11 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/git-bug/git-bug/repository"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -266,27 +263,7 @@ func refExistsIn(t *testing.T, dir, ref string) bool {
 // head's tree and head as its parent, and returns its hash.
 func signedOnTop(t *testing.T, dir, head string) string {
 	t.Helper()
-	tree := runGit(t, dir, "rev-parse", head+"^{tree}")
-	sig := object.Signature{Name: "Test User", Email: "test@example.com", When: time.Unix(1700000000, 0).UTC()}
-	c := object.Commit{
-		Author:       sig,
-		Committer:    sig,
-		Message:      "signed\n",
-		TreeHash:     plumbing.NewHash(tree),
-		ParentHashes: []plumbing.Hash{plumbing.NewHash(head)},
-		// git-bug reads a commit's signature as PGP armor.
-		PGPSignature: "-----BEGIN PGP SIGNATURE-----\n\neA==\n-----END PGP SIGNATURE-----\n",
-	}
-	obj := &plumbing.MemoryObject{}
-	if err := c.Encode(obj); err != nil {
-		t.Fatal(err)
-	}
-	ref := openBoardRefAt(oldGit(t, dir), filepath.Join(dir, ".git"), dir, "tasker", "test")
-	h, err := ref.objects.SetEncodedObject(obj)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return h.String()
+	return signedCommit(t, dir, head, pgpSig)
 }
 
 // damageOld makes old-storage task id unreadable: a commit whose tree holds
@@ -319,7 +296,7 @@ func expectSignedAbort(t *testing.T, dir string, id string) {
 	before := runGit(t, dir, "for-each-ref")
 	_, err := Upgrade(dir)
 	var signed *SignedError
-	if !errors.Is(err, ErrSignedHistory) || !errors.As(err, &signed) || !slices.Contains(signed.IDs, id) {
+	if !errors.Is(err, ErrSignedHistory) || !errors.As(err, &signed) || !slices.Contains(signed.IDs, "bugs/"+id) {
 		t.Fatalf("Upgrade: %v, want a SignedError naming %s", err, id)
 	}
 	if out := runGit(t, dir, "for-each-ref", "refs/tasker"); out != "" {
@@ -1041,6 +1018,25 @@ func TestBackupLeavesOnlyWholeBundles(t *testing.T) {
 		t.Errorf("a failed backup left %v", entries)
 	}
 
+	// A step failing after git has written the bundle, before the rename.
+	bundled := errors.New("test: stop after the bundle")
+	prev := bundleHook
+	t.Cleanup(func() { bundleHook = prev })
+	bundleHook = func(tmpPath string) error {
+		if _, err := os.Stat(tmpPath); err != nil {
+			t.Errorf("the hook ran with no bundle at %s: %v", tmpPath, err)
+		}
+		return bundled
+	}
+	_, err := backupOldRefs(gitDir, []string{"refs/bugs/" + ids[0]})
+	bundleHook = prev
+	if !errors.Is(err, bundled) {
+		t.Fatalf("backup: %v, want the hook's error", err)
+	}
+	if entries, _ := os.ReadDir(folder); len(entries) != 0 {
+		t.Errorf("a backup stopped before the rename left %v", entries)
+	}
+
 	path, err := backupOldRefs(gitDir, []string{"refs/bugs/" + ids[0]})
 	if err != nil {
 		t.Fatal(err)
@@ -1053,4 +1049,84 @@ func TestBackupLeavesOnlyWholeBundles(t *testing.T) {
 		t.Errorf("the backup folder holds %v, want %s alone", entries, path)
 	}
 	runGit(t, dir, "bundle", "verify", "--quiet", path)
+}
+
+// git-bug's merge needs the user's own identity: one it cannot read stops the
+// upgrade with nothing written, naming the identity and the ways out.
+func TestUpgradeNamesTheUnreadableOwnIdentity(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	runGit(t, dir, "update-ref", "refs/remotes/origin/bugs/"+ids[1], "refs/bugs/"+ids[1])
+	me := runGit(t, dir, "config", "git-bug.identity")
+	head := runGit(t, dir, "rev-parse", "refs/identities/"+me)
+	junk := runGitIn(t, dir, "junk\n", "hash-object", "-w", "--stdin")
+	tree := runGitIn(t, dir, "100644 blob "+junk+"\tjunk\n", "mktree")
+	commit := runGit(t, dir, "commit-tree", tree, "-p", head, "-m", "test: damage")
+	runGit(t, dir, "update-ref", "refs/identities/"+me, commit, head)
+	testrepoDropOldCache(t, dir)
+	before := refValues(t, dir, "refs/bugs", "refs/identities", "refs/remotes")
+
+	_, err := Upgrade(dir)
+	if err == nil {
+		t.Fatal("Upgrade succeeded with the user's identity unreadable")
+	}
+	for _, want := range []string{me, "git-bug.identity", "git config --unset git-bug.identity", "tasker upgrade"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q does not name %s", err, want)
+		}
+	}
+	if out := runGit(t, dir, "for-each-ref", "refs/tasker"); out != "" {
+		t.Errorf("refs written under refs/tasker:\n%s", out)
+	}
+	if got := refValues(t, dir, "refs/bugs", "refs/identities", "refs/remotes"); got != before {
+		t.Errorf("old refs\n%s\nwant\n%s", got, before)
+	}
+}
+
+// A ref in git-bug's outdated 40-hex id format is neither converted nor
+// deleted, and the result names it.
+func TestUpgradeNamesOutdatedRefs(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	outdated := "refs/bugs/" + strings.Repeat("d", 40)
+	runGit(t, dir, "update-ref", outdated, "refs/bugs/"+ids[0])
+	value := runGit(t, dir, "rev-parse", outdated)
+
+	res := upgrade(t, dir)
+	if res.State != Upgraded || !slices.Equal(res.Outdated, []string{outdated}) {
+		t.Errorf("result %+v, want Upgraded naming %s as outdated", res, outdated)
+	}
+	if got := runGit(t, dir, "rev-parse", outdated); got != value {
+		t.Errorf("%s = %s, want %s", outdated, got, value)
+	}
+	snaps, _ := snapshotsOf(t, dir)
+	if !slices.ContainsFunc(snaps, func(s task.Snapshot) bool { return s.ID == ids[0] }) {
+		t.Errorf("task %s is not on the board: %+v", ids[0], snaps)
+	}
+}
+
+// A backup-*.tmp an interrupted backup left is removed by the next one; the
+// bundles stay.
+func TestBackupRemovesStaleTemporaries(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	gitDir := filepath.Join(dir, ".git")
+	folder := filepath.Join(gitDir, "tasker")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(folder, "backup-20260101-000000-123.tmp")
+	kept := filepath.Join(folder, "backup-20260101-000000.bundle")
+	for _, f := range []string{stale, kept} {
+		if err := os.WriteFile(f, []byte("old"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := backupOldRefs(gitDir, []string{"refs/bugs/" + ids[0]}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("%s is still there: %v", stale, err)
+	}
+	if b, err := os.ReadFile(kept); err != nil || string(b) != "old" {
+		t.Errorf("%s holds %q, %v; want it untouched", kept, b, err)
+	}
 }

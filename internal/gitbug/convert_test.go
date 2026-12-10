@@ -10,12 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/object"
 
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -57,7 +54,7 @@ func convertLocal(t *testing.T, dir string) (repository.Hash, map[repository.Has
 		t.Fatal(err)
 	}
 	nodes := map[repository.Hash]repository.Hash{}
-	root, err := convert(ctx, git, heads, nodes)
+	root, err := convert(ctx, git, filepath.Join(dir, ".git"), heads, nodes)
 	return root, nodes, err
 }
 
@@ -132,6 +129,30 @@ func TestConvertIsDeterministic(t *testing.T) {
 	}
 	if rootA == "" || rootA != rootB {
 		t.Fatalf("root in A = %q, in B = %q; want the same tree", rootA, rootB)
+	}
+
+	// A node map an earlier call filled, here with one task's commits, gives
+	// the same tree as a fresh one.
+	ctx := context.Background()
+	git := oldGit(t, a)
+	heads, err := oldHeadsOf(ctx, git, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := sortedKeys(heads[bugsNamespace])[0]
+	nodes := map[repository.Hash]repository.Hash{}
+	if _, err := convert(ctx, git, filepath.Join(a, ".git"), oldHeads{bugsNamespace: {first: heads[bugsNamespace][first]}}, nodes); err != nil {
+		t.Fatal(err)
+	}
+	if len(nodes) == 0 {
+		t.Fatal("the first call converted no commits")
+	}
+	rootShared, err := convert(ctx, git, filepath.Join(a, ".git"), heads, nodes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rootShared != rootA {
+		t.Errorf("root with a filled node map = %q, with a fresh one %q; want the same tree", rootShared, rootA)
 	}
 }
 
@@ -208,53 +229,94 @@ func TestConvertMergeHistoryParentsFirst(t *testing.T) {
 	}
 }
 
-func TestConvertRefusesSignedHistory(t *testing.T) {
-	dir := newOldRepo(t)
-	id := createTask(t, dir, "Signed")
-	ctx := context.Background()
-	git := oldGit(t, dir)
-	head, err := git.ResolveRef(ctx, "bugs", id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	real, err := git.ReadCommit(ctx, head)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sig := object.Signature{Name: "Test User", Email: "test@example.com", When: time.Unix(1700000000, 0).UTC()}
-	c := object.Commit{
-		Author:       sig,
-		Committer:    sig,
-		Message:      "signed\n",
-		TreeHash:     plumbing.NewHash(real.TreeHash.String()),
-		ParentHashes: []plumbing.Hash{plumbing.NewHash(head.String())},
-		// git-bug reads a commit's signature as PGP armor and fails on
-		// anything else, so the stand-in signature is armored.
-		PGPSignature: "-----BEGIN PGP SIGNATURE-----\n\neA==\n-----END PGP SIGNATURE-----\n",
-	}
-	obj := &plumbing.MemoryObject{}
-	if err := c.Encode(obj); err != nil {
-		t.Fatal(err)
-	}
-	ref := openBoardRefAt(git, filepath.Join(dir, ".git"), dir, "tasker", "test")
-	signed, err := ref.objects.SetEncodedObject(obj)
-	if err != nil {
-		t.Fatal(err)
-	}
-	runGit(t, dir, "update-ref", "refs/bugs/"+id, signed.String())
+// pgpSig and sshSig are stand-in signatures as a gpgsig header holds them:
+// git-bug reads the PGP armor and fails on the SSH one.
+const (
+	pgpSig = "-----BEGIN PGP SIGNATURE-----\n\neA==\n-----END PGP SIGNATURE-----"
+	sshSig = "-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----"
+)
 
+// signedCommit writes, with git hash-object, a commit with head's tree, head
+// as its parent and sig in its gpgsig header, and returns its hash.
+func signedCommit(t *testing.T, dir, head, sig string) string {
+	t.Helper()
+	tree := runGit(t, dir, "rev-parse", head+"^{tree}")
+	raw := "tree " + tree + "\n" +
+		"parent " + head + "\n" +
+		"author Test User <test@example.com> 1700000000 +0000\n" +
+		"committer Test User <test@example.com> 1700000000 +0000\n" +
+		"gpgsig " + strings.ReplaceAll(sig, "\n", "\n ") + "\n" +
+		"\n" +
+		"signed\n"
+	return runGitIn(t, dir, raw, "hash-object", "-t", "commit", "-w", "--stdin")
+}
+
+// signTask puts a commit signed with sig on top of the old task id.
+func signTask(t *testing.T, dir, id, sig string) {
+	t.Helper()
+	head := runGit(t, dir, "rev-parse", "refs/bugs/"+id)
+	runGit(t, dir, "update-ref", "refs/bugs/"+id, signedCommit(t, dir, head, sig), head)
+}
+
+// expectSignedConvert converts dir's local old refs and checks the conversion
+// was refused naming exactly ids, with nothing written.
+func expectSignedConvert(t *testing.T, dir string, ids ...string) {
+	t.Helper()
 	_, nodes, err := convertLocal(t, dir)
 	var refused *SignedError
 	if !errors.As(err, &refused) || !errors.Is(err, ErrSignedHistory) {
 		t.Fatalf("convert: %v, want a SignedError", err)
 	}
-	if !slices.Equal(refused.IDs, []string{id}) {
-		t.Errorf("IDs = %v, want [%s]", refused.IDs, id)
+	if !slices.Equal(refused.IDs, ids) {
+		t.Errorf("IDs = %v, want %v", refused.IDs, ids)
 	}
 	if len(nodes) > 0 {
 		t.Errorf("%d nodes were written before the refusal", len(nodes))
 	}
 	if out := runGit(t, dir, "for-each-ref", "refs/tasker"); out != "" {
 		t.Errorf("refs written under refs/tasker:\n%s", out)
+	}
+}
+
+func TestConvertRefusesSignedHistory(t *testing.T) {
+	dir := newOldRepo(t)
+	id := createTask(t, dir, "Signed")
+	signTask(t, dir, id, pgpSig)
+
+	expectSignedConvert(t, dir, "bugs/"+id)
+}
+
+// git-bug cannot read an SSH signature as PGP armor; it is refused all the
+// same, beside a PGP one.
+func TestConvertRefusesSSHSignature(t *testing.T) {
+	dir := newOldRepo(t)
+	ssh := createTask(t, dir, "Signed with SSH")
+	pgp := createTask(t, dir, "Signed with PGP")
+	signTask(t, dir, ssh, sshSig)
+	signTask(t, dir, pgp, pgpSig)
+
+	want := []string{"bugs/" + ssh, "bugs/" + pgp}
+	slices.Sort(want)
+	expectSignedConvert(t, dir, want...)
+}
+
+// A bug and an identity with the same key, both signed, are two entries.
+func TestSignedErrorKeepsNamespaces(t *testing.T) {
+	dir := newOldRepo(t)
+	id := createTask(t, dir, "Signed")
+	head := runGit(t, dir, "rev-parse", "refs/bugs/"+id)
+	signed := repository.Hash(signedCommit(t, dir, head, pgpSig))
+	heads := oldHeads{
+		bugsNamespace: {id: signed},
+		"identities":  {id: signed},
+	}
+
+	_, err := convert(context.Background(), oldGit(t, dir), filepath.Join(dir, ".git"), heads, map[repository.Hash]repository.Hash{})
+	var refused *SignedError
+	if !errors.As(err, &refused) {
+		t.Fatalf("convert: %v, want a SignedError", err)
+	}
+	if want := []string{"bugs/" + id, "identities/" + id}; !slices.Equal(refused.IDs, want) {
+		t.Errorf("IDs = %v, want %v", refused.IDs, want)
 	}
 }

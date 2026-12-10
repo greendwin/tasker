@@ -18,7 +18,7 @@ var ErrSignedHistory = errors.New("tasker: the old storage holds signed commits,
 
 // SignedError names every entity whose old history holds a signed commit.
 type SignedError struct {
-	IDs []string // sorted
+	IDs []string // <namespace>/<id>, such as bugs/1a2b…; sorted
 }
 
 func (e *SignedError) Error() string {
@@ -51,16 +51,16 @@ func oldHeadsOf(ctx context.Context, git *repository.GoGitRepo, prefix string) (
 // commit → node, filled in here and shared between calls) and returns the
 // board tree holding every entity of heads, with its head at the node of its
 // commit. It reads every history before it writes anything, and returns a
-// *SignedError, writing nothing, when any commit read carries a signature.
+// *SignedError, writing nothing, when any commit read carries a signature:
+// PGP, or one git-bug cannot read as PGP armor (SSH, x509), which gitDir's raw
+// commit header shows.
 //
 // The check covers only the commits this call walks: a later call sharing
 // nodes skips the commits already converted. So the caller runs convert for
 // every head set (the local one and each remote's tracking set) before it
 // writes any ref, so that a signed commit reachable only from tracking refs
-// is refused with nothing written. A signature git-bug cannot read as PGP
-// armor (SSH, x509) comes out as a read error naming the entity, not as a
-// *SignedError; the conversion still stops with nothing written.
-func convert(ctx context.Context, git *repository.GoGitRepo, heads oldHeads, nodes map[repository.Hash]repository.Hash) (repository.Hash, error) {
+// is refused with nothing written.
+func convert(ctx context.Context, git *repository.GoGitRepo, gitDir string, heads oldHeads, nodes map[repository.Hash]repository.Hash) (repository.Hash, error) {
 	type entityWalk struct {
 		ns, key string
 		head    repository.Hash
@@ -71,12 +71,12 @@ func convert(ctx context.Context, git *repository.GoGitRepo, heads oldHeads, nod
 	for _, ns := range sortedKeys(heads) {
 		for _, key := range sortedKeys(heads[ns]) {
 			w := entityWalk{ns: ns, key: key, head: heads[ns][key]}
-			commits, sig, err := walkOld(ctx, git, w.head, nodes)
+			commits, sig, err := walkOld(ctx, git, gitDir, w.head, nodes)
 			if err != nil {
 				return "", fmt.Errorf("tasker: reading the history of %s/%s: %w", ns, key, err)
 			}
 			if sig {
-				signed = append(signed, key)
+				signed = append(signed, ns+"/"+key)
 			}
 			w.commits = commits
 			walks = append(walks, w)
@@ -84,7 +84,7 @@ func convert(ctx context.Context, git *repository.GoGitRepo, heads oldHeads, nod
 	}
 	if len(signed) > 0 {
 		slices.Sort(signed)
-		return "", &SignedError{IDs: slices.Compact(signed)}
+		return "", &SignedError{IDs: signed}
 	}
 
 	root := repository.Hash("")
@@ -116,8 +116,10 @@ func convert(ctx context.Context, git *repository.GoGitRepo, heads oldHeads, nod
 
 // walkOld lists the commits of head's history not in done, parents first: an
 // iterative post-order from head, visiting a commit's parents in its own
-// order. signed reports whether any of them carries a signature.
-func walkOld(ctx context.Context, git *repository.GoGitRepo, head repository.Hash, done map[repository.Hash]repository.Hash) (order []repository.Commit, signed bool, err error) {
+// order. signed reports whether any of them carries a signature. A commit
+// git-bug cannot read is looked at raw in gitDir: if it is signed, the walk
+// does not go past it, since the history is refused anyway.
+func walkOld(ctx context.Context, git *repository.GoGitRepo, gitDir string, head repository.Hash, done map[repository.Hash]repository.Hash) (order []repository.Commit, signed bool, err error) {
 	type frame struct {
 		c    repository.Commit
 		next int
@@ -131,6 +133,10 @@ func walkOld(ctx context.Context, git *repository.GoGitRepo, head repository.Has
 		visited[h] = true
 		c, err := git.ReadCommit(ctx, h)
 		if err != nil {
+			if sig, sigErr := commitSigned(gitDir, h); sigErr == nil && sig {
+				signed = true
+				return nil
+			}
 			return fmt.Errorf("commit %s: %w", h, err)
 		}
 		if c.Signature != nil {
@@ -156,6 +162,23 @@ func walkOld(ctx context.Context, git *repository.GoGitRepo, head repository.Has
 		stack = stack[:len(stack)-1]
 	}
 	return order, signed, nil
+}
+
+// commitSigned reports whether commit h of gitDir carries a signature of any
+// kind: a gpgsig or gpgsig-sha256 line in its header, the lines before the
+// first blank one.
+func commitSigned(gitDir string, h repository.Hash) (bool, error) {
+	out, err := gitRun(gitDir, "", "cat-file", "commit", h.String())
+	if err != nil {
+		return false, fmt.Errorf("tasker: reading commit %s: %w", h, err)
+	}
+	header, _, _ := strings.Cut(out, "\n\n")
+	for _, line := range strings.Split(header, "\n") {
+		if strings.HasPrefix(line, "gpgsig ") || strings.HasPrefix(line, "gpgsig-sha256 ") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func sortedKeys[V any](m map[string]V) []string {

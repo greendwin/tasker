@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -159,7 +160,7 @@ func TestParityChecksTrackingBoards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trackingRoot, err := convert(ctx, git, heads, nodes)
+	trackingRoot, err := convert(ctx, git, filepath.Join(dir, ".git"), heads, nodes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +221,7 @@ func convertTracking(t *testing.T, dir, remote string, nodes map[repository.Hash
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := convert(ctx, git, heads, nodes)
+	root, err := convert(ctx, git, filepath.Join(dir, ".git"), heads, nodes)
 	if err != nil {
 		t.Fatal(err)
 	}

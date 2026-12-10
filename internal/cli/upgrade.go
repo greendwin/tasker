@@ -50,6 +50,9 @@ func printUpgrade(e *env, res gitbug.UpgradeResult) {
 			fmt.Fprintf(e.stdout, "Backup: %s (from the earlier run)\n", res.BackupDir)
 		}
 	}
+	if len(res.Outdated) > 0 {
+		fmt.Fprintf(e.stdout, "Left as they are (git-bug's outdated id format): %s\n", strings.Join(res.Outdated, ", "))
+	}
 }
 
 // summaryCounts is "3 tasks, 1 category and 1 identity": the categories part

@@ -159,3 +159,23 @@ func TestUpgradeVerbFinishesAnInterruptedRun(t *testing.T) {
 		t.Errorf("next run = %q", again)
 	}
 }
+
+// A ref in git-bug's outdated id format is left as it is, and the summary
+// says so.
+func TestUpgradePrintsOutdatedRefs(t *testing.T) {
+	dir := oldStorageRepo(t)
+	mustRun(t, dir, "new", "Old")
+	outdated := "refs/bugs/" + strings.Repeat("d", 40)
+	head, err := exec.Command("git", "-C", dir, "for-each-ref", "--count=1", "--format=%(objectname)", "refs/bugs/").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", dir, "update-ref", outdated, strings.TrimSpace(string(head))).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+
+	got := mustRun(t, dir, "upgrade")
+	if want := "Left as they are (git-bug's outdated id format): " + outdated + "\n"; !strings.HasSuffix(got, want) {
+		t.Errorf("summary = %q, want it to end with %q", got, want)
+	}
+}

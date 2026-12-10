@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	gbidentity "github.com/git-bug/git-bug/entities/identity"
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
 
@@ -43,12 +44,15 @@ const (
 // (bugs the task layer marks t:kind:category, counted apart from Tasks) and
 // identities, the remotes given a tracking board (sorted), the backup bundle's
 // path (empty when this run took none) and the folder the backups are kept in.
+// Outdated names, sorted, the refs in git-bug's outdated 40-hex id format,
+// which an upgrade leaves as they are; it is set on Upgraded and Finished.
 type UpgradeResult struct {
 	State                         UpgradeState
 	Tasks, Categories, Identities int
 	Remotes                       []string
 	Backup                        string
 	BackupDir                     string
+	Outdated                      []string
 }
 
 var (
@@ -121,7 +125,11 @@ func Upgrade(dir string) (UpgradeResult, error) {
 		if err := finishUpgrade(gitDir, data, staging); err != nil {
 			return UpgradeResult{}, err
 		}
-		return UpgradeResult{State: Finished, BackupDir: filepath.Join(gitDir, boardNamespace)}, nil
+		outdated, err := outdatedRefs(gitDir)
+		if err != nil {
+			return UpgradeResult{}, err
+		}
+		return UpgradeResult{State: Finished, BackupDir: filepath.Join(gitDir, boardNamespace), Outdated: outdated}, nil
 	case len(refs) == 0 && data == "":
 		_ = repo.Close()
 		return UpgradeResult{State: NothingToUpgrade}, nil
@@ -272,7 +280,7 @@ func (u *upgrader) run(refs map[string]repository.Hash, plan runPlan) (res Upgra
 	}
 	local, remotes := splitOldRefs(snapshot)
 	nodes := map[repository.Hash]repository.Hash{}
-	root, err := convert(ctx, u.objects, local, nodes)
+	root, err := convert(ctx, u.objects, u.gitDir, local, nodes)
 	if err != nil {
 		return res, err
 	}
@@ -286,7 +294,7 @@ func (u *upgrader) run(refs map[string]repository.Hash, plan runPlan) (res Upgra
 	}
 	tracking := map[string]trackingPair{}
 	for _, r := range sortedKeys(remotes) {
-		troot, err := convert(ctx, u.objects, remotes[r], nodes)
+		troot, err := convert(ctx, u.objects, u.gitDir, remotes[r], nodes)
 		if err != nil {
 			return res, err
 		}
@@ -374,6 +382,9 @@ func (u *upgrader) run(refs map[string]repository.Hash, plan runPlan) (res Upgra
 
 	// 8. Finish.
 	if err := finishUpgrade(u.gitDir, staged, staged); err != nil {
+		return res, err
+	}
+	if res.Outdated, err = outdatedRefs(u.gitDir); err != nil {
 		return res, err
 	}
 	res.State = Upgraded
@@ -557,6 +568,11 @@ func (u *upgrader) merge(filter *mergeFilter) error {
 	if err != nil {
 		return err
 	}
+	if len(remotes) > 0 {
+		if err := u.checkUserIdentity(); err != nil {
+			return err
+		}
+	}
 	var failed []string
 	for _, r := range sortedKeys(remotes) {
 		for res := range u.old.cache.MergeAll(u.ctx, r) {
@@ -575,6 +591,21 @@ func (u *upgrader) merge(filter *mergeFilter) error {
 			strings.Join(failed, "\n  "))
 	}
 	return nil
+}
+
+// checkUserIdentity fails, naming the identity and the ways out, when
+// git-bug.identity is set but the old storage cannot read it: git-bug's merge
+// needs it, and would stop without saying which identity or what to do.
+func (u *upgrader) checkUserIdentity() error {
+	_, err := u.old.cache.GetUserIdentity(u.ctx)
+	if err == nil || errors.Is(err, gbidentity.ErrNoIdentitySet) {
+		return nil
+	}
+	id, _ := gitRun(u.gitDir, "", "config", "--get-all", "git-bug.identity")
+	return fmt.Errorf("tasker: cannot read your git-bug identity %s (git-bug.identity), "+
+		"which merging the remotes' tasks needs: %w\n"+
+		"Repair it, or run git config --unset git-bug.identity and tasker upgrade again.",
+		strings.Join(strings.Fields(id), ", "), err)
 }
 
 // mergeFailure names the tracking ref of remote whose entity id failed to
@@ -744,15 +775,29 @@ func optionalRef(ctx context.Context, git *repository.GoGitRepo, ns, key string)
 	return h, nil
 }
 
+// bundleHook runs after git has bundled the backup to tmpPath, before the
+// rename. An error stops the backup there. Tests only.
+var bundleHook = func(tmpPath string) error { return nil }
+
 // backupOldRefs bundles refs into <gitdir>/tasker/backup-<UTC time>.bundle
 // and returns its path. It never replaces a file: when that name is taken it
 // adds -2, -3, …. The bundle is written under a temporary name in the same
 // folder (so on the same volume) and renamed once git has finished and closed
-// it, so an interrupted run leaves no backup-*.bundle that is not whole.
+// it, so an interrupted run leaves no backup-*.bundle that is not whole. The
+// backup-*.tmp files such a run left are removed first.
 func backupOldRefs(gitDir string, refs []string) (string, error) {
 	folder := filepath.Join(gitDir, boardNamespace)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", fmt.Errorf("tasker: creating %s: %w", folder, err)
+	}
+	stale, err := filepath.Glob(filepath.Join(folder, "backup-*.tmp"))
+	if err != nil {
+		return "", fmt.Errorf("tasker: listing %s: %w", folder, err)
+	}
+	for _, f := range stale {
+		if err := os.Remove(f); err != nil {
+			return "", fmt.Errorf("tasker: removing the unfinished backup %s: %w", f, err)
+		}
 	}
 	stamp := time.Now().UTC().Format("20060102-150405")
 	tmp, err := os.CreateTemp(folder, "backup-"+stamp+"-*.tmp")
@@ -768,6 +813,10 @@ func backupOldRefs(gitDir string, refs []string) (string, error) {
 	if _, err := gitRun(gitDir, stdin, "bundle", "create", "--quiet", tmpPath, "--stdin"); err != nil {
 		_ = os.Remove(tmpPath)
 		return "", fmt.Errorf("tasker: backing up the old refs: %w", err)
+	}
+	if err := bundleHook(tmpPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
 	}
 	// The final name is claimed with O_EXCL, so no file is replaced; the
 	// rename then moves the bundle over the empty file just claimed.
@@ -820,6 +869,38 @@ func oldRefNames(gitDir string) ([]string, error) {
 // oldRefsNow is the refs oldRefHashes lists, with their commits, as git sees
 // them now, read without the old storage open.
 func oldRefsNow(gitDir string) (map[string]repository.Hash, error) {
+	return refsUnderOld(gitDir, isOldRef)
+}
+
+// outdatedRefs lists, sorted, the refs in git-bug's outdated id format: a
+// name that is not an old ref but would be one with a 40-hex key, such as
+// refs/bugs/<40-hex> or refs/remotes/<r>/identities/<40-hex>.
+func outdatedRefs(gitDir string) ([]string, error) {
+	refs, err := refsUnderOld(gitDir, isOutdatedRef)
+	if err != nil {
+		return nil, err
+	}
+	return sortedKeys(refs), nil
+}
+
+// isOutdatedRef reports whether the full ref name is an old ref in git-bug's
+// outdated id format (see outdatedRefs).
+func isOutdatedRef(name string) bool {
+	if isOldRef(name) {
+		return false
+	}
+	i := strings.LastIndex(name, "/")
+	key := name[i+1:]
+	if len(key) != 40 || strings.Trim(key, "0123456789abcdef") != "" {
+		return false
+	}
+	// Standing in a 64-hex key makes it an old ref when the rest fits.
+	return isOldRef(name[:i+1] + strings.Repeat("0", 64))
+}
+
+// refsUnderOld is the refs under the old storage's prefixes that keep
+// accepts, with their commits, as git sees them now.
+func refsUnderOld(gitDir string, keep func(name string) bool) (map[string]repository.Hash, error) {
 	out, err := gitRun(gitDir, "", "for-each-ref", "--format=%(objectname) %(refname)", "refs/bugs/", "refs/identities/", "refs/remotes/")
 	if err != nil {
 		return nil, fmt.Errorf("tasker: listing the old refs: %w", err)
@@ -830,7 +911,7 @@ func oldRefsNow(gitDir string) (map[string]repository.Hash, error) {
 		if !ok {
 			continue
 		}
-		if isOldRef(name) {
+		if keep(name) {
 			refs[name] = repository.Hash(hash)
 		}
 	}

@@ -108,6 +108,8 @@ Walk (the one algorithm the tests do not pin): iterative post-order from the hea
 
 ### Task 5: Upgrade, first run and the state table
 
+The code added a fourth state, `Finished` (an earlier run had deleted the old refs); the stop-at-delete row expects it, not `AlreadyOnBoard`.
+
 **Files:**
 - Create: `internal/gitbug/upgrade.go`
 - Test: `internal/gitbug/upgrade_test.go`

@@ -75,12 +75,8 @@ func TestMoveDeleteParentAndChildTogether(t *testing.T) {
 func TestMoveDeleteRefusesTaskOnTrackingBoard(t *testing.T) {
 	requireBoard(t)
 	dir := testrepo.New(t)
-	for _, args := range [][]string{
-		{"remote", "add", "origin", t.TempDir()},
-	} {
-		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
+	if out, err := exec.Command("git", "-C", dir, "remote", "add", "origin", t.TempDir()).CombinedOutput(); err != nil {
+		t.Fatalf("git remote add: %v\n%s", err, out)
 	}
 	a := refOf(t, mustRun(t, dir, "new", "Story"), "created")
 	if out, err := exec.Command("git", "-C", dir, "update-ref", "refs/tasker/remotes/origin/data", "refs/tasker/data").CombinedOutput(); err != nil {
