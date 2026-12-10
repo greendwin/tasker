@@ -11,6 +11,8 @@ import (
 	"fmt"
 
 	"github.com/git-bug/git-bug/repository"
+
+	"github.com/greendwin/tasker/internal/interrupt"
 )
 
 // ErrScopeOpen reports a Begin while a command scope is already open.
@@ -128,6 +130,9 @@ func (s *boardStorage) end(ctx context.Context, message string, ok bool) (wrote 
 			return true, nil
 		}
 	}
+	// Ctrl+C is held from here through the squash's ref move, so a squash
+	// once begun is never cut off.
+	defer interrupt.Hold()()
 	last := cur.writes[len(cur.writes)-1].commit
 	tip, tree, err := s.ref.tip(ctx)
 	if err != nil {
@@ -135,6 +140,9 @@ func (s *boardStorage) end(ctx context.Context, message string, ok bool) (wrote 
 	}
 	if tip != last {
 		return true, nil
+	}
+	if beforeSquash != nil {
+		beforeSquash()
 	}
 	squash, err := s.ref.commit(ctx, tree, cur.writes[0].parent, message, cur.who)
 	if err != nil {
@@ -148,3 +156,7 @@ func (s *boardStorage) end(ctx context.Context, message string, ok bool) (wrote 
 	}
 	return true, err
 }
+
+// beforeSquash, when set, is called by end just before it writes the squash
+// commit. Tests only.
+var beforeSquash func()

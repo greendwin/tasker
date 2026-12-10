@@ -1,6 +1,8 @@
 package gitbug_test
 
 import (
+	"os"
+	"os/exec"
 	"slices"
 	"sort"
 	"strings"
@@ -410,5 +412,59 @@ func TestBoardWriteHoldsInterrupts(t *testing.T) {
 	}
 	if interrupt.Held() {
 		t.Error("a hold is still open after the command")
+	}
+}
+
+// TestSignalDuringSquashExitsAfterItLands pins that Ctrl+C never cuts End's
+// squash short: a signal arriving as the squash starts ends the process only
+// once the squash commit is the board's tip.
+func TestSignalDuringSquashExitsAfterItLands(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("board storage only")
+	}
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	const message = "tasker: add two tasks"
+	tipSubject := func() string {
+		out, err := exec.Command("git", "-C", dir, "log", "-1", "--format=%s", "refs/tasker/data").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	var exits []int
+	var landed []bool
+	send, restore := interrupt.FakeForTest(func(code int) {
+		exits = append(exits, code)
+		landed = append(landed, tipSubject() == message)
+	})
+	defer restore()
+
+	if err := r.Begin(); err != nil {
+		t.Fatal(err)
+	}
+	for _, alias := range []string{"ab1", "cd2"} {
+		if _, err := r.Create("Task "+alias, "", []string{"t:alias:" + alias}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitbug.SetBeforeSquashForTest(t, func() { send(os.Interrupt) })
+	if _, err := r.End(message, true); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(exits, []int{130}) {
+		t.Fatalf("exits = %v, want [130]", exits)
+	}
+	if !landed[0] {
+		t.Error("the process exited before the squash landed")
+	}
+	if got := tipSubject(); got != message {
+		t.Errorf("board tip = %q, want the squash %q", got, message)
 	}
 }
