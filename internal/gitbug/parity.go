@@ -95,12 +95,13 @@ func checkParity(ctx context.Context, old, staged *Repo, nodes map[repository.Ha
 	if err != nil {
 		return err
 	}
+	oldAll, err := oldRefHashes(ctx, old.git)
+	if err != nil {
+		return fmt.Errorf("tasker: listing the old refs: %w", err)
+	}
+	local, remotes := splitOldRefs(oldAll)
 	for _, ns := range oldNamespaces {
-		oldRefs, err := old.git.ListRefs(ctx, ns)
-		if err != nil {
-			return fmt.Errorf("tasker: listing the old %s: %w", ns, err)
-		}
-		both, err := checkHeads(ctx, staged, staged.board.ref.name(), root, ns, ns, oldRefs, nodes, carried[ns], diff)
+		both, err := checkHeads(ctx, staged, staged.board.ref.name(), root, ns, ns, local[ns], nodes, carried[ns], diff)
 		if err != nil {
 			return err
 		}
@@ -120,10 +121,6 @@ func checkParity(ctx context.Context, old, staged *Repo, nodes map[repository.Ha
 		}
 	}
 
-	remotes, err := oldTracking(ctx, old)
-	if err != nil {
-		return err
-	}
 	names := sortedKeys(remotes)
 	for remote := range tracking {
 		if _, ok := remotes[remote]; !ok {
@@ -206,27 +203,11 @@ func checkHeads(ctx context.Context, staged *Repo, ref string, root repository.H
 // oldTracking reads old's tracking refs, refs/remotes/<r>/<ns>/<key> for
 // the old namespaces, as remote → its old heads.
 func oldTracking(ctx context.Context, old *Repo) (map[string]oldHeads, error) {
-	refs, err := old.git.ListRefs(ctx, "remotes")
+	refs, err := oldRefHashes(ctx, old.git)
 	if err != nil {
 		return nil, fmt.Errorf("tasker: listing the old tracking refs: %w", err)
 	}
-	remotes := map[string]oldHeads{}
-	for name, commit := range refs {
-		// Like oldRefs, <r> is one path segment.
-		parts := strings.SplitN(name, "/", 3)
-		if len(parts) != 3 || !slices.Contains(oldNamespaces, parts[1]) {
-			continue
-		}
-		heads := remotes[parts[0]]
-		if heads == nil {
-			heads = oldHeads{}
-			remotes[parts[0]] = heads
-		}
-		if heads[parts[1]] == nil {
-			heads[parts[1]] = map[string]repository.Hash{}
-		}
-		heads[parts[1]][parts[2]] = commit
-	}
+	_, remotes := splitOldRefs(refs)
 	return remotes, nil
 }
 

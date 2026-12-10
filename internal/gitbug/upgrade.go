@@ -502,7 +502,8 @@ func leftoversHint(gitDir string) string {
 }
 
 // mergeFilter is the old storage's git data with the tracking refs of skipped
-// entities hidden, so git-bug's merge leaves those entities alone.
+// entities, and the refs that are not old refs, hidden, so git-bug's merge
+// leaves them alone.
 type mergeFilter struct {
 	repository.RepoData
 	// skip is namespace → keys.
@@ -515,7 +516,8 @@ func (f *mergeFilter) ListTrackingRefs(ctx context.Context, remote string, names
 		return refs, err
 	}
 	for key := range refs {
-		if f.skip[namespace][key] {
+		// git-bug would fail to merge a branch named like an old ref.
+		if f.skip[namespace][key] || !isOldRef("refs/remotes/"+remote+"/"+namespace+"/"+key) {
 			delete(refs, key)
 		}
 	}
@@ -573,7 +575,7 @@ func mergeFailure(remote string, id entity.Id, reason string) string {
 }
 
 // splitOldRefs sorts the old refs by full name into the local heads and
-// each remote's tracking heads.
+// each remote's tracking heads. A name that is not an old ref is left out.
 func splitOldRefs(refs map[string]repository.Hash) (local oldHeads, remotes map[string]oldHeads) {
 	local = oldHeads{}
 	for _, ns := range oldNamespaces {
@@ -581,16 +583,17 @@ func splitOldRefs(refs map[string]repository.Hash) (local oldHeads, remotes map[
 	}
 	remotes = map[string]oldHeads{}
 	for name, h := range refs {
-		rest := strings.TrimPrefix(name, "refs/")
+		r, ns, key, ok := parseOldRef(name)
+		if !ok {
+			continue
+		}
 		heads := local
-		if tail, ok := strings.CutPrefix(rest, "remotes/"); ok {
-			r, after, _ := strings.Cut(tail, "/")
+		if r != "" {
 			if remotes[r] == nil {
 				remotes[r] = oldHeads{}
 			}
-			heads, rest = remotes[r], after
+			heads = remotes[r]
 		}
-		ns, key, _ := strings.Cut(rest, "/")
 		if heads[ns] == nil {
 			heads[ns] = map[string]repository.Hash{}
 		}
@@ -789,14 +792,9 @@ func oldRefsNow(gitDir string) (map[string]repository.Hash, error) {
 		if !ok {
 			continue
 		}
-		rest := strings.TrimPrefix(name, "refs/")
-		if tail, ok := strings.CutPrefix(rest, "remotes/"); ok {
-			parts := strings.SplitN(tail, "/", 3)
-			if len(parts) != 3 || !slices.Contains(oldNamespaces, parts[1]) {
-				continue
-			}
+		if isOldRef(name) {
+			refs[name] = repository.Hash(hash)
 		}
-		refs[name] = repository.Hash(hash)
 	}
 	return refs, nil
 }

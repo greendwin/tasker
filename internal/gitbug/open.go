@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/git-bug/git-bug/cache"
+	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
 	"github.com/git-bug/gitconfig"
 )
@@ -257,30 +258,48 @@ func oldRefs(ctx context.Context, git *repository.GoGitRepo) ([]string, error) {
 }
 
 // oldRefHashes is the refs oldRefs lists, by full name, with their commits.
-func oldRefHashes(ctx context.Context, git *repository.GoGitRepo) (map[string]repository.Hash, error) {
+func oldRefHashes(ctx context.Context, git repository.RepoData) (map[string]repository.Hash, error) {
 	out := map[string]repository.Hash{}
-	for _, ns := range oldNamespaces {
-		refs, err := git.ListRefs(ctx, ns)
+	for _, prefix := range append(slices.Clone(oldNamespaces), "remotes") {
+		refs, err := git.ListRefs(ctx, prefix)
 		if err != nil {
 			return nil, err
 		}
 		for key, h := range refs {
-			out["refs/"+ns+"/"+key] = h
-		}
-	}
-	// Keys are <r>/<namespace>/<key>; like the glob refs/remotes/*/bugs/,
-	// r is one path segment.
-	tracking, err := git.ListRefs(ctx, "remotes")
-	if err != nil {
-		return nil, err
-	}
-	for name, h := range tracking {
-		parts := strings.SplitN(name, "/", 3)
-		if len(parts) == 3 && slices.Contains(oldNamespaces, parts[1]) {
-			out["refs/remotes/"+name] = h
+			if name := "refs/" + prefix + "/" + key; isOldRef(name) {
+				out[name] = h
+			}
 		}
 	}
 	return out, nil
+}
+
+// parseOldRef sorts the full name of an old ref, refs/<ns>/<key> or
+// refs/remotes/<r>/<ns>/<key>, into its remote ("" for a local ref), namespace
+// and key. Like the glob refs/remotes/*/bugs/, r is one path segment. It
+// accepts only an old namespace with a key that is an entity id, so a branch
+// such as refs/remotes/origin/bugs/fix-login is not an old ref.
+func parseOldRef(name string) (remote, ns, key string, ok bool) {
+	rest, ok := strings.CutPrefix(name, "refs/")
+	if !ok {
+		return "", "", "", false
+	}
+	if tail, isRemote := strings.CutPrefix(rest, "remotes/"); isRemote {
+		if remote, rest, ok = strings.Cut(tail, "/"); !ok || remote == "" {
+			return "", "", "", false
+		}
+	}
+	ns, key, ok = strings.Cut(rest, "/")
+	if !ok || !slices.Contains(oldNamespaces, ns) || entity.Id(key).Validate() != nil {
+		return "", "", "", false
+	}
+	return remote, ns, key, true
+}
+
+// isOldRef reports whether the full ref name is an old ref (see parseOldRef).
+func isOldRef(name string) bool {
+	_, _, _, ok := parseOldRef(name)
+	return ok
 }
 
 // shownRefs lists the first shownOldRefs of refs, one per line, then how

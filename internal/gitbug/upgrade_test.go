@@ -880,3 +880,118 @@ func TestUpgradeBacksUpAgainBeforeTheConfig(t *testing.T) {
 		t.Errorf("the new backup lacks refs/bugs/%s:\n%s", added, heads)
 	}
 }
+
+// A branch named like an old namespace, refs/remotes/origin/bugs/fix-login,
+// is not an old ref: its key is no entity id.
+const branchLikeOldRef = "refs/remotes/origin/bugs/fix-login"
+
+func TestUpgradeLeavesABranchNamedLikeAnOldRef(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	wantSnaps, wantUnreadable := snapshotsOf(t, dir)
+	branch := runGit(t, dir, "rev-parse", "refs/bugs/"+ids[0])
+	runGit(t, dir, "update-ref", branchLikeOldRef, branch)
+
+	res := upgrade(t, dir)
+	if res.State != Upgraded || res.Tasks != 3 || len(res.Remotes) != 0 {
+		t.Errorf("result %+v, want Upgraded with 3 tasks and no remotes", res)
+	}
+	if got := runGit(t, dir, "rev-parse", branchLikeOldRef); got != branch {
+		t.Errorf("%s = %s, want it untouched at %s", branchLikeOldRef, got, branch)
+	}
+	if heads := runGit(t, dir, "bundle", "list-heads", res.Backup); strings.Contains(heads, branchLikeOldRef) {
+		t.Errorf("the backup holds %s:\n%s", branchLikeOldRef, heads)
+	}
+	expectUpgraded(t, dir, wantSnaps, wantUnreadable)
+}
+
+func TestOpenIgnoresABranchNamedLikeAnOldRef(t *testing.T) {
+	dir := newOldRepo(t)
+	runGit(t, dir, "config", "tasker.storage", "board")
+	createTask(t, dir, "On the board")
+	runGit(t, dir, "update-ref", branchLikeOldRef, boardRefName)
+
+	r, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	_ = r.Close()
+}
+
+func TestParseOldRef(t *testing.T) {
+	id := strings.Repeat("ab", 32)
+	for name, want := range map[string][3]string{
+		"refs/bugs/" + id:                  {"", bugsNamespace, id},
+		"refs/identities/" + id:            {"", "identities", id},
+		"refs/remotes/origin/bugs/" + id:   {"origin", bugsNamespace, id},
+		"refs/remotes/up/identities/" + id: {"up", "identities", id},
+		"refs/bugs/fix-login":              {},
+		"refs/bugs/" + id[:40]:             {},
+		"refs/bugs/" + strings.ToUpper(id): {},
+		"refs/bugs/" + id + "/x":           {},
+		branchLikeOldRef:                   {},
+		"refs/remotes/origin/heads/" + id:  {},
+		"refs/remotes/a/b/bugs/" + id:      {},
+		"refs/remotes//bugs/" + id:         {},
+		"refs/heads/" + id:                 {},
+		"bugs/" + id:                       {},
+	} {
+		remote, ns, key, ok := parseOldRef(name)
+		if ok != (want != [3]string{}) || [3]string{remote, ns, key} != want {
+			t.Errorf("parseOldRef(%s) = %q, %q, %q, %v; want %q", name, remote, ns, key, ok, want)
+		}
+	}
+}
+
+// A tracking ref that cannot be merged into a readable local task stops the
+// upgrade before the conversion: nothing but the backup is written.
+func TestUpgradeMergeFailureAbortsBeforeTheConversion(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	junk := runGitIn(t, dir, "junk\n", "hash-object", "-w", "--stdin")
+	tree := runGitIn(t, dir, "100644 blob "+junk+"\tjunk\n", "mktree")
+	head := runGit(t, dir, "rev-parse", "refs/bugs/"+ids[1])
+	bad := runGit(t, dir, "commit-tree", tree, "-p", head, "-m", "test: damage")
+	tracking := "refs/remotes/origin/bugs/" + ids[1]
+	runGit(t, dir, "update-ref", tracking, bad)
+
+	_, err := Upgrade(dir)
+	if err == nil {
+		t.Fatal("Upgrade succeeded with an unmergeable tracking ref")
+	}
+	if !strings.Contains(err.Error(), ids[1]) {
+		t.Errorf("%q does not name %s", err, ids[1])
+	}
+	if out := runGit(t, dir, "for-each-ref", "refs/tasker"); out != "" {
+		t.Errorf("refs written under refs/tasker:\n%s", out)
+	}
+	if got := runGit(t, dir, "rev-parse", tracking); got != bad {
+		t.Errorf("%s = %s, want %s", tracking, got, bad)
+	}
+	if got := localStorage(t, dir); got != "" {
+		t.Errorf("tasker.storage = %q, want it unset", got)
+	}
+	if b := backups(t, dir); len(b) != 1 {
+		t.Errorf("backups %v, want one", b)
+	}
+}
+
+// A task the old storage cannot read is not merged: its tracking ref is
+// converted as it is, and the board reads the task as the old storage did.
+func TestUpgradeCarriesAnUnreadableTaskWithATrackingRef(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	runGit(t, dir, "update-ref", "refs/remotes/origin/bugs/"+ids[1], "refs/bugs/"+ids[1])
+	damageOld(t, dir, ids[1])
+	testrepoDropOldCache(t, dir)
+	wantSnaps, wantUnreadable := snapshotsOf(t, dir)
+	if len(wantUnreadable) != 1 || wantUnreadable[0].ID != ids[1] {
+		t.Fatalf("unreadable before the upgrade: %+v, want %s", wantUnreadable, ids[1])
+	}
+
+	res, err := Upgrade(dir)
+	if err != nil {
+		t.Fatalf("Upgrade: %v", err)
+	}
+	if res.State != Upgraded || !slices.Equal(res.Remotes, []string{"origin"}) {
+		t.Errorf("result %+v, want Upgraded with remote origin", res)
+	}
+	expectUpgraded(t, dir, wantSnaps, wantUnreadable)
+}
