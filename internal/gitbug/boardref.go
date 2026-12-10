@@ -42,8 +42,8 @@ func sanitizeIdentity(who commitIdentity) commitIdentity {
 	return commitIdentity{Name: clean(who.Name, "tasker"), Email: clean(who.Email, "tasker@localhost")}
 }
 
-// boardRef is a board's ref, refs/tasker/data for the ordinary board: the tip of the board's commit chain,
-// and the means to write board commits.
+// boardRef is a board's ref, refs/tasker/data for the ordinary board: the tip
+// of the board's commit chain, and the means to write board commits.
 type boardRef struct {
 	git *repository.GoGitRepo
 	// objects is write-only: it stores board commit objects.

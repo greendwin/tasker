@@ -231,3 +231,35 @@ func TestReadCommitOnABlobIsNotFound(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 }
+
+// A tracking board, refs/tasker/remotes/<r>/data, is what ListTrackingRefs
+// and ResolveTrackingRef read for remote r: the heads it held when written,
+// not the board's later ones.
+func TestTrackingRefsReadTheTrackingBoard(t *testing.T) {
+	ctx := context.Background()
+	dir := testrepo.New(t)
+	s := openStorage(t, dir)
+	pushed, local := hexKey(t), hexKey(t)
+	node := newNode(t, s.objects, "pushed")
+	if err := s.UpdateRef(ctx, "bugs", pushed, "", node); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "update-ref", "refs/tasker/remotes/origin/data", "refs/tasker/data")
+	if err := s.UpdateRef(ctx, "bugs", local, "", newNode(t, s.objects, "local")); err != nil {
+		t.Fatal(err)
+	}
+
+	refs, err := s.ListTrackingRefs(ctx, "origin", "bugs")
+	if err != nil || len(refs) != 1 || refs[pushed] != node {
+		t.Fatalf("ListTrackingRefs(origin) = %v, %v; want only %s at %s", refs, err, pushed, node)
+	}
+	if refs, err := s.ListTrackingRefs(ctx, "upstream", "bugs"); err != nil || len(refs) != 0 {
+		t.Errorf("ListTrackingRefs(upstream) = %v, %v; want empty", refs, err)
+	}
+	if h, err := s.ResolveTrackingRef(ctx, "origin", "bugs", pushed); err != nil || h != node {
+		t.Errorf("ResolveTrackingRef(%s) = %s, %v; want %s", pushed, h, err, node)
+	}
+	if _, err := s.ResolveTrackingRef(ctx, "origin", "bugs", local); !errors.Is(err, repository.ErrNotFound) {
+		t.Errorf("ResolveTrackingRef(%s) = %v, want ErrNotFound", local, err)
+	}
+}

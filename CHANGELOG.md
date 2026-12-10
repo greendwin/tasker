@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- `tasker upgrade` moves a repository's tasks from the old `refs/bugs` storage onto the board, keeping every task, comment, author and timestamp, and the remotes' "already pushed" state. It keeps a bundle of the old refs in `<gitdir>/tasker/` first, resumes when rerun after an interrupt, and refuses a signed history it cannot reproduce. Old refs beside a board are now refused with the way out (`tasker upgrade`, or deleting leftovers) instead of "until migration is available".
+- `tasker upgrade` moves a repository's tasks from the old `refs/bugs` storage onto the board, keeping every task, comment, author and timestamp, and the remotes' "already pushed" state. It keeps a bundle of the old refs in `<gitdir>/tasker/` first, resumes when rerun after an interrupt, and refuses any signed history. Old refs beside a board are now refused with the way out (`tasker upgrade`, or deleting leftovers) instead of "until migration is available".
 - **Behaviour change:** a parent no longer finishes when its last subtask does, or when the last open task is moved, ordered or deleted out of it; close it yourself. Work picked back up beneath a closed or reviewed parent still pulls it back. A parent can go to review (`review --force` takes its open subtasks along), and `done --rev` closes a reviewed story with its tasks. Status commands accept parents and their subtasks in any order.
-- Experimental: with `git config tasker.storage board`, a repository with no tasks yet keeps its whole board in one ref, `refs/tasker/data`, instead of one ref per task. Such a board cannot be shared yet (no sync), and repositories with existing tasks refuse the setting until migration lands. Any other `tasker.storage` value, a typo or `Board` included, is refused. tasker now refuses partial clones, reftable and SHA-256 repositories with a clear message.
+- Experimental: with `git config tasker.storage board`, a repository with no tasks yet keeps its whole board in one ref, `refs/tasker/data`, instead of one ref per task. Such a board cannot be shared yet (no sync), and repositories with existing tasks refuse the setting until `tasker upgrade` moves them onto the board. Any other `tasker.storage` value, a typo or `Board` included, is refused. tasker now refuses partial clones, reftable and SHA-256 repositories with a clear message.
 
 ## 0.4.0 — 2026-12-02
 
