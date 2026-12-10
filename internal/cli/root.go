@@ -30,8 +30,8 @@ type env struct {
 	// opened is the app the command opened last; Run reads its board for
 	// the unreadable-task warnings once the command is done.
 	opened *app.App
-	// tuiRan is set once the TUI has opened the board: its status bar already
-	// showed the unreadable tasks, so they are not warned about again.
+	// tuiRan is set once the TUI has started: its status bar already showed
+	// the unreadable tasks, so they are not warned about again.
 	tuiRan bool
 }
 

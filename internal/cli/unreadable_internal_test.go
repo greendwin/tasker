@@ -2,10 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"errors"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/testrepo"
+	"github.com/greendwin/tasker/internal/tui"
 )
 
 // TestNoUnreadableWarningsAfterTheTUI: the TUI's status bar already showed the
@@ -37,5 +41,67 @@ func TestNoUnreadableWarningsAfterTheTUI(t *testing.T) {
 	e.warnUnreadable()
 	if errOut.Len() != 0 {
 		t.Errorf("warned after the TUI: %q", errOut.String())
+	}
+}
+
+// TestTUINeedsATerminalError: the refusal is an error value like the others,
+// starting with "tasker: ".
+func TestTUINeedsATerminalError(t *testing.T) {
+	e := &env{dir: t.TempDir(), stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}, colorMode: "never"}
+	err := runTUI(e)
+	if err == nil || err.Error() != "tasker: tui needs a terminal" {
+		t.Errorf("runTUI err = %v, want %q", err, "tasker: tui needs a terminal")
+	}
+}
+
+// TestTUIStartFailureStillWarns: a TUI that fails before it starts never
+// showed its status bar, so Run still prints the unreadable warning, once.
+func TestTUIStartFailureStillWarns(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("newer entities exist on the board storage only")
+	}
+	dir := testrepo.New(t)
+	id := seedApp(t, dir, func(a *app.App) string { return mustCreate(t, a, "Story P", "").ID })
+	testrepo.MakeNewer(t, dir, id)
+
+	prev := runTUIProgram
+	t.Cleanup(func() { runTUIProgram = prev })
+	runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
+		return errors.New("tasker: could not open the terminal")
+	}
+
+	var out, errOut bytes.Buffer
+	asTerminal(t, &out)
+	if code := Run([]string{"--color", "never", "tui"}, &out, &errOut, dir); code != 1 {
+		t.Fatalf("exit %d, want 1; stderr %q", code, errOut.String())
+	}
+	want := "tasker: warning: 1 task needs a newer tasker"
+	if n := strings.Count(errOut.String(), want); n != 1 {
+		t.Errorf("stderr holds the warning %d times, want once:\n%s", n, errOut.String())
+	}
+}
+
+// TestTUIStartedSilencesWarnings: once the TUI has started, its status bar
+// showed the unreadable tasks, so a later error prints no warning.
+func TestTUIStartedSilencesWarnings(t *testing.T) {
+	if !testrepo.BoardStorage() {
+		t.Skip("newer entities exist on the board storage only")
+	}
+	dir := testrepo.New(t)
+	id := seedApp(t, dir, func(a *app.App) string { return mustCreate(t, a, "Story P", "").ID })
+	testrepo.MakeNewer(t, dir, id)
+
+	prev := runTUIProgram
+	t.Cleanup(func() { runTUIProgram = prev })
+	runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
+		o.Started()
+		return errors.New("tasker: lost the terminal")
+	}
+
+	var out, errOut bytes.Buffer
+	asTerminal(t, &out)
+	Run([]string{"--color", "never", "tui"}, &out, &errOut, dir)
+	if strings.Contains(errOut.String(), "warning") {
+		t.Errorf("warned after the TUI started:\n%s", errOut.String())
 	}
 }

@@ -11,6 +11,9 @@ import (
 	"github.com/greendwin/tasker/internal/tui"
 )
 
+// runTUIProgram runs the TUI; a variable so tests can make it fail.
+var runTUIProgram = tui.Run
+
 // stdin is where the TUI reads keys from; a variable so tests can replace it.
 var stdin io.Reader = os.Stdin
 
@@ -31,18 +34,21 @@ func newTUICmd(e *env) *cobra.Command {
 
 func runTUI(e *env) (err error) {
 	if !isTerminal(e.stdout) {
-		return errors.New("tui needs a terminal")
+		return errors.New("tasker: tui needs a terminal")
 	}
 	a, err := e.openWatching()
 	if err != nil {
 		return err
 	}
-	e.tuiRan = true
 	defer func() {
 		if cerr := a.Close(); err == nil {
 			err = cerr
 		}
 	}()
 	argv, editorErr := editor.Command(e.dir)
-	return tui.Run(tuiSource{a}, tui.Options{Color: e.color(), Editor: argv, EditorErr: editorErr}, stdin, e.stdout)
+	// tuiRan is set only once the TUI is up: one that fails to start never
+	// showed its status bar, so Run still prints the unreadable warnings.
+	o := tui.Options{Color: e.color(), Editor: argv, EditorErr: editorErr,
+		Started: func() { e.tuiRan = true }}
+	return runTUIProgram(tuiSource{a}, o, stdin, e.stdout)
 }

@@ -31,3 +31,29 @@ func TestProgramDrawsTheTreeAndQuitsOnQ(t *testing.T) {
 		t.Errorf("output lacks ab1's title:\n%q", ansi.Strip(buf.String()))
 	}
 }
+
+// TestProgramCallsStartedOnce: Options.Started tells the caller the TUI is up
+// and showing the board, once per run.
+func TestProgramCallsStartedOnce(t *testing.T) {
+	var buf bytes.Buffer
+	calls := 0
+	o := Options{Started: func() { calls++ }}
+	p := program(source(standardBoard(t)), o, strings.NewReader("q"), &buf, tea.WithWindowSize(80, 10))
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.Run()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		p.Kill()
+		t.Fatal("the program did not quit on q")
+	}
+	if calls != 1 {
+		t.Errorf("Started called %d times, want 1", calls)
+	}
+}

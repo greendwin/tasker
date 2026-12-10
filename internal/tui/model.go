@@ -67,6 +67,9 @@ type Options struct {
 	// resolved, and EditorErr says why.
 	Editor    []string
 	EditorErr error
+	// Started, when set, is called once the program is up and about to draw
+	// the board, so the caller knows the status bar showed the warnings.
+	Started func()
 }
 
 // emptyBoard is the line an empty tree shows: the wording tasker list uses.
@@ -132,8 +135,15 @@ func New(src Source, o Options) *Model {
 	return m
 }
 
-// Init waits for the first change to the stored tasks.
-func (m *Model) Init() tea.Cmd { return waitForChange(m.src.Changed()) }
+// Init calls Options.Started and waits for the first change to the stored
+// tasks. Bubble Tea calls it once, after the terminal is set up and before the
+// first frame.
+func (m *Model) Init() tea.Cmd {
+	if m.opts.Started != nil {
+		m.opts.Started()
+	}
+	return waitForChange(m.src.Changed())
+}
 
 // Update handles one message.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

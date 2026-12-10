@@ -33,12 +33,13 @@ var ErrUnreadable = errors.New("task: unreadable")
 // UnreadableError is the refusal to act on a stub.
 type UnreadableError struct{ Task *Task }
 
-// Error says what is wrong with the entity, naming it by its id prefix.
+// Error says what is wrong with the entity, naming it by its id prefix,
+// behind "tasker: " like every error value.
 func (e *UnreadableError) Error() string {
 	if e.Task.Unreadable == nil {
-		return shortID(e.Task.ID) + " needs a newer tasker"
+		return "tasker: " + shortID(e.Task.ID) + " needs a newer tasker"
 	}
-	return shortID(e.Task.ID) + " " + e.Task.Unreadable.Text()
+	return "tasker: " + shortID(e.Task.ID) + " " + e.Task.Unreadable.Text()
 }
 
 // Is lets errors.Is(err, ErrUnreadable) recognise an *UnreadableError.

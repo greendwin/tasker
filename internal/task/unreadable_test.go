@@ -101,17 +101,17 @@ func TestResolveRefusesAStub(t *testing.T) {
 	b := stubBoard()
 	for _, ref := range []string{stubID, stubID[:7], "/" + stubID} {
 		_, err := b.Resolve(ref)
-		if !errors.Is(err, ErrUnreadable) || err.Error() != stubID[:7]+" needs a newer tasker" {
+		if !errors.Is(err, ErrUnreadable) || err.Error() != "tasker: "+stubID[:7]+" needs a newer tasker" {
 			t.Errorf("Resolve(%q) err = %v", ref, err)
 		}
 	}
 	_, err := b.ResolveCategory(stubID)
-	if !errors.Is(err, ErrUnreadable) || err.Error() != stubID[:7]+" needs a newer tasker" {
+	if !errors.Is(err, ErrUnreadable) || err.Error() != "tasker: "+stubID[:7]+" needs a newer tasker" {
 		t.Errorf("ResolveCategory err = %v", err)
 	}
 	d := NewBoardWith(nil, []Unreadable{{ID: stubID}})
 	_, err = d.Resolve(stubID)
-	if !errors.Is(err, ErrUnreadable) || err.Error() != stubID[:7]+" cannot be read" {
+	if !errors.Is(err, ErrUnreadable) || err.Error() != "tasker: "+stubID[:7]+" cannot be read" {
 		t.Errorf("damaged err = %v", err)
 	}
 }
@@ -165,7 +165,7 @@ func TestLookupReturnsAStubResolveRefuses(t *testing.T) {
 func TestResolveCategoryRefusesAStubPrefix(t *testing.T) {
 	b := stubBoard()
 	_, err := b.ResolveCategory(stubID[:7])
-	if !errors.Is(err, ErrUnreadable) || err.Error() != stubID[:7]+" needs a newer tasker" {
+	if !errors.Is(err, ErrUnreadable) || err.Error() != "tasker: "+stubID[:7]+" needs a newer tasker" {
 		t.Errorf("ResolveCategory(prefix) err = %v", err)
 	}
 }
@@ -185,5 +185,18 @@ func TestUnreadableText(t *testing.T) {
 	}
 	if got := (&Unreadable{}).Text(); got != "cannot be read" {
 		t.Errorf("damaged Text = %q", got)
+	}
+}
+
+// TestUnreadableErrorText: the refusal starts with "tasker: ", like every
+// other error value, so it reads correctly when wrapped.
+func TestUnreadableErrorText(t *testing.T) {
+	newer := &UnreadableError{Task: &Task{ID: "1a2b3c4d5e"}}
+	if got, want := newer.Error(), "tasker: 1a2b3c4 needs a newer tasker"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+	damaged := &UnreadableError{Task: &Task{ID: "1a2b3c4d5e", Unreadable: &Unreadable{ID: "1a2b3c4d5e"}}}
+	if got, want := damaged.Error(), "tasker: 1a2b3c4 cannot be read"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }
