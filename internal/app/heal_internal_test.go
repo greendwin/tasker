@@ -1,14 +1,14 @@
 package app
 
 import (
-	"github.com/greendwin/tasker/internal/render"
-	"github.com/greendwin/tasker/internal/testrepo"
 	"math/rand"
 	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
+	"github.com/greendwin/tasker/internal/testrepo"
 )
 
 // n3: the heal commit body lists the repairs that were written. A task whose
@@ -155,5 +155,33 @@ func TestHealNoopRepairKeepsSquash(t *testing.T) {
 	if got := countBoardCommits(t, dir); got != before+1 {
 		out, _ := exec.Command("git", "-C", dir, "log", "--format=%s", "refs/tasker/data").Output()
 		t.Errorf("%d new commits, want 1:\n%s", got-before, out)
+	}
+}
+
+// A Close or a Reopen the stored state already matches is dropped; one that
+// would change it survives netRepairs.
+func TestNetRepairsKeepsACloseOrReopenThatChangesState(t *testing.T) {
+	snaps := []task.Snapshot{
+		{ID: "open1"},
+		{ID: "shut1", Closed: true},
+		{ID: "open2"},
+		{ID: "shut2", Closed: true},
+	}
+	repairs := []task.Repair{
+		{TaskID: "open1", Close: true},
+		{TaskID: "shut1", Reopen: true},
+		{TaskID: "open2", Reopen: true},
+		{TaskID: "shut2", Close: true},
+	}
+
+	net := netRepairs(repairs, snaps)
+	if len(net) != 2 {
+		t.Fatalf("netRepairs = %+v, want the close of open1 and the reopen of shut1", net)
+	}
+	if net[0].TaskID != "open1" || !net[0].Close {
+		t.Errorf("net[0] = %+v, want the close of open1", net[0])
+	}
+	if net[1].TaskID != "shut1" || !net[1].Reopen {
+		t.Errorf("net[1] = %+v, want the reopen of shut1", net[1])
 	}
 }

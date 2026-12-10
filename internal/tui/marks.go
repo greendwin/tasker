@@ -106,7 +106,8 @@ const (
 
 // setStatus shows a transient message on the status bar, in warn style when
 // warn is set and dimmed otherwise. The next key press clears it. A warning
-// replaces a notice but not an error.
+// replaces a notice but not an error. A notice (warn false) shown under a
+// warning or an error is dropped silently: the bar keeps the higher rank.
 func (m *Model) setStatus(text string, warn bool) {
 	if warn {
 		m.show(text, rankWarning)
@@ -119,10 +120,16 @@ func (m *Model) setStatus(text string, warn bool) {
 // appended to it ("<warning> · <notice>"), never shown in its place.
 func (m *Model) setNotice(text string) {
 	if m.msgRank >= rankWarning && m.msg != "" {
-		m.msg += " · " + text
+		m.appendMsg(text)
 		return
 	}
 	m.show(text, rankNotice)
+}
+
+// appendMsg adds " · <text>" to the message already on the bar, keeping its
+// rank and style.
+func (m *Model) appendMsg(text string) {
+	m.msg += " · " + text
 }
 
 // show replaces the message unless the bar holds a higher rank.

@@ -261,7 +261,9 @@ func (a *App) writeCategoryOrder(placements []task.Placement) ([]*task.Category,
 		if p.Task.Ord != "" {
 			remove = []string{task.OrdPrefix + p.Task.Ord}
 		}
-		if err := a.repo.SetLabels(p.Task.ID, []string{task.OrdPrefix + p.Ord}, remove); err != nil {
+		if err := a.place(p.Task.ID, func() error {
+			return a.repo.SetLabels(p.Task.ID, []string{task.OrdPrefix + p.Ord}, remove)
+		}); err != nil {
 			writeErr = err
 			break
 		}
@@ -269,10 +271,7 @@ func (a *App) writeCategoryOrder(placements []task.Placement) ([]*task.Category,
 	}
 	// Reload even after a partial write, so the board reflects what landed.
 	if err := a.reloadAfterWrite(); err != nil {
-		if writeErr != nil {
-			return nil, writeErr
-		}
-		return nil, err
+		return nil, errors.Join(writeErr, err)
 	}
 	if writeErr != nil {
 		return nil, writeErr

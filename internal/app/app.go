@@ -4,7 +4,6 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"math/rand"
 	"strings"
@@ -36,6 +35,9 @@ type App struct {
 	reloadHook func(next func() error) error
 	// scope is which command scope Command has open, scopeNone outside one.
 	scope scopeKind
+	// snaps is what the board was built from: Heal trims its repairs against
+	// the stored state the board was read from, without reading it again.
+	snaps []task.Snapshot
 }
 
 // place runs one placement write through placeHook when a test set one.
@@ -106,8 +108,9 @@ func (a *App) Board() *task.Board {
 
 // ErrReadBack is the errors.Is target for a write that landed but whose
 // board could not be read back afterwards. The cause is wrapped alongside it,
-// so errors.Is finds both.
-var ErrReadBack = errors.New("tasker: written, but the board could not be read back")
+// so errors.Is finds both. It is task.ErrReadBack, which is where a package
+// that only recognises it looks.
+var ErrReadBack = task.ErrReadBack
 
 // reloadAfterWrite is the Reload every command makes after it has written,
 // through reloadHook when a test set one. A failure is ErrReadBack wrapping
@@ -142,5 +145,6 @@ func (a *App) Reload() error {
 		return err
 	}
 	a.board = task.NewBoardWith(snaps, unreadable)
+	a.snaps = snaps
 	return nil
 }

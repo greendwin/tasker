@@ -14,7 +14,8 @@ import (
 // A task that carries several repairs is healed by one SetLabels call, not
 // one per repair: its repairs' Add and Remove labels are combined first, so
 // the board's "one operation per repaired task" promise survives into the
-// write. A board with no repairs writes nothing at all and returns nil, nil —
+// write. The repairs it returns are those combined ones, so none carries the
+// Message of the repair it came from. A board with no repairs writes nothing at all and returns nil, nil —
 // the common case, since most commands run against an already-healthy board,
 // and the point of a Repair existing in memory is precisely to avoid a write
 // when nothing is wrong.
@@ -58,30 +59,19 @@ func (a *App) Heal() ([]task.Repair, error) {
 		}
 	}
 
-	snaps, _, err := a.repo.Snapshots()
-	if err != nil {
-		return nil, err
-	}
-	repairs = netRepairs(repairs, snaps)
+	repairs = netRepairs(repairs, a.snaps)
 	// A heal inside a command is a write the user did not ask for: it must
 	// not vanish into the command's commit. One that writes nothing leaves
 	// the command squashable.
 	if a.scope == scopeCommand && (len(conversions) > 0 || len(repairs) > 0) {
 		a.repo.Unsquashable()
 	}
-	order := make([]string, len(repairs))
-	byTask := make(map[string]*task.Repair, len(repairs))
-	for i := range repairs {
-		order[i] = repairs[i].TaskID
-		byTask[order[i]] = &repairs[i]
-	}
-
-	for _, id := range order {
-		c := byTask[id]
+	// netRepairs left one repair per task, so repairs is the write order.
+	for _, c := range repairs {
 		if len(c.Add) == 0 && len(c.Remove) == 0 {
 			continue
 		}
-		if err := a.repo.SetLabels(id, c.Add, c.Remove); err != nil {
+		if err := a.repo.SetLabels(c.TaskID, c.Add, c.Remove); err != nil {
 			return nil, err
 		}
 	}
@@ -89,22 +79,21 @@ func (a *App) Heal() ([]task.Repair, error) {
 	// Reopens go shallowest first, ancestors before descendants, as the
 	// commands write them: a crash midway then never leaves a closed ancestor
 	// over a reopened child. Closes keep the repair order.
-	for _, id := range order {
-		c := byTask[id]
+	for _, c := range repairs {
 		if c.Close {
-			if err := a.repo.SetClosed(id, true); err != nil {
+			if err := a.repo.SetClosed(c.TaskID, true); err != nil {
 				return nil, err
 			}
 		}
 	}
-	reopens := slices.DeleteFunc(slices.Clone(order), func(id string) bool {
-		return !byTask[id].Reopen
+	reopens := slices.DeleteFunc(slices.Clone(repairs), func(c task.Repair) bool {
+		return !c.Reopen
 	})
-	slices.SortStableFunc(reopens, func(x, y string) int {
-		return a.board.Depth(x) - a.board.Depth(y)
+	slices.SortStableFunc(reopens, func(x, y task.Repair) int {
+		return a.board.Depth(x.TaskID) - a.board.Depth(y.TaskID)
 	})
-	for _, id := range reopens {
-		if err := a.repo.SetClosed(id, false); err != nil {
+	for _, c := range reopens {
+		if err := a.repo.SetClosed(c.TaskID, false); err != nil {
 			return nil, err
 		}
 	}

@@ -172,6 +172,8 @@ func TestCommandInsideCommandFails(t *testing.T) {
 	})
 }
 
+// The scope is the App's own, so the check holds under both storages: a scope
+// the panic left open would make the next Command fail with ErrCommandOpen.
 func TestPanicInsideCommandClosesTheScope(t *testing.T) {
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
@@ -191,10 +193,7 @@ func TestPanicInsideCommandClosesTheScope(t *testing.T) {
 			return render.Summary{Verb: "new"}, nil
 		})
 		if err != nil {
-			t.Fatalf("Command after a panic: %v", err)
-		}
-		if errors.Is(err, app.ErrCommandOpen) {
-			t.Fatal("scope left open by the panic")
+			t.Fatalf("Command after a panic: %v (scope left open?)", err)
 		}
 	})
 }

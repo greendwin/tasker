@@ -9,7 +9,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -166,7 +165,7 @@ func (s *fakeSource) MoveToCategory(ref, catRef string) (bool, error) {
 		return false, err
 	}
 	err := s.write(fmt.Sprintf("MoveToCategory %s %q", ref, catRef))
-	return err == nil || errors.Is(err, app.ErrReadBack), err
+	return err == nil || errors.Is(err, task.ErrReadBack), err
 }
 
 func (s *fakeSource) NewCategory(name string) (*task.Category, error) {
@@ -207,7 +206,7 @@ func (s *fakeSource) Move(ref, parentRef string) (bool, []*task.Task, error) {
 	}
 	err := s.write(fmt.Sprintf("Move %s %q", ref, parentRef))
 	// A move whose only failure is the read-back landed, as the App's does.
-	return err == nil || errors.Is(err, app.ErrReadBack), s.pulled, err
+	return err == nil || errors.Is(err, task.ErrReadBack), s.pulled, err
 }
 
 func (s *fakeSource) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) {

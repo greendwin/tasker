@@ -45,7 +45,16 @@ func TestListWarnsAboutNewerTasks(t *testing.T) {
 
 func TestEveryCommandWarnsOnce(t *testing.T) {
 	dir, pID, k := newerRepo(t)
-	for _, args := range [][]string{{"view", k}, {"done", k}, {"list"}, {"cat", "list"}} {
+	for _, c := range []struct {
+		args []string
+		want string // a line of the command's own output
+	}{
+		{[]string{"view", k}, "Task K"},
+		{[]string{"done", k}, "Task " + k + " finished"},
+		{[]string{"list"}, "(+1 subtask)"},
+		{[]string{"cat", "list"}, "No categories."},
+	} {
+		args := c.args
 		out, errOut, _ := run(t, dir, args...)
 		if n := strings.Count(errOut, newerLine); n != 1 {
 			t.Errorf("%v: warned %d times:\n%s", args, n, errOut)
@@ -53,8 +62,8 @@ func TestEveryCommandWarnsOnce(t *testing.T) {
 		if lastLine(errOut) != newerLine {
 			t.Errorf("%v: warning is not last on stderr: %q", args, errOut)
 		}
-		if out == "" {
-			t.Errorf("%v: the command's own output is missing", args)
+		if n := strings.Count(out, c.want); n != 1 {
+			t.Errorf("%v: the command's own output %q appears %d times, want once:\n%s", args, c.want, n, out)
 		}
 	}
 

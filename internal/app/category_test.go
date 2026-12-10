@@ -502,3 +502,20 @@ func assertStoryInWinner(t *testing.T, dir, story, winner string) {
 		}
 	})
 }
+
+func TestOrderCategoriesJoinsWriteAndReloadErrors(t *testing.T) {
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		for _, name := range []string{"One", "Two", "Three"} {
+			if _, err := a.NewCategory(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a.SetPlaceForTest(func(string, func() error) error { return errDiskFull })
+		a.SetReloadForTest(func(func() error) error { return errUnreadable })
+
+		_, err := a.OrderCategories("One", []string{"Three"})
+		if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) || !errors.Is(err, errUnreadable) {
+			t.Fatalf("err = %v, want %v joined with ErrReadBack wrapping %v", err, errDiskFull, errUnreadable)
+		}
+	})
+}

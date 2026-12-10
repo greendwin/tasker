@@ -113,7 +113,8 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 	if alias != "" {
 		labels = append(labels, task.AliasPrefix+alias)
 	}
-	labels = append(labels, task.OrdPrefix+ordAfter(a.board, parent))
+	ord := ordAfter(a.board, parent)
+	labels = append(labels, task.OrdPrefix+ord)
 	if parent != nil {
 		labels = append(labels, task.ParentPrefix+parent.ID)
 	}
@@ -165,7 +166,7 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 		// as it was written, without the alias's previous holder.
 		return &Creation{Task: &task.Task{
 			ID: id, Alias: alias, Title: title, Description: description,
-			ParentID: parentID(parent), CatID: catID, Status: task.StatusPending,
+			ParentID: parentID(parent), Ord: ord, Cat: catID, CatID: catID, Status: task.StatusPending,
 		}, Pulled: pulled}, err
 	}
 

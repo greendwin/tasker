@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -199,9 +198,9 @@ func TestFailedCreateReportsPulledBackAncestors(t *testing.T) {
 	m := sized(New(src, Options{}), 100, 16)
 	cursorTo(t, m, idAD7, "")
 	send(m, "C", "t", "enter")
-	want := "pulled back: " + render.HeaderRef(src.Board().Tasks[idAB1])
-	if !strings.Contains(m.msg, "boom") || !strings.Contains(m.msg, want) {
-		t.Errorf("status = %q, want the error and %q", m.msg, want)
+	want := "boom · pulled back: " + render.HeaderRef(src.Board().Tasks[idAB1])
+	if m.msg != want {
+		t.Errorf("status = %q, want %q", m.msg, want)
 	}
 }
 
@@ -222,7 +221,7 @@ func TestNoticeIsAppendedAfterAWarning(t *testing.T) {
 }
 
 // errReadBack is a write that landed but whose board could not be read back.
-var errReadBack = fmt.Errorf("%w: disk full", app.ErrReadBack)
+var errReadBack = fmt.Errorf("%w: disk full", task.ErrReadBack)
 
 // wantLanded fails the test unless the status bar holds the error and lists
 // ids as landed, in that order.

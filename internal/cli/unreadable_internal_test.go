@@ -13,8 +13,8 @@ import (
 )
 
 // TestNoUnreadableWarningsAfterTheTUI: the TUI's status bar already showed the
-// unreadable tasks, so warnUnreadable stays silent once the TUI ran, whether
-// it returned cleanly or with an error.
+// unreadable tasks, so a TUI that started and then returned cleanly leaves no
+// warning behind. The error path is TestTUIStartedSilencesWarnings.
 func TestNoUnreadableWarningsAfterTheTUI(t *testing.T) {
 	if !testrepo.BoardStorage() {
 		t.Skip("newer entities exist on the board storage only")
@@ -23,22 +23,24 @@ func TestNoUnreadableWarningsAfterTheTUI(t *testing.T) {
 	id := seedApp(t, dir, func(a *app.App) string { return mustCreate(t, a, "Story P", "").ID })
 	testrepo.MakeNewer(t, dir, id)
 
-	var errOut bytes.Buffer
-	e := &env{dir: dir, stdout: &bytes.Buffer{}, stderr: &errOut, colorMode: "never"}
-	a, err := e.open()
-	if err != nil {
-		t.Fatal(err)
+	// The control: any other command on this board does warn.
+	var ctlOut, ctlErr bytes.Buffer
+	if code := Run([]string{"--color", "never", "list"}, &ctlOut, &ctlErr, dir); code != 0 || ctlErr.Len() == 0 {
+		t.Fatalf("control: list exit %d, stderr %q, want a warning", code, ctlErr.String())
 	}
-	defer a.Close()
 
-	e.warnUnreadable()
-	if errOut.Len() == 0 {
-		t.Fatal("control: warnUnreadable printed nothing before the TUI ran")
+	prev := runTUIProgram
+	t.Cleanup(func() { runTUIProgram = prev })
+	runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
+		o.Started()
+		return nil
 	}
-	errOut.Reset()
 
-	e.tuiRan = true
-	e.warnUnreadable()
+	var out, errOut bytes.Buffer
+	asTerminal(t, &out)
+	if code := Run([]string{"--color", "never", "tui"}, &out, &errOut, dir); code != 0 {
+		t.Fatalf("exit %d; stderr %q", code, errOut.String())
+	}
 	if errOut.Len() != 0 {
 		t.Errorf("warned after the TUI: %q", errOut.String())
 	}

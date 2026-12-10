@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -264,7 +265,7 @@ func TestMoveReadBackFailurePrintsNoTree(t *testing.T) {
 	}
 }
 
-func TestMoveReportsTheMoveWhenTheParentWriteFails(t *testing.T) {
+func TestMoveReadBackFailureAfterAGoodPullBackReportsTheMove(t *testing.T) {
 	dir := testrepo.New(t)
 	story, _, open := doneStory(t, dir)
 	calls := 0
@@ -476,4 +477,127 @@ func TestDeleteReadBackFailurePrintsNoTree(t *testing.T) {
 		t.Errorf("no headline for the deleted task:\n%s", out)
 	}
 	noTree(t, out.String(), "Story")
+}
+
+// wantHeadlineOnly checks a command whose board could not be read back: the
+// error is returned, the headline of what landed is printed, and no tree is.
+func wantHeadlineOnly(t *testing.T, err error, out *bytes.Buffer, headline string) {
+	t.Helper()
+	if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want ErrReadBack wrapping %v", err, errDiskFull)
+	}
+	if !strings.Contains(out.String(), headline) {
+		t.Errorf("no headline %q:\n%s", headline, out)
+	}
+	if strings.Contains(out.String(), "<<<") {
+		t.Errorf("a tree drawn off a board that could not be read back:\n%s", out)
+	}
+}
+
+func TestCatCommandsHeadlineOnFailedReadBack(t *testing.T) {
+	tests := []struct {
+		name     string
+		run      func(e *env) error
+		headline string
+	}{
+		{"new", func(e *env) error { return runRoot(e, "cat", "new", "Fresh") }, "Category Fresh created"},
+		{"rename", func(e *env) error { return runRoot(e, "cat", "rename", "Alpha", "Gamma") }, "Category Alpha renamed to Gamma"},
+		{"rm", func(e *env) error { return runRoot(e, "cat", "rm", "Alpha") }, "Category Alpha removed"},
+		{"order", func(e *env) error { return runRoot(e, "order", "Beta", "Alpha") }, "Categories reordered"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := testrepo.New(t)
+			seedApp(t, dir, func(a *app.App) struct{} {
+				for _, n := range []string{"Alpha", "Beta"} {
+					if _, err := a.NewCategory(n); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return struct{}{}
+			})
+			e, out := testEnv(dir, failReload)
+			wantHeadlineOnly(t, tt.run(e), out, tt.headline)
+		})
+	}
+}
+
+func TestEditHeadlinesOnFailedReadBack(t *testing.T) {
+	dir := testrepo.New(t)
+	tk := seedApp(t, dir, func(a *app.App) *task.Task { return mustCreate(t, a, "Old", "") })
+	e, out := testEnv(dir, failReload)
+
+	title := "New"
+	err := runEdit(e, tk.ID, &title, nil)
+	wantHeadlineOnly(t, err, out, "Task "+render.Ref(tk)+" updated")
+}
+
+// runRoot runs one command line through the real command tree of e.
+func runRoot(e *env, args ...string) error {
+	cmd := newRootCmd(e)
+	cmd.SetArgs(args)
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	return cmd.Execute()
+}
+
+// When the pull-back's own read-back fails, nothing after it ran: each
+// command reports the ancestor it pulled back, and no task it made or moved.
+func TestPullBackReadBackFailurePrintsPulledBackHeadlines(t *testing.T) {
+	pulledBack := func(t *testing.T, out *bytes.Buffer, story *task.Task, notWanted string) {
+		t.Helper()
+		if !strings.Contains(out.String(), "Task "+render.Ref(story)+" pulled back") {
+			t.Errorf("no pulled back headline for the story:\n%s", out)
+		}
+		if strings.Contains(out.String(), notWanted) {
+			t.Errorf("output holds %q, which did not happen:\n%s", notWanted, out)
+		}
+		if strings.Contains(out.String(), "<<<") {
+			t.Errorf("a tree drawn off a board that could not be read back:\n%s", out)
+		}
+	}
+
+	t.Run("move", func(t *testing.T) {
+		dir := testrepo.New(t)
+		story, _, open := doneStory(t, dir)
+		e, out := testEnv(dir, failReload)
+		err := runMove(e, []string{open.ID}, moveDest{parentRef: story.ID})
+		if !errors.Is(err, errDiskFull) {
+			t.Fatalf("err = %v, want %v", err, errDiskFull)
+		}
+		pulledBack(t, out, story, "moved under")
+	})
+
+	t.Run("order", func(t *testing.T) {
+		dir := testrepo.New(t)
+		story, child, open := doneStory(t, dir)
+		e, out := testEnv(dir, failReload)
+		err := runOrder(e, []string{child.ID, open.ID}, false)
+		if !errors.Is(err, errDiskFull) {
+			t.Fatalf("err = %v, want %v", err, errDiskFull)
+		}
+		pulledBack(t, out, story, "Grouping after")
+	})
+
+	t.Run("order --front", func(t *testing.T) {
+		dir := testrepo.New(t)
+		story, child, open := doneStory(t, dir)
+		e, out := testEnv(dir, failReload)
+		err := runOrder(e, []string{child.ID, open.ID}, true)
+		if !errors.Is(err, errDiskFull) {
+			t.Fatalf("err = %v, want %v", err, errDiskFull)
+		}
+		pulledBack(t, out, story, "Moved to the front")
+	})
+
+	t.Run("add", func(t *testing.T) {
+		dir := testrepo.New(t)
+		story, _, _ := doneStory(t, dir)
+		e, out := testEnv(dir, failReload)
+		err := runCreate(e, story.ID, "Child", "", "", "added", false)
+		if !errors.Is(err, errDiskFull) {
+			t.Fatalf("err = %v, want %v", err, errDiskFull)
+		}
+		pulledBack(t, out, story, " added")
+	})
 }

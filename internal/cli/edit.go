@@ -81,6 +81,12 @@ func editRun(e *env, a *app.App, ref string, title, desc *string) (render.Summar
 		}
 	}
 	changed, err := a.Edit(id, title, desc)
+	if readBackFailed(err) {
+		// The edit landed but the board was not read back: the headline says
+		// so, and no tree is drawn off the board as it was.
+		fmt.Fprint(e.stdout, render.Headline(named, "updated", render.Options{Color: e.color()}))
+		return summary, err
+	}
 	if err != nil {
 		return none, err
 	}

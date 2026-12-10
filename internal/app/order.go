@@ -350,11 +350,27 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 				byID[p.Task.ID] = p.Task
 			}
 		}
+		newOrd := make(map[string]string, len(placements))
+		for _, p := range placements {
+			newOrd[p.Task.ID] = p.Ord
+		}
 		placed := make([]*task.Task, 0, len(writtenIDs))
 		for _, id := range writtenIDs {
 			c := *byID[id]
+			if ord, ok := newOrd[id]; ok {
+				c.Ord = ord
+			}
 			if reparenting[id] {
+				// The labels the edit above wrote: a task under a parent has
+				// no category, one pulled out to the root takes rootCat.
 				c.ParentID = newParentID
+				c.Cat, c.CatID = "", ""
+				if newParentID == "" && rootCat != "" {
+					c.Cat, c.CatID = rootCat, rootCat
+					if s := a.board.Tasks[rootCat]; s != nil && s.Unreadable != nil {
+						c.CatID = task.UnreadableGroup
+					}
+				}
 			}
 			placed = append(placed, &c)
 		}

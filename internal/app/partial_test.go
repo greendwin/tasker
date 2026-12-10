@@ -341,3 +341,101 @@ func TestReadBackErrorNamesTheCauseWithoutASecondPrefix(t *testing.T) {
 		}
 	})
 }
+
+// failReadBackAfter lets the first n read-backs through and fails the rest:
+// with n = 1 the pull-back's succeeds and the final one fails.
+func failReadBackAfter(a *app.App, n int) {
+	calls := 0
+	a.SetReloadForTest(func(next func() error) error {
+		calls++
+		if calls <= n {
+			return next()
+		}
+		return errDiskFull
+	})
+}
+
+func TestMoveFinalReadBackFailureAfterAGoodPullBack(t *testing.T) {
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		story, _ := doneChain(t, a)
+		open := mustCreate(t, a, "Open", "")
+		failReadBackAfter(a, 1)
+
+		moved, pulled, err := a.Move(open, story)
+		wantReadBack(t, err)
+		if !moved {
+			t.Error("moved = false, want true: the move's labels were written")
+		}
+		if len(pulled) != 1 || pulled[0].ID != story {
+			t.Errorf("pulled = %v, want the story", idsOf(pulled))
+		}
+	})
+}
+
+func TestCreateUnderADoneParentWithAFailedReadBack(t *testing.T) {
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		story, _ := doneChain(t, a)
+		failReadBackAfter(a, 1)
+
+		c, err := a.Create("New", story, "", "")
+		wantReadBack(t, err)
+		if c == nil || c.Task == nil || c.Task.ParentID != story {
+			t.Fatalf("Creation = %+v, want the task under %s", c, story)
+		}
+		if got := idsOf(c.Pulled); !slices.Equal(got, []string{story}) {
+			t.Errorf("Pulled = %v, want [%s]", got, story)
+		}
+	})
+}
+
+func TestCreateReadBackCopyCarriesItsCategoryAndOrder(t *testing.T) {
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		cat, err := a.NewCategory("Work")
+		if err != nil {
+			t.Fatal(err)
+		}
+		failReadBack(a)
+
+		c, err := a.Create("New", "", "", "Work")
+		wantReadBack(t, err)
+		if c.Task.Cat != cat.ID || c.Task.CatID != cat.ID {
+			t.Errorf("Cat, CatID = %q, %q, want %s", c.Task.Cat, c.Task.CatID, cat.ID)
+		}
+		if c.Task.Ord == "" {
+			t.Error("Ord is empty, want the key the task was written with")
+		}
+	})
+}
+
+func TestOrderReadBackCopyOfAReparentedTask(t *testing.T) {
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		cat, err := a.NewCategory("Work")
+		if err != nil {
+			t.Fatal(err)
+		}
+		anchor := mustCreate(t, a, "Anchor", "")
+		if _, err := a.MoveToCategory(anchor, "Work"); err != nil {
+			t.Fatal(err)
+		}
+		story := mustCreate(t, a, "Story", "")
+		child := mustCreate(t, a, "Child", story)
+		before := a.Board().Tasks[child]
+		failReadBack(a)
+
+		got, err := a.Order(anchor, []string{child})
+		wantReadBack(t, err)
+		if len(got) != 1 || got[0].ID != child {
+			t.Fatalf("returned %v, want only %s", idsOf(got), child)
+		}
+		c := got[0]
+		if c.ParentID != "" {
+			t.Errorf("ParentID = %q, want the root", c.ParentID)
+		}
+		if c.Cat != cat.ID || c.CatID != cat.ID {
+			t.Errorf("Cat, CatID = %q, %q, want the anchor's category %s", c.Cat, c.CatID, cat.ID)
+		}
+		if c.Ord == "" || c.Ord == before.Ord {
+			t.Errorf("Ord = %q, want the key it was placed with, not %q", c.Ord, before.Ord)
+		}
+	})
+}

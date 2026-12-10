@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
@@ -31,6 +32,13 @@ func newCatCmd(e *env) *cobra.Command {
 			return withApp(e, func(a *app.App) error {
 				return e.command(a, func() (render.Summary, error) {
 					c, err := a.NewCategory(args[0])
+					if readBackFailed(err) {
+						// The category landed but cannot be read back: name it
+						// as it was typed, trimmed the way app stores it.
+						name := strings.TrimSpace(args[0])
+						fmt.Fprintf(e.stdout, "Category %s created\n", name)
+						return render.Summary{Verb: "cat new", Words: []string{name}}, err
+					}
 					if err != nil {
 						return render.Summary{}, err
 					}
@@ -55,6 +63,11 @@ func newCatCmd(e *env) *cobra.Command {
 					}
 					old := c.Name
 					changed, err := a.RenameCategory(c.ID, args[1])
+					if readBackFailed(err) {
+						now := strings.TrimSpace(args[1])
+						fmt.Fprintf(e.stdout, "Category %s renamed to %s\n", old, now)
+						return render.Summary{Verb: "cat rename", Words: []string{old, now}}, err
+					}
 					if err != nil {
 						return none, err
 					}
@@ -84,11 +97,12 @@ func newCatCmd(e *env) *cobra.Command {
 					if err != nil {
 						return none, err
 					}
-					if err := a.RemoveCategory(c.ID); err != nil {
+					err = a.RemoveCategory(c.ID)
+					if err != nil && !readBackFailed(err) {
 						return none, err
 					}
 					fmt.Fprintf(e.stdout, "Category %s removed\n", c.Name)
-					return render.Summary{Verb: "cat rm", Words: []string{c.Name}}, nil
+					return render.Summary{Verb: "cat rm", Words: []string{c.Name}}, err
 				})
 			})
 		},

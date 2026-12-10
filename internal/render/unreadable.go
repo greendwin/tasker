@@ -34,13 +34,14 @@ func stubRow(t *task.Task, level int, annots []string, st Styles) string {
 
 // stubHeadline is the first line of a stub's view.
 func stubHeadline(t *task.Task) string {
+	line := stubLabel(t) + ": " + t.Unreadable.Text()
 	if t.Unreadable.Newer {
-		return stubLabel(t) + ": needs a newer tasker"
+		return line
 	}
 	if r := stripControl(t.Unreadable.Reason); r != "" {
-		return stubLabel(t) + ": cannot be read: " + r
+		line += ": " + r
 	}
-	return stubLabel(t) + ": cannot be read"
+	return line
 }
 
 // unreadableCounts splits the board's stubs into the number written by a newer
@@ -77,7 +78,7 @@ func UnreadableWarnings(b *task.Board) []string {
 		out = append(out, line)
 	}
 	for _, s := range damaged {
-		line := "task " + shortID(s) + " cannot be read"
+		line := "task " + shortID(s) + " " + s.Unreadable.Text()
 		if r := stripControl(s.Unreadable.Reason); r != "" {
 			line += ": " + r
 		}

@@ -7,7 +7,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -55,7 +54,7 @@ func (m *Model) appendRefs(label string, ts []*task.Task) {
 	for i, t := range ts {
 		refs[i] = render.HeaderRef(t)
 	}
-	m.msg += " · " + label + ": " + strings.Join(refs, ", ")
+	m.appendMsg(label + ": " + strings.Join(refs, ", "))
 }
 
 // reportLanded lists landed after the error setError just showed, when err
@@ -63,7 +62,7 @@ func (m *Model) appendRefs(label string, ts []*task.Task) {
 // as it was, so the status bar is the one place that says what landed. The
 // next refresh redraws the tree.
 func (m *Model) reportLanded(err error, landed []*task.Task) {
-	if errors.Is(err, app.ErrReadBack) {
+	if errors.Is(err, task.ErrReadBack) {
 		m.appendRefs("landed", dedupe(landed))
 	}
 }

@@ -5,9 +5,16 @@ import (
 	"sort"
 )
 
+// newerText and damagedText are the stub's one-phrase descriptions; they are
+// said here and nowhere else (see Unreadable.Text).
+const (
+	newerText   = "needs a newer tasker"
+	damagedText = "cannot be read"
+)
+
 // UnreadableGroup is the CatID and FiledUnder-group key of the virtual group
 // holding stories filed under a stub. It cannot collide with a hex id.
-const UnreadableGroup = "needs a newer tasker"
+const UnreadableGroup = newerText
 
 // Unreadable describes an entity this build cannot read. Newer reports an
 // entity written by a newer tasker; false means it is damaged. Reason is the
@@ -22,9 +29,9 @@ type Unreadable struct {
 // "cannot be read".
 func (u *Unreadable) Text() string {
 	if u.Newer {
-		return "needs a newer tasker"
+		return newerText
 	}
-	return "cannot be read"
+	return damagedText
 }
 
 // ErrUnreadable is the errors.Is target for an *UnreadableError.
@@ -37,7 +44,7 @@ type UnreadableError struct{ Task *Task }
 // behind "tasker: " like every error value.
 func (e *UnreadableError) Error() string {
 	if e.Task.Unreadable == nil {
-		return "tasker: " + shortID(e.Task.ID) + " needs a newer tasker"
+		return "tasker: " + shortID(e.Task.ID) + " " + newerText
 	}
 	return "tasker: " + shortID(e.Task.ID) + " " + e.Task.Unreadable.Text()
 }
