@@ -14,11 +14,14 @@ waits for a later version.
 
 **Real issues**
 
-- **q7/f6ddc3b, Ctrl+C during a write.** While a command writes, SIGINT and SIGTERM are
-  held: the write and the command scope's squash finish, then tasker exits as interrupted
-  (exit status 130 for SIGINT). Outside a write the signal acts at once, as today. Never
-  held while tasker waits for the user ($EDITOR, a confirm prompt). Covers both storages
-  and the upgrade's ref writes.
+- **q7/f6ddc3b, Ctrl+C during a write.** While tasker writes, SIGINT and SIGTERM are
+  held: the hold covers each write and the scope's closing squash (End), never a whole
+  command, since `new -e` opens $EDITOR between writes. The write finishes, then tasker
+  exits as interrupted (exit status 130 for SIGINT). A signal during one write of several
+  stops the command when that write's hold ends: the later writes and the squash do not
+  run, and Heal repairs the separate commits, as before. Outside a write the signal acts
+  at once, as today. Never held while tasker waits for the user ($EDITOR, a confirm
+  prompt). Covers both storages and the upgrade's ref writes.
 - **p6/899daae, unreadable own identity.** When the upgrade's merge stops because it cannot
   read the user's own identity (`git-bug.identity`), the error names that identity and the
   way out: repair it, or unset `git-bug.identity` and run `tasker upgrade` again. Still

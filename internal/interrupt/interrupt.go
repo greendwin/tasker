@@ -2,14 +2,23 @@
 // can leave a git lock file or a command's commits unsquashed, so while any
 // hold is open SIGINT and SIGTERM are caught instead of ending the process;
 // when the last hold is released, a signal that arrived meanwhile ends the
-// process as it would have, with status 130 for SIGINT or 143 for SIGTERM. A
-// second signal during a hold ends the process at once, so a hung write never
-// traps the user. Outside a hold the signals keep their default behaviour.
+// process as it would have, with status 130 for SIGINT or 143 for SIGTERM,
+// after "tasker: interrupted after the write finished" on stderr. A second
+// signal during a hold ends the process at once ("tasker: interrupted"), so a
+// hung write never traps the user. Outside a hold the signals keep their
+// default behaviour.
 //
-// A hold must never span a wait for the user ($EDITOR, a prompt).
+// A hold must never span a wait for the user ($EDITOR, a prompt), so it covers
+// each write and a scope's closing squash, never a whole command. A signal
+// during write k of a command that writes several times ends the process when
+// that write's hold is released: the later writes and the scope's squash do
+// not run, and the writes that landed stay separate commits for Heal to
+// repair, as they would have without the hold.
 package interrupt
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"sync"
@@ -21,6 +30,8 @@ var (
 	notify = signal.Notify
 	stop   = signal.Stop
 	exit   = os.Exit
+	// stderr takes the notice printed before an exit.
+	stderr io.Writer = os.Stderr
 	// took, when set, is called by watch once it has handled each signal.
 	took func()
 )
@@ -83,6 +94,7 @@ func releaseOne() {
 	<-s.done
 	// watch is the only writer of first and exited, and it has finished.
 	if s.first != nil && !s.exited {
+		fmt.Fprintln(stderr, "tasker: interrupted after the write finished")
 		exit(status(s.first))
 	}
 }
@@ -95,6 +107,7 @@ func (s *session) watch() {
 			s.first = sig
 		} else if !s.exited {
 			s.exited = true
+			fmt.Fprintln(stderr, "tasker: interrupted")
 			exit(status(s.first))
 		}
 		if took != nil {

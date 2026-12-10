@@ -1,6 +1,7 @@
 package interrupt
 
 import (
+	"bytes"
 	"os"
 	"sync"
 	"syscall"
@@ -10,7 +11,8 @@ import (
 
 // fakes replaces the seams for one test: notify captures the channel the hold
 // listens on, stop records that it was called, exit records each status, and
-// took lets send wait until the hold has handled the signal.
+// took lets send wait until the hold has handled the signal; stderr collects
+// the notices.
 type fakes struct {
 	mu       sync.Mutex
 	ch       chan<- os.Signal
@@ -19,12 +21,27 @@ type fakes struct {
 	exits    []int
 	exited   chan int
 	handled  chan struct{}
+	errOut   bytes.Buffer
+}
+
+// Write is the stderr seam: watch may write from its own goroutine.
+func (f *fakes) Write(p []byte) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.errOut.Write(p)
+}
+
+func (f *fakes) stderrText() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.errOut.String()
 }
 
 func useFakes(t *testing.T) *fakes {
 	t.Helper()
 	f := &fakes{exited: make(chan int, 4), handled: make(chan struct{}, 4)}
-	oldNotify, oldStop, oldExit := notify, stop, exit
+	oldNotify, oldStop, oldExit, oldStderr := notify, stop, exit, stderr
+	stderr = f
 	took = func() { f.handled <- struct{}{} }
 	notify = func(c chan<- os.Signal, _ ...os.Signal) {
 		f.mu.Lock()
@@ -44,7 +61,7 @@ func useFakes(t *testing.T) *fakes {
 		f.exited <- code
 	}
 	t.Cleanup(func() {
-		notify, stop, exit, took = oldNotify, oldStop, oldExit, nil
+		notify, stop, exit, took, stderr = oldNotify, oldStop, oldExit, nil, oldStderr
 		if Held() {
 			t.Error("a hold is still open after the test")
 		}
@@ -93,6 +110,9 @@ func TestHoldExitsAfterReleaseWhenSignalled(t *testing.T) {
 	if got := f.exitCodes(); len(got) != 0 {
 		t.Fatalf("exit called during the hold: %v", got)
 	}
+	if got := f.stderrText(); got != "" {
+		t.Errorf("stderr during the hold = %q, want nothing", got)
+	}
 	release()
 	if got := f.exitCodes(); !sameCodes(got, 130) {
 		t.Errorf("exits = %v, want [130]", got)
@@ -100,6 +120,9 @@ func TestHoldExitsAfterReleaseWhenSignalled(t *testing.T) {
 	release()
 	if got := f.exitCodes(); !sameCodes(got, 130) {
 		t.Errorf("a second release changed exits to %v, want [130]", got)
+	}
+	if got, want := f.stderrText(), "tasker: interrupted after the write finished\n"; got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
 	}
 }
 
@@ -129,6 +152,9 @@ func TestReleaseWithoutSignalDoesNotExit(t *testing.T) {
 	if f.stopped != 1 {
 		t.Errorf("stop called %d times, want 1", f.stopped)
 	}
+	if got := f.stderrText(); got != "" {
+		t.Errorf("stderr = %q, want nothing", got)
+	}
 	if Held() {
 		t.Error("Held() = true after release")
 	}
@@ -154,6 +180,10 @@ func TestSecondSignalExitsAtOnce(t *testing.T) {
 	release()
 	if got := f.exitCodes(); !sameCodes(got, 130) {
 		t.Errorf("exits = %v after release, want [130] alone", got)
+	}
+	// The second signal ended the write: no "after the write finished".
+	if got, want := f.stderrText(), "tasker: interrupted\n"; got != want {
+		t.Errorf("stderr = %q, want %q alone", got, want)
 	}
 }
 

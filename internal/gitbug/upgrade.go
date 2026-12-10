@@ -125,10 +125,9 @@ func Upgrade(dir string) (UpgradeResult, error) {
 		if err := finishUpgrade(gitDir, data, staging); err != nil {
 			return UpgradeResult{}, err
 		}
-		outdated, err := outdatedRefs(gitDir)
-		if err != nil {
-			return UpgradeResult{}, err
-		}
+		// Informational, and the refs are switched: a failed listing leaves
+		// Outdated empty rather than report the finished upgrade as failed.
+		outdated, _ := outdatedRefs(gitDir)
 		return UpgradeResult{State: Finished, BackupDir: filepath.Join(gitDir, boardNamespace), Outdated: outdated}, nil
 	case len(refs) == 0 && data == "":
 		_ = repo.Close()
@@ -384,9 +383,9 @@ func (u *upgrader) run(refs map[string]repository.Hash, plan runPlan) (res Upgra
 	if err := finishUpgrade(u.gitDir, staged, staged); err != nil {
 		return res, err
 	}
-	if res.Outdated, err = outdatedRefs(u.gitDir); err != nil {
-		return res, err
-	}
+	// Informational, and the refs are switched: a failed listing leaves
+	// Outdated empty rather than report the finished upgrade as failed.
+	res.Outdated, _ = outdatedRefs(u.gitDir)
 	res.State = Upgraded
 	return res, nil
 }
@@ -790,11 +789,17 @@ func backupOldRefs(gitDir string, refs []string) (string, error) {
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", fmt.Errorf("tasker: creating %s: %w", folder, err)
 	}
-	stale, err := filepath.Glob(filepath.Join(folder, "backup-*.tmp"))
+	// Matched by name, not globbed over the whole path: the git dir may hold
+	// [, * or ?, which Glob would read as pattern characters.
+	entries, err := os.ReadDir(folder)
 	if err != nil {
 		return "", fmt.Errorf("tasker: listing %s: %w", folder, err)
 	}
-	for _, f := range stale {
+	for _, e := range entries {
+		if ok, _ := filepath.Match("backup-*.tmp", e.Name()); !ok {
+			continue
+		}
+		f := filepath.Join(folder, e.Name())
 		if err := os.Remove(f); err != nil {
 			return "", fmt.Errorf("tasker: removing the unfinished backup %s: %w", f, err)
 		}

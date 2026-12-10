@@ -1130,3 +1130,30 @@ func TestBackupRemovesStaleTemporaries(t *testing.T) {
 		t.Errorf("%s holds %q, %v; want it untouched", kept, b, err)
 	}
 }
+
+// The stale backup-*.tmp files are found by name, not by a glob over the
+// whole path: a repository whose path holds an unclosed [ (a bad pattern)
+// still backs up and still loses its stale temporaries.
+func TestBackupRemovesStaleTemporariesUnderAPatternPath(t *testing.T) {
+	dir, ids := upgradeRepo(t)
+	moved := filepath.Join(t.TempDir(), "proj[old")
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	gitDir := filepath.Join(moved, ".git")
+	folder := filepath.Join(gitDir, "tasker")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(folder, "backup-x.tmp")
+	if err := os.WriteFile(stale, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := backupOldRefs(gitDir, []string{"refs/bugs/" + ids[0]}); err != nil {
+		t.Fatalf("backup under %s: %v", moved, err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("%s is still there: %v", stale, err)
+	}
+}
