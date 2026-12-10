@@ -241,10 +241,11 @@ process per write was rejected earlier for its cost on Windows.
 
 Board commit metadata: author and committer from git's `user.name` / `user.email`, trimmed
 and stripped of `<`, `>` and line breaks so `git fsck` accepts the commit, falling back to
-`tasker` / `tasker@localhost` when empty. The message ends in a newline. In S1 the message names the namespace and short entity id
-(`tasker: bugs 1a2b3c4`); S2 replaces it with the command's own line. S2 reads the author once
-per command, at the start of its scope, so every commit of a command has the same author and a
-`git config` change takes effect on the next command (z1/8713cee).
+`tasker` / `tasker@localhost` when empty. The message ends in a newline. In S1 the message
+names the namespace and short entity id (`tasker: bugs 1a2b3c4`); S2 replaces it with the
+command's own line. S2 reads the author once per command, at the start of its scope, so every
+commit of a command has the same author and a `git config` change takes effect on the next
+command (z1/8713cee).
 
 **Loose objects (c5/3ff66d7).** Every board commit leaves loose objects, and a squash leaves
 dangling ones. After a command that wrote, the board storage reads `gc.auto` (default 6700;
@@ -256,11 +257,11 @@ line in the CLI and the status bar in the TUI. The old storage is untouched.
 
 **Change watching** for the TUI's live refresh: a `repository.ChangeSource` that watches
 `refs/tasker/data` (loose ref file and `packed-refs` in the common git directory) with
-fsnotify, git-bug's periodic source as backstop, and names the changed entities by
-comparing `head` blob hashes between the old and new board trees. S1 ships fsnotify (with
-polling only where fsnotify is unavailable); the periodic backstop shipped in S2 (h4/96a20e8): a 30-second periodic source merged into
-the watcher, so a missed fsnotify event is caught within 30 seconds. It applies to the board
-storage only.
+fsnotify, git-bug's periodic source as backstop, and names the changed entities by comparing
+`head` blob hashes between the old and new board trees. S1 ships fsnotify (with polling only
+where fsnotify is unavailable); the periodic backstop shipped in S2 (h4/96a20e8): a 30-second
+periodic source merged into the watcher, so a missed fsnotify event is caught within 30
+seconds. It applies to the board storage only.
 
 **Repositories refused up front**, with a clear message. The check reads git config only and
 runs before anything else on open — before listing refs and before `OpenDefault`, which

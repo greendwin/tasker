@@ -161,8 +161,8 @@ a damaged entity with nothing under it.
 - **`view <stub>`** prints `?? <id7>: needs a newer tasker` (or the load error) and the readable
   rows beneath it; nothing else is known.
 - **Delete:** only the CLI's `cat rm` deletes a category, and it refuses the group through
-  `ResolveCategory`: the group is not a category, and a stub's id is refused with the
-  unreadable error.
+  `ResolveCategory`: a stub's id is refused with the text of its `UnreadableError` (`needs a
+  newer tasker` or the load error), and the group's name resolves to no category.
 - **TUI:** the group is drawn like a category and can be folded, but it is not a category:
   rename, reorder and moving into it are refused like on `(uncategorized)`. Status
   keys, edit, move and order on a `??` row are refused with the same message; marks may
