@@ -229,11 +229,12 @@ func TestConvertMergeHistoryParentsFirst(t *testing.T) {
 	}
 }
 
-// pgpSig and sshSig are stand-in signatures as a gpgsig header holds them:
-// git-bug reads the PGP armor and fails on the SSH one.
+// pgpSig, sshSig and x509Sig are stand-in signatures as a gpgsig header holds
+// them: git-bug reads the PGP armor and fails on the SSH and x509 ones.
 const (
-	pgpSig = "-----BEGIN PGP SIGNATURE-----\n\neA==\n-----END PGP SIGNATURE-----"
-	sshSig = "-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----"
+	pgpSig  = "-----BEGIN PGP SIGNATURE-----\n\neA==\n-----END PGP SIGNATURE-----"
+	sshSig  = "-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----"
+	x509Sig = "-----BEGIN SIGNED MESSAGE-----\nMIIB\n-----END SIGNED MESSAGE-----"
 )
 
 // signedCommit writes, with git hash-object, a commit with head's tree, head
@@ -298,6 +299,14 @@ func TestConvertRefusesSSHSignature(t *testing.T) {
 	want := []string{"bugs/" + ssh, "bugs/" + pgp}
 	slices.Sort(want)
 	expectSignedConvert(t, dir, want...)
+}
+
+// An x509 (gpgsm) signature is refused like an SSH one.
+func TestConvertRefusesX509Signature(t *testing.T) {
+	dir := newOldRepo(t)
+	id := createTask(t, dir, "Signed with x509")
+	signTask(t, dir, id, x509Sig)
+	expectSignedConvert(t, dir, "bugs/"+id)
 }
 
 // A bug and an identity with the same key, both signed, are two entries.

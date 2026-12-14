@@ -604,11 +604,33 @@ func (u *upgrader) checkUserIdentity() error {
 	if err == nil || errors.Is(err, gbidentity.ErrNoIdentitySet) {
 		return nil
 	}
-	id, _ := gitRun(u.gitDir, "", "config", "--get-all", "git-bug.identity")
-	return fmt.Errorf("tasker: cannot read your git-bug identity %s (git-bug.identity), "+
+	// A failed config read yields no ids; the message then names none.
+	ids, _ := gitRun(u.gitDir, "", "config", "--get-all", "git-bug.identity")
+	return userIdentityError(strings.Fields(ids), err)
+}
+
+// userIdentityError is checkUserIdentity's error for err, naming ids, the
+// values of git-bug.identity: several set reads differently from one the old
+// storage cannot read.
+func userIdentityError(ids []string, err error) error {
+	if errors.Is(err, gbidentity.ErrMultipleIdentitiesSet) {
+		listed := ""
+		if len(ids) > 0 {
+			listed = " (" + strings.Join(ids, ", ") + ")"
+		}
+		return fmt.Errorf("tasker: git-bug.identity is set more than once%s, "+
+			"and merging the remotes' tasks needs one: %w\n"+
+			"Keep one with git config --unset-all git-bug.identity and git config git-bug.identity <id>, "+
+			"then run tasker upgrade again.", listed, err)
+	}
+	named := ""
+	if len(ids) > 0 {
+		named = " " + strings.Join(ids, ", ")
+	}
+	return fmt.Errorf("tasker: cannot read your git-bug identity%s (git-bug.identity), "+
 		"which merging the remotes' tasks needs: %w\n"+
 		"Repair it, or run git config --unset git-bug.identity and tasker upgrade again.",
-		strings.Join(strings.Fields(id), ", "), err)
+		named, err)
 }
 
 // mergeFailure names the tracking ref of remote whose entity id failed to
@@ -787,7 +809,8 @@ var bundleHook = func(tmpPath string) error { return nil }
 // adds -2, -3, …. The bundle is written under a temporary name in the same
 // folder (so on the same volume) and renamed once git has finished and closed
 // it, so an interrupted run leaves no backup-*.bundle that is not whole. The
-// backup-*.tmp files such a run left are removed first.
+// backup-*.tmp files such a run left, and the backup-*.tmp.lock files git
+// bundle left beside them, are removed first.
 func backupOldRefs(gitDir string, refs []string) (string, error) {
 	folder := filepath.Join(gitDir, boardNamespace)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
@@ -800,7 +823,9 @@ func backupOldRefs(gitDir string, refs []string) (string, error) {
 		return "", fmt.Errorf("tasker: listing %s: %w", folder, err)
 	}
 	for _, e := range entries {
-		if ok, _ := filepath.Match("backup-*.tmp", e.Name()); !ok {
+		tmp, _ := filepath.Match("backup-*.tmp", e.Name())
+		lock, _ := filepath.Match("backup-*.tmp.lock", e.Name())
+		if !tmp && !lock {
 			continue
 		}
 		f := filepath.Join(folder, e.Name())

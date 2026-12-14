@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	gbidentity "github.com/git-bug/git-bug/entities/identity"
 	"github.com/git-bug/git-bug/repository"
 
 	"github.com/greendwin/tasker/internal/task"
@@ -1149,8 +1150,9 @@ func TestBackupRemovesStaleTemporaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := filepath.Join(folder, "backup-20260101-000000-123.tmp")
+	staleLock := filepath.Join(folder, "backup-20260101-000000-123.tmp.lock")
 	kept := filepath.Join(folder, "backup-20260101-000000.bundle")
-	for _, f := range []string{stale, kept} {
+	for _, f := range []string{stale, staleLock, kept} {
 		if err := os.WriteFile(f, []byte("old"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -1159,8 +1161,10 @@ func TestBackupRemovesStaleTemporaries(t *testing.T) {
 	if _, err := backupOldRefs(gitDir, []string{"refs/bugs/" + ids[0]}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(stale); !os.IsNotExist(err) {
-		t.Errorf("%s is still there: %v", stale, err)
+	for _, f := range []string{stale, staleLock} {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", f, err)
+		}
 	}
 	if b, err := os.ReadFile(kept); err != nil || string(b) != "old" {
 		t.Errorf("%s holds %q, %v; want it untouched", kept, b, err)
@@ -1192,4 +1196,50 @@ func TestBackupRemovesStaleTemporariesUnderAPatternPath(t *testing.T) {
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Errorf("%s is still there: %v", stale, err)
 	}
+}
+
+func TestUserIdentityErrorWording(t *testing.T) {
+	broken := errors.New("broken")
+	for _, tc := range []struct {
+		name string
+		ids  []string
+		err  error
+		has  []string
+	}{
+		{"one id", []string{"abc"}, broken, []string{
+			"cannot read your git-bug identity abc (git-bug.identity)", "broken", "git config --unset git-bug.identity"}},
+		{"no id", nil, broken, []string{"cannot read your git-bug identity (git-bug.identity)", "broken"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := userIdentityError(tc.ids, tc.err)
+			for _, h := range tc.has {
+				if !strings.Contains(got.Error(), h) {
+					t.Errorf("%q does not hold %q", got, h)
+				}
+			}
+			if !errors.Is(got, tc.err) {
+				t.Errorf("%v does not wrap %v", got, tc.err)
+			}
+		})
+	}
+	t.Run("several ids, none read", func(t *testing.T) {
+		got := userIdentityError(nil, gbidentity.ErrMultipleIdentitiesSet)
+		if !strings.HasPrefix(got.Error(), "tasker: git-bug.identity is set more than once, and") {
+			t.Errorf("got %q", got)
+		}
+	})
+	t.Run("several ids", func(t *testing.T) {
+		got := userIdentityError([]string{"a", "b"}, gbidentity.ErrMultipleIdentitiesSet)
+		want := "tasker: git-bug.identity is set more than once (a, b), and merging the remotes' tasks needs one: multiple user identities set\n" +
+			"Keep one with git config --unset-all git-bug.identity and git config git-bug.identity <id>, then run tasker upgrade again."
+		if got.Error() != want {
+			t.Errorf("got\n%s\nwant\n%s", got, want)
+		}
+		if strings.Contains(got.Error(), "cannot read") {
+			t.Errorf("%q says cannot read", got)
+		}
+		if !errors.Is(got, gbidentity.ErrMultipleIdentitiesSet) {
+			t.Errorf("%v does not wrap ErrMultipleIdentitiesSet", got)
+		}
+	})
 }
