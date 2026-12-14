@@ -1,10 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-14
 
-- `tasker upgrade` moves a repository's tasks from the old `refs/bugs` storage onto the board, keeping every task, comment, author and timestamp, and the remotes' "already pushed" state. It keeps a bundle of the old refs in `<gitdir>/tasker/` first, resumes when rerun after an interrupt, and refuses any signed history. Old refs beside a board are now refused with the way out (`tasker upgrade`, or deleting leftovers) instead of "until migration is available".
+- `tasker upgrade` moves a repository's tasks from the old `refs/bugs` storage onto the board, keeping every task, comment, author and timestamp, and the remotes' "already pushed" state. It keeps a bundle of the old refs in `<gitdir>/tasker/` first, resumes when rerun after an interrupt, and refuses any signed history. Old refs beside a board are now refused with the way out (`tasker upgrade`, or deleting leftovers) instead of "until migration is available". It names refs in git-bug's outdated 40-hex id format, which it leaves as they are, and says which `git-bug.identity` is unreadable or set more than once.
 - **Behaviour change:** a parent no longer finishes when its last subtask does, or when the last open task is moved, ordered or deleted out of it; close it yourself. Work picked back up beneath a closed or reviewed parent still pulls it back. A parent can go to review (`review --force` takes its open subtasks along), and `done --rev` closes a reviewed story with its tasks. Status commands accept parents and their subtasks in any order.
-- Experimental: with `git config tasker.storage board`, a repository with no tasks yet keeps its whole board in one ref, `refs/tasker/data`, instead of one ref per task. Such a board cannot be shared yet (no sync), and repositories with existing tasks refuse the setting until `tasker upgrade` moves them onto the board. Any other `tasker.storage` value, a typo or `Board` included, is refused. tasker now refuses partial clones, reftable and SHA-256 repositories with a clear message.
+- Experimental: with `git config tasker.storage board`, a repository with no tasks yet keeps its whole board in one ref, `refs/tasker/data`, instead of one ref per task. Such a board cannot be shared yet (no sync), and repositories with existing tasks refuse the setting until `tasker upgrade` moves them onto the board. Any other `tasker.storage` value, a typo or `Board` included, is refused. tasker now refuses partial clones, reftable and SHA-256 repositories with a clear message. On the board each command is one commit named after what it did, loose objects are packed by `git gc --auto`, and tasks written by a newer tasker show in a "needs a newer tasker" group, untouched.
+- `tasker list --rev` shows only the tasks awaiting review, `tasker list <ref>...` only those subtrees, and `tasker done --rev` finishes every task awaiting review.
+- `tasker reset <ref>...` replaces `reopen` (still accepted as an alias); `reset --force` resets the subtasks too.
+- `tasker move <ref>... --delete [--force]` removes a task created by accident from this clone; it is refused once a remote holds the task.
+- `tasker view` and the TUI detail panel show a task as `alias/id`, and every command accepts `alias/id`, resolving it by the id, since aliases are reused.
+- `tasker edit <ref>` with no flags opens the title and the description together in git's editor, the title as a `# title` first line. `-d` and `-t` are short for `--desc` and `--title`, and `-e` on `new` and `add` opens the new task in the editor.
+- Ctrl+C or SIGTERM during a write lets the write finish, then exits (130 or 143) with "tasker: interrupted after the write finished"; a second one exits at once. In the TUI it quits as before.
+- `(+N subtasks)` counts the subtasks an expand would show.
+- Every error starts with `tasker:`, and a command whose write landed but whose board could not be read back says what landed.
+- Bug fixes: the TUI cursor follows a moved task and pgup/pgdn step by screen rows, a story moved into a category goes to its end, an indented `#` first line is not taken as a title, the TUI says why category actions skip (uncategorized).
 
 ## 0.4.0 — 2026-12-02
 

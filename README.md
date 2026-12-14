@@ -105,7 +105,8 @@ from then on other commands refuse and point you back at `tasker upgrade`. Old
 refs that turn up beside a finished board, for example from an old tasker
 binary, are refused too, with the way out. `tasker upgrade` prints
 `Nothing to upgrade.` in a repository with no tasks and `Already on the board.`
-in one already moved.
+in one already moved. Refs in git-bug's outdated 40-hex id format are left as they
+are, and every run names them.
 
 Importing a `.tasker/` tree is not built yet. Until it is, nothing of it is
 converted, and `.tasker/` stays exactly as it is.
@@ -304,6 +305,7 @@ subtasks)` says how many subtasks expanding the row would show.
 | `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories |
 | `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional); `done`, `review` and `cancel` refuse a task with open subtasks unless `--force` carries them along |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
+| `tasker upgrade` | move this repository's tasks from the old `refs/bugs` storage onto the board (see [Moving onto the board](#moving-onto-the-board)) |
 
 `done`, `review` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
 and `NO_COLOR` in the environment turns colour off whatever the terminal is.
