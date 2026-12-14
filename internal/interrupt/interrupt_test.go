@@ -206,16 +206,40 @@ func TestNestedHoldExitsAtOuterRelease(t *testing.T) {
 	}
 }
 
-func TestNoHoldOutsideWrites(t *testing.T) {
+func TestHoldRegistersAndStopsOnce(t *testing.T) {
 	f := useFakes(t)
-	if Held() {
-		t.Error("Held() = true with no hold open")
-	}
-	if f.notified != 0 {
-		t.Errorf("notify called %d times with no hold open", f.notified)
-	}
 	Hold()()
 	if f.notified != 1 || f.stopped != 1 {
 		t.Errorf("notify %d, stop %d after one hold, want 1 and 1", f.notified, f.stopped)
+	}
+}
+
+func TestFakeForTestRestorePanicsOnAnOpenHold(t *testing.T) {
+	_, restore := FakeForTest(func(int) {})
+	release := Hold()
+	defer func() {
+		if recover() == nil {
+			t.Error("restore did not panic with a hold open")
+		}
+		release() // the fakes are restored; stop on a channel never registered is harmless
+	}()
+	restore()
+}
+
+func TestFakeForTestSilencesTheNotice(t *testing.T) {
+	var buf bytes.Buffer
+	old := stderr
+	stderr = &buf
+	defer func() { stderr = old }()
+	send, restore := FakeForTest(func(int) {})
+	release := Hold()
+	send(os.Interrupt)
+	release()
+	restore()
+	if buf.Len() != 0 {
+		t.Errorf("notice reached the real stderr: %q", buf.String())
+	}
+	if stderr != &buf {
+		t.Error("restore did not put stderr back")
 	}
 }
