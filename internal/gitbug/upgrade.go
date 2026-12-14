@@ -45,7 +45,7 @@ const (
 // identities, the remotes given a tracking board (sorted), the backup bundle's
 // path (empty when this run took none) and the folder the backups are kept in.
 // Outdated names, sorted, the refs in git-bug's outdated 40-hex id format,
-// which an upgrade leaves as they are; it is set on Upgraded and Finished.
+// which an upgrade leaves as they are.
 type UpgradeResult struct {
 	State                         UpgradeState
 	Tasks, Categories, Identities int
@@ -131,13 +131,17 @@ func Upgrade(dir string) (UpgradeResult, error) {
 		return UpgradeResult{State: Finished, BackupDir: filepath.Join(gitDir, boardNamespace), Outdated: outdated}, nil
 	case len(refs) == 0 && data == "":
 		_ = repo.Close()
-		return UpgradeResult{State: NothingToUpgrade}, nil
+		// Informational: a failed listing leaves Outdated empty.
+		outdated, _ := outdatedRefs(gitDir)
+		return UpgradeResult{State: NothingToUpgrade, Outdated: outdated}, nil
 	case len(refs) == 0:
 		_ = repo.Close()
 		if err := setBoardConfig(gitDir); err != nil {
 			return UpgradeResult{}, err
 		}
-		return UpgradeResult{State: AlreadyOnBoard}, nil
+		// Informational: a failed listing leaves Outdated empty.
+		outdated, _ := outdatedRefs(gitDir)
+		return UpgradeResult{State: AlreadyOnBoard, Outdated: outdated}, nil
 	}
 	parent, err := firstParent(ctx, objects, staging)
 	if err != nil {

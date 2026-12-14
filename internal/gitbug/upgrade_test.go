@@ -139,6 +139,42 @@ func TestUpgradeNothingToUpgrade(t *testing.T) {
 	}
 }
 
+// addOutdatedRef points a ref in git-bug's outdated 40-hex id format at an
+// empty commit and returns its name.
+func addOutdatedRef(t *testing.T, dir string) string {
+	t.Helper()
+	tree := runGitIn(t, dir, "", "mktree")
+	commit := runGit(t, dir, "commit-tree", tree, "-m", "x")
+	ref := "refs/bugs/" + strings.Repeat("d", 40)
+	runGit(t, dir, "update-ref", ref, commit)
+	return ref
+}
+
+func TestUpgradeNothingToUpgradeNamesOutdatedRefs(t *testing.T) {
+	dir := newOldRepo(t)
+	ref := addOutdatedRef(t, dir)
+	res := upgrade(t, dir)
+	if res.State != NothingToUpgrade {
+		t.Fatalf("state %v, want NothingToUpgrade", res.State)
+	}
+	if !reflect.DeepEqual(res.Outdated, []string{ref}) {
+		t.Errorf("outdated %v, want [%s]", res.Outdated, ref)
+	}
+}
+
+func TestUpgradeAlreadyOnBoardNamesOutdatedRefs(t *testing.T) {
+	dir, _ := upgradeRepo(t)
+	upgrade(t, dir)
+	ref := addOutdatedRef(t, dir)
+	res := upgrade(t, dir)
+	if res.State != AlreadyOnBoard {
+		t.Fatalf("state %v, want AlreadyOnBoard", res.State)
+	}
+	if !reflect.DeepEqual(res.Outdated, []string{ref}) {
+		t.Errorf("outdated %v, want [%s]", res.Outdated, ref)
+	}
+}
+
 func TestUpgradeTwiceIsNoop(t *testing.T) {
 	dir, _ := upgradeRepo(t)
 	upgrade(t, dir)
