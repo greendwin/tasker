@@ -14,6 +14,13 @@
 // that write's hold is released: the later writes and the scope's squash do
 // not run, and the writes that landed stay separate commits for Heal to
 // repair, as they would have without the hold.
+//
+// A caller with its own handling of the signals switches the held exit off
+// with CallerExits: the TUI's writes run inside bubbletea's update, and
+// bubbletea itself quits after the running update and restores the terminal.
+// A signal held then ends the hold quietly and leaves quitting to the caller.
+// A second signal during a hold still ends the process at once, which may
+// leave the terminal raw.
 package interrupt
 
 import (
@@ -50,6 +57,8 @@ var (
 	mu    sync.Mutex
 	holds int
 	cur   *session
+	// callerExits counts the open CallerExits calls.
+	callerExits int
 )
 
 // Hold catches SIGINT and SIGTERM until release is called. Holds nest; the
@@ -74,6 +83,24 @@ func Held() bool {
 	return holds > 0
 }
 
+// CallerExits tells the holds that the caller ends the process itself on
+// SIGINT and SIGTERM, until restore is called: releasing the last hold after
+// one signal then neither exits nor prints. A second signal during a hold
+// still exits at once. Calls nest; restore is idempotent.
+func CallerExits() (restore func()) {
+	mu.Lock()
+	callerExits++
+	mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			mu.Lock()
+			callerExits--
+			mu.Unlock()
+		})
+	}
+}
+
 // releaseOne closes one hold; the last one stops catching the signals and
 // exits if one arrived.
 func releaseOne() {
@@ -85,6 +112,7 @@ func releaseOne() {
 	}
 	s := cur
 	cur = nil
+	quiet := callerExits > 0
 	mu.Unlock()
 
 	stop(s.ch)
@@ -93,7 +121,7 @@ func releaseOne() {
 	close(s.ch)
 	<-s.done
 	// watch is the only writer of first and exited, and it has finished.
-	if s.first != nil && !s.exited {
+	if s.first != nil && !s.exited && !quiet {
 		fmt.Fprintln(stderr, "tasker: interrupted after the write finished")
 		exit(status(s.first))
 	}

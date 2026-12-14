@@ -243,3 +243,45 @@ func TestFakeForTestSilencesTheNotice(t *testing.T) {
 		t.Error("restore did not put stderr back")
 	}
 }
+
+func TestCallerExitsReleaseIsSilent(t *testing.T) {
+	f := useFakes(t)
+	defer CallerExits()()
+	release := Hold()
+	f.send(t, os.Interrupt)
+	release()
+	if got := f.exitCodes(); len(got) != 0 {
+		t.Errorf("exits = %v, want none", got)
+	}
+	if s := f.stderrText(); s != "" {
+		t.Errorf("stderr = %q, want nothing", s)
+	}
+}
+
+func TestCallerExitsSecondSignalStillExits(t *testing.T) {
+	f := useFakes(t)
+	defer CallerExits()()
+	release := Hold()
+	f.send(t, os.Interrupt)
+	f.send(t, os.Interrupt)
+	if got := f.exitCodes(); !sameCodes(got, 130) {
+		t.Errorf("exits = %v, want [130]", got)
+	}
+	if s := f.stderrText(); s != "tasker: interrupted\n" {
+		t.Errorf("stderr = %q", s)
+	}
+	release()
+}
+
+func TestCallerExitsRestore(t *testing.T) {
+	f := useFakes(t)
+	restore := CallerExits()
+	restore()
+	restore()
+	release := Hold()
+	f.send(t, syscall.SIGTERM)
+	release()
+	if got := f.exitCodes(); !sameCodes(got, 143) {
+		t.Errorf("exits = %v, want [143]", got)
+	}
+}

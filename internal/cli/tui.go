@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/greendwin/tasker/internal/editor"
+	"github.com/greendwin/tasker/internal/interrupt"
 	"github.com/greendwin/tasker/internal/tui"
 )
 
@@ -50,5 +51,8 @@ func runTUI(e *env) (err error) {
 	// showed its status bar, so Run still prints the unreadable warnings.
 	o := tui.Options{Color: e.color(), Editor: argv, EditorErr: editorErr,
 		Started: func() { e.tuiRan = true }}
+	// bubbletea quits on SIGINT and SIGTERM after the running update and
+	// restores the terminal; a hold must not exit before it.
+	defer interrupt.CallerExits()()
 	return runTUIProgram(tuiSource{a}, o, stdin, e.stdout)
 }
