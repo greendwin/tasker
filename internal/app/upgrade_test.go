@@ -1,8 +1,6 @@
 package app_test
 
 import (
-	"os/exec"
-	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -12,25 +10,12 @@ import (
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// gitConfigGet is the value of key in dir's git config.
-func gitConfigGet(t *testing.T, dir, key string) string {
-	t.Helper()
-	cmd := exec.Command("git", "config", key)
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("git config %s: %v", key, err)
-	}
-	return strings.TrimSpace(string(out))
-}
-
 // Review Focus 2: an imported ticket whose t:alias: clashes with a task on
 // the board leaves both reachable by id, and the board's duplicate-alias
 // repair settles the alias on the lowest id (task.resolveAliasDuplicates).
 func TestImportedAliasClashIsRepaired(t *testing.T) {
 	dir := testrepo.New(t)
 	ticket := gitbugtest.Ticket(t, dir, "From git-bug", "")
-	gitBugIdentity := gitConfigGet(t, dir, "git-bug.identity")
 
 	var onBoard, alias string
 	withApp(t, dir, func(a *app.App) {
@@ -40,9 +25,6 @@ func TestImportedAliasClashIsRepaired(t *testing.T) {
 	if alias == "" {
 		t.Fatal("the board task has no alias")
 	}
-	// The board's first write gave it an identity of its own and pointed
-	// git-bug.identity at it; git-bug needs its own back to label the ticket.
-	gitConfig(t, dir, "git-bug.identity", gitBugIdentity)
 	gitbugtest.Label(t, dir, ticket, task.AliasPrefix+alias)
 
 	if _, err := app.Import(dir, gitbug.ImportCopy); err != nil {
