@@ -377,3 +377,61 @@ func TestImportRemovesALeftoverStagingRef(t *testing.T) {
 		t.Errorf("refs/tasker/upgrade = %s, want it deleted", got)
 	}
 }
+
+// identitiesOnly leaves dir with a git-bug identity, also under
+// refs/remotes/origin/identities, and no ticket. It returns the identity.
+func identitiesOnly(t *testing.T, dir string) string {
+	t.Helper()
+	ticket := gitbugtest.Ticket(t, dir, "Gone", "")
+	runGit(t, dir, "update-ref", "-d", "refs/bugs/"+ticket)
+	id := runGit(t, dir, "config", "git-bug.identity")
+	runGit(t, dir, "update-ref", "refs/remotes/origin/identities/"+id, "refs/identities/"+id)
+	return id
+}
+
+func TestImportCopyBringsIdentitiesWithoutTickets(t *testing.T) {
+	dir := testrepo.New(t)
+	id := identitiesOnly(t, dir)
+
+	if res := importCopy(t, dir); res.Identities != 1 {
+		t.Errorf("result = %+v, want 1 identity imported", res)
+	}
+	r := openImported(t, dir)
+	if _, err := r.board.ResolveRef(t.Context(), "identities", id); err != nil {
+		t.Errorf("identity %s on the board: %v", id, err)
+	}
+}
+
+func TestImportMoveIdentitiesWithoutTickets(t *testing.T) {
+	dir := testrepo.New(t)
+	identitiesOnly(t, dir)
+
+	res := importMove(t, dir)
+	if res.Identities != 1 || !res.Deleted || res.Backup == "" {
+		t.Errorf("result = %+v, want 1 identity moved, with a backup", res)
+	}
+	if left := gitBugRefNames(t, dir); left != "" {
+		t.Errorf("refs left after the move:\n%s", left)
+	}
+}
+
+func TestImportMoveAfterTaskerEditsDeletes(t *testing.T) {
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	importCopy(t, dir)
+	r := openImported(t, dir)
+	if err := r.SetTitle(id, "Edited in tasker"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	res := importMove(t, dir)
+	if !res.Deleted || len(res.Changed) != 0 || res.Already != 1 {
+		t.Errorf("result = %+v, want 1 already there, nothing changed, the refs deleted", res)
+	}
+	if s := importedSnapshots(t, dir)[id]; s.Title != "Edited in tasker" {
+		t.Errorf("board title = %q, want the tasker edit kept", s.Title)
+	}
+}

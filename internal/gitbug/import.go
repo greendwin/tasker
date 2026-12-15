@@ -31,7 +31,8 @@ type ImportResult struct {
 	// Already counts the tickets on the board with the same history.
 	Already int
 	// Changed names, sorted, as bugs/<id> or identities/<id>, what is on the
-	// board with another head; the board's version is kept.
+	// board without git-bug's head in its history: changed in git-bug since
+	// an earlier import. The board's version is kept.
 	Changed []string
 	// TrackingOnly counts the tickets only under refs/remotes/*/bugs, which
 	// copy mode does not import.
@@ -75,11 +76,14 @@ var importStep = func(step string) error { return nil }
 // Import brings the git-bug tickets under the local refs/bugs, and every
 // identity under refs/identities, onto the board of the repository containing
 // dir, in one board commit; what the board already has is kept as it is.
-// It refuses signed history with a *SignedError, writing nothing. A move
+// It refuses signed history with a *SignedError, writing nothing to the board
+// and deleting no git-bug ref; by then a leftover 0.5 refs/tasker/upgrade has
+// been deleted and, in a move, the tracking refs merged. A move
 // first merges each remote's tracking refs into the local ones, and once the
 // board has every ticket and identity as git-bug has it, backs the old refs
-// up and deletes them, tracking refs included; when the board has another
-// head for any, it deletes nothing and returns an *ImportChangedError.
+// up and deletes them, tracking refs included; when the board's history of
+// any lacks git-bug's head, it deletes nothing and returns an
+// *ImportChangedError.
 func Import(dir string, mode ImportMode) (ImportResult, error) {
 	ctx := context.Background()
 	src, err := openGitBugRefs(dir)
@@ -104,13 +108,12 @@ func Import(dir string, mode ImportMode) (ImportResult, error) {
 	if err != nil {
 		return res, fmt.Errorf("tasker: listing the git-bug refs: %w", err)
 	}
-	local, trackingOnly := ticketCounts(snapshot)
-	res.TrackingOnly = trackingOnly
-	if local == 0 {
+	_, res.TrackingOnly = ticketCounts(snapshot)
+	heads, _ := splitOldRefs(snapshot)
+	// Nothing to import, and in a move nothing to delete either.
+	if len(heads[bugsNamespace])+len(heads["identities"]) == 0 && (mode == ImportCopy || len(snapshot) == 0) {
 		return res, nil
 	}
-
-	heads, _ := splitOldRefs(snapshot)
 	nodes := map[repository.Hash]repository.Hash{}
 	if err := convertNodes(ctx, src.objects, src.gitDir, heads, nodes); err != nil {
 		return res, err
@@ -218,9 +221,10 @@ func oldTracking(ctx context.Context, old *Repo) (map[string]oldHeads, error) {
 
 // importHeads adds to the board tree root every entity of heads it lacks, at
 // the node of its old head, and returns the new tree with base's counts
-// raised: an entity added is a ticket or an identity imported; a ticket at
-// the same node is Already there; any other head differing is Changed, in
-// sorted order since bugs sorts before identities.
+// raised: an entity added is a ticket or an identity imported; a ticket whose
+// board history holds the node (at its head, or below edits made on the
+// board since) is Already there; any other is Changed, in sorted order since
+// bugs sorts before identities.
 func importHeads(ctx context.Context, objects *repository.GoGitRepo, root repository.Hash, heads oldHeads, nodes map[repository.Hash]repository.Hash, base ImportResult) (repository.Hash, ImportResult, error) {
 	res := base
 	next := root
@@ -241,16 +245,49 @@ func importHeads(ctx context.Context, objects *repository.GoGitRepo, root reposi
 				} else {
 					res.Identities++
 				}
-			case have == want:
-				if ns == bugsNamespace {
+			default:
+				had, err := historyHolds(ctx, objects, have, want)
+				if err != nil {
+					return "", base, fmt.Errorf("tasker: reading the board's history of %s/%s: %w", ns, key, err)
+				}
+				switch {
+				case !had:
+					res.Changed = append(res.Changed, ns+"/"+key)
+				case ns == bugsNamespace:
 					res.Already++
 				}
-			default:
-				res.Changed = append(res.Changed, ns+"/"+key)
 			}
 		}
 	}
 	return next, res, nil
+}
+
+// historyHolds reports whether node want is head or one of its ancestors,
+// walking only the parents of head's own history.
+func historyHolds(ctx context.Context, objects *repository.GoGitRepo, head, want repository.Hash) (bool, error) {
+	seen := map[repository.Hash]bool{head: true}
+	queue := []repository.Hash{head}
+	for len(queue) > 0 {
+		h := queue[0]
+		queue = queue[1:]
+		if h == want {
+			return true, nil
+		}
+		n, ok, err := readNode(ctx, objects, h)
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			return false, fmt.Errorf("tasker: %s is not a node", h)
+		}
+		for _, p := range n.Parents {
+			if !seen[p] {
+				seen[p] = true
+				queue = append(queue, p)
+			}
+		}
+	}
+	return false, nil
 }
 
 // CountTickets counts the git-bug tickets of the repository containing dir:
