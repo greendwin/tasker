@@ -47,47 +47,64 @@ func oldHeadsOf(ctx context.Context, git *repository.GoGitRepo, prefix string) (
 	return heads, nil
 }
 
-// convert writes a node for every commit of heads not yet in nodes (old
-// commit → node, filled in here and shared between calls) and returns the
+// convert writes the nodes of heads, as convertNodes does, and returns the
 // board tree holding every entity of heads, with its head at the node of its
-// commit. It reads every history before it writes anything, and returns a
-// *SignedError, writing nothing, when any commit read carries a signature:
-// PGP, or one git-bug cannot read as PGP armor (SSH, x509), which gitDir's raw
-// commit header shows.
+// commit.
 //
-// The check covers only the commits this call walks: a later call sharing
-// nodes skips the commits already converted. So the caller runs convert for
-// every head set (the local one and each remote's tracking set) before it
-// writes any ref, so that a signed commit reachable only from tracking refs
-// is refused with nothing written.
+// The signature check covers only the commits this call walks: a later call
+// sharing nodes skips the commits already converted. So the caller runs
+// convert for every head set (the local one and each remote's tracking set)
+// before it writes any ref, so that a signed commit reachable only from
+// tracking refs is refused with nothing written.
 func convert(ctx context.Context, git *repository.GoGitRepo, gitDir string, heads oldHeads, nodes map[repository.Hash]repository.Hash) (repository.Hash, error) {
+	if err := convertNodes(ctx, git, gitDir, heads, nodes); err != nil {
+		return "", err
+	}
+	root := repository.Hash("")
+	for _, ns := range sortedKeys(heads) {
+		for _, key := range sortedKeys(heads[ns]) {
+			var err error
+			if root, err = boardWithHead(ctx, git, root, ns, key, nodes[heads[ns][key]]); err != nil {
+				return "", fmt.Errorf("tasker: converting %s/%s: %w", ns, key, err)
+			}
+		}
+	}
+	if root == "" {
+		return git.StoreTree(ctx, nil)
+	}
+	return root, nil
+}
+
+// convertNodes writes a node for every commit of heads not yet in nodes (old
+// commit → node, filled in here and shared between calls). It reads every
+// history before it writes anything, and returns a *SignedError, writing
+// nothing, when any commit read carries a signature: PGP, or one git-bug
+// cannot read as PGP armor (SSH, x509), which gitDir's raw commit header
+// shows.
+func convertNodes(ctx context.Context, git *repository.GoGitRepo, gitDir string, heads oldHeads, nodes map[repository.Hash]repository.Hash) error {
 	type entityWalk struct {
 		ns, key string
-		head    repository.Hash
 		commits []repository.Commit // parents first
 	}
 	var walks []entityWalk
 	var signed []string
 	for _, ns := range sortedKeys(heads) {
 		for _, key := range sortedKeys(heads[ns]) {
-			w := entityWalk{ns: ns, key: key, head: heads[ns][key]}
-			commits, sig, err := walkOld(ctx, git, gitDir, w.head, nodes)
+			commits, sig, err := walkOld(ctx, git, gitDir, heads[ns][key], nodes)
 			if err != nil {
-				return "", fmt.Errorf("tasker: reading the history of %s/%s: %w", ns, key, err)
+				return fmt.Errorf("tasker: reading the history of %s/%s: %w", ns, key, err)
 			}
 			if sig {
 				signed = append(signed, ns+"/"+key)
 			}
-			w.commits = commits
-			walks = append(walks, w)
+			walks = append(walks, entityWalk{ns: ns, key: key, commits: commits})
 		}
 	}
 	if len(signed) > 0 {
 		slices.Sort(signed)
-		return "", &SignedError{IDs: signed}
+		return &SignedError{IDs: signed}
 	}
 
-	root := repository.Hash("")
 	for _, w := range walks {
 		for _, c := range w.commits {
 			if _, done := nodes[c.Hash]; done {
@@ -99,19 +116,12 @@ func convert(ctx context.Context, git *repository.GoGitRepo, gitDir string, head
 			}
 			h, err := storeNode(ctx, git, node{Data: c.TreeHash, Parents: parents})
 			if err != nil {
-				return "", fmt.Errorf("tasker: converting %s/%s: %w", w.ns, w.key, err)
+				return fmt.Errorf("tasker: converting %s/%s: %w", w.ns, w.key, err)
 			}
 			nodes[c.Hash] = h
 		}
-		var err error
-		if root, err = boardWithHead(ctx, git, root, w.ns, w.key, nodes[w.head]); err != nil {
-			return "", fmt.Errorf("tasker: converting %s/%s: %w", w.ns, w.key, err)
-		}
 	}
-	if root == "" {
-		return git.StoreTree(ctx, nil)
-	}
-	return root, nil
+	return nil
 }
 
 // walkOld lists the commits of head's history not in done, parents first: an

@@ -173,7 +173,7 @@ func (s *boardStorage) ResolveRef(ctx context.Context, namespace string, key str
 // UpdateRef points namespace/key at commit if it is at old ("" for absent),
 // as one board commit.
 func (s *boardStorage) UpdateRef(ctx context.Context, namespace string, key string, old repository.Hash, commit repository.Hash) error {
-	return s.write(ctx, namespace, key, func(root repository.Hash) (repository.Hash, bool, error) {
+	return s.writeBoard(ctx, boardMessage(namespace, key), func(root repository.Hash) (repository.Hash, bool, error) {
 		head, err := boardHead(ctx, s.objects, s.ref.name(), root, namespace, key)
 		if err != nil {
 			return "", false, err
@@ -189,17 +189,18 @@ func (s *boardStorage) UpdateRef(ctx context.Context, namespace string, key stri
 // RemoveRef drops namespace/key from the board; nothing is written when it
 // is not there.
 func (s *boardStorage) RemoveRef(ctx context.Context, namespace string, key string) error {
-	return s.write(ctx, namespace, key, func(root repository.Hash) (repository.Hash, bool, error) {
+	return s.writeBoard(ctx, boardMessage(namespace, key), func(root repository.Hash) (repository.Hash, bool, error) {
 		return boardWithout(ctx, s.objects, root, namespace, key)
 	})
 }
 
-// write commits edit's board tree on top of the tip and moves the board ref
-// to it, starting over from the new tip when another writer moved it first.
-// edit returns changed false to write nothing. Inside a command scope the
-// commit is authored by the scope's identity and recorded in the scope;
-// outside one the identity is read from git config for this write.
-func (s *boardStorage) write(ctx context.Context, namespace, key string,
+// writeBoard commits edit's board tree on top of the tip with message and
+// moves the board ref to it, starting over from the new tip when another
+// writer moved it first, so edit sees every round's tip. edit returns changed
+// false to write nothing. Inside a command scope the commit is authored by the
+// scope's identity and recorded in the scope; outside one the identity is read
+// from git config for this write.
+func (s *boardStorage) writeBoard(ctx context.Context, message string,
 	edit func(root repository.Hash) (next repository.Hash, changed bool, err error)) error {
 	s.mu.Lock()
 	cur := s.cur
@@ -231,7 +232,7 @@ func (s *boardStorage) write(ctx context.Context, namespace, key string,
 			}
 			haveWho = true
 		}
-		commit, err := s.ref.commit(ctx, next, tip, boardMessage(namespace, key), who)
+		commit, err := s.ref.commit(ctx, next, tip, message, who)
 		if err != nil {
 			return err
 		}
