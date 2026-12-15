@@ -14,6 +14,10 @@ import (
 // gitbugPackage is the one package allowed to import git-bug.
 const gitbugPackage = "github.com/greendwin/tasker/internal/gitbug"
 
+// gitbugtestPackage writes git-bug tickets for tests. It may import git-bug
+// itself, so no non-test code may import it: it ships in no binary.
+const gitbugtestPackage = "github.com/greendwin/tasker/internal/gitbugtest"
+
 // listedPackage is the subset of `go list -json` output this test needs.
 type listedPackage struct {
 	ImportPath   string
@@ -44,7 +48,15 @@ func TestOnlyGitbugPackageImportsGitBug(t *testing.T) {
 				if pkg.ImportPath == gitbugPackage {
 					continue
 				}
+				if pkg.ImportPath == gitbugtestPackage {
+					continue
+				}
 				checked++
+				for _, imported := range pkg.Imports {
+					if imported == gitbugtestPackage {
+						t.Errorf("on %s, %s imports %s, a test-only package", goos, pkg.ImportPath, imported)
+					}
+				}
 				for _, group := range [][]string{pkg.Imports, pkg.TestImports, pkg.XTestImports} {
 					for _, imported := range group {
 						if strings.HasPrefix(imported, "github.com/git-bug/") || strings.HasPrefix(imported, "github.com/go-git/") {

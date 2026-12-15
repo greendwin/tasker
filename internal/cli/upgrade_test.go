@@ -10,6 +10,7 @@ import (
 
 	"github.com/greendwin/tasker/internal/cli"
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
@@ -27,9 +28,7 @@ func oldStorageRepo(t *testing.T) string {
 // commentOnOld adds a comment to the task id through git-bug's own cache.
 func commentOnOld(t *testing.T, dir, id, text string) {
 	t.Helper()
-	if err := gitbug.AddCommentOnOldStorageForTest(dir, id, text); err != nil {
-		t.Fatal(err)
-	}
+	gitbugtest.Comment(t, dir, id, text)
 }
 
 func TestUpgradeEndToEnd(t *testing.T) {
