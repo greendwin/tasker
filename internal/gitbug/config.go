@@ -21,8 +21,7 @@ import (
 // config.worktree and matches includeIf and safe.directory for a linked
 // worktree.
 //
-// dir need not be absolute: Upgrade passes the directory it was given, so
-// loadConfig makes it absolute itself.
+// dir need not be absolute: loadConfig makes it absolute itself.
 func loadConfig(dir string) (*gitconfig.Config, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {

@@ -32,7 +32,6 @@ var (
 	ErrSHA256         = errors.New("tasker: this repository uses SHA-256 object names, which tasker cannot read yet")
 	ErrUnknownStorage = errors.New("tasker: unknown tasker.storage value")
 	ErrNeedsNewer     = errors.New("tasker: this board needs a newer tasker")
-	ErrOldRefsOnBoard = errors.New("tasker: tasker.storage=board is set, but this repository has tasks in the old storage")
 )
 
 func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
@@ -57,7 +56,7 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		return nil, err
 	}
 
-	board, setIn, err := usesBoard(cfg)
+	board, _, err := usesBoard(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -83,20 +82,6 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 		return nil, err
 	}
 
-	old, err := oldRefs(context.Background(), objects)
-	if err != nil {
-		_ = repo.Close()
-		return nil, fmt.Errorf("tasker: looking for old refs in %s: %w", gitDir, err)
-	}
-	if len(old) > 0 {
-		data, staging, parent, err := boardAndStaging(objects)
-		_ = repo.Close()
-		if err != nil {
-			return nil, err
-		}
-		return nil, oldRefsError(old, setIn, gitDir, data, resumable(data, staging, parent))
-	}
-
 	return openBoardOn(repo, composed, objects, openBoardRef(objects, gitDir, dir), gitDir, source)
 }
 
@@ -111,45 +96,9 @@ func boardObjects(repo repository.Repo, composed *repository.ComposedRepo, gitDi
 	return objects, nil
 }
 
-// openBoard opens the board whose ref ref returns, with its local storage in
-// <gitdir>/<cacheNamespace>. Unlike open it does not read tasker.storage or
-// look for old refs, and it watches no changes: it is for a board that is not
-// the repository's own yet, such as the one an upgrade stages. Like open, it
-// refuses a board holding an identity in a newer format.
-func openBoard(dir string, ref func(git *repository.GoGitRepo, gitDir, configDir string) *boardRef, cacheNamespace string) (*Repo, error) {
-	dir, err := absDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	gitDir, err := repository.FindGitDir(dir)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: %w", err)
-	}
-	cfg, err := loadConfig(dir)
-	if err != nil {
-		return nil, err
-	}
-	if err := checkRepoFormat(cfg); err != nil {
-		return nil, err
-	}
-	repo, err := repository.OpenDefault(gitDir, cacheNamespace)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: opening %s: %w", gitDir, err)
-	}
-	composed, ok := repo.(*repository.ComposedRepo)
-	if !ok {
-		_ = repo.Close()
-		return nil, fmt.Errorf("tasker: opening %s: unexpected repository type %T", gitDir, repo)
-	}
-	objects, err := boardObjects(repo, composed, gitDir)
-	if err != nil {
-		return nil, err
-	}
-	return openBoardOn(repo, composed, objects, ref(objects, gitDir, dir), gitDir, func(string) repository.ChangeSource { return nil })
-}
-
-// openBoardOn is the end of both ways to open a board: it puts the board over
-// objects, refuses newer identities and loads the cache.
+// openBoardOn is the end of opening a board, for open and for the tests'
+// openBoard: it puts the board over objects, refuses newer identities and
+// loads the cache.
 func openBoardOn(repo repository.Repo, composed *repository.ComposedRepo, objects *repository.GoGitRepo, ref *boardRef, gitDir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
 	storage := newBoardStorage(objects, ref)
 	composed.RepoData = storage
@@ -230,7 +179,7 @@ func repoEntry(cfg *gitconfig.Config, key string) (gitconfig.Entry, bool) {
 	return found, ok
 }
 
-// shownOldRefs is how many old refs the ErrOldRefsOnBoard message lists.
+// shownOldRefs is how many old refs an error lists (see shownRefs).
 const shownOldRefs = 5
 
 // usesBoard reports whether the repository opted into the board storage:
@@ -256,19 +205,10 @@ func usesBoard(cfg *gitconfig.Config) (board bool, setIn string, err error) {
 	return false, "", fmt.Errorf("%w %q in %s; use \"board\" or unset it", ErrUnknownStorage, e.Value, file)
 }
 
-// oldRefs lists, sorted by full name, what the old storage has in this
-// repository: the refs under refs/bugs and refs/identities, and under
+// oldRefHashes is, by full name with their commits, what the old storage has
+// in this repository: the refs under refs/bugs and refs/identities, and under
 // refs/remotes/<r>/bugs and refs/remotes/<r>/identities for any remote r,
 // configured or not, so tracking refs a removed remote left behind count too.
-func oldRefs(ctx context.Context, git *repository.GoGitRepo) ([]string, error) {
-	refs, err := oldRefHashes(ctx, git)
-	if err != nil {
-		return nil, err
-	}
-	return sortedKeys(refs), nil
-}
-
-// oldRefHashes is the refs oldRefs lists, by full name, with their commits.
 func oldRefHashes(ctx context.Context, git repository.RepoData) (map[string]repository.Hash, error) {
 	out := map[string]repository.Hash{}
 	for _, prefix := range append(slices.Clone(oldNamespaces), "remotes") {
@@ -324,42 +264,6 @@ func shownRefs(refs []string) string {
 		fmt.Fprintf(&b, "  and %d more\n", len(refs)-shownOldRefs)
 	}
 	return b.String()
-}
-
-// boardAndStaging is the commits of refs/tasker/data and refs/tasker/upgrade,
-// "" for an absent ref, and the staging commit's first parent.
-func boardAndStaging(objects *repository.GoGitRepo) (data, staging, parent repository.Hash, err error) {
-	ctx := context.Background()
-	if data, err = optionalRef(ctx, objects, boardRefNamespace, boardRefKey); err != nil {
-		return "", "", "", err
-	}
-	if staging, err = optionalRef(ctx, objects, boardRefNamespace, stagingRefKey); err != nil {
-		return "", "", "", err
-	}
-	if parent, err = firstParent(ctx, objects, staging); err != nil {
-		return "", "", "", err
-	}
-	return data, staging, parent, nil
-}
-
-// oldRefsError is ErrOldRefsOnBoard with the old refs found and the way out,
-// which depends on the board ref data ("" for absent) and on resume, whether
-// an interrupted upgrade can resume: with no board, tasker upgrade moves them
-// onto it (or unsetting tasker.storage in setIn keeps the old storage); with
-// an upgrade to resume, tasker upgrade finishes it; with a board alone, they
-// are leftovers to delete.
-func oldRefsError(refs []string, setIn, gitDir string, data repository.Hash, resume bool) error {
-	var way string
-	switch {
-	case data == "":
-		way = "To keep using the old storage instead, unset tasker.storage in " + setIn + ".\n" +
-			"Run tasker upgrade to move them onto the board."
-	case resume:
-		way = "Run tasker upgrade to finish the upgrade."
-	default:
-		way = "The board already exists. " + leftoversHint(gitDir)
-	}
-	return fmt.Errorf("%w:\n%s%s", ErrOldRefsOnBoard, shownRefs(refs), way)
 }
 
 // absDir is dir made absolute, for use as a board's configDir.

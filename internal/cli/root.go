@@ -98,6 +98,14 @@ var isTerminal = func(w io.Writer) bool {
 	return ok && isatty.IsTerminal(f.Fd())
 }
 
+// stdinIsTerminal reports whether r, a command's stdin, is a terminal:
+// someone is there to answer a question. A variable so that a test can answer
+// it either way.
+var stdinIsTerminal = func(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	return ok && isatty.IsTerminal(f.Fd())
+}
+
 // colorFor reports whether this run paints what it writes to w. "auto" means w
 // is a terminal with NO_COLOR unset, which under test is never true: a test
 // writes to a buffer, so its expected bytes carry no escape sequence.
@@ -136,10 +144,18 @@ func Execute() {
 // injected, and returns the process exit status. It is the entry point every
 // command test calls.
 func Run(args []string, stdout, stderr io.Writer, dir string) int {
+	return runWith(args, nil, stdout, stderr, dir)
+}
+
+// runWith is Run with stdin given; nil leaves it the process's own.
+func runWith(args []string, stdin io.Reader, stdout, stderr io.Writer, dir string) int {
 	e := &env{dir: dir, stdout: stdout, stderr: stderr}
 
 	cmd := newRootCmd(e)
 	cmd.SetArgs(args)
+	if stdin != nil {
+		cmd.SetIn(stdin)
+	}
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 

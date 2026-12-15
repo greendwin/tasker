@@ -44,18 +44,55 @@ func oldGit(t *testing.T, dir string) *repository.GoGitRepo {
 	return repo.(*repository.ComposedRepo).RepoData.(*repository.GoGitRepo)
 }
 
-// convertLocal converts dir's local old refs with a fresh node map.
-func convertLocal(t *testing.T, dir string) (repository.Hash, map[repository.Hash]repository.Hash, error) {
+// localHeads reads dir's local old heads.
+func localHeads(t *testing.T, git *repository.GoGitRepo) oldHeads {
 	t.Helper()
-	ctx := context.Background()
-	git := oldGit(t, dir)
-	heads, err := oldHeadsOf(ctx, git, "")
+	refs, err := oldRefHashes(context.Background(), git)
 	if err != nil {
 		t.Fatal(err)
 	}
+	heads, _ := splitOldRefs(refs)
+	return heads
+}
+
+// convertedTree writes the nodes of heads with convertNodes and returns the board
+// tree holding every entity of heads, with its head at the node of its
+// commit.
+func convertedTree(ctx context.Context, git *repository.GoGitRepo, gitDir string, heads oldHeads, nodes map[repository.Hash]repository.Hash) (repository.Hash, error) {
+	if err := convertNodes(ctx, git, gitDir, heads, nodes); err != nil {
+		return "", err
+	}
+	root := repository.Hash("")
+	for _, ns := range sortedKeys(heads) {
+		for _, key := range sortedKeys(heads[ns]) {
+			var err error
+			if root, err = boardWithHead(ctx, git, root, ns, key, nodes[heads[ns][key]]); err != nil {
+				return "", err
+			}
+		}
+	}
+	return root, nil
+}
+
+// convertLocal converts dir's local old refs with a fresh node map.
+func convertLocal(t *testing.T, dir string) (repository.Hash, map[repository.Hash]repository.Hash, error) {
+	t.Helper()
+	git := oldGit(t, dir)
 	nodes := map[repository.Hash]repository.Hash{}
-	root, err := convert(ctx, git, filepath.Join(dir, ".git"), heads, nodes)
+	root, err := convertedTree(context.Background(), git, filepath.Join(dir, ".git"), localHeads(t, git), nodes)
 	return root, nodes, err
+}
+
+func runGitIn(t *testing.T, dir, stdin string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // stageBoard commits root on refs/tasker/test, as the only commit there, and
@@ -135,19 +172,16 @@ func TestConvertIsDeterministic(t *testing.T) {
 	// the same tree as a fresh one.
 	ctx := context.Background()
 	git := oldGit(t, a)
-	heads, err := oldHeadsOf(ctx, git, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	heads := localHeads(t, git)
 	first := sortedKeys(heads[bugsNamespace])[0]
 	nodes := map[repository.Hash]repository.Hash{}
-	if _, err := convert(ctx, git, filepath.Join(a, ".git"), oldHeads{bugsNamespace: {first: heads[bugsNamespace][first]}}, nodes); err != nil {
+	if _, err := convertedTree(ctx, git, filepath.Join(a, ".git"), oldHeads{bugsNamespace: {first: heads[bugsNamespace][first]}}, nodes); err != nil {
 		t.Fatal(err)
 	}
 	if len(nodes) == 0 {
 		t.Fatal("the first call converted no commits")
 	}
-	rootShared, err := convert(ctx, git, filepath.Join(a, ".git"), heads, nodes)
+	rootShared, err := convertedTree(ctx, git, filepath.Join(a, ".git"), heads, nodes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,10 +354,10 @@ func TestSignedErrorKeepsNamespaces(t *testing.T) {
 		"identities":  {id: signed},
 	}
 
-	_, err := convert(context.Background(), oldGit(t, dir), filepath.Join(dir, ".git"), heads, map[repository.Hash]repository.Hash{})
+	err := convertNodes(context.Background(), oldGit(t, dir), filepath.Join(dir, ".git"), heads, map[repository.Hash]repository.Hash{})
 	var refused *SignedError
 	if !errors.As(err, &refused) {
-		t.Fatalf("convert: %v, want a SignedError", err)
+		t.Fatalf("convertNodes: %v, want a SignedError", err)
 	}
 	if want := []string{"bugs/" + id, "identities/" + id}; !slices.Equal(refused.IDs, want) {
 		t.Errorf("IDs = %v, want %v", refused.IDs, want)

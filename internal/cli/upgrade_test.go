@@ -1,180 +1,183 @@
 package cli_test
 
 import (
-	"bytes"
-	"errors"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/greendwin/tasker/internal/cli"
-	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// oldStorageRepo is a repository on the old storage, whatever
-// TASKER_TEST_STORAGE says.
-func oldStorageRepo(t *testing.T) string {
+// requireBoardRead skips a test that reads the imported board back through
+// a command: without TASKER_TEST_STORAGE=board the repository still opens
+// refs/bugs.
+func requireBoardRead(t *testing.T) {
 	t.Helper()
-	dir := testrepo.New(t)
-	cmd := exec.Command("git", "config", "--unset-all", "tasker.storage")
+	if !testrepo.BoardStorage() {
+		t.Skip("board only until the storage switch goes")
+	}
+}
+
+// gitBugRefs lists the git-bug refs of dir, one full name per line.
+func gitBugRefs(t *testing.T, dir string) string {
+	t.Helper()
+	cmd := exec.Command("git", "for-each-ref", "--format=%(refname)", "refs/bugs/", "refs/identities/", "refs/remotes/")
 	cmd.Dir = dir
-	_ = cmd.Run() // exit 5: the key was not set
-	return dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git for-each-ref: %v", err)
+	}
+	return strings.TrimSpace(string(out))
 }
 
-// commentOnOld adds a comment to the task id through git-bug's own cache.
-func commentOnOld(t *testing.T, dir, id, text string) {
-	t.Helper()
-	gitbugtest.Comment(t, dir, id, text)
-}
-
-func TestUpgradeEndToEnd(t *testing.T) {
-	dir := oldStorageRepo(t)
-	mustRun(t, dir, "cat", "new", "backend")
-	story := refOf(t, mustRun(t, dir, "new", "Build authentication", "--cat", "backend"), "created")
-	mustRun(t, dir, "add", story, "Design login flow")
-	mustRun(t, dir, "add", story, "Write the tokens")
-	r := boardOf(t, dir)
-	commentOnOld(t, dir, r.Roots[0].ID, "a note")
-
-	listBefore := mustRun(t, dir, "list", "--all")
-	viewBefore := mustRun(t, dir, "view", story)
-	catBefore := mustRun(t, dir, "cat", "list")
-
-	out := mustRun(t, dir, "upgrade")
-	if !strings.HasPrefix(out, "Upgraded 3 tasks, 1 category and 1 identity onto the board.\n") {
-		t.Errorf("summary = %q", out)
-	}
-	if !strings.Contains(out, "Backup: "+filepath.Join(dir, ".git", "tasker")) {
-		t.Errorf("summary names no backup:\n%s", out)
-	}
-	if strings.Contains(out, "Tracking boards") {
-		t.Errorf("summary names tracking boards with no remotes:\n%s", out)
-	}
-
-	for name, args := range map[string][]string{
-		"list": {"list", "--all"}, "view": {"view", story}, "cat": {"cat", "list"},
-	} {
-		got := mustRun(t, dir, args...)
-		want := map[string]string{"list": listBefore, "view": viewBefore, "cat": catBefore}[name]
-		if got != want {
-			t.Errorf("%s changed by the upgrade:\n--- before\n%s\n--- after\n%s", name, want, got)
-		}
-	}
-
-	if again := mustRun(t, dir, "upgrade"); again != "Already on the board.\n" {
-		t.Errorf("second upgrade = %q", again)
-	}
-}
-
-func TestUpgradeVerbNothingToUpgrade(t *testing.T) {
-	dir := oldStorageRepo(t)
-	if out := mustRun(t, dir, "upgrade"); out != "Nothing to upgrade.\n" {
+func TestUpgradeNothingToImport(t *testing.T) {
+	dir := testrepo.New(t)
+	if out := mustRun(t, dir, "upgrade", "--copy"); out != "No git-bug tickets to import.\n" {
 		t.Errorf("out = %q", out)
 	}
-}
-
-func TestUpgradeVerbTakesNoArguments(t *testing.T) {
-	dir := oldStorageRepo(t)
-	var out, errBuf bytes.Buffer
-	if code := cli.Run([]string{"upgrade", "now"}, &out, &errBuf, dir); code == 0 {
-		t.Errorf("exit 0, want an error")
+	// Nothing to import asks nothing, flag or not.
+	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\n" {
+		t.Errorf("out without a flag = %q", out)
 	}
 }
 
-func TestUpgradeRefusesABoardBesideOldRefs(t *testing.T) {
-	dir := oldStorageRepo(t)
-	mustRun(t, dir, "new", "Old")
-	mustRun(t, dir, "upgrade")
-	mustRun(t, dir, "new", "On the board")
-	stray := "refs/bugs/" + strings.Repeat("a", 64)
-	c := exec.Command("git", "update-ref", stray, "refs/tasker/data")
-	c.Dir = dir
-	if out, err := c.CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
+// Review Focus 3: imported tickets are root rows, closed ones marked done.
+// A plain git-bug ticket carries no t:alias: label and nothing assigns one, so
+// it is addressed by its short id, as any task without an alias is.
+func TestUpgradeCopyEndToEnd(t *testing.T) {
+	requireBoardRead(t)
+	dir := testrepo.New(t)
+	opened := gitbugtest.Ticket(t, dir, "Open ticket", "")
+	closed := gitbugtest.Ticket(t, dir, "Closed ticket", "")
+	gitbugtest.Close(t, dir, closed)
+	before := gitBugRefs(t, dir)
+
+	if out := mustRun(t, dir, "upgrade", "--copy"); out != "Imported 2 tickets and 1 identity.\n" {
+		t.Errorf("out = %q", out)
 	}
-	var out, errBuf bytes.Buffer
-	if code := cli.Run([]string{"upgrade"}, &out, &errBuf, dir); code != 1 {
+	if after := gitBugRefs(t, dir); after != before {
+		t.Errorf("git-bug refs after a copy:\n%s\nwant\n%s", after, before)
+	}
+
+	list := mustRun(t, dir, "list", "--all", "--color", "never")
+	for _, row := range []string{opened[:7] + ": [ ] Open ticket", closed[:7] + ": [x] Closed ticket"} {
+		if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(row) + `$`).MatchString(list) {
+			t.Errorf("list --all has no root row %q:\n%s", row, list)
+		}
+	}
+	if view := mustRun(t, dir, "view", closed[:7], "--color", "never"); !strings.Contains(view, "Closed ticket") {
+		t.Errorf("view %s:\n%s", closed[:7], view)
+	}
+}
+
+func TestUpgradeMoveEndToEnd(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "A", "")
+
+	out := mustRun(t, dir, "upgrade", "--move")
+	backups, err := filepath.Glob(filepath.Join(dir, ".git", "tasker", "backup-*.bundle"))
+	if err != nil || len(backups) != 1 {
+		t.Fatalf("backups = %v, %v; want one", backups, err)
+	}
+	want := "Imported 1 ticket and 1 identity.\n" +
+		"Deleted refs/bugs and refs/identities; backup in " + backups[0] + ".\n"
+	if out != want {
+		t.Errorf("out = %q, want %q", out, want)
+	}
+	if left := gitBugRefs(t, dir); left != "" {
+		t.Errorf("git-bug refs left after a move:\n%s", left)
+	}
+}
+
+func TestUpgradeRefusesBothFlags(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "A", "")
+	before := gitBugRefs(t, dir)
+	out, errOut, code := run(t, dir, "upgrade", "--copy", "--move")
+	if code != 1 || !strings.HasPrefix(errOut, "tasker: ") {
+		t.Errorf("exit %d, stderr %q; want 1 and a tasker: error", code, errOut)
+	}
+	if out != "" || gitBugRefs(t, dir) != before {
+		t.Errorf("stdout %q; refs changed: %v", out, gitBugRefs(t, dir) != before)
+	}
+}
+
+// Review Focus 4: run from a linked worktree, the import lands on the board
+// every worktree shares.
+func TestUpgradeFromALinkedWorktree(t *testing.T) {
+	requireBoardRead(t)
+	dir := testrepo.New(t)
+	git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "root")
+	gitbugtest.Ticket(t, dir, "From the worktree", "")
+	wt := filepath.Join(t.TempDir(), "wt")
+	git(t, dir, "worktree", "add", "--quiet", wt)
+
+	if out := mustRun(t, wt, "upgrade", "--copy"); out != "Imported 1 ticket and 1 identity.\n" {
+		t.Errorf("out = %q", out)
+	}
+	if list := mustRun(t, dir, "list", "--color", "never"); !strings.Contains(list, "From the worktree") {
+		t.Errorf("the main checkout's list lacks the ticket:\n%s", list)
+	}
+}
+
+func TestUpgradeChangedTicketsRefuseTheMove(t *testing.T) {
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	mustRun(t, dir, "upgrade", "--copy")
+	gitbugtest.Comment(t, dir, id, "later")
+	before := gitBugRefs(t, dir)
+
+	out, errOut, code := run(t, dir, "upgrade", "--move")
+	if code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
-	if msg := errBuf.String(); !strings.HasPrefix(msg, "tasker: ") || strings.Contains(msg, "tasker: tasker: ") ||
-		!strings.Contains(msg, stray) || out.Len() != 0 {
-		t.Errorf("stderr = %q, stdout = %q", msg, out.String())
+	want := "Imported 0 tickets and 0 identities.\n" +
+		"Kept as the board has them (changed in git-bug since an earlier import): bugs/" + id[:7] + "\n"
+	if out != want {
+		t.Errorf("out = %q, want %q", out, want)
 	}
-}
-
-func TestUpgradeVerbResumedRunNamesTheEarlierBackup(t *testing.T) {
-	dir := oldStorageRepo(t)
-	mustRun(t, dir, "new", "Old")
-	restore := gitbug.SetUpgradeStepForTest(func(step string) error {
-		if step == "switch" {
-			return errors.New("interrupted")
-		}
-		return nil
-	})
-	var out, errBuf bytes.Buffer
-	if code := cli.Run([]string{"upgrade"}, &out, &errBuf, dir); code != 1 {
-		t.Fatalf("interrupted upgrade: exit %d", code)
+	if !strings.HasPrefix(errOut, "tasker: these changed in git-bug since an earlier import, so nothing was deleted:") ||
+		strings.Contains(errOut, "tasker: tasker: ") {
+		t.Errorf("stderr = %q", errOut)
 	}
-	restore()
-
-	got := mustRun(t, dir, "upgrade")
-	folder := filepath.Join(dir, ".git", "tasker")
-	if want := "Backup: " + folder + " (from the earlier run)\n"; !strings.HasSuffix(got, want) {
-		t.Errorf("resumed summary = %q, want it to end with %q", got, want)
-	}
-	if strings.Contains(got, "<gitdir>") {
-		t.Errorf("summary has a literal <gitdir>: %q", got)
-	}
-}
-
-// A rerun that only finishes a run stopped after its delete says so, and
-// names the earlier run's backup.
-func TestUpgradeVerbFinishesAnInterruptedRun(t *testing.T) {
-	dir := oldStorageRepo(t)
-	mustRun(t, dir, "new", "Old")
-	restore := gitbug.SetUpgradeStepForTest(func(step string) error {
-		if step == "delete" {
-			return errors.New("interrupted")
-		}
-		return nil
-	})
-	var out, errBuf bytes.Buffer
-	if code := cli.Run([]string{"upgrade"}, &out, &errBuf, dir); code != 1 {
-		t.Fatalf("interrupted upgrade: exit %d", code)
-	}
-	restore()
-
-	got := mustRun(t, dir, "upgrade")
-	want := "Finished the upgrade onto the board.\n" +
-		"Backup: " + filepath.Join(dir, ".git", "tasker") + " (from the earlier run)\n"
-	if got != want {
-		t.Errorf("finishing run = %q, want %q", got, want)
-	}
-	if again := mustRun(t, dir, "upgrade"); again != "Already on the board.\n" {
-		t.Errorf("next run = %q", again)
+	if after := gitBugRefs(t, dir); after != before {
+		t.Errorf("git-bug refs changed by a refused move:\n%s\nwant\n%s", after, before)
 	}
 }
 
 // A ref in git-bug's outdated id format is left as it is, and the summary
-// says so.
+// says so, whether or not there is anything to import.
 func TestUpgradePrintsOutdatedRefs(t *testing.T) {
-	dir := oldStorageRepo(t)
-	mustRun(t, dir, "new", "Old")
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
 	outdated := "refs/bugs/" + strings.Repeat("d", 40)
-	head, err := exec.Command("git", "-C", dir, "for-each-ref", "--count=1", "--format=%(objectname)", "refs/bugs/").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.Command("git", "-C", dir, "update-ref", outdated, strings.TrimSpace(string(head))).CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
+	git(t, dir, "update-ref", outdated, "refs/bugs/"+id)
+	line := "Left as they are (git-bug's outdated id format): " + outdated + "\n"
+
+	if got := mustRun(t, dir, "upgrade", "--copy"); got != "Imported 1 ticket and 1 identity.\n"+line {
+		t.Errorf("summary = %q", got)
 	}
 
-	got := mustRun(t, dir, "upgrade")
-	if want := "Left as they are (git-bug's outdated id format): " + outdated + "\n"; !strings.HasSuffix(got, want) {
-		t.Errorf("summary = %q, want it to end with %q", got, want)
+	nothing := testrepo.New(t)
+	id = gitbugtest.Ticket(t, nothing, "A", "")
+	git(t, nothing, "update-ref", outdated, "refs/bugs/"+id)
+	git(t, nothing, "update-ref", "-d", "refs/bugs/"+id)
+	for _, ident := range strings.Fields(gitBugRefs(t, nothing)) {
+		if strings.HasPrefix(ident, "refs/identities/") {
+			git(t, nothing, "update-ref", "-d", ident)
+		}
+	}
+	if got := mustRun(t, nothing, "upgrade"); got != "No git-bug tickets to import.\n"+line {
+		t.Errorf("nothing to import = %q", got)
+	}
+}
+
+func TestUpgradeVerbTakesNoArguments(t *testing.T) {
+	dir := testrepo.New(t)
+	if _, _, code := run(t, dir, "upgrade", "--copy", "now"); code == 0 {
+		t.Errorf("exit 0, want an error")
 	}
 }

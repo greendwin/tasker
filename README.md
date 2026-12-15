@@ -83,30 +83,34 @@ or, in `.mcp.json`:
 }
 ```
 
-### Moving onto the board
+### Importing git-bug tickets
 
-`tasker upgrade` moves a repository's tasks from the old per-task refs under
-`refs/bugs/` onto the board, the single ref `refs/tasker/data` that
-`git config tasker.storage board` selects. Tasks, comments, labels, authors and
-timestamps come across unchanged, and a remote's tracking refs become a tracking
-board, so "already pushed" is remembered. `tasker list` and `tasker view` print
-the same before and after.
+`tasker upgrade` imports a repository's git-bug tickets, under `refs/bugs/`,
+onto the board, the single ref `refs/tasker/data`, with every identity under
+`refs/identities/`. Each ticket keeps its comments, labels, authors and
+timestamps, and becomes a story (one tasker wrote keeps its parent and
+category). The import is one board commit.
 
-Before it changes any ref it writes a bundle of the old refs to
-`<gitdir>/tasker/backup-<date>.bundle` and keeps it. It then merges each
-remote's tracking refs into the local ones, as a git-bug pull would, sets
-`tasker.storage=board` and deletes the old refs. It refuses any signed history:
-it stops with nothing changed but the backup and that merge of the tracking
-refs into the local ones.
+It asks whether to copy or move:
 
-If it is interrupted, run it again: it picks up where it stopped. Until the
-config is set, the old storage keeps working and a rerun picks up what changed;
-from then on other commands refuse and point you back at `tasker upgrade`. Old
-refs that turn up beside a finished board, for example from an old tasker
-binary, are refused too, with the way out. `tasker upgrade` prints
-`Nothing to upgrade.` in a repository with no tasks and `Already on the board.`
-in one already moved. Refs in git-bug's outdated 40-hex id format are left as they
-are, and every run names them.
+- **copy** (`--copy`) leaves `refs/bugs` and `refs/identities` as they are, for
+  git-bug to go on using. Tickets only fetched from a remote, never merged into
+  `refs/bugs`, are counted but not imported: run `git bug pull`, then
+  `tasker upgrade` again.
+- **move** (`--move`) first merges each remote's fetched tickets into the local
+  ones, as `git bug pull` would, imports, writes a bundle of the git-bug refs to
+  `<gitdir>/tasker/backup-<date>.bundle`, and then deletes `refs/bugs`,
+  `refs/identities` and their remote-tracking refs.
+
+Off a terminal it does not ask: run it with `--copy` or `--move`. It refuses
+signed history, with nothing imported or deleted.
+
+Run it again at any time: tickets already on the board are skipped by id, so a
+ticket you deleted from the board after a copy comes back. A ticket changed in
+git-bug since an earlier import is kept as the board has it, and is listed; a
+move then deletes nothing, so those edits are not lost. In a repository with
+nothing to import it prints `No git-bug tickets to import.` Refs in git-bug's
+outdated 40-hex id format are left as they are, and every run names them.
 
 Importing a `.tasker/` tree is not built yet. Until it is, nothing of it is
 converted, and `.tasker/` stays exactly as it is.
@@ -305,7 +309,7 @@ subtasks)` says how many subtasks expanding the row would show.
 | `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories |
 | `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional); `done`, `review` and `cancel` refuse a task with open subtasks unless `--force` carries them along |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
-| `tasker upgrade` | move this repository's tasks from the old `refs/bugs` storage onto the board (see [Moving onto the board](#moving-onto-the-board)) |
+| `tasker upgrade [--copy\|--move]` | import this repository's git-bug tickets onto the board (see [Importing git-bug tickets](#importing-git-bug-tickets)) |
 
 `done`, `review` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
 and `NO_COLOR` in the environment turns colour off whatever the terminal is.

@@ -223,157 +223,25 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func TestOpenRefusesBoardWithOldRefs(t *testing.T) {
-	t.Run("local", func(t *testing.T) {
-		dir := newRepo(t, "")
-		id := create(t, dir, "Old")
-		setStorage(t, dir, "board")
+// git-bug's refs beside the board are git-bug's data, which tasker leaves
+// alone: the board opens with them there, before and after its first write.
+func TestOpenBoardBesideGitBugRefs(t *testing.T) {
+	dir := newRepo(t, "")
+	id := create(t, dir, "In git-bug")
+	git(t, dir, "update-ref", "refs/remotes/origin/bugs/"+id, "refs/bugs/"+id)
+	setStorage(t, dir, "board")
 
-		r, err := gitbug.Open(dir)
-		if err == nil {
-			_ = r.Close()
-		}
-		if !errors.Is(err, gitbug.ErrOldRefsOnBoard) {
-			t.Fatalf("Open = %v, want ErrOldRefsOnBoard", err)
-		}
-		expectOldRefsMessage(t, err, dir, "refs/bugs/"+id)
-		if refExists(t, dir, "refs/tasker/data") {
-			t.Error("refs/tasker/data was written")
-		}
-	})
-	t.Run("remote-tracking", func(t *testing.T) {
-		dir := newRepo(t, "")
-		id := create(t, dir, "Old")
-		git(t, dir, "update-ref", "refs/remotes/origin/bugs/"+id, "refs/bugs/"+id)
-		for _, ref := range strings.Split(gitOut(t, dir, "for-each-ref", "--format=%(refname)", "refs/bugs", "refs/identities"), "\n") {
-			git(t, dir, "update-ref", "-d", ref)
-		}
-		git(t, dir, "remote", "add", "origin", t.TempDir())
-		setStorage(t, dir, "board")
-
-		r, err := gitbug.Open(dir)
-		if err == nil {
-			_ = r.Close()
-		}
-		if !errors.Is(err, gitbug.ErrOldRefsOnBoard) {
-			t.Fatalf("Open = %v, want ErrOldRefsOnBoard", err)
-		}
-		expectOldRefsMessage(t, err, dir, "refs/remotes/origin/bugs/"+id)
-		if refExists(t, dir, "refs/tasker/data") {
-			t.Error("refs/tasker/data was written")
-		}
-	})
-	// A remote removed with its tracking refs left behind (or never
-	// configured) still holds old tasks.
-	t.Run("remote-tracking, remote not configured", func(t *testing.T) {
-		dir := newRepo(t, "")
-		id := create(t, dir, "Old")
-		git(t, dir, "update-ref", "refs/remotes/gone/identities/"+id, "refs/bugs/"+id)
-		for _, ref := range strings.Split(gitOut(t, dir, "for-each-ref", "--format=%(refname)", "refs/bugs", "refs/identities"), "\n") {
-			git(t, dir, "update-ref", "-d", ref)
-		}
-		setStorage(t, dir, "board")
-
-		r, err := gitbug.Open(dir)
-		if err == nil {
-			_ = r.Close()
-		}
-		if !errors.Is(err, gitbug.ErrOldRefsOnBoard) {
-			t.Fatalf("Open = %v, want ErrOldRefsOnBoard", err)
-		}
-		expectOldRefsMessage(t, err, dir, "refs/remotes/gone/identities/"+id)
-		if refExists(t, dir, "refs/tasker/data") {
-			t.Error("refs/tasker/data was written")
-		}
-	})
-	t.Run("beside a board", func(t *testing.T) {
-		dir := newRepo(t, "board")
-		create(t, dir, "On the board")
-		stray := "refs/bugs/" + strings.Repeat("a", 64)
-		git(t, dir, "update-ref", stray, "refs/tasker/data")
-
-		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
-		want := "  " + stray + "\n" +
-			"The board already exists. If these are leftovers, delete them with git update-ref -d <ref>; " +
-			"to keep them, run git bundle create <file> <ref> first. " +
-			"The backup from tasker upgrade is in " + filepath.Join(dir, ".git", "tasker") +
-			"; it holds only the refs the upgrade found."
-		if !strings.HasSuffix(err.Error(), want) {
-			t.Errorf("the message does not end with %q:\n%s", want, err)
-		}
-	})
-	t.Run("many refs", func(t *testing.T) {
-		dir := newRepo(t, "")
-		for i := range 7 {
-			create(t, dir, fmt.Sprintf("Old %d", i))
-		}
-		setStorage(t, dir, "board")
-		total := len(strings.Split(gitOut(t, dir, "for-each-ref", "--format=%(refname)", "refs/bugs", "refs/identities"), "\n"))
-
-		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
-		listed := 0
-		for _, line := range strings.Split(err.Error(), "\n") {
-			if strings.HasPrefix(line, "  refs/") {
-				listed++
-			}
-		}
-		if listed != 5 {
-			t.Errorf("the message lists %d refs, want 5:\n%s", listed, err)
-		}
-		if want := fmt.Sprintf("  and %d more\n", total-5); !strings.Contains(err.Error(), want) {
-			t.Errorf("the message lacks %q:\n%s", want, err)
-		}
-	})
-}
-
-// TestOldRefsErrorTexts pins the way out each old-refs refusal ends with.
-func TestOldRefsErrorTexts(t *testing.T) {
-	t.Run("no board", func(t *testing.T) {
-		dir := newRepo(t, "")
-		create(t, dir, "Old")
-		setStorage(t, dir, "board")
-		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
-		if want := "Run tasker upgrade to move them onto the board."; !strings.HasSuffix(err.Error(), want) {
-			t.Errorf("the message does not end with %q:\n%s", want, err)
-		}
-	})
-	t.Run("board present", func(t *testing.T) {
-		dir := newRepo(t, "board")
-		create(t, dir, "On the board")
-		git(t, dir, "update-ref", "refs/bugs/"+strings.Repeat("a", 64), "refs/tasker/data")
-		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
-		want := "The board already exists. If these are leftovers, delete them with git update-ref -d <ref>; " +
-			"to keep them, run git bundle create <file> <ref> first. " +
-			"The backup from tasker upgrade is in " + filepath.Join(dir, ".git", "tasker") +
-			"; it holds only the refs the upgrade found."
-		if !strings.HasSuffix(err.Error(), want) {
-			t.Errorf("the message does not end with %q:\n%s", want, err)
-		}
-	})
-	t.Run("staging at the board", func(t *testing.T) {
-		dir := newRepo(t, "board")
-		create(t, dir, "On the board")
-		git(t, dir, "update-ref", "refs/bugs/"+strings.Repeat("a", 64), "refs/tasker/data")
-		git(t, dir, "update-ref", "refs/tasker/upgrade", "refs/tasker/data")
-		err := expectOpenError(t, dir, gitbug.ErrOldRefsOnBoard)
-		if want := "Run tasker upgrade to finish the upgrade."; !strings.HasSuffix(err.Error(), want) {
-			t.Errorf("the message does not end with %q:\n%s", want, err)
-		}
-	})
-}
-
-// expectOldRefsMessage checks that the old-refs refusal with no board names
-// ref, names the config file that set tasker.storage, and points at tasker
-// upgrade.
-func expectOldRefsMessage(t *testing.T, err error, dir, ref string) {
-	t.Helper()
-	for _, s := range []string{"  " + ref + "\n", "unset tasker.storage in " + filepath.Join(dir, ".git", "config")} {
-		if !strings.Contains(err.Error(), s) {
-			t.Errorf("the message lacks %q:\n%s", s, err)
-		}
+	r := openRepo(t, dir)
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
 	}
-	if want := "Run tasker upgrade to move them onto the board."; !strings.HasSuffix(err.Error(), want) {
-		t.Errorf("the message does not end with %q:\n%s", want, err)
+	create(t, dir, "On the board")
+	r = openRepo(t, dir)
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !refExists(t, dir, "refs/bugs/"+id) {
+		t.Errorf("refs/bugs/%s is gone", id)
 	}
 }
 

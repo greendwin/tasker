@@ -2,9 +2,13 @@ package gitbug
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	gbidentity "github.com/git-bug/git-bug/entities/identity"
 
 	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/task"
@@ -196,13 +200,13 @@ func trackingOnlyTicket(t *testing.T, dir string) (local, tracking string) {
 	return local, tracking
 }
 
-func TestCountTicketsCountsLocalAndTrackingOnly(t *testing.T) {
+func TestCountTicketsCountsLocalTrackingOnlyAndIdentities(t *testing.T) {
 	dir := testrepo.New(t)
 	trackingOnlyTicket(t, dir)
 
-	local, trackingOnly, err := CountTickets(dir)
-	if err != nil || local != 1 || trackingOnly != 1 {
-		t.Errorf("CountTickets = %d, %d, %v; want 1, 1", local, trackingOnly, err)
+	local, trackingOnly, identities, err := CountTickets(dir)
+	if err != nil || local != 1 || trackingOnly != 1 || identities != 1 {
+		t.Errorf("CountTickets = %d, %d, %d, %v; want 1, 1, 1", local, trackingOnly, identities, err)
 	}
 }
 
@@ -434,4 +438,368 @@ func TestImportMoveAfterTaskerEditsDeletes(t *testing.T) {
 	if s := importedSnapshots(t, dir)[id]; s.Title != "Edited in tasker" {
 		t.Errorf("board title = %q, want the tasker edit kept", s.Title)
 	}
+}
+
+// backups lists the backup bundles in dir's git directory.
+func backups(t *testing.T, dir string) []string {
+	t.Helper()
+	found, err := filepath.Glob(filepath.Join(dir, ".git", "tasker", "backup-*.bundle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+// refValues is every ref of dir under patterns with its commit, one per line.
+func refValues(t *testing.T, dir string, patterns ...string) string {
+	t.Helper()
+	return runGit(t, dir, append([]string{"for-each-ref", "--format=%(refname) %(objectname)"}, patterns...)...)
+}
+
+// damagedOnTop stores a commit whose tree holds junk, with head as its
+// parent, and returns its hash: an entity at it cannot be read.
+func damagedOnTop(t *testing.T, dir, head string) string {
+	t.Helper()
+	junk := runGitIn(t, dir, "junk\n", "hash-object", "-w", "--stdin")
+	tree := runGitIn(t, dir, "100644 blob "+junk+"\tjunk\n", "mktree")
+	return runGit(t, dir, "commit-tree", tree, "-p", head, "-m", "test: damage")
+}
+
+// damage moves refs/<ns>/<id> onto a damaged commit and drops git-bug's
+// cache, so git-bug reads the entity afresh and finds it unreadable.
+func damage(t *testing.T, dir, ns, id string) {
+	t.Helper()
+	head := runGit(t, dir, "rev-parse", "refs/"+ns+"/"+id)
+	runGit(t, dir, "update-ref", "refs/"+ns+"/"+id, damagedOnTop(t, dir, head), head)
+	if err := os.RemoveAll(filepath.Join(dir, ".git", oldNamespace)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// branchLikeOldRef is a branch of remote origin named like a tracking ref; it
+// is not an old ref: its key is no entity id.
+const branchLikeOldRef = "refs/remotes/origin/bugs/fix-login"
+
+func TestImportMoveLeavesABranchNamedLikeAnOldRef(t *testing.T) {
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	branch := runGit(t, dir, "rev-parse", "refs/bugs/"+id)
+	runGit(t, dir, "update-ref", branchLikeOldRef, branch)
+
+	res := importMove(t, dir)
+	if res.Tickets != 1 || !res.Deleted {
+		t.Errorf("result = %+v, want 1 ticket moved", res)
+	}
+	if got := runGit(t, dir, "rev-parse", branchLikeOldRef); got != branch {
+		t.Errorf("%s = %s, want it untouched at %s", branchLikeOldRef, got, branch)
+	}
+	if heads := runGit(t, dir, "bundle", "list-heads", res.Backup); strings.Contains(heads, branchLikeOldRef) {
+		t.Errorf("the backup holds %s:\n%s", branchLikeOldRef, heads)
+	}
+}
+
+func TestParseOldRef(t *testing.T) {
+	id := strings.Repeat("ab", 32)
+	for name, want := range map[string][3]string{
+		"refs/bugs/" + id:                  {"", bugsNamespace, id},
+		"refs/identities/" + id:            {"", "identities", id},
+		"refs/remotes/origin/bugs/" + id:   {"origin", bugsNamespace, id},
+		"refs/remotes/up/identities/" + id: {"up", "identities", id},
+		"refs/bugs/fix-login":              {},
+		"refs/bugs/" + id[:40]:             {},
+		"refs/bugs/" + strings.ToUpper(id): {},
+		"refs/bugs/" + id + "/x":           {},
+		branchLikeOldRef:                   {},
+		"refs/remotes/origin/heads/" + id:  {},
+		"refs/remotes/a/b/bugs/" + id:      {},
+		"refs/remotes//bugs/" + id:         {},
+		"refs/heads/" + id:                 {},
+		"bugs/" + id:                       {},
+	} {
+		remote, ns, key, ok := parseOldRef(name)
+		if ok != (want != [3]string{}) || [3]string{remote, ns, key} != want {
+			t.Errorf("parseOldRef(%s) = %q, %q, %q, %v; want %q", name, remote, ns, key, ok, want)
+		}
+	}
+}
+
+// A tracking ref that cannot be merged into a readable local ticket stops a
+// move before the import: nothing is written or deleted.
+func TestImportMoveMergeFailureChangesNothing(t *testing.T) {
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	tracking := "refs/remotes/origin/bugs/" + id
+	bad := damagedOnTop(t, dir, runGit(t, dir, "rev-parse", "refs/bugs/"+id))
+	runGit(t, dir, "update-ref", tracking, bad)
+	before := refValues(t, dir, "refs/bugs", "refs/identities", "refs/remotes")
+
+	_, err := Import(dir, ImportMove)
+	if err == nil {
+		t.Fatal("Import succeeded with an unmergeable tracking ref")
+	}
+	for _, want := range []string{tracking, "git update-ref -d <ref>"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q does not name %s", err, want)
+		}
+	}
+	if out := runGit(t, dir, "for-each-ref", "refs/tasker"); out != "" {
+		t.Errorf("refs written under refs/tasker:\n%s", out)
+	}
+	if got := refValues(t, dir, "refs/bugs", "refs/identities", "refs/remotes"); got != before {
+		t.Errorf("git-bug refs\n%s\nwant\n%s", got, before)
+	}
+	if b := backups(t, dir); len(b) != 0 {
+		t.Errorf("backups %v, want none", b)
+	}
+}
+
+// A ticket or identity git-bug cannot read is not merged: a move imports the
+// local copy as it is and deletes its tracking ref with the rest.
+func TestImportMoveSkipsUnreadableEntitiesInTheMerge(t *testing.T) {
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	gitbugtest.Ticket(t, dir, "B", "")
+	me := runGit(t, dir, "config", "git-bug.identity")
+	runGit(t, dir, "update-ref", "refs/remotes/origin/bugs/"+id, "refs/bugs/"+id)
+	runGit(t, dir, "update-ref", "refs/remotes/origin/identities/"+me, "refs/identities/"+me)
+	// The user identity is damaged too: git-bug cannot merge at all without
+	// reading that one, so it is unset.
+	runGit(t, dir, "config", "--unset", "git-bug.identity")
+	damage(t, dir, "bugs", id)
+	damage(t, dir, "identities", me)
+
+	res := importMove(t, dir)
+	if res.Tickets != 2 || res.Identities != 1 || !res.Deleted {
+		t.Errorf("result = %+v, want 2 tickets and 1 identity moved", res)
+	}
+	if left := gitBugRefNames(t, dir); left != "" {
+		t.Errorf("refs left after the move:\n%s", left)
+	}
+}
+
+// git-bug's merge needs the user's own identity: one it cannot read stops a
+// move with nothing written, naming the identity and the ways out.
+func TestImportMoveNamesTheUnreadableOwnIdentity(t *testing.T) {
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	runGit(t, dir, "update-ref", "refs/remotes/origin/bugs/"+id, "refs/bugs/"+id)
+	me := runGit(t, dir, "config", "git-bug.identity")
+	damage(t, dir, "identities", me)
+	before := refValues(t, dir, "refs/bugs", "refs/identities", "refs/remotes")
+
+	_, err := Import(dir, ImportMove)
+	if err == nil {
+		t.Fatal("Import succeeded with the user's identity unreadable")
+	}
+	for _, want := range []string{me, "git-bug.identity", "git config --unset git-bug.identity", "tasker upgrade"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q does not name %s", err, want)
+		}
+	}
+	if out := runGit(t, dir, "for-each-ref", "refs/tasker"); out != "" {
+		t.Errorf("refs written under refs/tasker:\n%s", out)
+	}
+	if got := refValues(t, dir, "refs/bugs", "refs/identities", "refs/remotes"); got != before {
+		t.Errorf("git-bug refs\n%s\nwant\n%s", got, before)
+	}
+}
+
+// A git-bug write between the backup and the delete stops the delete: every
+// git-bug ref stays, and the error names the one that moved.
+func TestImportMoveStopsWhenAnOldRefMovesBeforeTheDelete(t *testing.T) {
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	var want string
+	SetImportStepForTest(t, func(step string) error {
+		if step == "backup" {
+			gitbugtest.Comment(t, dir, id, "written by git-bug meanwhile")
+			want = refValues(t, dir, "refs/bugs", "refs/identities")
+		}
+		return nil
+	})
+
+	res, err := Import(dir, ImportMove)
+	if !errors.Is(err, ErrOldStorageChanged) || !strings.Contains(err.Error(), "refs/bugs/"+id) {
+		t.Fatalf("Import: %v, want ErrOldStorageChanged naming refs/bugs/%s", err, id)
+	}
+	if got := refValues(t, dir, "refs/bugs", "refs/identities"); got != want {
+		t.Errorf("git-bug refs\n%s\nwant\n%s", got, want)
+	}
+	if res.Backup == "" || res.Deleted {
+		t.Errorf("result = %+v, want a backup and nothing deleted", res)
+	}
+}
+
+func TestBackupNeverReplacesAFile(t *testing.T) {
+	folder := t.TempDir()
+	taken := filepath.Join(folder, "backup-20261209-120000.bundle")
+	if err := os.WriteFile(taken, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"backup-20261209-120000-2.bundle", "backup-20261209-120000-3.bundle"} {
+		got, err := reserveBackup(folder, "20261209-120000")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != filepath.Join(folder, want) {
+			t.Errorf("reserved %s, want %s", got, want)
+		}
+	}
+	if b, _ := os.ReadFile(taken); string(b) != "keep" {
+		t.Errorf("the existing backup holds %q", b)
+	}
+}
+
+// The bundle is written under a temporary name and renamed when complete, so
+// a backup-*.bundle is always a whole backup; a failed one leaves nothing.
+func TestBackupLeavesOnlyWholeBundles(t *testing.T) {
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	gitDir := filepath.Join(dir, ".git")
+	folder := filepath.Join(gitDir, "tasker")
+
+	if _, err := backupOldRefs(gitDir, []string{"refs/bugs/" + strings.Repeat("c", 64)}); err == nil {
+		t.Fatal("a backup of a missing ref succeeded")
+	}
+	if entries, _ := os.ReadDir(folder); len(entries) != 0 {
+		t.Errorf("a failed backup left %v", entries)
+	}
+
+	// A step failing after git has written the bundle, before the rename.
+	bundled := errors.New("test: stop after the bundle")
+	prev := bundleHook
+	t.Cleanup(func() { bundleHook = prev })
+	bundleHook = func(tmpPath string) error {
+		if _, err := os.Stat(tmpPath); err != nil {
+			t.Errorf("the hook ran with no bundle at %s: %v", tmpPath, err)
+		}
+		return bundled
+	}
+	_, err := backupOldRefs(gitDir, []string{"refs/bugs/" + id})
+	bundleHook = prev
+	if !errors.Is(err, bundled) {
+		t.Fatalf("backup: %v, want the hook's error", err)
+	}
+	if entries, _ := os.ReadDir(folder); len(entries) != 0 {
+		t.Errorf("a backup stopped before the rename left %v", entries)
+	}
+
+	path, err := backupOldRefs(gitDir, []string{"refs/bugs/" + id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || filepath.Join(folder, entries[0].Name()) != path {
+		t.Errorf("the backup folder holds %v, want %s alone", entries, path)
+	}
+	runGit(t, dir, "bundle", "verify", "--quiet", path)
+}
+
+// A backup-*.tmp an interrupted backup left is removed by the next one; the
+// bundles stay.
+func TestBackupRemovesStaleTemporaries(t *testing.T) {
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	gitDir := filepath.Join(dir, ".git")
+	folder := filepath.Join(gitDir, "tasker")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(folder, "backup-20260101-000000-123.tmp")
+	staleLock := filepath.Join(folder, "backup-20260101-000000-123.tmp.lock")
+	kept := filepath.Join(folder, "backup-20260101-000000.bundle")
+	for _, f := range []string{stale, staleLock, kept} {
+		if err := os.WriteFile(f, []byte("old"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := backupOldRefs(gitDir, []string{"refs/bugs/" + id}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{stale, staleLock} {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", f, err)
+		}
+	}
+	if b, err := os.ReadFile(kept); err != nil || string(b) != "old" {
+		t.Errorf("%s holds %q, %v; want it untouched", kept, b, err)
+	}
+}
+
+// The stale backup-*.tmp files are found by name, not by a glob over the
+// whole path: a repository whose path holds an unclosed [ (a bad pattern)
+// still backs up and still loses its stale temporaries.
+func TestBackupRemovesStaleTemporariesUnderAPatternPath(t *testing.T) {
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	moved := filepath.Join(t.TempDir(), "proj[old")
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	gitDir := filepath.Join(moved, ".git")
+	folder := filepath.Join(gitDir, "tasker")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(folder, "backup-x.tmp")
+	if err := os.WriteFile(stale, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := backupOldRefs(gitDir, []string{"refs/bugs/" + id}); err != nil {
+		t.Fatalf("backup under %s: %v", moved, err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("%s is still there: %v", stale, err)
+	}
+}
+
+func TestUserIdentityErrorWording(t *testing.T) {
+	broken := errors.New("broken")
+	for _, tc := range []struct {
+		name string
+		ids  []string
+		err  error
+		has  []string
+	}{
+		{"one id", []string{"abc"}, broken, []string{
+			"cannot read your git-bug identity abc (git-bug.identity)", "broken", "git config --unset git-bug.identity"}},
+		{"no id", nil, broken, []string{"cannot read your git-bug identity (git-bug.identity)", "broken"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := userIdentityError(tc.ids, tc.err)
+			for _, h := range tc.has {
+				if !strings.Contains(got.Error(), h) {
+					t.Errorf("%q does not hold %q", got, h)
+				}
+			}
+			if !errors.Is(got, tc.err) {
+				t.Errorf("%v does not wrap %v", got, tc.err)
+			}
+		})
+	}
+	t.Run("several ids, none read", func(t *testing.T) {
+		got := userIdentityError(nil, gbidentity.ErrMultipleIdentitiesSet)
+		if !strings.HasPrefix(got.Error(), "tasker: git-bug.identity is set more than once, and") {
+			t.Errorf("got %q", got)
+		}
+	})
+	t.Run("several ids", func(t *testing.T) {
+		got := userIdentityError([]string{"a", "b"}, gbidentity.ErrMultipleIdentitiesSet)
+		want := "tasker: git-bug.identity is set more than once (a, b), and merging the remotes' tasks needs one: multiple user identities set\n" +
+			"Keep one with git config --unset-all git-bug.identity and git config git-bug.identity <id>, then run tasker upgrade again."
+		if got.Error() != want {
+			t.Errorf("got\n%s\nwant\n%s", got, want)
+		}
+		if strings.Contains(got.Error(), "cannot read") {
+			t.Errorf("%q says cannot read", got)
+		}
+		if !errors.Is(got, gbidentity.ErrMultipleIdentitiesSet) {
+			t.Errorf("%v does not wrap ErrMultipleIdentitiesSet", got)
+		}
+	})
 }

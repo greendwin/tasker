@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `tasker upgrade` imports git-bug tickets onto the board instead of moving the old storage: it asks whether to copy them (keeping `refs/bugs`) or move them (deleting `refs/bugs` after a backup bundle), or takes `--copy` / `--move`. Reruns skip tickets already imported; a ticket changed in git-bug since an earlier import is kept as the board has it and blocks a move. The 0.5 upgrade's staging ref, resume and parity check are gone; a leftover `refs/tasker/upgrade` is deleted.
+
 ## 0.5.0 — 2026-12-14
 
 - `tasker upgrade` moves a repository's tasks from the old `refs/bugs` storage onto the board, keeping every task, comment, author and timestamp, and the remotes' "already pushed" state. It keeps a bundle of the old refs in `<gitdir>/tasker/` first, resumes when rerun after an interrupt, and refuses any signed history. Old refs beside a board are now refused with the way out (`tasker upgrade`, or deleting leftovers) instead of "until migration is available". It names refs in git-bug's outdated 40-hex id format, which it leaves as they are, and says which `git-bug.identity` is unreadable or set more than once.

@@ -184,9 +184,15 @@ func mergeTracking(ctx context.Context, src gitBugRefs) error {
 	if err != nil {
 		return err
 	}
-	u := &upgrader{ctx: ctx, dir: src.dir, gitDir: src.gitDir, composed: composed, objects: objects}
-	defer u.close()
-	return u.openAndMerge()
+	// The filter hides the refs merge must not touch.
+	filter := &mergeFilter{RepoData: objects}
+	composed.RepoData = filter
+	old, err := openCache(composed, src.gitDir, func(string) repository.ChangeSource { return nil })
+	if err != nil {
+		return err // openCache closed composed
+	}
+	defer func() { _ = old.Close() }()
+	return merge(ctx, old, filter, src.gitDir)
 }
 
 // deleteOldRefs deletes the old refs of snapshot, all or none, each at its
@@ -292,23 +298,21 @@ func historyHolds(ctx context.Context, objects *repository.GoGitRepo, head, want
 
 // CountTickets counts the git-bug tickets of the repository containing dir:
 // those under the local refs/bugs, and those only under a remote's
-// refs/remotes/<r>/bugs, each counted once however many remotes have it.
-func CountTickets(dir string) (local, trackingOnly int, err error) {
+// refs/remotes/<r>/bugs, each counted once however many remotes have it; and
+// the identities under the local refs/identities, which an import brings too.
+func CountTickets(dir string) (local, trackingOnly, identities int, err error) {
 	src, err := openGitBugRefs(dir)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	defer func() { _ = src.repo.Close() }()
-	return countTickets(context.Background(), src.objects)
-}
-
-func countTickets(ctx context.Context, objects *repository.GoGitRepo) (local, trackingOnly int, err error) {
-	refs, err := oldRefHashes(ctx, objects)
+	refs, err := oldRefHashes(context.Background(), src.objects)
 	if err != nil {
-		return 0, 0, fmt.Errorf("tasker: listing the git-bug refs: %w", err)
+		return 0, 0, 0, fmt.Errorf("tasker: listing the git-bug refs: %w", err)
 	}
 	local, trackingOnly = ticketCounts(refs)
-	return local, trackingOnly, nil
+	heads, _ := splitOldRefs(refs)
+	return local, trackingOnly, len(heads["identities"]), nil
 }
 
 // ticketCounts counts, as CountTickets does, the tickets among refs, the old

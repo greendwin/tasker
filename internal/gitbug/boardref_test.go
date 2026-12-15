@@ -3,6 +3,7 @@ package gitbug
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -165,6 +166,43 @@ func TestHostileIdentityPassesFsck(t *testing.T) {
 	if !strings.HasSuffix(string(out), "\n") {
 		t.Errorf("the board commit does not end in a newline:\n%q", out)
 	}
+}
+
+// openBoard opens the board whose ref ref returns, with its local storage in
+// <gitdir>/<cacheNamespace>. Unlike open it does not read tasker.storage or
+// look for old refs, and it watches no changes: it is for a board on another
+// ref, or for reading the board beside git-bug's refs whatever tasker.storage
+// says. Like open, it refuses a board holding an identity in a newer format.
+func openBoard(dir string, ref func(git *repository.GoGitRepo, gitDir, configDir string) *boardRef, cacheNamespace string) (*Repo, error) {
+	dir, err := absDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	gitDir, err := repository.FindGitDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: %w", err)
+	}
+	cfg, err := loadConfig(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRepoFormat(cfg); err != nil {
+		return nil, err
+	}
+	repo, err := repository.OpenDefault(gitDir, cacheNamespace)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: opening %s: %w", gitDir, err)
+	}
+	composed, ok := repo.(*repository.ComposedRepo)
+	if !ok {
+		_ = repo.Close()
+		return nil, fmt.Errorf("tasker: opening %s: unexpected repository type %T", gitDir, repo)
+	}
+	objects, err := boardObjects(repo, composed, gitDir)
+	if err != nil {
+		return nil, err
+	}
+	return openBoardOn(repo, composed, objects, ref(objects, gitDir, dir), gitDir, func(string) repository.ChangeSource { return nil })
 }
 
 func TestBoardStorageOnAnotherRef(t *testing.T) {

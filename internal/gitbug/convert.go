@@ -33,48 +33,6 @@ var oldNamespaces = []string{bugsNamespace, "identities"}
 // oldHeads is the old storage's heads: namespace → key → commit.
 type oldHeads map[string]map[string]repository.Hash
 
-// oldHeadsOf reads the old heads under refs/<prefix><ns>: prefix "" for the
-// local refs, "remotes/<r>/" for remote r's tracking refs.
-func oldHeadsOf(ctx context.Context, git *repository.GoGitRepo, prefix string) (oldHeads, error) {
-	heads := oldHeads{}
-	for _, ns := range oldNamespaces {
-		refs, err := git.ListRefs(ctx, prefix+ns)
-		if err != nil {
-			return nil, fmt.Errorf("tasker: listing refs/%s%s: %w", prefix, ns, err)
-		}
-		heads[ns] = refs
-	}
-	return heads, nil
-}
-
-// convert writes the nodes of heads, as convertNodes does, and returns the
-// board tree holding every entity of heads, with its head at the node of its
-// commit.
-//
-// The signature check covers only the commits this call walks: a later call
-// sharing nodes skips the commits already converted. So the caller runs
-// convert for every head set (the local one and each remote's tracking set)
-// before it writes any ref, so that a signed commit reachable only from
-// tracking refs is refused with nothing written.
-func convert(ctx context.Context, git *repository.GoGitRepo, gitDir string, heads oldHeads, nodes map[repository.Hash]repository.Hash) (repository.Hash, error) {
-	if err := convertNodes(ctx, git, gitDir, heads, nodes); err != nil {
-		return "", err
-	}
-	root := repository.Hash("")
-	for _, ns := range sortedKeys(heads) {
-		for _, key := range sortedKeys(heads[ns]) {
-			var err error
-			if root, err = boardWithHead(ctx, git, root, ns, key, nodes[heads[ns][key]]); err != nil {
-				return "", fmt.Errorf("tasker: converting %s/%s: %w", ns, key, err)
-			}
-		}
-	}
-	if root == "" {
-		return git.StoreTree(ctx, nil)
-	}
-	return root, nil
-}
-
 // convertNodes writes a node for every commit of heads not yet in nodes (old
 // commit → node, filled in here and shared between calls). It reads every
 // history before it writes anything, and returns a *SignedError, writing
