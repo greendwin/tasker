@@ -14,7 +14,7 @@ import (
 	"github.com/git-bug/git-bug/repository"
 )
 
-var ErrSignedHistory = errors.New("tasker: the old storage holds signed commits, which the board cannot keep")
+var ErrSignedHistory = errors.New("tasker: these git-bug tickets have signed commits, which the board cannot keep")
 
 // SignedError names every entity whose old history holds a signed commit.
 type SignedError struct {

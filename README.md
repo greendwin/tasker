@@ -366,7 +366,7 @@ creates nothing, and with no editor at all the prompt stays open.
 
 ## Tasks tasker did not write
 
-A git-bug repository is shared with whatever else writes to it, so a board can
+The board (one ref, `refs/tasker/data`) is shared with whatever else writes to it, so it can
 hold a task with no order key, a `t:parent:` pointing at nothing, two tasks
 claiming one alias, a parent cycle, or a parent further along than its work (from
 older data, or a subtask added under a closed task by something else). tasker

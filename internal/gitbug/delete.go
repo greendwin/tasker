@@ -16,8 +16,8 @@ const bugsNamespace = "bugs"
 
 // Pushed reports whether a remote is known to hold the task: whether any
 // configured remote has a tracking ref for it. Tracking refs are what the
-// last fetch or push left, so a push that git did not record (a plain
-// `git push` of refs/bugs with no fetch back) is not seen.
+// last fetch or push left on the tracking board, so a push that git did not
+// record (a plain `git push` with no fetch back) is not seen.
 func (r *Repo) Pushed(id string) (bool, error) {
 	ctx := context.Background()
 	remotes, err := r.git.GetRemotes()

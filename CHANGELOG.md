@@ -4,6 +4,8 @@
 
 - **Breaking:** the board is the only storage: tasker reads and writes `refs/tasker/data` alone, and `tasker.storage` is ignored. A repository still on tasker's old storage runs tasker 0.5's `tasker upgrade` first, or imports its tasks with this `tasker upgrade` (hierarchy and categories come across; its remotes' "already pushed" state does not). Until a repository has a board, every command says how many git-bug tickets under `refs/bugs` are not on it.
 - `tasker upgrade` imports git-bug tickets onto the board instead of moving the old storage: it asks whether to copy them (keeping `refs/bugs`) or move them (deleting `refs/bugs` after a backup bundle), or takes `--copy` / `--move`. Reruns skip tickets already imported; a ticket changed in git-bug since an earlier import is kept as the board has it and blocks a move. The 0.5 upgrade's staging ref, resume and parity check are gone; a leftover `refs/tasker/upgrade` is deleted.
+- The first write reuses the configured `git-bug.identity` instead of replacing it.
+- Teammates on tasker 0.4, or on 0.5 without `tasker.storage=board`, keep writing `refs/bugs` and do not see the board: upgrade everyone.
 
 ## 0.5.0 — 2026-12-14
 

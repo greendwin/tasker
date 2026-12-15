@@ -79,7 +79,11 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 		return err
 	}
 	printImport(e, res)
-	return err
+	if err != nil {
+		// printImport listed the changed tickets already.
+		return fmt.Errorf("%w.\n%s", gitbug.ErrImportChanged, gitbug.ImportChangedAdvice)
+	}
+	return nil
 }
 
 // printImport is the report of an import that ran, each line only when it

@@ -93,7 +93,7 @@ func merge(ctx context.Context, old *Repo, filter *mergeFilter, gitDir string) e
 	for _, ns := range oldNamespaces {
 		refs, err := filter.RepoData.ListRefs(ctx, ns)
 		if err != nil {
-			return fmt.Errorf("tasker: listing the old %s: %w", ns, err)
+			return fmt.Errorf("tasker: listing git-bug's %s refs: %w", ns, err)
 		}
 		for key := range refs {
 			if resolve[ns](entity.Id(key)) != nil {
@@ -122,7 +122,7 @@ func merge(ctx context.Context, old *Repo, filter *mergeFilter, gitDir string) e
 		}
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("tasker: merging the old tracking refs failed:\n  %s\n"+
+		return fmt.Errorf("tasker: merging git-bug's tracking refs failed:\n  %s\n"+
 			"To import without them, delete those tracking refs with git update-ref -d <ref> "+
 			"and run tasker upgrade again; the next fetch brings them back.",
 			strings.Join(failed, "\n  "))
@@ -268,7 +268,7 @@ func backupOldRefs(gitDir string, refs []string) (string, error) {
 	stdin := strings.Join(refs, "\n") + "\n"
 	if _, err := gitRun(gitDir, stdin, "bundle", "create", "--quiet", tmpPath, "--stdin"); err != nil {
 		_ = os.Remove(tmpPath)
-		return "", fmt.Errorf("tasker: backing up the old refs: %w", err)
+		return "", fmt.Errorf("tasker: backing up git-bug's refs: %w", err)
 	}
 	if err := bundleHook(tmpPath); err != nil {
 		_ = os.Remove(tmpPath)
@@ -350,7 +350,7 @@ func isOutdatedRef(name string) bool {
 func refsUnderOld(gitDir string, keep func(name string) bool) (map[string]repository.Hash, error) {
 	out, err := gitRun(gitDir, "", "for-each-ref", "--format=%(objectname) %(refname)", "refs/bugs/", "refs/identities/", "refs/remotes/")
 	if err != nil {
-		return nil, fmt.Errorf("tasker: listing the old refs: %w", err)
+		return nil, fmt.Errorf("tasker: listing git-bug's refs: %w", err)
 	}
 	refs := map[string]repository.Hash{}
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {

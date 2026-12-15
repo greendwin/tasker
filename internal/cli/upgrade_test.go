@@ -127,9 +127,10 @@ func TestUpgradeChangedTicketsRefuseTheMove(t *testing.T) {
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
 	}
-	if !strings.HasPrefix(errOut, "tasker: these changed in git-bug since an earlier import, so nothing was deleted:") ||
-		strings.Contains(errOut, "tasker: tasker: ") {
-		t.Errorf("stderr = %q", errOut)
+	wantErr := "tasker: these changed in git-bug since an earlier import, so nothing was deleted.\n" +
+		"The import landed; refs/bugs was kept. Deleting these refs by hand drops git-bug's newer edits.\n"
+	if errOut != wantErr {
+		t.Errorf("stderr = %q, want %q", errOut, wantErr)
 	}
 	if after := gitBugRefs(t, dir); after != before {
 		t.Errorf("git-bug refs changed by a refused move:\n%s\nwant\n%s", after, before)

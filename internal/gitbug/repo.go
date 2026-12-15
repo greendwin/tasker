@@ -29,7 +29,8 @@ type Repo struct {
 	// git is the repository under the cache, for what the cache does not
 	// expose: the remote-tracking refs.
 	git repository.Repo
-	// board is the board storage under git.
+	// board is the board storage under git. It is nil only for the Repo
+	// mergeTracking opens over the git-bug namespace.
 	board *boardStorage
 	// unimported is UnimportedTickets, counted at open.
 	unimported int

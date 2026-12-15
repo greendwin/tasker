@@ -335,7 +335,7 @@ func TestImportMoveRefusesToDeleteChangedTickets(t *testing.T) {
 	if found := backups(t, dir); len(found) != 0 {
 		t.Errorf("backups written: %v", found)
 	}
-	if want := "Run tasker upgrade --copy to keep refs/bugs as it is."; !strings.HasSuffix(err.Error(), want) {
+	if want := "The import landed; refs/bugs was kept. Deleting these refs by hand drops git-bug's newer edits."; !strings.HasSuffix(err.Error(), want) {
 		t.Errorf("error = %q, want it to end with %q", err, want)
 	}
 }
@@ -801,4 +801,69 @@ func TestUserIdentityErrorWording(t *testing.T) {
 			t.Errorf("%v does not wrap ErrMultipleIdentitiesSet", got)
 		}
 	})
+}
+
+func TestImportKeepsTaskerParentAndCategory(t *testing.T) {
+	dir := testrepo.New(t)
+	cat := gitbugtest.Ticket(t, dir, "Features", "")
+	gitbugtest.Label(t, dir, cat, task.KindPrefix+task.KindCategory)
+	story := gitbugtest.Ticket(t, dir, "Story", "")
+	gitbugtest.Label(t, dir, story, task.CatPrefix+cat)
+	child := gitbugtest.Ticket(t, dir, "Child", "")
+	gitbugtest.Label(t, dir, child, task.ParentPrefix+story)
+
+	importCopy(t, dir)
+
+	snaps := importedSnapshots(t, dir)
+	if got := task.ParseLabels(snaps[child].Labels).Parent; got != story {
+		t.Errorf("child parent = %q, want %s", got, story)
+	}
+	if got := task.ParseLabels(snaps[story].Labels).Cat; got != cat {
+		t.Errorf("story category = %q, want %s", got, cat)
+	}
+	if got := task.ParseLabels(snaps[cat].Labels).Kind; got != task.KindCategory {
+		t.Errorf("category kind = %q, want %s", got, task.KindCategory)
+	}
+}
+
+func TestImportMoveAfterACarriedIdentity(t *testing.T) {
+	dir := testrepo.New(t)
+	ticket := gitbugtest.Ticket(t, dir, "A", "")
+	r, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Create("First write", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	res := importMove(t, dir)
+	if len(res.Changed) != 0 || !res.Deleted || res.Identities != 0 {
+		t.Errorf("result = %+v, want nothing changed, refs deleted, no identity imported", res)
+	}
+	if _, ok := importedSnapshots(t, dir)[ticket]; !ok {
+		t.Errorf("ticket %s is not on the board", ticket)
+	}
+}
+
+func TestImportRefusesAStagingRefHoldingTheOnlyCopy(t *testing.T) {
+	dir := testrepo.New(t)
+	// A commit to stand for the staged board.
+	commit := runGit(t, dir, "commit-tree", "-m", "staged", "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+	runGit(t, dir, "update-ref", "refs/tasker/upgrade", strings.TrimSpace(commit))
+
+	_, err := Import(dir, ImportCopy)
+	want := "tasker: refs/tasker/upgrade holds an unfinished tasker 0.5 upgrade and there is no board; run tasker 0.5's tasker upgrade to finish it, or delete the ref by hand"
+	if err == nil || err.Error() != want {
+		t.Fatalf("Import: %v, want %q", err, want)
+	}
+	if got := gitbugtest.Head(t, dir, "tasker", "upgrade"); got != strings.TrimSpace(commit) {
+		t.Errorf("refs/tasker/upgrade = %q, want it kept", got)
+	}
+	if got := boardTip(t, dir); got != "" {
+		t.Errorf("board = %s, want none", got)
+	}
 }

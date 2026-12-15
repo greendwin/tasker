@@ -52,6 +52,9 @@ type ImportResult struct {
 // git-bug since an earlier import, and so deleted nothing.
 var ErrImportChanged = errors.New("tasker: these changed in git-bug since an earlier import, so nothing was deleted")
 
+// ImportChangedAdvice follows the list of an ImportChangedError.
+const ImportChangedAdvice = "The import landed; refs/bugs was kept. Deleting these refs by hand drops git-bug's newer edits."
+
 // ImportChangedError names what ErrImportChanged found, as
 // ImportResult.Changed does.
 type ImportChangedError struct{ Refs []string }
@@ -62,7 +65,7 @@ func (e *ImportChangedError) Error() string {
 	for _, ref := range e.Refs {
 		b.WriteString("\n  " + ref)
 	}
-	b.WriteString("\nRun tasker upgrade --copy to keep refs/bugs as it is.")
+	b.WriteString("\n" + ImportChangedAdvice)
 	return b.String()
 }
 
@@ -93,6 +96,9 @@ func Import(dir string, mode ImportMode) (ImportResult, error) {
 	defer func() { _ = src.repo.Close() }()
 
 	var res ImportResult
+	if err := checkStagingRef(ctx, src); err != nil {
+		return res, err
+	}
 	if res.StagingRemoved, err = removeStagingRef(ctx, src); err != nil {
 		return res, err
 	}
@@ -154,6 +160,31 @@ func Import(dir string, mode ImportMode) (ImportResult, error) {
 	return res, nil
 }
 
+// ErrStagingOnly is a refs/tasker/upgrade that may hold the only copy of the
+// tasks: there is no board and no git-bug ticket to import instead.
+var ErrStagingOnly = errors.New("tasker: refs/tasker/upgrade holds an unfinished tasker 0.5 upgrade and there is no board; run tasker 0.5's tasker upgrade to finish it, or delete the ref by hand")
+
+// checkStagingRef refuses, changing nothing, a refs/tasker/upgrade that is
+// the only place the tasks are.
+func checkStagingRef(ctx context.Context, src repoObjects) error {
+	staging, err := optionalRef(ctx, src.objects, boardRefNamespace, stagingRefKey)
+	if err != nil || staging == "" {
+		return err
+	}
+	board, err := optionalRef(ctx, src.objects, boardRefNamespace, boardRefKey)
+	if err != nil || board != "" {
+		return err
+	}
+	refs, err := oldRefHashes(ctx, src.objects)
+	if err != nil {
+		return fmt.Errorf("tasker: listing the git-bug refs: %w", err)
+	}
+	if heads, _ := splitOldRefs(refs); len(heads[bugsNamespace]) == 0 {
+		return ErrStagingOnly
+	}
+	return nil
+}
+
 // removeStagingRef deletes the refs/tasker/upgrade a 0.5 upgrade left,
 // reporting whether there was one.
 func removeStagingRef(ctx context.Context, src repoObjects) (bool, error) {
@@ -200,7 +231,7 @@ func deleteOldRefs(gitDir string, snapshot map[string]repository.Hash) error {
 		if moved := movedRefs(gitDir, snapshot); len(moved) > 0 {
 			return fmt.Errorf("%w:\n%s", ErrOldStorageChanged, shownRefs(moved))
 		}
-		return fmt.Errorf("tasker: deleting the old refs: %w", err)
+		return fmt.Errorf("tasker: deleting git-bug's refs: %w", err)
 	}
 	return nil
 }
