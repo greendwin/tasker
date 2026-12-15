@@ -29,7 +29,7 @@
 
 ---
 
-### Task 1: `internal/gitbugtest`, git-bug tickets for tests
+### Task 1: `internal/gitbugtest`, git-bug tickets for tests (g3/96560ec)
 
 Test-only package that writes git-bug data into `refs/bugs` / `refs/identities` exactly as the git-bug CLI would, through git-bug's own cache over its own namespace (`repository.OpenDefault(gitDir, "git-bug")`, `cache.NewRepoCacheNoEvents(repo, nil)`). It imports only git-bug, never `internal/gitbug`, so it ships in no binary (g3/96560ec's last item).
 
@@ -180,7 +180,7 @@ CLI behaviour (exact texts; `count` pluralises):
 
 ---
 
-### Task 5: The board is the only storage
+### Task 5: The board is the only storage (w1/64bdfaf, g3/96560ec)
 
 **Files:**
 - Modify: `internal/gitbug/open.go`, `internal/gitbug/repo.go`, `internal/gitbug/config.go` (if `usesBoard` lives there), `internal/gitbug/delete.go`, `internal/app/app.go`, `internal/cli/root.go`, `internal/testrepo/testrepo.go`, every test file with `testrepo.BoardStorage()` (`git grep -l "BoardStorage()"`: about 15 files), `internal/gitbug/open_test.go`, `internal/gitbug/config_test.go`, `README.md`, `CHANGELOG.md`, `CLAUDE.md` §Testing, `docs/superpowers/specs/2026-12-04-board-storage-design.md`
