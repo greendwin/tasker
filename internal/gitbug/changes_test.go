@@ -54,9 +54,6 @@ func TestBoardSourceNamesTheChangedTask(t *testing.T) {
 }
 
 func TestPeriodicBackstopSeesAMissedChange(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("the backstop is a board storage fix")
-	}
 	old := backstopPeriod
 	backstopPeriod = 50 * time.Millisecond
 	t.Cleanup(func() { backstopPeriod = old })
@@ -118,7 +115,7 @@ func TestBoardWatcherHasABackstop(t *testing.T) {
 	backstopPeriod = 50 * time.Millisecond
 	t.Cleanup(func() { backstopPeriod = old })
 
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	var subscribed atomic.Int32
 	r, err := openWatching(dir, func(string) repository.ChangeSource {
 		return countingSource{inner: silentSource{}, subscribed: &subscribed}

@@ -42,9 +42,6 @@ func TestHealBodyListsOnlyWrittenRepairs(t *testing.T) {
 // The same, end to end on the board storage: the heal commit's body names the
 // task that was written and not the one whose repairs cancelled out.
 func TestHealCommitBodyNamesOnlyWrittenTasks(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("heal commit bodies exist on the board storage only")
-	}
 	dir := testrepo.New(t)
 	a, err := OpenWithRand(dir, rand.New(rand.NewSource(1)))
 	if err != nil {
@@ -106,9 +103,6 @@ func TestHealCommitBodyNamesOnlyWrittenTasks(t *testing.T) {
 // nets to nothing writes nothing, so the command stays one board commit
 // carrying its summary.
 func TestHealNoopRepairKeepsSquash(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("one-commit commands exist on the board storage only")
-	}
 	dir := testrepo.New(t)
 	a, err := OpenWithRand(dir, rand.New(rand.NewSource(1)))
 	if err != nil {

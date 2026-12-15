@@ -1,23 +1,13 @@
 // Package testrepo creates throwaway git repositories for tests.
-//
-// TASKER_TEST_STORAGE=board runs a suite on the board storage: every
-// repository New and NewBare create has tasker.storage=board set.
 package testrepo
 
 import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 )
-
-// BoardStorage reports whether the tests run on the board storage
-// (TASKER_TEST_STORAGE=board); New and NewBare then set tasker.storage=board.
-func BoardStorage() bool {
-	return os.Getenv("TASKER_TEST_STORAGE") == "board"
-}
 
 // New creates a temporary git repository with user.name and user.email set,
 // and returns its working directory. The repository and every environment
@@ -51,26 +41,14 @@ func NewBare(t *testing.T) string {
 
 	dir := t.TempDir()
 	git(t, dir, "init", "--quiet")
-	if BoardStorage() {
-		git(t, dir, "config", "tasker.storage", "board")
-	}
 	return dir
 }
 
-// WriteCount is how many separate writes built task id, on either storage:
-// the commits of refs/bugs/<id> on the old one, the nodes in the task's
-// nodes/ folder of refs/tasker/data on the board.
+// WriteCount is how many separate writes built task id: the nodes in the
+// task's nodes/ folder of refs/tasker/data.
 func WriteCount(t *testing.T, dir, id string) int {
 	t.Helper()
 
-	if !BoardStorage() {
-		out := output(t, dir, "rev-list", "--count", "refs/bugs/"+id)
-		n, err := strconv.Atoi(out)
-		if err != nil {
-			t.Fatalf("parsing %q: %v", out, err)
-		}
-		return n
-	}
 	out := output(t, dir, "ls-tree", "refs/tasker/data:"+boardPath(t, id)+"/nodes")
 	if out == "" {
 		return 0
@@ -78,17 +56,12 @@ func WriteCount(t *testing.T, dir, id string) int {
 	return len(strings.Split(out, "\n"))
 }
 
-// TaskStored reports whether task id is still in storage: refs/bugs/<id> on
-// the old one, its folder in refs/tasker/data on the board.
+// TaskStored reports whether task id is still in storage: its folder in
+// refs/tasker/data.
 func TaskStored(t *testing.T, dir, id string) bool {
 	t.Helper()
 
-	var cmd *exec.Cmd
-	if BoardStorage() {
-		cmd = exec.Command("git", "cat-file", "-e", "refs/tasker/data:"+boardPath(t, id))
-	} else {
-		cmd = exec.Command("git", "show-ref", "--verify", "--quiet", "refs/bugs/"+id)
-	}
+	cmd := exec.Command("git", "cat-file", "-e", "refs/tasker/data:"+boardPath(t, id))
 	cmd.Dir = dir
 	return cmd.Run() == nil
 }
@@ -143,7 +116,7 @@ func DropCache(t *testing.T, dir string) {
 	}
 }
 
-// MakeNewer makes task id look as if a newer tasker wrote it (board only): a
+// MakeNewer makes task id look as if a newer tasker wrote it: a
 // node with marker "2\n", the head node's data and the head as parent becomes
 // its head, in a new board commit. restore points the head back at the old
 // node in another commit, on top of whatever the board is by then.
@@ -230,11 +203,10 @@ func boardCommit(t *testing.T, dir, folder, head, addNode string) {
 	run("", "update-ref", "refs/tasker/data", next, tip)
 }
 
-// Damage makes task id unreadable to git-bug on either storage: a new head
-// whose git-bug data is a tree holding one blob, junk. On the board the head
-// is a version-1 node with that data and the old head as parent; on the old
-// storage it is a commit with that tree on refs/bugs/<id>. It writes through
-// git plumbing because the board refuses a head that is not a valid node.
+// Damage makes task id unreadable to git-bug: a new head whose git-bug data is
+// a tree holding one blob, junk, in a version-1 node with the old head as
+// parent. It writes through git plumbing because the board refuses a head that
+// is not a valid node.
 func Damage(t *testing.T, dir, id string) {
 	t.Helper()
 	junk := hashBlob(t, dir, "junk\n")
@@ -249,21 +221,6 @@ func Damage(t *testing.T, dir, id string) {
 		return strings.TrimSpace(string(out))
 	}
 	bad := mkTree("100644 blob " + junk + "\tjunk\n")
-
-	if !BoardStorage() {
-		old := output(t, dir, "rev-parse", "refs/bugs/"+id)
-		commit := exec.Command("git", "commit-tree", bad, "-p", old, "-m", "test: damage")
-		commit.Dir = dir
-		commit.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=Test User", "GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=Test User", "GIT_COMMITTER_EMAIL=test@example.com")
-		out, err := commit.Output()
-		if err != nil {
-			t.Fatalf("git commit-tree: %v", err)
-		}
-		git(t, dir, "update-ref", "refs/bugs/"+id, strings.TrimSpace(string(out)), old)
-		return
-	}
 
 	folder := boardPath(t, id)
 	tip := output(t, dir, "rev-parse", "refs/tasker/data")

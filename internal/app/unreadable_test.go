@@ -15,9 +15,6 @@ import (
 )
 
 func TestReloadBuildsStubs(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("board storage only")
-	}
 	dir := testrepo.New(t)
 	var parent, child string
 	withApp(t, dir, func(a *app.App) {
@@ -44,9 +41,6 @@ func TestReloadBuildsStubs(t *testing.T) {
 // unreadable by a newer tasker.
 func stubFixture(t *testing.T) (dir, p, k, l string) {
 	t.Helper()
-	if !testrepo.BoardStorage() {
-		t.Skip("board storage only")
-	}
 	dir = testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		p = mustCreate(t, a, "P", "")
@@ -180,9 +174,6 @@ func TestOrderNeverReparentsUnderAStub(t *testing.T) {
 }
 
 func TestSiblingsOfAStubCanBeReordered(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("board storage only")
-	}
 	dir := testrepo.New(t)
 	var p, k, k2 string
 	withApp(t, dir, func(a *app.App) {
@@ -223,9 +214,6 @@ func TestSiblingsOfAStubCanBeReordered(t *testing.T) {
 // made unreadable: S is filed under the stub.
 func filedFixture(t *testing.T) (dir, c, s, k, j string) {
 	t.Helper()
-	if !testrepo.BoardStorage() {
-		t.Skip("board storage only")
-	}
 	dir = testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		c = newCat(t, a, "C")
@@ -280,9 +268,6 @@ func TestLeavingAFiledStoryKeepsTheStub(t *testing.T) {
 
 // Renormalising the roots never writes to a stub among them.
 func TestRenormalisingRootsSkipsAStub(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("board storage only")
-	}
 	dir := testrepo.New(t)
 	p := createWithOrd(t, dir, "P", "m")
 	q := createWithOrd(t, dir, "Q", "m")
@@ -318,7 +303,7 @@ func TestRenormalisingRootsSkipsAStub(t *testing.T) {
 }
 
 // lastCommitSubject is the subject of the newest commit on the board's data
-// ref (board storage only).
+// ref.
 func lastCommitSubject(t *testing.T, dir string) string {
 	t.Helper()
 	out, err := exec.Command("git", "-C", dir, "log", "-1", "--format=%s", "refs/tasker/data").Output()
@@ -376,9 +361,6 @@ func TestNewerTaskSurvivesAWriteAndAHealByteForByte(t *testing.T) {
 }
 
 func TestHiddenAliasMayBeReusedAndIsRepairedLater(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("board storage only")
-	}
 	dir := testrepo.New(t)
 	var p, pAlias string
 	withApp(t, dir, func(a *app.App) {

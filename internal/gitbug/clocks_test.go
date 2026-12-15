@@ -47,11 +47,7 @@ func clocksDir(t *testing.T, dir string) string {
 	if !filepath.IsAbs(common) {
 		common = filepath.Join(dir, common)
 	}
-	namespace := oldNamespace
-	if testrepo.BoardStorage() {
-		namespace = boardNamespace
-	}
-	return filepath.Join(common, namespace, "clocks")
+	return filepath.Join(common, boardNamespace, "clocks")
 }
 
 func TestFreshCacheOpensWithADamagedTask(t *testing.T) {

@@ -9,6 +9,8 @@ import (
 
 	"github.com/git-bug/git-bug/repository"
 	"github.com/git-bug/git-bug/repository/repotest"
+
+	"github.com/greendwin/tasker/internal/testrepo"
 )
 
 // dataTree stores a one-blob tree standing in for a node's data tree.
@@ -137,7 +139,7 @@ func TestNodeSignedDataIsStable(t *testing.T) {
 }
 
 func TestMarkerFolderIsNotANode(t *testing.T) {
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	withRepo(t, dir, func(r *Repo) {
 		ctx := context.Background()
 		empty, err := r.board.StoreTree(ctx, nil)

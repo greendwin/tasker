@@ -12,6 +12,8 @@ import (
 
 	"github.com/git-bug/git-bug/repository"
 	"github.com/git-bug/git-bug/repository/repotest"
+
+	"github.com/greendwin/tasker/internal/testrepo"
 )
 
 func newNode(t *testing.T, s objectStore, tag string, parents ...repository.Hash) repository.Hash {
@@ -234,7 +236,7 @@ func gitIn(t *testing.T, dir, index, stdin string, args ...string) string {
 }
 
 func TestBrokenBoardRefNamesTheRef(t *testing.T) {
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	createTask(t, dir, "A")
 	index := filepath.Join(t.TempDir(), "index")
 	blob := gitIn(t, dir, index, "x", "hash-object", "-w", "--stdin")
@@ -247,7 +249,7 @@ func TestBrokenBoardRefNamesTheRef(t *testing.T) {
 }
 
 func TestMalformedHeadNamesTheEntity(t *testing.T) {
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	id := createTask(t, dir, "A")
 	index := filepath.Join(t.TempDir(), "index")
 	tip := gitIn(t, dir, index, "", "rev-parse", "refs/tasker/data")

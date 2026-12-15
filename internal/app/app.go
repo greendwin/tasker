@@ -100,6 +100,11 @@ func (a *App) Close() error {
 	return a.repo.Close()
 }
 
+// UnimportedTickets is how many git-bug tickets are not on the board: those
+// under refs/bugs when the repository was opened without a board, 0 once the
+// board exists.
+func (a *App) UnimportedTickets() int { return a.repo.UnimportedTickets() }
+
 // Board is the board as of the last load. It is never nil on an App that
 // Open returned.
 func (a *App) Board() *task.Board {

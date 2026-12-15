@@ -11,26 +11,29 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/git-bug/git-bug/cache"
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
 
+	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// newOldRepo is a repository on the old storage, whatever TASKER_TEST_STORAGE says.
-func newOldRepo(t *testing.T) string {
+// withGitBug runs f on git-bug's own cache over dir, in git-bug's namespace,
+// as the git-bug CLI would open it.
+func withGitBug(t *testing.T, dir string, f func(c *cache.RepoCache)) {
 	t.Helper()
-	dir := testrepo.New(t)
-	cmd := exec.Command("git", "config", "--unset-all", "tasker.storage")
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		var exit *exec.ExitError
-		// 5: the key was not set.
-		if !errors.As(err, &exit) || exit.ExitCode() != 5 {
-			t.Fatalf("git config --unset-all tasker.storage: %v\n%s", err, out)
-		}
+	o, err := openObjects(dir, oldNamespace)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return dir
+	c, err := cache.NewRepoCacheNoEvents(o.repo, nil)
+	if err != nil {
+		_ = o.repo.Close()
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	f(c)
 }
 
 // oldGit opens the git objects and refs of dir, closed when the test ends.
@@ -124,36 +127,14 @@ func stageBoard(t *testing.T, dir string, root repository.Hash) *Repo {
 	return board
 }
 
-func comment(t *testing.T, r *Repo, id, text string) {
-	t.Helper()
-	ctx := context.Background()
-	cached, err := r.cache.Bugs().Resolve(ctx, entity.Id(id))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := cached.AddComment(ctx, text); err != nil {
-		t.Fatal(err)
-	}
-	if err := cached.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestConvertIsDeterministic(t *testing.T) {
-	a := newOldRepo(t)
-	withRepo(t, a, func(r *Repo) {
-		for _, title := range []string{"One", "Two"} {
-			id, err := r.Create(title, "body", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := r.SetLabels(id, []string{"t:status:wip"}, nil); err != nil {
-				t.Fatal(err)
-			}
-			comment(t, r, id, "a note on "+title)
-		}
-	})
-	b := newOldRepo(t)
+	a := testrepo.New(t)
+	for _, title := range []string{"One", "Two"} {
+		id := gitbugtest.Ticket(t, a, title, "body")
+		gitbugtest.Label(t, a, id, "t:status:wip")
+		gitbugtest.Comment(t, a, id, "a note on "+title)
+	}
+	b := testrepo.New(t)
 	runGit(t, b, "fetch", "--quiet", a, "refs/bugs/*:refs/bugs/*", "refs/identities/*:refs/identities/*")
 
 	rootA, _, err := convertLocal(t, a)
@@ -191,46 +172,48 @@ func TestConvertIsDeterministic(t *testing.T) {
 }
 
 func TestConvertMergeHistoryParentsFirst(t *testing.T) {
-	a := newOldRepo(t)
-	var id string
-	withRepo(t, a, func(r *Repo) {
-		var err error
-		if id, err = r.Create("Shared", "", nil); err != nil {
-			t.Fatal(err)
-		}
-	})
-	b := newOldRepo(t)
+	a := testrepo.New(t)
+	id := gitbugtest.Ticket(t, a, "Shared", "")
+	b := testrepo.New(t)
 	runGit(t, b, "fetch", "--quiet", a, "refs/bugs/*:refs/bugs/*", "refs/identities/*:refs/identities/*")
-	withRepo(t, a, func(r *Repo) {
-		if err := r.SetTitle(id, "Renamed in A"); err != nil {
+	runGit(t, b, "config", "git-bug.identity", runGit(t, a, "config", "git-bug.identity"))
+	ctx := context.Background()
+	withGitBug(t, a, func(c *cache.RepoCache) {
+		cached, err := c.Bugs().Resolve(ctx, entity.Id(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cached.SetTitle(ctx, "Renamed in A"); err != nil {
+			t.Fatal(err)
+		}
+		if err := cached.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
 	})
-	withRepo(t, b, func(r *Repo) {
-		if err := r.SetLabels(id, []string{"from-b"}, nil); err != nil {
-			t.Fatal(err)
-		}
-	})
+	gitbugtest.Label(t, b, id, "from-b")
 	runGit(t, b, "fetch", "--quiet", a,
 		"refs/bugs/*:refs/remotes/origin/bugs/*", "refs/identities/*:refs/remotes/origin/identities/*")
 
 	var want []any
-	withRepo(t, b, func(r *Repo) {
-		for res := range r.cache.MergeAll(context.Background(), "origin") {
+	withGitBug(t, b, func(c *cache.RepoCache) {
+		for res := range c.MergeAll(ctx, "origin") {
 			if res.Err != nil || res.Status == entity.MergeStatusInvalid {
 				t.Fatalf("merge %s: %v %s", res.Id, res.Err, res.Reason)
 			}
 		}
-		snaps, unreadable, err := r.Snapshots()
-		if err != nil || len(unreadable) > 0 {
-			t.Fatalf("Snapshots: %v, unreadable %v", err, unreadable)
+		ids := c.Bugs().AllIds()
+		if len(ids) != 1 {
+			t.Fatalf("git-bug has %d tickets, want 1", len(ids))
 		}
-		if len(snaps) != 1 || snaps[0].Title != "Renamed in A" || !slices.Contains(snaps[0].Labels, "from-b") {
-			t.Fatalf("the merged task is %+v, want both edits", snaps)
+		cached, err := c.Bugs().Resolve(ctx, ids[0])
+		if err != nil {
+			t.Fatal(err)
 		}
-		for _, s := range snaps {
-			want = append(want, s)
+		s := toTaskSnapshot(cached.Snapshot())
+		if s.Title != "Renamed in A" || !slices.Contains(s.Labels, "from-b") {
+			t.Fatalf("the merged ticket is %+v, want both edits", s)
 		}
+		want = append(want, s)
 	})
 	if parents := strings.Fields(runGit(t, b, "rev-list", "--parents", "-n1", "refs/bugs/"+id)); len(parents) != 3 {
 		t.Fatalf("refs/bugs/%s is not a merge: %v", id, parents)
@@ -314,8 +297,8 @@ func expectSignedConvert(t *testing.T, dir string, ids ...string) {
 }
 
 func TestConvertRefusesSignedHistory(t *testing.T) {
-	dir := newOldRepo(t)
-	id := createTask(t, dir, "Signed")
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "Signed", "")
 	signTask(t, dir, id, pgpSig)
 
 	expectSignedConvert(t, dir, "bugs/"+id)
@@ -324,9 +307,9 @@ func TestConvertRefusesSignedHistory(t *testing.T) {
 // git-bug cannot read an SSH signature as PGP armor; it is refused all the
 // same, beside a PGP one.
 func TestConvertRefusesSSHSignature(t *testing.T) {
-	dir := newOldRepo(t)
-	ssh := createTask(t, dir, "Signed with SSH")
-	pgp := createTask(t, dir, "Signed with PGP")
+	dir := testrepo.New(t)
+	ssh := gitbugtest.Ticket(t, dir, "Signed with SSH", "")
+	pgp := gitbugtest.Ticket(t, dir, "Signed with PGP", "")
 	signTask(t, dir, ssh, sshSig)
 	signTask(t, dir, pgp, pgpSig)
 
@@ -337,16 +320,16 @@ func TestConvertRefusesSSHSignature(t *testing.T) {
 
 // An x509 (gpgsm) signature is refused like an SSH one.
 func TestConvertRefusesX509Signature(t *testing.T) {
-	dir := newOldRepo(t)
-	id := createTask(t, dir, "Signed with x509")
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "Signed with x509", "")
 	signTask(t, dir, id, x509Sig)
 	expectSignedConvert(t, dir, "bugs/"+id)
 }
 
 // A bug and an identity with the same key, both signed, are two entries.
 func TestSignedErrorKeepsNamespaces(t *testing.T) {
-	dir := newOldRepo(t)
-	id := createTask(t, dir, "Signed")
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "Signed", "")
 	head := runGit(t, dir, "rev-parse", "refs/bugs/"+id)
 	signed := repository.Hash(signedCommit(t, dir, head, pgpSig))
 	heads := oldHeads{

@@ -18,9 +18,6 @@ import (
 // began, and the App's own cache does not see another handle's writes: the
 // stray label is written through a.repo.
 func TestHealInsideACommandLeavesItUnsquashed(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("one-commit commands exist on the board storage only")
-	}
 	dir := testrepo.New(t)
 	a, err := OpenWithRand(dir, rand.New(rand.NewSource(1)))
 	if err != nil {

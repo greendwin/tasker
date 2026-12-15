@@ -89,16 +89,13 @@ func TestDeleteForceRemovesTheSubtree(t *testing.T) {
 }
 
 func TestDeletePushedIsRefused(t *testing.T) {
-	if testrepo.BoardStorage() {
-		t.Skip("the board storage has no remote tracking until sync")
-	}
 	dir := testrepo.New(t)
 	gitIn(t, dir, "remote", "add", "origin", t.TempDir())
 	var story string
 	withApp(t, dir, func(a *app.App) {
 		story = mustCreate(t, a, "S", "")
 	})
-	gitIn(t, dir, "update-ref", "refs/remotes/origin/bugs/"+story, "refs/bugs/"+story)
+	gitIn(t, dir, "update-ref", "refs/tasker/remotes/origin/data", "refs/tasker/data")
 
 	withApp(t, dir, func(a *app.App) {
 		err := a.CheckDelete(story, false)

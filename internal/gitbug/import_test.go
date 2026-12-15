@@ -16,8 +16,7 @@ import (
 )
 
 // openImported opens dir's board at refs/tasker/data with the board's own
-// cache namespace, whatever tasker.storage says and beside refs/bugs, closed
-// when the test ends.
+// cache namespace, closed when the test ends.
 func openImported(t *testing.T, dir string) *Repo {
 	t.Helper()
 	r, err := openBoard(dir, openBoardRef, boardNamespace)

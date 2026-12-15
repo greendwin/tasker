@@ -11,16 +11,6 @@ import (
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// requireBoardRead skips a test that reads the imported board back through
-// a command: without TASKER_TEST_STORAGE=board the repository still opens
-// refs/bugs.
-func requireBoardRead(t *testing.T) {
-	t.Helper()
-	if !testrepo.BoardStorage() {
-		t.Skip("board only until the storage switch goes")
-	}
-}
-
 // gitBugRefs lists the git-bug refs of dir, one full name per line.
 func gitBugRefs(t *testing.T, dir string) string {
 	t.Helper()
@@ -48,7 +38,6 @@ func TestUpgradeNothingToImport(t *testing.T) {
 // A plain git-bug ticket carries no t:alias: label and nothing assigns one, so
 // it is addressed by its short id, as any task without an alias is.
 func TestUpgradeCopyEndToEnd(t *testing.T) {
-	requireBoardRead(t)
 	dir := testrepo.New(t)
 	opened := gitbugtest.Ticket(t, dir, "Open ticket", "")
 	closed := gitbugtest.Ticket(t, dir, "Closed ticket", "")
@@ -108,7 +97,6 @@ func TestUpgradeRefusesBothFlags(t *testing.T) {
 // Review Focus 4: run from a linked worktree, the import lands on the board
 // every worktree shares.
 func TestUpgradeFromALinkedWorktree(t *testing.T) {
-	requireBoardRead(t)
 	dir := testrepo.New(t)
 	git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "root")
 	gitbugtest.Ticket(t, dir, "From the worktree", "")

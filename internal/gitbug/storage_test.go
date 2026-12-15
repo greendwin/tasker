@@ -200,7 +200,7 @@ func TestTrackingRefsAreEmpty(t *testing.T) {
 }
 
 func TestUnscopedWriteThatChangesNothingReadsNoIdentity(t *testing.T) {
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	s := openStorage(t, dir)
 	appendConfig(t, dir, "\n[bad\n")
 	err := s.writeBoard(context.Background(), fixedMessage(boardMessage("bugs", "ab12")),

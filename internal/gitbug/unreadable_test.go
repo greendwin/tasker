@@ -3,7 +3,6 @@ package gitbug
 import (
 	"context"
 	"errors"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -14,19 +13,6 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
-
-// newBoardRepo is a repository on the board storage, whatever
-// TASKER_TEST_STORAGE says.
-func newBoardRepo(t *testing.T) string {
-	t.Helper()
-	dir := testrepo.New(t)
-	cmd := exec.Command("git", "config", "tasker.storage", "board")
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git config: %v\n%s", err, out)
-	}
-	return dir
-}
 
 func createTask(t *testing.T, dir, title string) string {
 	t.Helper()
@@ -53,7 +39,7 @@ func withRepo(t *testing.T, dir string, f func(r *Repo)) {
 }
 
 func TestListRefsHidesANewerEntity(t *testing.T) {
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	testrepo.MakeNewer(t, dir, a)
 
@@ -79,7 +65,7 @@ func TestListRefsHidesANewerEntity(t *testing.T) {
 }
 
 func TestNewerEntityFolderSurvivesWrites(t *testing.T) {
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	testrepo.MakeNewer(t, dir, a)
 	before := testrepo.BoardFolder(t, dir, a)
@@ -101,7 +87,7 @@ func TestNewerEntityFolderSurvivesWrites(t *testing.T) {
 }
 
 func TestMarkerCheckIsCachedByHead(t *testing.T) {
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	createTask(t, dir, "A")
 	createTask(t, dir, "B")
 
@@ -130,7 +116,7 @@ func TestMarkerCheckIsCachedByHead(t *testing.T) {
 // A head whose node cannot be read is not hidden, and the failure is not
 // cached: the next listing reads it again.
 func TestFailedMarkerReadIsNotCached(t *testing.T) {
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	createTask(t, dir, "A")
 
 	withRepo(t, dir, func(r *Repo) {
@@ -148,7 +134,7 @@ func TestFailedMarkerReadIsNotCached(t *testing.T) {
 }
 
 func TestNewerEntityIsNotReportedByTheWatcher(t *testing.T) {
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	testrepo.MakeNewer(t, dir, a)
 
@@ -164,7 +150,7 @@ func TestNewerEntityIsNotReportedByTheWatcher(t *testing.T) {
 }
 
 func TestFreshCloneOpensWithANewerEntity(t *testing.T) {
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	testrepo.MakeNewer(t, dir, a)
 	testrepo.DropCache(t, dir)
@@ -181,7 +167,7 @@ func TestFreshCloneOpensWithANewerEntity(t *testing.T) {
 }
 
 func TestNewerIdentityRefusesToOpen(t *testing.T) {
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	createTask(t, dir, "A")
 	var id string
 	withRepo(t, dir, func(r *Repo) {
@@ -202,7 +188,7 @@ func TestNewerIdentityRefusesToOpen(t *testing.T) {
 }
 
 func TestMissingMarkerIsNotNewer(t *testing.T) {
-	dir := newBoardRepo(t)
+	dir := testrepo.New(t)
 	createTask(t, dir, "A")
 	withRepo(t, dir, func(r *Repo) {
 		ctx := context.Background()
@@ -225,13 +211,6 @@ func TestMissingMarkerIsNotNewer(t *testing.T) {
 	})
 }
 
-func requireBoard(t *testing.T) {
-	t.Helper()
-	if !testrepo.BoardStorage() {
-		t.Skip("board storage only")
-	}
-}
-
 func snapshotIDs(snaps []task.Snapshot) []string {
 	ids := []string{}
 	for _, s := range snaps {
@@ -241,7 +220,6 @@ func snapshotIDs(snaps []task.Snapshot) []string {
 }
 
 func TestSnapshotsReportsANewerEntity(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	testrepo.MakeNewer(t, dir, a)
@@ -263,7 +241,6 @@ func TestSnapshotsReportsANewerEntity(t *testing.T) {
 }
 
 func TestSnapshotsReportsAnIndexedEntityThatTurnedNewer(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	a := createTask(t, dir, "A")
 	withRepo(t, dir, func(r *Repo) {

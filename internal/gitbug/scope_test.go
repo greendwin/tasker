@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/testrepo"
 )
 
 const boardData = "refs/tasker/data"
@@ -57,7 +58,7 @@ func setLabels(t *testing.T, r *gitbug.Repo, id string, add ...string) {
 }
 
 func TestScopeSquashesACommandIntoOneCommit(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	r := openRepo(t, dir)
 	defer closeRepo(t, r)
 
@@ -89,7 +90,7 @@ func TestScopeSquashesACommandIntoOneCommit(t *testing.T) {
 }
 
 func TestScopeSingleWriteTakesTheMessage(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	r := openRepo(t, dir)
 	defer closeRepo(t, r)
 	id, err := r.Create("y", "", nil)
@@ -111,7 +112,7 @@ func TestScopeSingleWriteTakesTheMessage(t *testing.T) {
 }
 
 func TestEndWithoutWritesWritesNothing(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	r := openRepo(t, dir)
 	defer closeRepo(t, r)
 	if _, err := r.Create("x", "", nil); err != nil {
@@ -128,7 +129,7 @@ func TestEndWithoutWritesWritesNothing(t *testing.T) {
 }
 
 func TestEndNotOkKeepsSeparateCommits(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	r := openRepo(t, dir)
 	defer closeRepo(t, r)
 	id, err := r.Create("x", "", nil)
@@ -154,7 +155,7 @@ func TestEndNotOkKeepsSeparateCommits(t *testing.T) {
 }
 
 func TestUnsquashableKeepsSeparateCommits(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	r := openRepo(t, dir)
 	defer closeRepo(t, r)
 	id, err := r.Create("x", "", nil)
@@ -183,7 +184,7 @@ func TestUnsquashableKeepsSeparateCommits(t *testing.T) {
 // TestInterleavedWriterKeepsSeparateCommits is g8/8797cc3: squashing over
 // another writer's commit would drop it from the history.
 func TestInterleavedWriterKeepsSeparateCommits(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	a := create(t, dir, "a")
 	b := create(t, dir, "b")
 	c0 := gitOut(t, dir, "rev-parse", boardData)
@@ -219,7 +220,7 @@ func TestInterleavedWriterKeepsSeparateCommits(t *testing.T) {
 }
 
 func TestScopeSquashesOnTheFirstWritesParent(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	a := create(t, dir, "a")
 	b := create(t, dir, "b")
 
@@ -252,7 +253,7 @@ func TestScopeSquashesOnTheFirstWritesParent(t *testing.T) {
 }
 
 func TestBeginRereadsTheAuthor(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	r := openRepo(t, dir)
 	defer closeRepo(t, r)
 	id, err := r.Create("x", "", nil)
@@ -280,7 +281,7 @@ func TestBeginRereadsTheAuthor(t *testing.T) {
 }
 
 func TestBeginTwiceFails(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	r := openRepo(t, dir)
 	defer closeRepo(t, r)
 
@@ -291,25 +292,4 @@ func TestBeginTwiceFails(t *testing.T) {
 	end(t, r, "tasker: x\n", true)
 	begin(t, r)
 	end(t, r, "tasker: x\n", true)
-}
-
-func TestScopeIsANoOpOnTheOldStorage(t *testing.T) {
-	dir := newRepo(t, "")
-	r := openRepo(t, dir)
-	defer closeRepo(t, r)
-
-	if err := r.Begin(); err != nil {
-		t.Fatalf("Begin: %v", err)
-	}
-	if _, err := r.Create("x", "", nil); err != nil {
-		t.Fatal(err)
-	}
-	r.Unsquashable()
-	warning, err := r.End("tasker: x\n", true)
-	if warning != nil || err != nil {
-		t.Fatalf("End = %v, %v", warning, err)
-	}
-	if refExists(t, dir, boardData) {
-		t.Error("refs/tasker/data exists on the old storage")
-	}
 }

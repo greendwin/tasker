@@ -1,6 +1,5 @@
-// This file opens a repository's task storage: git-bug's refs (refs/bugs,
-// refs/identities) by default, or the board, one ref refs/tasker/data, when
-// git config tasker.storage is board.
+// This file opens a repository's task storage, the board: one ref,
+// refs/tasker/data, with its local storage in <gitdir>/tasker.
 package gitbug
 
 import (
@@ -18,99 +17,121 @@ import (
 )
 
 const (
-	// oldNamespace is where git-bug keeps its on-disk index inside the git
-	// directory. The old storage uses git-bug's own namespace, which is what
-	// lets the git-bug CLI and tasker share its data.
+	// oldNamespace is git-bug's own namespace, where git-bug keeps its
+	// on-disk index inside the git directory. An import by move merges the
+	// remotes' tickets through a git-bug cache there, as git-bug's pull would.
 	oldNamespace = "git-bug"
-	// boardNamespace is the board storage's local storage, <gitdir>/tasker.
+	// boardNamespace is the board's local storage, <gitdir>/tasker.
 	boardNamespace = "tasker"
 )
 
 var (
-	ErrPartialClone   = errors.New("tasker: this is a partial clone (cloned with --filter); tasker needs every object locally, so clone it again without --filter")
-	ErrReftable       = errors.New("tasker: this repository stores refs as reftable, which tasker cannot read yet")
-	ErrSHA256         = errors.New("tasker: this repository uses SHA-256 object names, which tasker cannot read yet")
-	ErrUnknownStorage = errors.New("tasker: unknown tasker.storage value")
-	ErrNeedsNewer     = errors.New("tasker: this board needs a newer tasker")
+	ErrPartialClone = errors.New("tasker: this is a partial clone (cloned with --filter); tasker needs every object locally, so clone it again without --filter")
+	ErrReftable     = errors.New("tasker: this repository stores refs as reftable, which tasker cannot read yet")
+	ErrSHA256       = errors.New("tasker: this repository uses SHA-256 object names, which tasker cannot read yet")
+	ErrNeedsNewer   = errors.New("tasker: this board needs a newer tasker")
 )
 
 func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
-	// dir becomes the board's configDir: made absolute once, here, so a
-	// later read of the config does not depend on the working directory.
-	dir, err := absDir(dir)
+	o, err := openObjects(dir, boardNamespace)
 	if err != nil {
 		return nil, err
+	}
+	unimported, err := unimportedTickets(context.Background(), o.objects)
+	if err != nil {
+		_ = o.repo.Close()
+		return nil, fmt.Errorf("tasker: listing the git-bug tickets of %s: %w", o.gitDir, err)
+	}
+	r, err := openBoardOn(o, openBoardRef(o.objects, o.gitDir, o.dir), source)
+	if err != nil {
+		return nil, err
+	}
+	r.unimported = unimported
+	return r, nil
+}
+
+// repoObjects is a repository opened over its git objects, with its local
+// storage in one cache namespace.
+type repoObjects struct {
+	repo     repository.Repo // closes the rest
+	composed *repository.ComposedRepo
+	objects  *repository.GoGitRepo
+	gitDir   string // the common git directory
+	dir      string // absolute; where the git config is read from
+}
+
+// openObjects is the start of every open: it finds the repository containing
+// dir, refuses what tasker cannot read, and opens its git objects with the
+// local storage <gitdir>/<cacheNamespace>. The caller closes o.repo.
+func openObjects(dir, cacheNamespace string) (o repoObjects, err error) {
+	// dir becomes the board's configDir: made absolute once, here, so a
+	// later read of the config does not depend on the working directory.
+	if o.dir, err = absDir(dir); err != nil {
+		return repoObjects{}, err
 	}
 	// For a linked worktree, FindGitDir returns the common git directory, so
 	// the board ref and the local storage are shared by every worktree.
-	gitDir, err := repository.FindGitDir(dir)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: %w", err)
+	if o.gitDir, err = repository.FindGitDir(o.dir); err != nil {
+		return repoObjects{}, fmt.Errorf("tasker: %w", err)
 	}
-
-	cfg, err := loadConfig(dir)
+	cfg, err := loadConfig(o.dir)
 	if err != nil {
-		return nil, err
+		return repoObjects{}, err
 	}
 	if err := checkRepoFormat(cfg); err != nil {
-		return nil, err
+		return repoObjects{}, err
 	}
-
-	board, _, err := usesBoard(cfg)
-	if err != nil {
-		return nil, err
+	if o.repo, err = repository.OpenDefault(o.gitDir, cacheNamespace); err != nil {
+		return repoObjects{}, fmt.Errorf("tasker: opening %s: %w", o.gitDir, err)
 	}
-	if !board {
-		repo, err := repository.OpenDefault(gitDir, oldNamespace)
-		if err != nil {
-			return nil, fmt.Errorf("tasker: opening %s: %w", gitDir, err)
-		}
-		return openCache(repo, gitDir, source)
+	var ok bool
+	if o.composed, ok = o.repo.(*repository.ComposedRepo); !ok {
+		_ = o.repo.Close()
+		return repoObjects{}, fmt.Errorf("tasker: opening %s: unexpected repository type %T", o.gitDir, o.repo)
 	}
-
-	repo, err := repository.OpenDefault(gitDir, boardNamespace)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: opening %s: %w", gitDir, err)
+	if o.objects, ok = o.composed.RepoData.(*repository.GoGitRepo); !ok {
+		_ = o.repo.Close()
+		return repoObjects{}, fmt.Errorf("tasker: opening %s: unexpected repository data type %T", o.gitDir, o.composed.RepoData)
 	}
-	composed, ok := repo.(*repository.ComposedRepo)
-	if !ok {
-		_ = repo.Close()
-		return nil, fmt.Errorf("tasker: opening %s: unexpected repository type %T", gitDir, repo)
-	}
-	objects, err := boardObjects(repo, composed, gitDir)
-	if err != nil {
-		return nil, err
-	}
-
-	return openBoardOn(repo, composed, objects, openBoardRef(objects, gitDir, dir), gitDir, source)
+	return o, nil
 }
 
-// boardObjects is the git object store under a board's repository, closing
-// repo when there is none.
-func boardObjects(repo repository.Repo, composed *repository.ComposedRepo, gitDir string) (*repository.GoGitRepo, error) {
-	objects, ok := composed.RepoData.(*repository.GoGitRepo)
-	if !ok {
-		_ = repo.Close()
-		return nil, fmt.Errorf("tasker: opening %s: unexpected repository data type %T", gitDir, composed.RepoData)
+// unimportedTickets is, while refs/tasker/data does not exist, how many
+// git-bug tickets the repository has under the local refs/bugs; 0 once the
+// board exists, when git-bug's refs are git-bug's own business.
+func unimportedTickets(ctx context.Context, objects *repository.GoGitRepo) (int, error) {
+	board, err := optionalRef(ctx, objects, boardRefNamespace, boardRefKey)
+	if err != nil || board != "" {
+		return 0, err
 	}
-	return objects, nil
+	refs, err := objects.ListRefs(ctx, bugsNamespace)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for key := range refs {
+		if isOldRef("refs/" + bugsNamespace + "/" + key) {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // openBoardOn is the end of opening a board, for open and for the tests'
-// openBoard: it puts the board over objects, refuses newer identities and
-// loads the cache.
-func openBoardOn(repo repository.Repo, composed *repository.ComposedRepo, objects *repository.GoGitRepo, ref *boardRef, gitDir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
-	storage := newBoardStorage(objects, ref)
-	composed.RepoData = storage
+// openBoard: it puts the board on ref over o's objects, refuses newer
+// identities and loads the cache. It closes o.repo on failure.
+func openBoardOn(o repoObjects, ref *boardRef, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
+	storage := newBoardStorage(o.objects, ref)
+	o.composed.RepoData = storage
 	if _, err := storage.ListRefs(context.Background(), "identities"); err != nil {
-		_ = repo.Close()
-		return nil, fmt.Errorf("tasker: listing the identities of %s: %w", gitDir, err)
+		_ = o.repo.Close()
+		return nil, fmt.Errorf("tasker: listing the identities of %s: %w", o.gitDir, err)
 	}
 	if ids := storage.hidden("identities"); len(ids) > 0 {
-		_ = repo.Close()
+		_ = o.repo.Close()
 		return nil, fmt.Errorf("%w: identity %s uses a newer format", ErrNeedsNewer, ids[0][:7])
 	}
-	r, err := openCache(composed, gitDir, func(gitDir string) repository.ChangeSource {
+	r, err := openCache(o.composed, o.gitDir, func(gitDir string) repository.ChangeSource {
 		if inner := source(gitDir); inner != nil {
 			return boardSource{inner: withBackstop(inner), storage: storage}
 		}
@@ -139,7 +160,7 @@ func openCache(repo repository.Repo, gitDir string, source func(gitDir string) r
 	return &Repo{cache: c, git: repo}, nil
 }
 
-// checkRepoFormat refuses what neither storage can read.
+// checkRepoFormat refuses what tasker cannot read.
 func checkRepoFormat(cfg *gitconfig.Config) error {
 	if _, ok := repoEntry(cfg, "extensions.partialClone"); ok {
 		return ErrPartialClone
@@ -181,29 +202,6 @@ func repoEntry(cfg *gitconfig.Config, key string) (gitconfig.Entry, bool) {
 
 // shownOldRefs is how many old refs an error lists (see shownRefs).
 const shownOldRefs = 5
-
-// usesBoard reports whether the repository opted into the board storage:
-// tasker.storage unset means the old storage, "board" the board, and any other
-// value, a mistyped one included, is refused. setIn names where the setting
-// came from: its config file, or, for a setting with no file, "git -c or
-// GIT_CONFIG_* environment variables".
-func usesBoard(cfg *gitconfig.Config) (board bool, setIn string, err error) {
-	e, ok := cfg.Get("tasker.storage")
-	if !ok {
-		return false, "", nil
-	}
-	file := e.Origin.File
-	if file == "" {
-		file = "git -c or GIT_CONFIG_* environment variables"
-	}
-	if e.Value == "board" && !e.Implicit {
-		return true, file, nil
-	}
-	if e.Implicit {
-		return false, "", fmt.Errorf("%w: the key has no value in %s; use \"board\" or unset it", ErrUnknownStorage, file)
-	}
-	return false, "", fmt.Errorf("%w %q in %s; use \"board\" or unset it", ErrUnknownStorage, e.Value, file)
-}
 
 // oldRefHashes is, by full name with their commits, what the old storage has
 // in this repository: the refs under refs/bugs and refs/identities, and under

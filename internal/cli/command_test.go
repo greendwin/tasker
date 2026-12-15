@@ -31,13 +31,6 @@ func boardSubjects(t *testing.T, dir string) []string {
 	return strings.Split(s, "\n")
 }
 
-func requireBoard(t *testing.T) {
-	t.Helper()
-	if !testrepo.BoardStorage() {
-		t.Skip("one-commit commands exist on the board storage only")
-	}
-}
-
 // headerRef is alias/id of the task ref names, as a commit subject spells it.
 func headerRef(t *testing.T, dir, ref string) string {
 	t.Helper()
@@ -58,7 +51,6 @@ func requireOneCommit(t *testing.T, dir string, before []string, subject string)
 }
 
 func TestDoneWritesOneCommitWithItsSummary(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	_, _, first, _ := seedCommandTree(t, dir)
 
@@ -68,7 +60,6 @@ func TestDoneWritesOneCommitWithItsSummary(t *testing.T) {
 }
 
 func TestMoveOfTwoTasksIsOneCommit(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	story := refOf(t, mustRun(t, dir, "new", "Story"), "created")
 	p := refOf(t, mustRun(t, dir, "add", story, "Parent"), "added")
@@ -82,7 +73,6 @@ func TestMoveOfTwoTasksIsOneCommit(t *testing.T) {
 }
 
 func TestNewWithEditorIsOneCommit(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	cli.StubEditor(t, true, func(_, text string) (string, error) {
 		return text + "\nwritten in the editor\n", nil
@@ -99,7 +89,6 @@ func TestNewWithEditorIsOneCommit(t *testing.T) {
 }
 
 func TestOrderWritesOneCommit(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	story := refOf(t, mustRun(t, dir, "new", "Story"), "created")
 	t1 := refOf(t, mustRun(t, dir, "add", story, "One"), "added")
@@ -113,7 +102,6 @@ func TestOrderWritesOneCommit(t *testing.T) {
 }
 
 func TestRefusedCommandWritesNoCommit(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	story, _, _, _ := seedCommandTree(t, dir)
 
@@ -127,7 +115,6 @@ func TestRefusedCommandWritesNoCommit(t *testing.T) {
 }
 
 func TestCommandWarningGoesToStderr(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	story := refOf(t, mustRun(t, dir, "new", "Story"), "created")
 

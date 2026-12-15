@@ -13,9 +13,6 @@ const newerLine = "tasker: warning: 1 task needs a newer tasker"
 // returns the full id of P and the ref of K.
 func newerRepo(t *testing.T) (dir, pID, k string) {
 	t.Helper()
-	if !testrepo.BoardStorage() {
-		t.Skip("newer entities exist on the board storage only")
-	}
 	dir = testrepo.New(t)
 	p := refOf(t, mustRun(t, dir, "new", "Story P"), "created")
 	k = refOf(t, mustRun(t, dir, "add", p, "Task K"), "added")
@@ -128,9 +125,6 @@ func TestListOfAStubShowsIt(t *testing.T) {
 // Readable siblings under a stub can be ordered among themselves: nothing is
 // written to the stub.
 func TestOrderSiblingsUnderAStub(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("newer entities exist on the board storage only")
-	}
 	dir := testrepo.New(t)
 	p := refOf(t, mustRun(t, dir, "new", "Story P"), "created")
 	k := refOf(t, mustRun(t, dir, "add", p, "Task K"), "added")

@@ -73,7 +73,6 @@ func TestMoveDeleteParentAndChildTogether(t *testing.T) {
 
 // h9: a task the tracking board of a remote holds is already pushed.
 func TestMoveDeleteRefusesTaskOnTrackingBoard(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	if out, err := exec.Command("git", "-C", dir, "remote", "add", "origin", t.TempDir()).CombinedOutput(); err != nil {
 		t.Fatalf("git remote add: %v\n%s", err, out)

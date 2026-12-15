@@ -84,9 +84,6 @@ func TestTUIClosesAParentMarkedWithItsSubtasks(t *testing.T) {
 // TestTUIMoveBatchIsOneBoardCommit runs a batch of moves in one Command over
 // a real App: the board gets one commit, named after the whole batch.
 func TestTUIMoveBatchIsOneBoardCommit(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("one-commit commands exist on the board storage only")
-	}
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {

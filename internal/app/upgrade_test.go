@@ -28,9 +28,6 @@ func gitConfigGet(t *testing.T, dir, key string) string {
 // the board leaves both reachable by id, and the board's duplicate-alias
 // repair settles the alias on the lowest id (task.resolveAliasDuplicates).
 func TestImportedAliasClashIsRepaired(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("board only until the storage switch goes")
-	}
 	dir := testrepo.New(t)
 	ticket := gitbugtest.Ticket(t, dir, "From git-bug", "")
 	gitBugIdentity := gitConfigGet(t, dir, "git-bug.identity")

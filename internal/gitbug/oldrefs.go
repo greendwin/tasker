@@ -85,21 +85,20 @@ func (f *mergeFilter) ListTrackingRefs(ctx context.Context, remote string, names
 // are. Any other entity that fails to merge fails the import, naming them all;
 // the merges that succeeded stay.
 func merge(ctx context.Context, old *Repo, filter *mergeFilter, gitDir string) error {
-	_, unreadable, err := old.Snapshots()
-	if err != nil {
-		return err
-	}
 	filter.skip = map[string]map[string]bool{bugsNamespace: {}, "identities": {}}
-	for _, t := range unreadable {
-		filter.skip[bugsNamespace][t.ID] = true
+	resolve := map[string]func(entity.Id) error{
+		bugsNamespace: func(id entity.Id) error { _, err := old.cache.Bugs().Resolve(ctx, id); return err },
+		"identities":  func(id entity.Id) error { _, err := old.cache.Identities().Resolve(ctx, id); return err },
 	}
-	ids, err := filter.RepoData.ListRefs(ctx, "identities")
-	if err != nil {
-		return fmt.Errorf("tasker: listing the old identities: %w", err)
-	}
-	for key := range ids {
-		if _, err := old.cache.Identities().Resolve(ctx, entity.Id(key)); err != nil {
-			filter.skip["identities"][key] = true
+	for _, ns := range oldNamespaces {
+		refs, err := filter.RepoData.ListRefs(ctx, ns)
+		if err != nil {
+			return fmt.Errorf("tasker: listing the old %s: %w", ns, err)
+		}
+		for key := range refs {
+			if resolve[ns](entity.Id(key)) != nil {
+				filter.skip[ns][key] = true
+			}
 		}
 	}
 	remotes, err := oldTracking(ctx, old)

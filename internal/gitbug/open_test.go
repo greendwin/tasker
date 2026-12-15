@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
@@ -42,32 +43,6 @@ func refExists(t *testing.T, dir, ref string) bool {
 	return cmd.Run() == nil
 }
 
-// setStorage sets tasker.storage in dir's repository; "" unsets it. Each test
-// here chooses its storage itself, whatever TASKER_TEST_STORAGE says.
-func setStorage(t *testing.T, dir, value string) {
-	t.Helper()
-	if value != "" {
-		git(t, dir, "config", "tasker.storage", value)
-		return
-	}
-	cmd := exec.Command("git", "config", "--unset-all", "tasker.storage")
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		var exit *exec.ExitError
-		// 5: the key was not set.
-		if !errors.As(err, &exit) || exit.ExitCode() != 5 {
-			t.Fatalf("git config --unset-all tasker.storage: %v\n%s", err, out)
-		}
-	}
-}
-
-func newRepo(t *testing.T, storage string) string {
-	t.Helper()
-	dir := testrepo.New(t)
-	setStorage(t, dir, storage)
-	return dir
-}
-
 func openRepo(t *testing.T, dir string) *gitbug.Repo {
 	t.Helper()
 	r, err := gitbug.Open(dir)
@@ -88,31 +63,8 @@ func create(t *testing.T, dir, title string, labels ...string) string {
 	return id
 }
 
-func TestBoardStorageIsOptIn(t *testing.T) {
-	dir := newRepo(t, "")
-	id := create(t, dir, "Old storage")
-	if !refExists(t, dir, "refs/bugs/"+id) {
-		t.Error("without tasker.storage: refs/bugs/<id> is missing")
-	}
-	if refExists(t, dir, "refs/tasker/data") {
-		t.Error("without tasker.storage: refs/tasker/data was written")
-	}
-
-	dir = newRepo(t, "board")
-	id = create(t, dir, "Board storage")
-	if refExists(t, dir, "refs/bugs/"+id) {
-		t.Error("with tasker.storage=board: refs/bugs/<id> was written")
-	}
-	if !refExists(t, dir, "refs/tasker/data") {
-		t.Error("with tasker.storage=board: refs/tasker/data is missing")
-	}
-	if _, err := os.Stat(filepath.Join(dir, ".git", "tasker")); err != nil {
-		t.Errorf("with tasker.storage=board: the local storage <gitdir>/tasker: %v", err)
-	}
-}
-
 func TestBoardRoundTripsThroughOpen(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	story := create(t, dir, "Story")
 	sub := create(t, dir, "Subtask", "t:parent:"+story)
 
@@ -135,7 +87,7 @@ func TestBoardRoundTripsThroughOpen(t *testing.T) {
 }
 
 func TestBoardCommitsAreOneChain(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	r := openRepo(t, dir)
 	defer closeRepo(t, r)
 	id, err := r.Create("Task", "", nil)
@@ -166,7 +118,7 @@ func TestBoardCommitsAreOneChain(t *testing.T) {
 }
 
 func TestConcurrentEditsOfOneTaskBothLand(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	id := create(t, dir, "Shared")
 
 	handles := []*gitbug.Repo{openRepo(t, dir), openRepo(t, dir)}
@@ -226,10 +178,9 @@ func contains(list []string, s string) bool {
 // git-bug's refs beside the board are git-bug's data, which tasker leaves
 // alone: the board opens with them there, before and after its first write.
 func TestOpenBoardBesideGitBugRefs(t *testing.T) {
-	dir := newRepo(t, "")
-	id := create(t, dir, "In git-bug")
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "In git-bug", "")
 	git(t, dir, "update-ref", "refs/remotes/origin/bugs/"+id, "refs/bugs/"+id)
-	setStorage(t, dir, "board")
 
 	r := openRepo(t, dir)
 	if err := r.Close(); err != nil {
@@ -246,7 +197,7 @@ func TestOpenBoardBesideGitBugRefs(t *testing.T) {
 }
 
 func TestBoardIsSharedByWorktrees(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	git(t, dir, "commit", "--allow-empty", "--quiet", "-m", "init")
 	first := create(t, dir, "From main")
 	before := gitOut(t, dir, "rev-parse", "refs/tasker/data")
@@ -270,7 +221,7 @@ func TestBoardIsSharedByWorktrees(t *testing.T) {
 }
 
 func TestPushedIsFalseOnBoard(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	git(t, dir, "remote", "add", "origin", t.TempDir())
 	r := openRepo(t, dir)
 	defer closeRepo(t, r)
@@ -295,100 +246,32 @@ func expectOpenError(t *testing.T, dir string, want error) error {
 	return err
 }
 
-func TestOpenRefusesUnknownStorage(t *testing.T) {
-	appendFile := func(t *testing.T, path, text string) {
-		t.Helper()
-		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer f.Close()
-		if _, err := f.WriteString(text); err != nil {
-			t.Fatal(err)
-		}
-	}
-	local := func(dir string) string { return filepath.Join(dir, ".git", "config") }
-	tests := []struct {
-		name string
-		// setup configures dir and returns the config file the error must name.
-		setup func(t *testing.T, dir string) string
-		want  string
-	}{
-		{"typo", func(t *testing.T, dir string) string {
-			git(t, dir, "config", "tasker.storage", "borad")
-			return local(dir)
-		}, `"borad"`},
-		{"case", func(t *testing.T, dir string) string {
-			git(t, dir, "config", "tasker.storage", "Board")
-			return local(dir)
-		}, `"Board"`},
-		{"empty", func(t *testing.T, dir string) string {
-			git(t, dir, "config", "tasker.storage", "")
-			return local(dir)
-		}, `""`},
-		{"bare key", func(t *testing.T, dir string) string {
-			appendFile(t, local(dir), "[tasker]\n\tstorage\n")
-			return local(dir)
-		}, "has no value"},
-		{"global", func(t *testing.T, dir string) string {
-			// testrepo points GIT_CONFIG_GLOBAL at /dev/null; point it at a real file.
-			global := filepath.Join(t.TempDir(), ".gitconfig")
-			appendFile(t, global, "[tasker]\n\tstorage = legacy\n")
-			t.Setenv("GIT_CONFIG_GLOBAL", global)
-			return global
-		}, `"legacy"`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := newRepo(t, "")
-			file := tt.setup(t, dir)
-			err := expectOpenError(t, dir, gitbug.ErrUnknownStorage)
-			for _, s := range []string{tt.want, file, `"board"`} {
-				if !strings.Contains(err.Error(), s) {
-					t.Errorf("error %q does not mention %s", err, s)
-				}
-			}
-			for _, ref := range []string{"refs/tasker/data", "refs/bugs"} {
-				if out := gitOut(t, dir, "for-each-ref", ref); out != "" {
-					t.Errorf("%s was written: %s", ref, out)
-				}
-			}
-		})
-	}
-}
-
 func TestOpenRefusesPartialClone(t *testing.T) {
-	for _, storage := range []string{"", "board"} {
-		t.Run("storage="+storage+"/partialClone", func(t *testing.T) {
-			dir := newRepo(t, storage)
-			git(t, dir, "config", "extensions.partialClone", "origin")
-			expectOpenError(t, dir, gitbug.ErrPartialClone)
-		})
-		t.Run("storage="+storage+"/promisor", func(t *testing.T) {
-			dir := newRepo(t, storage)
-			git(t, dir, "config", "remote.origin.promisor", "true")
-			expectOpenError(t, dir, gitbug.ErrPartialClone)
-		})
-	}
+	t.Run("partialClone", func(t *testing.T) {
+		dir := testrepo.New(t)
+		git(t, dir, "config", "extensions.partialClone", "origin")
+		expectOpenError(t, dir, gitbug.ErrPartialClone)
+	})
+	t.Run("promisor", func(t *testing.T) {
+		dir := testrepo.New(t)
+		git(t, dir, "config", "remote.origin.promisor", "true")
+		expectOpenError(t, dir, gitbug.ErrPartialClone)
+	})
 }
 
 func TestOpenRefusesImplicitPartialClone(t *testing.T) {
-	for _, storage := range []string{"", "board"} {
-		t.Run("storage="+storage, func(t *testing.T) {
-			dir := newRepo(t, storage)
-			f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := f.WriteString("[extensions]\n\tpartialClone\n"); err != nil {
-				t.Fatal(err)
-			}
-			if err := f.Close(); err != nil {
-				t.Fatal(err)
-			}
-			expectOpenError(t, dir, gitbug.ErrPartialClone)
-		})
+	dir := testrepo.New(t)
+	f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if _, err := f.WriteString("[extensions]\n\tpartialClone\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	expectOpenError(t, dir, gitbug.ErrPartialClone)
 }
 
 // initWith runs git init with extra flags in a fresh directory, skipping the
@@ -425,28 +308,10 @@ func TestOpenRefusesSHA256(t *testing.T) {
 	expectOpenError(t, dir, gitbug.ErrSHA256)
 }
 
-// A tasker.storage set through GIT_CONFIG_* has no config file either, so
-// the refusal names both places a fileless setting can come from: blaming
-// "the command line" alone would send the reader to a command they never typed.
-func TestUnknownStorageFromEnvironmentNamesGitCOrEnv(t *testing.T) {
-	dir := newRepo(t, "")
-	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_CONFIG_KEY_0", "tasker.storage")
-	t.Setenv("GIT_CONFIG_VALUE_0", "Board")
-	err := expectOpenError(t, dir, gitbug.ErrUnknownStorage)
-	if !strings.Contains(err.Error(), "git -c or GIT_CONFIG_* environment variables") {
-		t.Errorf("error %q does not name git -c or GIT_CONFIG_*", err)
-	}
-	if strings.Contains(err.Error(), "the command line") {
-		t.Errorf("error %q still blames the command line", err)
-	}
-}
-
 // refs/tasker/data naming an object the repository does not hold fails Open,
 // and the error names the ref.
 func TestOpenFailsOnABoardRefToAMissingObject(t *testing.T) {
 	dir := testrepo.New(t)
-	setStorage(t, dir, "board")
 	create(t, dir, "x")
 	ref := filepath.Join(gitOut(t, dir, "rev-parse", "--absolute-git-dir"), "refs", "tasker", "data")
 	git(t, dir, "pack-refs", "--all", "--prune")
@@ -463,5 +328,83 @@ func TestOpenFailsOnABoardRefToAMissingObject(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "refs/tasker/data") {
 		t.Errorf("Open = %v, want it to name refs/tasker/data", err)
+	}
+}
+
+// tasker.storage no longer chooses anything: whatever it says, set to the
+// old storage's value or valueless, Open opens the board.
+func TestOpenIgnoresTaskerStorage(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		setup func(t *testing.T, dir string)
+	}{
+		{"old", func(t *testing.T, dir string) { git(t, dir, "config", "tasker.storage", "old") }},
+		{"valueless", func(t *testing.T, dir string) {
+			f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if _, err := f.WriteString("[tasker]\n\tstorage\n"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := testrepo.New(t)
+			tt.setup(t, dir)
+			id := create(t, dir, "On the board")
+			if !refExists(t, dir, "refs/tasker/data") {
+				t.Error("refs/tasker/data is missing")
+			}
+			if refExists(t, dir, "refs/bugs/"+id) {
+				t.Errorf("refs/bugs/%s was written", id)
+			}
+		})
+	}
+}
+
+// git-bug's tickets beside the board are git-bug's data: Open reads the board
+// alone, and once the board exists there is nothing to hint at.
+func TestOpenAcceptsRefsBugsBesideTheBoard(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "In git-bug", "")
+	id := create(t, dir, "On the board")
+
+	r := openRepo(t, dir)
+	defer closeRepo(t, r)
+	if n := r.UnimportedTickets(); n != 0 {
+		t.Errorf("UnimportedTickets = %d, want 0 beside a board", n)
+	}
+	snaps, _, err := r.Snapshots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snaps) != 1 || snaps[0].ID != id {
+		t.Errorf("snapshots = %+v, want only the board task %s", snaps, id)
+	}
+}
+
+// Before the board exists, UnimportedTickets counts the local git-bug tickets:
+// refs/bugs/<id> only, not a branch that happens to live under refs/bugs/ nor
+// a remote's tracking ref.
+func TestUnimportedTicketsBeforeTheBoardExists(t *testing.T) {
+	dir := testrepo.New(t)
+	a := gitbugtest.Ticket(t, dir, "One", "")
+	gitbugtest.Ticket(t, dir, "Two", "")
+	git(t, dir, "update-ref", "refs/bugs/fix-login", "refs/bugs/"+a)
+	git(t, dir, "update-ref", "refs/remotes/origin/bugs/"+strings.Repeat("ab", 32), "refs/bugs/"+a)
+
+	r := openRepo(t, dir)
+	defer closeRepo(t, r)
+	if n := r.UnimportedTickets(); n != 2 {
+		t.Errorf("UnimportedTickets = %d, want 2", n)
+	}
+	snaps, _, err := r.Snapshots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snaps) != 0 {
+		t.Errorf("snapshots = %+v, want none before the board exists", snaps)
 	}
 }

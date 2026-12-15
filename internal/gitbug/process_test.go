@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/testrepo"
 )
 
 // helperWriterEnv makes TestHelperWriter write to a board instead of
@@ -124,7 +125,7 @@ func labelSeries(prefix string, n int) []string {
 }
 
 func TestTwoProcessesWriteDifferentTasks(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	a := create(t, dir, "A")
 	b := create(t, dir, "B")
 
@@ -138,7 +139,7 @@ func TestTwoProcessesWriteDifferentTasks(t *testing.T) {
 }
 
 func TestTwoProcessesWriteTheSameTask(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	a := create(t, dir, "A")
 
 	startHelpers(t, dir,
@@ -156,7 +157,7 @@ func TestTwoProcessesWriteTheSameTask(t *testing.T) {
 }
 
 func TestTwoProcessesRunningCommandsLoseNothing(t *testing.T) {
-	dir := newRepo(t, "board")
+	dir := testrepo.New(t)
 	tasks := map[string]string{"p": create(t, dir, "P"), "q": create(t, dir, "Q")}
 
 	startHelpers(t, dir,

@@ -105,6 +105,9 @@ It asks whether to copy or move:
 Off a terminal it does not ask: run it with `--copy` or `--move`. It refuses
 signed history, with nothing imported or deleted.
 
+Until a repository has a board, every command that reads it ends by saying how
+many git-bug tickets are not on it, so they are not mistaken for lost.
+
 Run it again at any time: tickets already on the board are skipped by id, so a
 ticket you deleted from the board after a copy comes back. A ticket changed in
 git-bug since an earlier import is kept as the board has it, and is listed; a
@@ -117,13 +120,11 @@ converted, and `.tasker/` stays exactly as it is.
 
 ## Where the tasks live
 
-In the repository you run it from. Each task is one git-bug entity under
-`refs/bugs/`, which is ordinary git data: it is committed, it is pushed and
-fetched like any other ref, and `git bug` or any other git-bug client can read
-it. With `tasker.storage=board` the whole board lives in one ref instead,
-`refs/tasker/data`; `tasker upgrade` moves an older repository onto it. tasker
-finds the repository the way git does, so it works from a subdirectory and from
-a linked worktree.
+In the repository you run it from, on the board: the single ref
+`refs/tasker/data`, which holds every task. It is ordinary git data: it is
+committed, it is pushed and fetched like any other ref, so the task list is
+versioned with the code and travels with a clone. tasker finds the repository
+the way git does, so it works from a subdirectory and from a linked worktree.
 
 Everything tasker needs beyond a title and a description it stores in labels
 under the prefix `t:`:

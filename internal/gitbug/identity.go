@@ -24,9 +24,9 @@ var ErrNoName = errors.New("tasker: unable to auto-detect name")
 // config the first time and reusing it afterwards. Every write goes through
 // here, so no command ever has to ask the user about identity.
 //
-// git config git-bug.identity is shared by both storages, so after
-// tasker.storage changes it can name an identity the current storage does not
-// have; that is treated like no identity at all, and the new one replaces it.
+// git config git-bug.identity is shared with git-bug, so it can name an
+// identity of git-bug's that the board does not have; that is treated like no
+// identity at all, and the new one replaces it.
 func (r *Repo) Identity() (string, error) {
 	ctx := context.Background()
 

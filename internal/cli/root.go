@@ -58,14 +58,21 @@ func (e *env) opening(open func(dir string) (*app.App, error)) (*app.App, error)
 }
 
 // warnUnreadable prints the warnings about the tasks the board could not read,
-// once per run, from the app the command opened. It prints nothing after the
-// TUI ran, however the TUI ended.
+// once per run, from the app the command opened, then the hint at git-bug
+// tickets not on the board. It prints nothing after the TUI ran, however the
+// TUI ended.
 func (e *env) warnUnreadable() {
 	if e.opened == nil || e.tuiRan {
 		return
 	}
 	for _, w := range render.UnreadableWarnings(e.opened.Board()) {
 		printWarning(e, w)
+	}
+	switch n := e.opened.UnimportedTickets(); {
+	case n == 1:
+		printWarning(e, "tasker: 1 git-bug ticket is not on the board; tasker upgrade imports it.")
+	case n > 1:
+		printWarning(e, fmt.Sprintf("tasker: %d git-bug tickets are not on the board; tasker upgrade imports them.", n))
 	}
 }
 
@@ -99,11 +106,12 @@ var isTerminal = func(w io.Writer) bool {
 }
 
 // stdinIsTerminal reports whether r, a command's stdin, is a terminal:
-// someone is there to answer a question. A variable so that a test can answer
-// it either way.
+// someone is there to answer a question. Under mintty (Git Bash on Windows)
+// the terminal is a Cygwin pty, which reads lines like any other. A variable
+// so that a test can answer it either way.
 var stdinIsTerminal = func(r io.Reader) bool {
 	f, ok := r.(*os.File)
-	return ok && isatty.IsTerminal(f.Fd())
+	return ok && (isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd()))
 }
 
 // colorFor reports whether this run paints what it writes to w. "auto" means w
@@ -189,12 +197,10 @@ func newRootCmd(e *env) *cobra.Command {
 		Use:   "tasker",
 		Short: "Track tasks as git-bug entities",
 		Long: "Track tasks in the repository you are working in.\n\n" +
-			"A task is a git-bug entity stored under refs/bugs, or, with the git config\n" +
-			"tasker.storage=board, kept with the rest of the board in the one ref\n" +
-			"refs/tasker/data. Either way the task list is versioned with the code and\n" +
-			"travels with a clone. Tasks nest as deep as you need — a story, a task\n" +
-			"beneath it, subtasks beneath that — and a story can be grouped under a\n" +
-			"category.\n\n" +
+			"Tasks are kept on the board, the one ref refs/tasker/data, so the task list\n" +
+			"is versioned with the code and travels with a clone. Tasks nest as deep as\n" +
+			"you need — a story, a task beneath it, subtasks beneath that — and a story\n" +
+			"can be grouped under a category.\n\n" +
 			"Each task is addressed by a short alias such as a1, by its id, by any\n" +
 			"unambiguous prefix of its id, or as alias/id the way view prints it, which\n" +
 			"is resolved by the id. Aliases are for typing: they are reused, so notes\n" +

@@ -371,9 +371,6 @@ func sameLabels(got, want []string) bool {
 // short: every move, the command's own and End's squash, runs under a hold,
 // and no hold is left open once the command ends.
 func TestBoardWriteHoldsInterrupts(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("board storage only")
-	}
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -419,9 +416,6 @@ func TestBoardWriteHoldsInterrupts(t *testing.T) {
 // squash short: a signal arriving as the squash starts ends the process only
 // once the squash commit is the board's tip.
 func TestSignalDuringSquashExitsAfterItLands(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("board storage only")
-	}
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {

@@ -17,7 +17,6 @@ import (
 func gcRepo(t *testing.T, auto string, looseIn17 int) (r *Repo, dir string, calls *[]string) {
 	t.Helper()
 	dir = testrepo.New(t)
-	runGit(t, dir, "config", "tasker.storage", "board")
 	runGit(t, dir, "config", "gc.auto", auto)
 	d17 := filepath.Join(dir, ".git", "objects", "17")
 	if err := os.MkdirAll(d17, 0o755); err != nil {

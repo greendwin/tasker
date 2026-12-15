@@ -2,10 +2,9 @@
 // import github.com/git-bug/..., so that the rest of the tree talks about
 // tasks, not entities, and the dependency can be changed in one place.
 //
-// Tasks live in one of two storages (see open.go): by default git-bug's own
-// refs and local storage, which the git-bug CLI shares; with git config
-// tasker.storage=board, the board, a single ref refs/tasker/data that only
-// tasker reads.
+// Tasks live on the board (see open.go): a single ref, refs/tasker/data, that
+// only tasker reads. git-bug's own refs, refs/bugs and refs/identities, are
+// git-bug's data; tasker upgrade imports them (see import.go).
 package gitbug
 
 import (
@@ -30,8 +29,10 @@ type Repo struct {
 	// git is the repository under the cache, for what the cache does not
 	// expose: the remote-tracking refs.
 	git repository.Repo
-	// board is the board storage under git, nil on the old storage.
+	// board is the board storage under git.
 	board *boardStorage
+	// unimported is UnimportedTickets, counted at open.
+	unimported int
 	// changed and observer are set by OpenWatching alone.
 	changed  chan struct{}
 	observer *changeObserver
@@ -91,6 +92,11 @@ func (r *Repo) Changed() <-chan struct{} {
 	return r.changed
 }
 
+// UnimportedTickets is how many git-bug tickets the local refs/bugs held when
+// the repository was opened without refs/tasker/data: tickets tasker does not
+// show until tasker upgrade imports them. Once the board exists it is 0.
+func (r *Repo) UnimportedTickets() int { return r.unimported }
+
 // Close releases the cache and the underlying git repository.
 func (r *Repo) Close() error {
 	if r.observer != nil {
@@ -107,21 +113,14 @@ func (r *Repo) Close() error {
 // meaningful order sort for themselves.
 //
 // A task that cannot be read does not fail the read: it is listed, sorted by
-// id, beside the snapshots. It is Newer when a newer tasker wrote it (board
-// only), and otherwise damaged, with the load error as Reason, or no Reason
+// id, beside the snapshots. It is Newer when a newer tasker wrote it,
+// and otherwise damaged, with the load error as Reason, or no Reason
 // when it was never loaded. A task that vanished while reading is in neither.
 func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 	ctx := context.Background()
 
-	var refs map[string]repository.Hash
-	var hidden []string
-	var err error
-	if r.board != nil {
-		refs, err = r.board.ListRefs(ctx, bugsNamespace)
-		hidden = r.board.hidden(bugsNamespace)
-	} else {
-		refs, err = r.git.ListRefs(ctx, bugsNamespace)
-	}
+	refs, err := r.board.ListRefs(ctx, bugsNamespace)
+	hidden := r.board.hidden(bugsNamespace)
 	if err != nil {
 		return nil, nil, fmt.Errorf("tasker: listing tasks: %w", err)
 	}

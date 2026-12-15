@@ -36,4 +36,4 @@ convention holds but is not yet on the board.
 
 ## Testing
 
-Run the suite under both storages: `go test ./... && TASKER_TEST_STORAGE=board go test ./...`.
+Run the suite: `go test ./...`.

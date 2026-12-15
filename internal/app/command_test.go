@@ -29,15 +29,7 @@ func boardSubjects(t *testing.T, dir string) []string {
 	return strings.Split(s, "\n")
 }
 
-func requireBoard(t *testing.T) {
-	t.Helper()
-	if !testrepo.BoardStorage() {
-		t.Skip("one-commit commands exist on the board storage only")
-	}
-}
-
 func TestCommandWritesOneCommitForACascade(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	var c1, c2 string
 	withApp(t, dir, func(a *app.App) {
@@ -64,7 +56,6 @@ func TestCommandWritesOneCommitForACascade(t *testing.T) {
 }
 
 func TestCommandHealsInItsOwnCommitFirst(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	var child, storyB string
 	withApp(t, dir, func(a *app.App) {
@@ -117,7 +108,6 @@ func TestCommandSeesAHealedBoard(t *testing.T) {
 }
 
 func TestCommandErrorKeepsSeparateCommits(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	var c1, c2 string
 	withApp(t, dir, func(a *app.App) {
@@ -172,8 +162,8 @@ func TestCommandInsideCommandFails(t *testing.T) {
 	})
 }
 
-// The scope is the App's own, so the check holds under both storages: a scope
-// the panic left open would make the next Command fail with ErrCommandOpen.
+// The scope is the App's own: a scope the panic left open would make the next
+// Command fail with ErrCommandOpen.
 func TestPanicInsideCommandClosesTheScope(t *testing.T) {
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
@@ -199,7 +189,6 @@ func TestPanicInsideCommandClosesTheScope(t *testing.T) {
 }
 
 func TestCommandWithAnEmptySummaryDoesNotSquash(t *testing.T) {
-	requireBoard(t)
 	dir := testrepo.New(t)
 	var id string
 	withApp(t, dir, func(a *app.App) {

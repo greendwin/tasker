@@ -86,7 +86,7 @@ var importStep = func(step string) error { return nil }
 // *ImportChangedError.
 func Import(dir string, mode ImportMode) (ImportResult, error) {
 	ctx := context.Background()
-	src, err := openGitBugRefs(dir)
+	src, err := openObjects(dir, boardNamespace)
 	if err != nil {
 		return ImportResult{}, err
 	}
@@ -156,7 +156,7 @@ func Import(dir string, mode ImportMode) (ImportResult, error) {
 
 // removeStagingRef deletes the refs/tasker/upgrade a 0.5 upgrade left,
 // reporting whether there was one.
-func removeStagingRef(ctx context.Context, src gitBugRefs) (bool, error) {
+func removeStagingRef(ctx context.Context, src repoObjects) (bool, error) {
 	staging, err := optionalRef(ctx, src.objects, boardRefNamespace, stagingRefKey)
 	if err != nil || staging == "" {
 		return false, err
@@ -170,24 +170,15 @@ func removeStagingRef(ctx context.Context, src gitBugRefs) (bool, error) {
 // mergeTracking merges each remote's tracking refs into the local old refs,
 // as git-bug's pull would, through git-bug's own cache in <gitdir>/git-bug.
 // Any entity failing to merge fails it, naming them all.
-func mergeTracking(ctx context.Context, src gitBugRefs) error {
-	repo, err := repository.OpenDefault(src.gitDir, oldNamespace)
-	if err != nil {
-		return fmt.Errorf("tasker: opening %s: %w", src.gitDir, err)
-	}
-	composed, ok := repo.(*repository.ComposedRepo)
-	if !ok {
-		_ = repo.Close()
-		return fmt.Errorf("tasker: opening %s: unexpected repository type %T", src.gitDir, repo)
-	}
-	objects, err := boardObjects(repo, composed, src.gitDir)
+func mergeTracking(ctx context.Context, src repoObjects) error {
+	o, err := openObjects(src.dir, oldNamespace)
 	if err != nil {
 		return err
 	}
 	// The filter hides the refs merge must not touch.
-	filter := &mergeFilter{RepoData: objects}
-	composed.RepoData = filter
-	old, err := openCache(composed, src.gitDir, func(string) repository.ChangeSource { return nil })
+	filter := &mergeFilter{RepoData: o.objects}
+	o.composed.RepoData = filter
+	old, err := openCache(o.composed, o.gitDir, func(string) repository.ChangeSource { return nil })
 	if err != nil {
 		return err // openCache closed composed
 	}
@@ -301,7 +292,7 @@ func historyHolds(ctx context.Context, objects *repository.GoGitRepo, head, want
 // refs/remotes/<r>/bugs, each counted once however many remotes have it; and
 // the identities under the local refs/identities, which an import brings too.
 func CountTickets(dir string) (local, trackingOnly, identities int, err error) {
-	src, err := openGitBugRefs(dir)
+	src, err := openObjects(dir, boardNamespace)
 	if err != nil {
 		return 0, 0, 0, err
 	}
@@ -337,45 +328,4 @@ func ticketCounts(refs map[string]repository.Hash) (local, trackingOnly int) {
 		}
 	}
 	return len(locals), trackingOnly
-}
-
-// gitBugRefs is the git objects and refs of a repository, opened as the board
-// opens them, to read git-bug's refs and write the board beside them.
-type gitBugRefs struct {
-	repo    repository.Repo // closes objects
-	objects *repository.GoGitRepo
-	gitDir  string // the common git directory
-	dir     string // absolute; where the git config is read from
-}
-
-func openGitBugRefs(dir string) (gitBugRefs, error) {
-	dir, err := absDir(dir)
-	if err != nil {
-		return gitBugRefs{}, err
-	}
-	gitDir, err := repository.FindGitDir(dir)
-	if err != nil {
-		return gitBugRefs{}, fmt.Errorf("tasker: %w", err)
-	}
-	cfg, err := loadConfig(dir)
-	if err != nil {
-		return gitBugRefs{}, err
-	}
-	if err := checkRepoFormat(cfg); err != nil {
-		return gitBugRefs{}, err
-	}
-	repo, err := repository.OpenDefault(gitDir, boardNamespace)
-	if err != nil {
-		return gitBugRefs{}, fmt.Errorf("tasker: opening %s: %w", gitDir, err)
-	}
-	composed, ok := repo.(*repository.ComposedRepo)
-	if !ok {
-		_ = repo.Close()
-		return gitBugRefs{}, fmt.Errorf("tasker: opening %s: unexpected repository type %T", gitDir, repo)
-	}
-	objects, err := boardObjects(repo, composed, gitDir)
-	if err != nil {
-		return gitBugRefs{}, err
-	}
-	return gitBugRefs{repo: repo, objects: objects, gitDir: gitDir, dir: dir}, nil
 }

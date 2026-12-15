@@ -16,9 +16,6 @@ import (
 // unreadable tasks, so a TUI that started and then returned cleanly leaves no
 // warning behind. The error path is TestTUIStartedSilencesWarnings.
 func TestNoUnreadableWarningsAfterTheTUI(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("newer entities exist on the board storage only")
-	}
 	dir := testrepo.New(t)
 	id := seedApp(t, dir, func(a *app.App) string { return mustCreate(t, a, "Story P", "").ID })
 	testrepo.MakeNewer(t, dir, id)
@@ -59,9 +56,6 @@ func TestTUINeedsATerminalError(t *testing.T) {
 // TestTUIStartFailureStillWarns: a TUI that fails before it starts never
 // showed its status bar, so Run still prints the unreadable warning, once.
 func TestTUIStartFailureStillWarns(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("newer entities exist on the board storage only")
-	}
 	dir := testrepo.New(t)
 	id := seedApp(t, dir, func(a *app.App) string { return mustCreate(t, a, "Story P", "").ID })
 	testrepo.MakeNewer(t, dir, id)
@@ -86,9 +80,6 @@ func TestTUIStartFailureStillWarns(t *testing.T) {
 // TestTUIStartedSilencesWarnings: once the TUI has started, its status bar
 // showed the unreadable tasks, so a later error prints no warning.
 func TestTUIStartedSilencesWarnings(t *testing.T) {
-	if !testrepo.BoardStorage() {
-		t.Skip("newer entities exist on the board storage only")
-	}
 	dir := testrepo.New(t)
 	id := seedApp(t, dir, func(a *app.App) string { return mustCreate(t, a, "Story P", "").ID })
 	testrepo.MakeNewer(t, dir, id)

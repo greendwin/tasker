@@ -127,6 +127,8 @@ nodes kept flat per entity. Rejected alternatives, from those specs:
 
 ### Which storage a repository uses
 
+> Superseded by `2026-12-15-board-only-design.md`: the board is the only storage, `tasker.storage` is ignored, and `tasker upgrade` imports git-bug tickets instead.
+
 **Opt-in until sync ships** (decided by the user). Git config `tasker.storage`, read with
 git's normal precedence (so it can be set per repository or globally), picks the storage:
 
@@ -373,6 +375,8 @@ format, damaged data. Today one such entity fails every command.
   stale snapshot until the TUI restarts; writes stay safe.
 
 ### S4: migrating an existing board (outline)
+
+> Superseded by `2026-12-15-board-only-design.md`: the board is the only storage, `tasker.storage` is ignored, and `tasker upgrade` imports git-bug tickets instead.
 
 Designed in detail when S1–S3 are done; this spec fixes only what it must keep:
 

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
@@ -75,29 +76,21 @@ func TestIdentityWithoutGitUserNameFails(t *testing.T) {
 	}
 }
 
-// TestIdentityFollowsStorageSwitch covers git-bug.identity, which git config
-// keeps for whichever storage adopted it: after tasker.storage changes, the
-// configured id names an identity the current storage does not have, and a
-// write must adopt a fresh one instead of failing with "not found".
-func TestIdentityFollowsStorageSwitch(t *testing.T) {
-	stale := strings.Repeat("ab", 32)
-	t.Run("board to old", func(t *testing.T) {
-		dir := newRepo(t, "board")
-		create(t, dir, "On the board")
-		setStorage(t, dir, "")
-		create(t, dir, "In the old storage")
-	})
-	t.Run("old to board", func(t *testing.T) {
-		// Switching with old refs present is refused by design, so what the
-		// old storage leaves behind is its config: an id the board lacks.
-		dir := newRepo(t, "")
-		git(t, dir, "config", "git-bug.identity", stale)
-		setStorage(t, dir, "board")
+// TestIdentityIgnoresAStaleConfiguredId covers git-bug.identity, which git
+// config keeps for git-bug as much as for tasker: it can name an identity the
+// board does not have, and a write must adopt a fresh one instead of failing
+// with "not found".
+func TestIdentityIgnoresAStaleConfiguredId(t *testing.T) {
+	t.Run("unknown id", func(t *testing.T) {
+		dir := testrepo.New(t)
+		git(t, dir, "config", "git-bug.identity", strings.Repeat("ab", 32))
 		create(t, dir, "On the board")
 	})
-	t.Run("stale config, old storage", func(t *testing.T) {
-		dir := newRepo(t, "")
-		git(t, dir, "config", "git-bug.identity", stale)
-		create(t, dir, "In the old storage")
+	t.Run("git-bug's own identity", func(t *testing.T) {
+		// git-bug set git-bug.identity to an identity under refs/identities,
+		// which is not on the board.
+		dir := testrepo.New(t)
+		gitbugtest.Ticket(t, dir, "In git-bug", "")
+		create(t, dir, "On the board")
 	})
 }

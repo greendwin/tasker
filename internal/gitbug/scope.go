@@ -44,24 +44,17 @@ func readIdentity(configDir string) (commitIdentity, error) {
 }
 
 // Begin opens a command scope, reading the author from git config for the
-// whole command. It fails with ErrScopeOpen while another scope is open. On
-// the old storage it does nothing.
+// whole command. It fails with ErrScopeOpen while another scope is open.
 func (r *Repo) Begin() error {
-	if r.board == nil {
-		return nil
-	}
 	return r.board.begin()
 }
 
 // End closes the command scope. When ok, the scope was not marked
 // unsquashable, and its writes are an unbroken chain still at the tip of the
 // board, they are replaced by one commit carrying message. warning
-// carries a failed garbage collection, which never fails the command. On the old
-// storage, or without an open scope, it does nothing.
+// carries a failed garbage collection, which never fails the command. Without
+// an open scope it does nothing.
 func (r *Repo) End(message string, ok bool) (warning, err error) {
-	if r.board == nil {
-		return nil, nil
-	}
 	wrote, err := r.board.end(context.Background(), message, ok)
 	if wrote {
 		if cerr := r.board.collect(); cerr != nil {
@@ -72,11 +65,8 @@ func (r *Repo) End(message string, ok bool) (warning, err error) {
 }
 
 // Unsquashable marks the open command scope so that End keeps its commits
-// separate. Without a scope, or on the old storage, it does nothing.
+// separate. Without a scope it does nothing.
 func (r *Repo) Unsquashable() {
-	if r.board == nil {
-		return
-	}
 	r.board.markUnsquashable()
 }
 
