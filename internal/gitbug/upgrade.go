@@ -261,15 +261,7 @@ func (u *upgrader) run(refs map[string]repository.Hash, plan runPlan) (res Upgra
 	}
 
 	// 2. Merge.
-	filter := &mergeFilter{RepoData: u.objects}
-	u.composed.RepoData = filter
-	old, err := openCache(u.composed, u.gitDir, func(string) repository.ChangeSource { return nil })
-	u.composed = nil // closed by openCache on failure, by old otherwise
-	if err != nil {
-		return res, err
-	}
-	u.old = old
-	if err := u.merge(filter); err != nil {
+	if err := u.openAndMerge(); err != nil {
 		return res, err
 	}
 	if err := upgradeStep("merge"); err != nil {
@@ -358,17 +350,8 @@ func (u *upgrader) run(refs map[string]repository.Hash, plan runPlan) (res Upgra
 	}
 
 	// 7. Delete the old refs, all or none, each at its commit of step 3.
-	var del strings.Builder
-	for _, name := range sortedKeys(snapshot) {
-		fmt.Fprintf(&del, "delete %s %s\n", name, snapshot[name])
-	}
-	if err := updateRefs(u.gitDir, del.String()); err != nil {
-		// A ref that moved (an old binary still open wrote to it) fails
-		// the whole transaction; anything else is git's own error.
-		if moved := movedRefs(u.gitDir, snapshot); len(moved) > 0 {
-			return res, fmt.Errorf("%w:\n%s", ErrOldStorageChanged, shownRefs(moved))
-		}
-		return res, fmt.Errorf("tasker: deleting the old refs: %w", err)
+	if err := deleteOldRefs(u.gitDir, snapshot); err != nil {
+		return res, err
 	}
 	// The transaction only deletes refs it knows: one created since step 3
 	// (an old binary still open) survives it. The staging ref stays, so a
@@ -543,6 +526,21 @@ func (f *mergeFilter) ListTrackingRefs(ctx context.Context, remote string, names
 		}
 	}
 	return refs, nil
+}
+
+// openAndMerge opens the old storage's cache over u's repository, with the
+// refs merge must not touch hidden, and merges each remote's old tracking refs
+// into the local old refs. The cache stays open as u.old.
+func (u *upgrader) openAndMerge() error {
+	filter := &mergeFilter{RepoData: u.objects}
+	u.composed.RepoData = filter
+	old, err := openCache(u.composed, u.gitDir, func(string) repository.ChangeSource { return nil })
+	u.composed = nil // closed by openCache on failure, by old otherwise
+	if err != nil {
+		return err
+	}
+	u.old = old
+	return u.merge(filter)
 }
 
 // merge merges each remote's old tracking refs into the local old refs, as a

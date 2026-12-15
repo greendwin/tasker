@@ -200,17 +200,6 @@ func checkHeads(ctx context.Context, staged *Repo, ref string, root repository.H
 	return both, nil
 }
 
-// oldTracking reads old's tracking refs, refs/remotes/<r>/<ns>/<key> for
-// the old namespaces, as remote → its old heads.
-func oldTracking(ctx context.Context, old *Repo) (map[string]oldHeads, error) {
-	refs, err := oldRefHashes(ctx, old.git)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: listing the old tracking refs: %w", err)
-	}
-	_, remotes := splitOldRefs(refs)
-	return remotes, nil
-}
-
 // readability maps each task id r lists to its unreadable entry, or nil when
 // it is readable.
 func readability(r *Repo) (map[string]*task.Unreadable, error) {

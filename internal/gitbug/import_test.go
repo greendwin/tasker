@@ -3,6 +3,7 @@ package gitbug
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/gitbugtest"
@@ -235,5 +236,144 @@ func TestImportLeavesOutdatedRefs(t *testing.T) {
 	}
 	if snaps := importedSnapshots(t, dir); len(snaps) != 1 {
 		t.Errorf("board holds %d tasks, want 1", len(snaps))
+	}
+}
+
+func importMove(t *testing.T, dir string) ImportResult {
+	t.Helper()
+	res, err := Import(dir, ImportMove)
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	return res
+}
+
+// gitBugRefNames lists, one per line, the refs under refs/bugs, refs/identities
+// and refs/remotes.
+func gitBugRefNames(t *testing.T, dir string) string {
+	t.Helper()
+	return runGit(t, dir, "for-each-ref", "--format=%(refname)", "refs/bugs/", "refs/identities/", "refs/remotes/")
+}
+
+func TestImportMoveDeletesOldRefsAndKeepsABackup(t *testing.T) {
+	dir := testrepo.New(t)
+	a := gitbugtest.Ticket(t, dir, "A", "")
+	b := gitbugtest.Ticket(t, dir, "B", "")
+	runGit(t, dir, "update-ref", "refs/remotes/origin/bugs/"+a, "refs/bugs/"+a)
+	before := gitBugRefNames(t, dir)
+
+	res := importMove(t, dir)
+	if res.Tickets != 2 || res.Identities != 1 || !res.Deleted || res.Backup == "" {
+		t.Errorf("result = %+v, want 2 tickets and 1 identity moved, with a backup", res)
+	}
+	if left := gitBugRefNames(t, dir); left != "" {
+		t.Errorf("refs left after the move:\n%s", left)
+	}
+	runGit(t, dir, "bundle", "verify", res.Backup)
+	var heads []string
+	for _, line := range strings.Split(runGit(t, dir, "bundle", "list-heads", res.Backup), "\n") {
+		_, name, _ := strings.Cut(line, " ")
+		heads = append(heads, name)
+	}
+	slices.Sort(heads)
+	if want := strings.Split(before, "\n"); !slices.Equal(heads, want) {
+		t.Errorf("bundle heads = %v, want %v", heads, want)
+	}
+	snaps := importedSnapshots(t, dir)
+	for _, id := range []string{a, b} {
+		if _, ok := snaps[id]; !ok {
+			t.Errorf("%s is not on the board after the move", id)
+		}
+	}
+}
+
+func TestImportMoveMergesFetchedEdits(t *testing.T) {
+	bare := t.TempDir()
+	runGit(t, bare, "init", "--quiet", "--bare")
+	first := testrepo.New(t)
+	id := gitbugtest.Ticket(t, first, "Shared", "")
+	runGit(t, first, "push", "--quiet", bare, "refs/bugs/*:refs/bugs/*", "refs/identities/*:refs/identities/*")
+
+	second := testrepo.New(t)
+	runGit(t, second, "fetch", "--quiet", bare, "refs/bugs/*:refs/bugs/*", "refs/identities/*:refs/identities/*")
+	runGit(t, second, "config", "git-bug.identity", runGit(t, first, "config", "git-bug.identity"))
+	gitbugtest.Comment(t, second, id, "from the second clone")
+	runGit(t, second, "push", "--quiet", bare, "refs/bugs/*:refs/bugs/*")
+
+	runGit(t, first, "fetch", "--quiet", bare, "refs/bugs/*:refs/remotes/origin/bugs/*")
+
+	if res := importMove(t, first); res.Tickets != 1 || !res.Deleted {
+		t.Errorf("result = %+v, want 1 ticket moved", res)
+	}
+	s, ok := importedSnapshots(t, first)[id]
+	if !ok || len(s.Comments) != 1 || s.Comments[0].Body != "from the second clone" {
+		t.Errorf("board ticket = %+v (found %v), want the fetched comment", s, ok)
+	}
+}
+
+func TestImportMoveRefusesToDeleteChangedTickets(t *testing.T) {
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	importCopy(t, dir)
+	gitbugtest.Comment(t, dir, id, "later")
+	head := gitbugtest.Head(t, dir, "bugs", id)
+
+	res, err := Import(dir, ImportMove)
+	var changed *ImportChangedError
+	if !errors.Is(err, ErrImportChanged) || !errors.As(err, &changed) || !slices.Equal(changed.Refs, []string{"bugs/" + id}) {
+		t.Fatalf("Import: %v, want an ImportChangedError naming bugs/%s", err, id)
+	}
+	if res.Deleted || res.Backup != "" {
+		t.Errorf("result = %+v, want nothing deleted or backed up", res)
+	}
+	if got := gitbugtest.Head(t, dir, "bugs", id); got != head {
+		t.Errorf("refs/bugs/%s = %q, want it kept at %s", id, got, head)
+	}
+	if found := backups(t, dir); len(found) != 0 {
+		t.Errorf("backups written: %v", found)
+	}
+	if want := "Run tasker upgrade --copy to keep refs/bugs as it is."; !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("error = %q, want it to end with %q", err, want)
+	}
+}
+
+func TestImportMoveInterruptedAfterImportResumes(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "A", "")
+	gitbugtest.Ticket(t, dir, "B", "")
+	stop := errors.New("tasker: interrupted")
+	SetImportStepForTest(t, func(step string) error {
+		if step == "import" {
+			return stop
+		}
+		return nil
+	})
+	if _, err := Import(dir, ImportMove); !errors.Is(err, stop) {
+		t.Fatalf("Import: %v, want the interruption", err)
+	}
+	if gitBugRefNames(t, dir) == "" {
+		t.Fatal("the interrupted move deleted the old refs")
+	}
+	SetImportStepForTest(t, func(string) error { return nil })
+
+	res := importMove(t, dir)
+	if res.Tickets != 0 || res.Already != 2 || !res.Deleted {
+		t.Errorf("rerun result = %+v, want 2 already there and the refs deleted", res)
+	}
+	if left := gitBugRefNames(t, dir); left != "" {
+		t.Errorf("refs left after the rerun:\n%s", left)
+	}
+}
+
+func TestImportRemovesALeftoverStagingRef(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "A", "")
+	runGit(t, dir, "update-ref", "refs/tasker/upgrade", "refs/bugs/"+gitbugtest.Ticket(t, dir, "B", ""))
+
+	if res := importCopy(t, dir); !res.StagingRemoved {
+		t.Errorf("result = %+v, want StagingRemoved", res)
+	}
+	if got := gitbugtest.Head(t, dir, "tasker", "upgrade"); got != "" {
+		t.Errorf("refs/tasker/upgrade = %s, want it deleted", got)
 	}
 }

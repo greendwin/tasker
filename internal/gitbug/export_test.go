@@ -15,3 +15,11 @@ func SetBeforeSquashForTest(t testing.TB, f func()) {
 	beforeSquash = f
 	t.Cleanup(func() { beforeSquash = nil })
 }
+
+// SetImportStepForTest makes Import call f after each named step ("import",
+// "backup"), stopping there on an error, until the test ends.
+func SetImportStepForTest(t testing.TB, f func(step string) error) {
+	prev := importStep
+	importStep = f
+	t.Cleanup(func() { importStep = prev })
+}

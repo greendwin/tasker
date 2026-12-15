@@ -1,14 +1,15 @@
 // This file imports git-bug's tickets onto the board: every ticket under the
 // local refs/bugs and every identity under refs/identities that the board
 // lacks is converted (see convert.go) and added in one board commit. In copy
-// mode git-bug's refs stay as they are.
+// mode git-bug's refs stay as they are; in move mode the remotes' tracking
+// refs are merged in first, and the refs are backed up and deleted after.
 package gitbug
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
+	"strings"
 
 	"github.com/git-bug/git-bug/repository"
 )
@@ -46,14 +47,40 @@ type ImportResult struct {
 	Outdated []string
 }
 
+// ErrImportChanged is a move that found tickets or identities changed in
+// git-bug since an earlier import, and so deleted nothing.
+var ErrImportChanged = errors.New("tasker: these changed in git-bug since an earlier import, so nothing was deleted")
+
+// ImportChangedError names what ErrImportChanged found, as
+// ImportResult.Changed does.
+type ImportChangedError struct{ Refs []string }
+
+func (e *ImportChangedError) Error() string {
+	var b strings.Builder
+	b.WriteString(ErrImportChanged.Error() + ":")
+	for _, ref := range e.Refs {
+		b.WriteString("\n  " + ref)
+	}
+	b.WriteString("\nRun tasker upgrade --copy to keep refs/bugs as it is.")
+	return b.String()
+}
+
+func (e *ImportChangedError) Unwrap() error { return ErrImportChanged }
+
+// importStep runs after each named step of a move: "import" after the board
+// write, "backup" after the bundle. An error stops the move there, as an
+// interrupt would. Tests only.
+var importStep = func(step string) error { return nil }
+
 // Import brings the git-bug tickets under the local refs/bugs, and every
 // identity under refs/identities, onto the board of the repository containing
 // dir, in one board commit; what the board already has is kept as it is.
-// It refuses signed history with a *SignedError, writing nothing.
+// It refuses signed history with a *SignedError, writing nothing. A move
+// first merges each remote's tracking refs into the local ones, and once the
+// board has every ticket and identity as git-bug has it, backs the old refs
+// up and deletes them, tracking refs included; when the board has another
+// head for any, it deletes nothing and returns an *ImportChangedError.
 func Import(dir string, mode ImportMode) (ImportResult, error) {
-	if mode != ImportCopy {
-		return ImportResult{}, errors.New("tasker: importing in move mode is not supported yet")
-	}
 	ctx := context.Background()
 	src, err := openGitBugRefs(dir)
 	if err != nil {
@@ -62,53 +89,131 @@ func Import(dir string, mode ImportMode) (ImportResult, error) {
 	defer func() { _ = src.repo.Close() }()
 
 	var res ImportResult
-	// Informational: a failed listing leaves Outdated empty.
-	res.Outdated, _ = outdatedRefs(src.gitDir)
-	local, trackingOnly, err := countTickets(ctx, src.objects)
-	if err != nil {
+	if res.StagingRemoved, err = removeStagingRef(ctx, src); err != nil {
 		return res, err
 	}
+	if res.Outdated, err = outdatedRefs(src.gitDir); err != nil {
+		return res, err
+	}
+	if mode == ImportMove {
+		if err := mergeTracking(ctx, src); err != nil {
+			return res, err
+		}
+	}
+	snapshot, err := oldRefHashes(ctx, src.objects)
+	if err != nil {
+		return res, fmt.Errorf("tasker: listing the git-bug refs: %w", err)
+	}
+	local, trackingOnly := ticketCounts(snapshot)
 	res.TrackingOnly = trackingOnly
 	if local == 0 {
 		return res, nil
 	}
 
-	heads, err := oldHeadsOf(ctx, src.objects, "")
-	if err != nil {
-		return res, err
-	}
-	for _, ns := range oldNamespaces {
-		maps.DeleteFunc(heads[ns], func(key string, _ repository.Hash) bool {
-			return !isOldRef("refs/" + ns + "/" + key)
-		})
-	}
+	heads, _ := splitOldRefs(snapshot)
 	nodes := map[repository.Hash]repository.Hash{}
 	if err := convertNodes(ctx, src.objects, src.gitDir, heads, nodes); err != nil {
 		return res, err
 	}
-
 	board := newBoardStorage(src.objects, openBoardRef(src.objects, src.gitDir, src.dir))
 	found := res
-	add := func(root repository.Hash) (repository.Hash, ImportResult, error) {
-		return importHeads(ctx, src.objects, root, heads, nodes, found)
+	message := func() string {
+		return fmt.Sprintf("tasker upgrade: %d tickets, %d identities from refs/bugs\n", res.Tickets, res.Identities)
 	}
-	// The message is counted against the tip now; a round retried after a
-	// racing write commits the same counts, which then may be off.
-	_, root, err := board.ref.tip(ctx)
-	if err != nil {
-		return res, err
-	}
-	_, planned, err := add(root)
-	if err != nil {
-		return res, err
-	}
-	message := fmt.Sprintf("tasker upgrade: %d tickets, %d identities from refs/bugs\n", planned.Tickets, planned.Identities)
 	err = board.writeBoard(ctx, message, func(root repository.Hash) (repository.Hash, bool, error) {
-		next, counted, err := add(root)
+		next, counted, err := importHeads(ctx, src.objects, root, heads, nodes, found)
 		res = counted
 		return next, counted.Tickets+counted.Identities > 0, err
 	})
-	return res, err
+	if err != nil {
+		return res, err
+	}
+	if err := importStep("import"); err != nil {
+		return res, err
+	}
+	if mode != ImportMove {
+		return res, nil
+	}
+
+	if len(res.Changed) > 0 {
+		return res, &ImportChangedError{Refs: res.Changed}
+	}
+	if res.Backup, err = backupOldRefs(src.gitDir, sortedKeys(snapshot)); err != nil {
+		return res, err
+	}
+	if err := importStep("backup"); err != nil {
+		return res, err
+	}
+	if err := deleteOldRefs(src.gitDir, snapshot); err != nil {
+		return res, err
+	}
+	res.Deleted = true
+	return res, nil
+}
+
+// removeStagingRef deletes the refs/tasker/upgrade a 0.5 upgrade left,
+// reporting whether there was one.
+func removeStagingRef(ctx context.Context, src gitBugRefs) (bool, error) {
+	staging, err := optionalRef(ctx, src.objects, boardRefNamespace, stagingRefKey)
+	if err != nil || staging == "" {
+		return false, err
+	}
+	if err := updateRefs(src.gitDir, "delete "+stagingRefName+" "+staging.String()+"\n"); err != nil {
+		return false, fmt.Errorf("tasker: deleting %s: %w", stagingRefName, err)
+	}
+	return true, nil
+}
+
+// mergeTracking merges each remote's tracking refs into the local old refs,
+// as git-bug's pull would, through git-bug's own cache in <gitdir>/git-bug.
+// Any entity failing to merge fails it, naming them all.
+func mergeTracking(ctx context.Context, src gitBugRefs) error {
+	repo, err := repository.OpenDefault(src.gitDir, oldNamespace)
+	if err != nil {
+		return fmt.Errorf("tasker: opening %s: %w", src.gitDir, err)
+	}
+	composed, ok := repo.(*repository.ComposedRepo)
+	if !ok {
+		_ = repo.Close()
+		return fmt.Errorf("tasker: opening %s: unexpected repository type %T", src.gitDir, repo)
+	}
+	objects, err := boardObjects(repo, composed, src.gitDir)
+	if err != nil {
+		return err
+	}
+	u := &upgrader{ctx: ctx, dir: src.dir, gitDir: src.gitDir, composed: composed, objects: objects}
+	defer u.close()
+	return u.openAndMerge()
+}
+
+// deleteOldRefs deletes the old refs of snapshot, all or none, each at its
+// commit there. When one has moved since, it fails with ErrOldStorageChanged
+// naming them.
+func deleteOldRefs(gitDir string, snapshot map[string]repository.Hash) error {
+	var del strings.Builder
+	for _, name := range sortedKeys(snapshot) {
+		fmt.Fprintf(&del, "delete %s %s\n", name, snapshot[name])
+	}
+	if err := updateRefs(gitDir, del.String()); err != nil {
+		// A ref that moved (git-bug wrote to it) fails the whole
+		// transaction; anything else is git's own error.
+		if moved := movedRefs(gitDir, snapshot); len(moved) > 0 {
+			return fmt.Errorf("%w:\n%s", ErrOldStorageChanged, shownRefs(moved))
+		}
+		return fmt.Errorf("tasker: deleting the old refs: %w", err)
+	}
+	return nil
+}
+
+// oldTracking reads old's tracking refs, refs/remotes/<r>/<ns>/<key> for
+// the old namespaces, as remote → its old heads.
+func oldTracking(ctx context.Context, old *Repo) (map[string]oldHeads, error) {
+	refs, err := oldRefHashes(ctx, old.git)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: listing the old tracking refs: %w", err)
+	}
+	_, remotes := splitOldRefs(refs)
+	return remotes, nil
 }
 
 // importHeads adds to the board tree root every entity of heads it lacks, at
@@ -165,6 +270,13 @@ func countTickets(ctx context.Context, objects *repository.GoGitRepo) (local, tr
 	if err != nil {
 		return 0, 0, fmt.Errorf("tasker: listing the git-bug refs: %w", err)
 	}
+	local, trackingOnly = ticketCounts(refs)
+	return local, trackingOnly, nil
+}
+
+// ticketCounts counts, as CountTickets does, the tickets among refs, the old
+// refs by full name.
+func ticketCounts(refs map[string]repository.Hash) (local, trackingOnly int) {
 	locals := map[string]bool{}
 	tracked := map[string]bool{}
 	for name := range refs {
@@ -183,7 +295,7 @@ func countTickets(ctx context.Context, objects *repository.GoGitRepo) (local, tr
 			trackingOnly++
 		}
 	}
-	return len(locals), trackingOnly, nil
+	return len(locals), trackingOnly
 }
 
 // gitBugRefs is the git objects and refs of a repository, opened as the board

@@ -203,7 +203,7 @@ func TestUnscopedWriteThatChangesNothingReadsNoIdentity(t *testing.T) {
 	dir := newBoardRepo(t)
 	s := openStorage(t, dir)
 	appendConfig(t, dir, "\n[bad\n")
-	err := s.writeBoard(context.Background(), boardMessage("bugs", "ab12"),
+	err := s.writeBoard(context.Background(), fixedMessage(boardMessage("bugs", "ab12")),
 		func(root repository.Hash) (repository.Hash, bool, error) { return root, false, nil })
 	if err != nil {
 		t.Fatalf("write: %v", err)
