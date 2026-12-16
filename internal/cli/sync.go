@@ -46,11 +46,8 @@ func newSyncCmd(e *env) *cobra.Command {
 				return err
 			}
 			n := nameChanged(a.Board(), res.Changed)
-			if err := a.Close(); err != nil {
-				return err
-			}
 			fmt.Fprintln(e.stdout, movedLine(res.Direction, res.Remote, len(res.Changed) == 0, n))
-			return nil
+			return a.Close()
 		},
 	}
 	cmd.Flags().StringVar(&remote, "remote", "",
