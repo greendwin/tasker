@@ -1,0 +1,387 @@
+package gitbug
+
+import (
+	"bytes"
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+const originTracking = "refs/tasker/remotes/origin/data"
+
+// syncOK syncs dir with its default remote and fails the test on an error.
+func syncOK(t *testing.T, dir string) SyncResult {
+	t.Helper()
+	res, err := Sync(dir, SyncOptions{Stderr: &bytes.Buffer{}})
+	if err != nil {
+		t.Fatalf("Sync(%s): %v", dir, err)
+	}
+	return res
+}
+
+// onSyncRound sets duringSyncRound for the test.
+func onSyncRound(t *testing.T, f func(round int)) {
+	t.Helper()
+	duringSyncRound = f
+	t.Cleanup(func() { duringSyncRound = nil })
+}
+
+// refsUnder lists the refs under prefix in dir with their commits.
+func refsUnder(t *testing.T, dir, prefix string) string {
+	t.Helper()
+	return runGit(t, dir, "for-each-ref", "--format=%(objectname) %(refname)", prefix)
+}
+
+// commitOn makes a commit in dir with tree's tree and parent as its parent.
+func commitOn(t *testing.T, dir, tree, parent string) string {
+	t.Helper()
+	return runGit(t, dir, "commit-tree", tree+"^{tree}", "-p", parent, "-m", "x")
+}
+
+// identityOf is the id of the one identity on dir's board.
+func identityOf(t *testing.T, dir string) string {
+	t.Helper()
+	out := runGit(t, dir, "ls-tree", "-r", "--name-only", boardRefName, "identities/")
+	path := strings.Split(out, "\n")[0]
+	parts := strings.Split(path, "/")
+	if len(parts) < 3 {
+		t.Fatalf("no identity on the board: %q", out)
+	}
+	return parts[2]
+}
+
+func wantChanged(t *testing.T, res SyncResult, dir SyncDirection, ids ...string) {
+	t.Helper()
+	slices.Sort(ids)
+	if res.Direction != dir || !slices.Equal(res.Changed, ids) || res.Remote != "origin" {
+		t.Fatalf("Sync = %+v, want direction %v, changed %v, remote origin", res, dir, ids)
+	}
+}
+
+func TestSyncFirstPush(t *testing.T) {
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	id := writeTask(t, a, "A")
+	wantChanged(t, syncOK(t, a), SyncSent, id)
+	board := refOf(t, a, boardRefName)
+	if got := refOf(t, remote, boardRefName); got != board {
+		t.Errorf("remote board = %q, want %q", got, board)
+	}
+	if got := refOf(t, a, originTracking); got != board {
+		t.Errorf("tracking = %q, want %q", got, board)
+	}
+}
+
+func TestSyncFreshCloneFastForwards(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	id := writeTask(t, a, "A")
+	syncOK(t, a)
+	wantChanged(t, syncOK(t, b), SyncReceived, id)
+	want := refOf(t, remote, boardRefName)
+	if got := refOf(t, b, boardRefName); got != want {
+		t.Errorf("board = %q, want %q", got, want)
+	}
+	if got := refOf(t, b, originTracking); got != want {
+		t.Errorf("tracking = %q, want %q", got, want)
+	}
+}
+
+func TestSyncUpToDate(t *testing.T) {
+	a := newClone(t, newRemote(t))
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	wantChanged(t, syncOK(t, a), SyncUpToDate)
+}
+
+func TestSyncBehindFastForwards(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	id := writeTask(t, a, "A")
+	syncOK(t, a)
+	syncOK(t, b)
+	editTask(t, a, id, "A2")
+	syncOK(t, a)
+	wantChanged(t, syncOK(t, b), SyncReceived, id)
+	want := refOf(t, remote, boardRefName)
+	if got := refOf(t, b, boardRefName); got != want {
+		t.Errorf("board = %q, want %q", got, want)
+	}
+	if got := refOf(t, b, originTracking); got != want {
+		t.Errorf("tracking = %q, want %q", got, want)
+	}
+}
+
+func TestSyncAheadPushes(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	syncOK(t, b)
+	id := writeTask(t, b, "B")
+	wantChanged(t, syncOK(t, b), SyncSent, id)
+	board := refOf(t, b, boardRefName)
+	if got := refOf(t, remote, boardRefName); got != board {
+		t.Errorf("remote board = %q, want %q", got, board)
+	}
+	if got := refOf(t, b, originTracking); got != board {
+		t.Errorf("tracking = %q, want %q", got, board)
+	}
+}
+
+func TestSyncDivergedChangesNothing(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	ta := writeTask(t, a, "A")
+	syncOK(t, a)
+	tb := writeTask(t, b, "B")
+	bBoard, rBoard, aBoard := refOf(t, b, boardRefName), refOf(t, remote, boardRefName), refOf(t, a, boardRefName)
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	var d *DivergedError
+	if !errors.As(err, &d) || !errors.Is(err, ErrDiverged) {
+		t.Fatalf("err = %v, want a DivergedError", err)
+	}
+	if !slices.Equal(d.HereOnly, []string{tb}) || !slices.Equal(d.RemoteOnly, []string{ta}) || d.Remote != "origin" {
+		t.Errorf("DivergedError = %+v, want here [%s], remote [%s]", d, tb, ta)
+	}
+	if want := "tasker: this board and origin's have both changed since they last matched"; err.Error() != want {
+		t.Errorf("err = %q, want %q", err, want)
+	}
+	if got := refOf(t, b, boardRefName); got != bBoard {
+		t.Errorf("B's board moved to %s", got)
+	}
+	if got := refOf(t, remote, boardRefName); got != rBoard {
+		t.Errorf("the remote moved to %s", got)
+	}
+	if got := refOf(t, a, boardRefName); got != aBoard {
+		t.Errorf("A's board moved to %s", got)
+	}
+	if got := refOf(t, b, originTracking); got != rBoard {
+		t.Errorf("tracking = %q, want the remote board %q", got, rBoard)
+	}
+}
+
+func TestSyncDivergedUnrelatedChains(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	ta := writeTask(t, a, "A")
+	tb := writeTask(t, b, "B")
+	syncOK(t, a)
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	var d *DivergedError
+	if !errors.As(err, &d) {
+		t.Fatalf("err = %v, want a DivergedError", err)
+	}
+	if !slices.Equal(d.HereOnly, []string{tb}) || !slices.Equal(d.RemoteOnly, []string{ta}) {
+		t.Errorf("DivergedError = %+v, want here [%s], remote [%s]", d, tb, ta)
+	}
+}
+
+func TestSyncRetriesWhenTheRemoteMoves(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	syncOK(t, b)
+	writeTask(t, b, "B")
+	var c string
+	rounds := 0
+	onSyncRound(t, func(round int) {
+		rounds++
+		if round != 1 {
+			return
+		}
+		board := refOf(t, b, boardRefName)
+		c = commitOn(t, b, board, board)
+		runGit(t, b, "push", "origin", c+":"+boardRefName)
+	})
+	res := syncOK(t, b)
+	if rounds != 2 {
+		t.Errorf("%d rounds ran, want 2", rounds)
+	}
+	if res.Direction != SyncReceived {
+		t.Errorf("direction = %v, want SyncReceived", res.Direction)
+	}
+	if got := refOf(t, b, boardRefName); got != c {
+		t.Errorf("B's board = %q, want C %q", got, c)
+	}
+}
+
+func TestSyncGivesUpAfterThreeRounds(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	id := writeTask(t, a, "A")
+	syncOK(t, a)
+	syncOK(t, b)
+	editTask(t, a, id, "A2")
+	syncOK(t, a)
+	rounds := 0
+	onSyncRound(t, func(int) {
+		rounds++
+		fetched := refOf(t, b, originTracking)
+		x := commitOn(t, b, fetched, fetched)
+		runGit(t, b, "update-ref", boardRefName, x)
+		y := commitOn(t, b, fetched, x)
+		runGit(t, b, "push", "origin", y+":"+boardRefName)
+	})
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	if !errors.Is(err, ErrSyncKeptChanging) {
+		t.Fatalf("err = %v, want ErrSyncKeptChanging", err)
+	}
+	want := "tasker: the board kept changing on origin or here during sync; run tasker sync again"
+	if err.Error() != want {
+		t.Errorf("err = %q, want %q", err, want)
+	}
+	if rounds != 3 {
+		t.Errorf("%d rounds ran, want 3", rounds)
+	}
+}
+
+func TestSyncLocalWriteBeforeFastForward(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	id := writeTask(t, a, "A")
+	syncOK(t, a)
+	syncOK(t, b)
+	editTask(t, a, id, "A2")
+	syncOK(t, a)
+	var local string
+	onSyncRound(t, func(round int) {
+		if round == 1 {
+			local = writeTask(t, b, "B")
+		}
+	})
+	before := refOf(t, remote, boardRefName)
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	var d *DivergedError
+	if !errors.As(err, &d) {
+		t.Fatalf("err = %v, want a DivergedError", err)
+	}
+	if !slices.Equal(d.HereOnly, []string{local}) || !slices.Equal(d.RemoteOnly, []string{id}) {
+		t.Errorf("DivergedError = %+v, want here [%s], remote [%s]", d, local, id)
+	}
+	if got := refOf(t, remote, boardRefName); got != before {
+		t.Errorf("the remote moved to %s", got)
+	}
+}
+
+func TestSyncLeftoverTrackingRefWithNoRemoteBoardPushes(t *testing.T) {
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	runGit(t, remote, "update-ref", "-d", boardRefName)
+	id := writeTask(t, a, "B")
+	board := refOf(t, a, boardRefName)
+	unrelated := runGit(t, a, "commit-tree", board+"^{tree}", "-m", "unrelated")
+	runGit(t, a, "update-ref", originTracking, unrelated)
+
+	res := syncOK(t, a)
+	if res.Direction != SyncSent || !slices.Contains(res.Changed, id) {
+		t.Fatalf("Sync = %+v, want SyncSent with %s", res, id)
+	}
+	if got := refOf(t, a, originTracking); got != board {
+		t.Errorf("tracking = %q, want A's board %q", got, board)
+	}
+	if got := refOf(t, remote, boardRefName); got != board {
+		t.Errorf("remote board = %q, want %q", got, board)
+	}
+}
+
+func TestSyncRemoteNeedsNewerIdentity(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	testrepo.MakeNewerIdentity(t, a, identityOf(t, a))
+	runGit(t, a, "push", "origin", boardRefName+":"+boardRefName)
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	if !errors.Is(err, ErrRemoteNeedsNewer) {
+		t.Fatalf("err = %v, want ErrRemoteNeedsNewer", err)
+	}
+	want := "tasker: origin's board needs a newer tasker; upgrade tasker and sync again"
+	if err.Error() != want {
+		t.Errorf("err = %q, want %q", err, want)
+	}
+	if got := refOf(t, b, boardRefName); got != "" {
+		t.Errorf("B's board = %q, want none", got)
+	}
+}
+
+func TestSyncReceivesANewerTask(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	id := writeTask(t, a, "A")
+	testrepo.MakeNewer(t, a, id)
+	runGit(t, a, "push", "origin", boardRefName+":"+boardRefName)
+	wantChanged(t, syncOK(t, b), SyncReceived, id)
+}
+
+func TestSyncLeavesOtherRefsAlone(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	runGit(t, a, "push", "origin", boardRefName+":refs/tasker/other")
+
+	runGit(t, b, "config", "fetch.prune", "true")
+	runGit(t, b, "config", "--add", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+	runGit(t, b, "config", "--add", "remote.origin.fetch", "+refs/tasker/*:refs/mirror/*")
+	empty := runGit(t, b, "hash-object", "-t", "tree", "-w", "--stdin")
+	main := runGit(t, b, "commit-tree", empty, "-m", "main")
+	runGit(t, b, "update-ref", "refs/heads/main", main)
+	runGit(t, b, "update-ref", "refs/remotes/origin/stale", main)
+	before := refsUnder(t, b, "refs/heads/") + refsUnder(t, b, "refs/remotes/")
+
+	syncOK(t, b)
+	if after := refsUnder(t, b, "refs/heads/") + refsUnder(t, b, "refs/remotes/"); after != before {
+		t.Errorf("refs changed:\nbefore %s\nafter  %s", before, after)
+	}
+	if got := refsUnder(t, b, "refs/mirror/"); got != "" {
+		t.Errorf("refs/mirror/ written: %s", got)
+	}
+	if got := refsUnder(t, b, "refs/tasker/sync/"); got != "" {
+		t.Errorf("scratch refs left: %s", got)
+	}
+	if got := refsUnder(t, b, "refs/tasker/other"); got != "" {
+		t.Errorf("refs/tasker/other fetched: %s", got)
+	}
+}
+
+func TestSyncUnreachableRemoteChangesNothing(t *testing.T) {
+	b := newClone(t, filepath.Join(t.TempDir(), "missing"))
+	writeTask(t, b, "B")
+	before := refsUnder(t, b, "refs/")
+	var stderr bytes.Buffer
+	_, err := Sync(b, SyncOptions{Stderr: &stderr})
+	if err == nil || !strings.HasPrefix(err.Error(), "tasker: ") {
+		t.Fatalf("err = %v, want a tasker: error", err)
+	}
+	if !strings.Contains(stderr.String(), "fatal:") {
+		t.Errorf("stderr = %q, want git's message", stderr.String())
+	}
+	if after := refsUnder(t, b, "refs/"); after != before {
+		t.Errorf("refs changed:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
+func TestSyncRemoteChoice(t *testing.T) {
+	b := newClone(t, newRemote(t))
+	writeTask(t, b, "B")
+	onSyncRound(t, func(int) { t.Error("a round ran") })
+	_, err := Sync(b, SyncOptions{Remote: "nope", Stderr: &bytes.Buffer{}})
+	if err == nil || !strings.Contains(err.Error(), `no remote named "nope"`) {
+		t.Fatalf("err = %v, want the unknown-remote error", err)
+	}
+	if got := refsUnder(t, b, "refs/tasker/sync/"); got != "" {
+		t.Errorf("scratch refs: %s", got)
+	}
+}

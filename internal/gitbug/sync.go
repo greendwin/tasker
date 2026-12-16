@@ -1,0 +1,292 @@
+// This file is tasker sync: rounds of fetch, relate and then a fast-forward
+// or a push of the board against one remote, refusing diverged boards.
+package gitbug
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/git-bug/git-bug/repository"
+
+	"github.com/greendwin/tasker/internal/interrupt"
+)
+
+// maxSyncRounds bounds the rounds a sync takes while the boards keep moving.
+const maxSyncRounds = 3
+
+// zeroHash is the old value update-ref takes for a ref that must not exist.
+const zeroHash = "0000000000000000000000000000000000000000"
+
+// SyncOptions are a sync's choices: the remote ("" picks one as chooseRemote
+// does) and git's standard input and error, for prompts and messages.
+type SyncOptions struct {
+	Remote string
+	Stdin  io.Reader
+	Stderr io.Writer
+}
+
+// SyncDirection is which way a sync moved the board.
+type SyncDirection int
+
+const (
+	SyncUpToDate SyncDirection = iota // both boards were the same
+	SyncReceived                      // the local board fast-forwarded
+	SyncSent                          // the board was pushed
+)
+
+// SyncResult is what a sync did: with which remote, which way, and the tasks
+// whose head differs between the old and the new tip, sorted.
+type SyncResult struct {
+	Remote    string
+	Direction SyncDirection
+	Changed   []string
+}
+
+var (
+	ErrDiverged         = errors.New("tasker: the boards diverged")
+	ErrRemoteNeedsNewer = errors.New("tasker: the remote's board needs a newer tasker")
+	ErrSyncKeptChanging = errors.New("tasker: the board kept changing during sync")
+)
+
+// DivergedError names the tasks each side of diverged boards changed.
+type DivergedError struct {
+	Remote               string
+	HereOnly, RemoteOnly []string
+}
+
+func (e *DivergedError) Error() string {
+	return fmt.Sprintf("tasker: this board and %s's have both changed since they last matched", e.Remote)
+}
+
+// Is lets errors.Is(err, ErrDiverged) recognise a *DivergedError.
+func (e *DivergedError) Is(target error) bool { return target == ErrDiverged }
+
+type remoteNeedsNewerError struct{ remote string }
+
+func (e *remoteNeedsNewerError) Error() string {
+	return fmt.Sprintf("tasker: %s's board needs a newer tasker; upgrade tasker and sync again", e.remote)
+}
+
+func (e *remoteNeedsNewerError) Is(target error) bool { return target == ErrRemoteNeedsNewer }
+
+type syncKeptChangingError struct{ remote string }
+
+func (e *syncKeptChangingError) Error() string {
+	return fmt.Sprintf("tasker: the board kept changing on %s or here during sync; run tasker sync again", e.remote)
+}
+
+func (e *syncKeptChangingError) Is(target error) bool { return target == ErrSyncKeptChanging }
+
+// duringSyncRound, when set, is called with the round's number after the
+// fetch and the tracking update, before the move or push. Tests only.
+var duringSyncRound func(round int)
+
+// Sync brings the board and remote's into line: it pushes when the remote's
+// is behind, fast-forwards when this one is, and refuses diverged boards.
+func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
+	objs, err := openObjects(dir, boardNamespace)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	defer func() {
+		if cerr := objs.repo.Close(); cerr != nil && err == nil {
+			err = fmt.Errorf("tasker: closing %s: %w", objs.gitDir, cerr)
+		}
+	}()
+	cfg, err := loadConfig(objs.dir)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	remote, err := chooseRemote(cfg, o.Remote)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	s := &syncer{objs: objs, remote: remote, io: netIO{Stdin: o.Stdin, Stderr: o.Stderr}}
+	for round := 1; round <= maxSyncRounds; round++ {
+		res, done, err := s.round(context.Background(), round)
+		if err != nil || done {
+			return res, err
+		}
+	}
+	return SyncResult{}, &syncKeptChangingError{remote: remote}
+}
+
+// syncer is one sync against one remote.
+type syncer struct {
+	objs   repoObjects
+	remote string
+	io     netIO
+}
+
+func (s *syncer) scratchPrefix() string { return "refs/tasker/sync/" + s.remote + "/" }
+func (s *syncer) trackingNS() string    { return boardRefNamespace + "/remotes/" + s.remote }
+func (s *syncer) trackingName() string  { return "refs/" + s.trackingNS() + "/" + boardRefKey }
+
+// round runs one round; done is false when the boards moved under it and
+// another round should start.
+func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done bool, err error) {
+	if err := s.clearScratch(); err != nil {
+		return SyncResult{}, false, err
+	}
+	defer func() {
+		if cerr := s.clearScratch(); cerr != nil && err == nil {
+			res, done, err = SyncResult{}, false, cerr
+		}
+	}()
+	tracking, err := optionalRef(ctx, s.objs.objects, s.trackingNS(), boardRefKey)
+	if err != nil {
+		return SyncResult{}, false, err
+	}
+	scratchNS := "tasker/sync/" + s.remote
+	if _, err := gitNet(ctx, s.objs.gitDir, s.io, "fetch", "--no-write-fetch-head", "--no-tags",
+		"--no-recurse-submodules", "--refmap=", "--end-of-options", s.remote,
+		"+"+boardRefName+"*:refs/"+scratchNS+"/"+boardRefKey+"*"); err != nil {
+		return SyncResult{}, false, fmt.Errorf("tasker: %w", err)
+	}
+	remoteTip, err := optionalRef(ctx, s.objs.objects, scratchNS, boardRefKey)
+	if err != nil {
+		return SyncResult{}, false, err
+	}
+	if remoteTip != "" {
+		ok, err := s.setTracking(remoteTip, tracking)
+		if err != nil || !ok {
+			return SyncResult{}, false, err
+		}
+		tracking = remoteTip
+	}
+	local, err := optionalRef(ctx, s.objs.objects, boardRefNamespace, boardRefKey)
+	if err != nil {
+		return SyncResult{}, false, err
+	}
+	if duringSyncRound != nil {
+		duringSyncRound(round)
+	}
+	rel, err := relate(s.objs.gitDir, local, remoteTip)
+	if err != nil {
+		return SyncResult{}, false, err
+	}
+	switch rel {
+	case relEqual:
+		return SyncResult{Remote: s.remote, Direction: SyncUpToDate, Changed: []string{}}, true, nil
+	case relBehind:
+		return s.fastForward(ctx, scratchNS, local, remoteTip)
+	case relAhead:
+		return s.push(ctx, local, remoteTip, tracking)
+	}
+	hereOnly, remoteOnly, err := divergedSides(ctx, s.objs.objects, s.objs.gitDir, local, remoteTip)
+	if err != nil {
+		return SyncResult{}, false, err
+	}
+	return SyncResult{}, false, &DivergedError{Remote: s.remote, HereOnly: hereOnly, RemoteOnly: remoteOnly}
+}
+
+// fastForward moves the board from local to the fetched remoteTip, refusing a
+// board this build could not open.
+func (s *syncer) fastForward(ctx context.Context, scratchNS string, local, remoteTip repository.Hash) (SyncResult, bool, error) {
+	scratch := newBoardStorage(s.objs.objects, openBoardRefAt(s.objs.objects, s.objs.gitDir, s.objs.dir, scratchNS, boardRefKey))
+	if _, err := scratch.ListRefs(ctx, "identities"); err != nil {
+		return SyncResult{}, false, fmt.Errorf("tasker: listing the identities of %s's board: %w", s.remote, err)
+	}
+	if len(scratch.hidden("identities")) > 0 {
+		return SyncResult{}, false, &remoteNeedsNewerError{remote: s.remote}
+	}
+	changed, err := changedHeads(ctx, s.objs.objects, remoteTip, local)
+	if err != nil {
+		return SyncResult{}, false, err
+	}
+	err = openBoardRef(s.objs.objects, s.objs.gitDir, s.objs.dir).move(ctx, local, remoteTip)
+	if errors.Is(err, repository.ErrRefChanged) {
+		return SyncResult{}, false, nil
+	}
+	if err != nil {
+		return SyncResult{}, false, fmt.Errorf("tasker: moving %s: %w", boardRefName, err)
+	}
+	return SyncResult{Remote: s.remote, Direction: SyncReceived, Changed: changed}, true, nil
+}
+
+// push sends local to the remote, whose board is remoteTip, and then sets the
+// tracking ref from tracking to local.
+func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository.Hash) (SyncResult, bool, error) {
+	changed, err := changedHeads(ctx, s.objs.objects, local, remoteTip)
+	if err != nil {
+		return SyncResult{}, false, err
+	}
+	out, err := gitNet(ctx, s.objs.gitDir, s.io, "push", "--porcelain", "--no-verify",
+		"--end-of-options", s.remote, boardRefName+":"+boardRefName)
+	if pushLost(out) {
+		return SyncResult{}, false, nil
+	}
+	if err != nil {
+		return SyncResult{}, false, fmt.Errorf("tasker: %w", err)
+	}
+	ok, err := s.setTracking(local, tracking)
+	if err != nil || !ok {
+		return SyncResult{}, false, err
+	}
+	return SyncResult{Remote: s.remote, Direction: SyncSent, Changed: changed}, true, nil
+}
+
+// pushLost reports whether git push --porcelain says the remote refused the
+// board because it moved: a fast-forward is still possible after a fetch.
+func pushLost(porcelain string) bool {
+	for _, line := range strings.Split(porcelain, "\n") {
+		if !strings.HasPrefix(line, "!") {
+			continue
+		}
+		rejected := strings.Contains(line, "[rejected]") || strings.Contains(line, "[remote rejected]")
+		moved := strings.Contains(line, "non-fast-forward") || strings.Contains(line, "fetch first")
+		if rejected && moved {
+			return true
+		}
+	}
+	return false
+}
+
+// setTracking moves the tracking ref from old ("" for absent) to next under
+// an interrupt hold. ok is false when another process moved it first.
+func (s *syncer) setTracking(next, old repository.Hash) (ok bool, err error) {
+	defer interrupt.Hold()()
+	want := zeroHash
+	if old != "" {
+		want = old.String()
+	}
+	code, _, err := gitExit(s.objs.gitDir, "update-ref", s.trackingName(), next.String(), want)
+	if err != nil {
+		return false, fmt.Errorf("tasker: %w", err)
+	}
+	if code == 0 {
+		return true, nil
+	}
+	now, err := optionalRef(context.Background(), s.objs.objects, s.trackingNS(), boardRefKey)
+	if err != nil {
+		return false, err
+	}
+	if now != old {
+		return false, nil
+	}
+	return false, fmt.Errorf("tasker: git update-ref %s exited %d", s.trackingName(), code)
+}
+
+// clearScratch deletes every ref under this remote's scratch prefix.
+func (s *syncer) clearScratch() error {
+	code, out, err := gitExit(s.objs.gitDir, "for-each-ref", "--format=%(refname)", s.scratchPrefix())
+	if err != nil {
+		return fmt.Errorf("tasker: %w", err)
+	}
+	if code != 0 {
+		return fmt.Errorf("tasker: git for-each-ref %s exited %d", s.scratchPrefix(), code)
+	}
+	for _, ref := range strings.Fields(out) {
+		code, _, err := gitExit(s.objs.gitDir, "update-ref", "-d", ref)
+		if err != nil {
+			return fmt.Errorf("tasker: %w", err)
+		}
+		if code != 0 {
+			return fmt.Errorf("tasker: git update-ref -d %s exited %d", ref, code)
+		}
+	}
+	return nil
+}
