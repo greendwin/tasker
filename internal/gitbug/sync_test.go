@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/git-bug/git-bug/entities/bug"
+	"github.com/git-bug/git-bug/entity"
+
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
@@ -383,5 +386,57 @@ func TestSyncRemoteChoice(t *testing.T) {
 	}
 	if got := refsUnder(t, b, "refs/tasker/sync/"); got != "" {
 		t.Errorf("scratch refs: %s", got)
+	}
+}
+
+// titleOpsOf lists the titles the title operations of task id set, in the
+// order the task's log holds them.
+func titleOpsOf(t *testing.T, dir, id string) []string {
+	t.Helper()
+	r, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	cached, err := r.cache.Bugs().Resolve(t.Context(), entity.Id(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for _, op := range cached.Snapshot().Operations {
+		if st, ok := op.(*bug.SetTitleOperation); ok {
+			titles = append(titles, st.Title)
+		}
+	}
+	return titles
+}
+
+func TestWriteAfterSyncOrdersAfterReceivedEdits(t *testing.T) {
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	b := newClone(t, remote)
+	id := writeTask(t, a, "X")
+	syncOK(t, a)
+	syncOK(t, b)
+
+	editTask(t, a, id, "edit in A")
+	syncOK(t, a)
+	if res := syncOK(t, b); res.Direction != SyncReceived {
+		t.Fatalf("B's sync went %v, want received", res.Direction)
+	}
+	editTask(t, b, id, "edit in B")
+	syncOK(t, b)
+	syncOK(t, a)
+
+	want := []string{"edit in A", "edit in B"}
+	if got := titleOpsOf(t, b, id); !slices.Equal(got, want) {
+		t.Errorf("B lists %v, want %v", got, want)
+	}
+	if got := titleOpsOf(t, a, id); !slices.Equal(got, want) {
+		t.Errorf("A lists %v, want %v", got, want)
 	}
 }

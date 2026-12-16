@@ -2,10 +2,12 @@ package app_test
 
 import (
 	"errors"
+	"io"
 	"os/exec"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -113,4 +115,28 @@ func TestDeletePushedIsRefused(t *testing.T) {
 	if boardOf(t, dir).Tasks[story] == nil {
 		t.Error("the pushed task was removed")
 	}
+}
+
+func TestMoveDeleteRefusedAfterSync(t *testing.T) {
+	remote := t.TempDir()
+	gitIn(t, remote, "init", "--bare")
+	dir := testrepo.New(t)
+	gitIn(t, dir, "remote", "add", "origin", remote)
+	var story string
+	withApp(t, dir, func(a *app.App) {
+		story = mustCreate(t, a, "S", "")
+		if err := a.CheckDelete(story, false); err != nil {
+			t.Fatalf("CheckDelete before sync = %v, want nil", err)
+		}
+	})
+
+	if _, err := gitbug.Sync(dir, gitbug.SyncOptions{Stderr: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+
+	withApp(t, dir, func(a *app.App) {
+		if err := a.CheckDelete(story, false); !errors.Is(err, app.ErrPushed) {
+			t.Fatalf("CheckDelete after sync = %v, want ErrPushed", err)
+		}
+	})
 }
