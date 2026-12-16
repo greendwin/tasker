@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/git-bug/git-bug/cache"
@@ -34,6 +35,10 @@ type Repo struct {
 	board *boardStorage
 	// unimported is UnimportedTickets, counted at open.
 	unimported int
+	// self is the identity every write is authored by, once author has
+	// resolved it; authorMu guards it.
+	authorMu sync.Mutex
+	self     *cache.IdentityCache
 	// changed and observer are set by OpenWatching alone.
 	changed  chan struct{}
 	observer *changeObserver

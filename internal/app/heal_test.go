@@ -251,11 +251,11 @@ func TestHealingFailsBeforeItStartsWithoutAnIdentity(t *testing.T) {
 	setRawLabels(t, dir, other, nil, []string{task.OrdPrefix + otherOrd})
 
 	// Withdraw the identity entirely: both the git config it was read from
-	// and git-bug's own record of which identity is "the current user",
-	// which a config change alone would not disturb.
+	// and tasker's own record of which identity it acts as, which a config
+	// change alone would not disturb.
 	gitConfigUnsetAll(t, dir, "user.email")
 	gitConfigUnsetAll(t, dir, "user.name")
-	gitConfigUnsetAll(t, dir, "git-bug.identity")
+	gitConfigUnsetAll(t, dir, "tasker.identity")
 
 	childCommitsBefore := testrepo.WriteCount(t, dir, child)
 	childLabelsBefore := rawLabels(t, dir, child)

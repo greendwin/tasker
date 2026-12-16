@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -97,25 +98,49 @@ func TestIdentityIgnoresAStaleConfiguredId(t *testing.T) {
 	})
 }
 
-// configuredIdentity is git config git-bug.identity in dir.
-func configuredIdentity(t *testing.T, dir string) string {
+// configValues is every value of key in dir's git config, as git config
+// --get-all lists them; none when the key is unset.
+func configValues(t *testing.T, dir, key string) []string {
 	t.Helper()
-	cmd := exec.Command("git", "config", "git-bug.identity")
+	cmd := exec.Command("git", "config", "--get-all", key)
 	cmd.Dir = dir
 	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("git config git-bug.identity: %v", err)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil
 	}
-	return strings.TrimSpace(string(out))
+	if err != nil {
+		t.Fatalf("git config --get-all %s: %v", key, err)
+	}
+	return strings.Fields(string(out))
+}
+
+// configuredIdentity is the one value of git config key in dir.
+func configuredIdentity(t *testing.T, dir, key string) string {
+	t.Helper()
+	values := configValues(t, dir, key)
+	if len(values) != 1 {
+		t.Fatalf("git config %s = %q, want one value", key, values)
+	}
+	return values[0]
+}
+
+// wantConfig checks every value of git config key in dir.
+func wantConfig(t *testing.T, dir, key string, want ...string) {
+	t.Helper()
+	if got := configValues(t, dir, key); !slices.Equal(got, want) {
+		t.Errorf("git config %s = %q, want %q", key, got, want)
+	}
 }
 
 // TestIdentityCarriesTheConfiguredGitBugIdentity covers a git-bug repository:
 // git-bug.identity names git-bug's own identity, which the first write brings
-// onto the board, leaving the config as git-bug set it.
+// onto the board and names in tasker.identity, leaving git-bug.identity as
+// git-bug set it.
 func TestIdentityCarriesTheConfiguredGitBugIdentity(t *testing.T) {
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "In git-bug", "")
-	want := configuredIdentity(t, dir)
+	want := configuredIdentity(t, dir, "git-bug.identity")
 	oldHead := gitbugtest.Head(t, dir, "identities", want)
 
 	r, err := gitbug.Open(dir)
@@ -131,9 +156,8 @@ func TestIdentityCarriesTheConfiguredGitBugIdentity(t *testing.T) {
 	if got != want {
 		t.Errorf("Identity() = %s, want git-bug's %s", got, want)
 	}
-	if cfg := configuredIdentity(t, dir); cfg != want {
-		t.Errorf("git-bug.identity = %s, want it left at %s", cfg, want)
-	}
+	wantConfig(t, dir, "tasker.identity", want)
+	wantConfig(t, dir, "git-bug.identity", want)
 	converted, err := r.ConvertedHeadForTest("identities", want, oldHead)
 	if err != nil {
 		t.Fatal(err)
@@ -143,12 +167,131 @@ func TestIdentityCarriesTheConfiguredGitBugIdentity(t *testing.T) {
 	}
 }
 
+// boardIdentity is the identity a first write in a fresh dir creates on the
+// board, with tasker.identity unset again.
+func boardIdentity(t *testing.T, dir string) string {
+	t.Helper()
+	create(t, dir, "First")
+	id := configuredIdentity(t, dir, "tasker.identity")
+	git(t, dir, "config", "--unset-all", "tasker.identity")
+	return id
+}
+
+// identityOf opens dir and returns Identity().
+func identityOf(t *testing.T, dir string) string {
+	t.Helper()
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+	id, err := r.Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// identityCount is how many identities the board holds.
+func identityCount(t *testing.T, dir string) int {
+	t.Helper()
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+	return r.IdentityCountForTest()
+}
+
+// TestIdentityUsesTaskerIdentity: tasker.identity naming a board identity is
+// used as it is, and no config is written.
+func TestIdentityUsesTaskerIdentity(t *testing.T) {
+	dir := testrepo.New(t)
+	want := boardIdentity(t, dir)
+	git(t, dir, "config", "tasker.identity", want)
+
+	if got := identityOf(t, dir); got != want {
+		t.Errorf("Identity() = %s, want tasker.identity's %s", got, want)
+	}
+	if n := identityCount(t, dir); n != 1 {
+		t.Errorf("board holds %d identities, want the one", n)
+	}
+	wantConfig(t, dir, "tasker.identity", want)
+	wantConfig(t, dir, "git-bug.identity")
+}
+
+// TestIdentityMovesABoardOnlyGitBugIdentity covers a repository tasker 0.5
+// wrote to: git-bug.identity names an identity found only on the board. It
+// moves to tasker.identity, and git-bug.identity, which breaks git-bug, is
+// unset.
+func TestIdentityMovesABoardOnlyGitBugIdentity(t *testing.T) {
+	dir := testrepo.New(t)
+	want := boardIdentity(t, dir)
+	git(t, dir, "config", "git-bug.identity", want)
+
+	if got := identityOf(t, dir); got != want {
+		t.Errorf("Identity() = %s, want the board's %s", got, want)
+	}
+	wantConfig(t, dir, "tasker.identity", want)
+	wantConfig(t, dir, "git-bug.identity")
+
+	id := create(t, dir, "Next")
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+	if author, err := r.AuthorForTest(id); err != nil || author != want {
+		t.Errorf("author = %q, %v; want %s", author, err, want)
+	}
+}
+
+// TestIdentityCreatedSetsOnlyTaskerIdentity: with nothing configured, the new
+// identity is named in tasker.identity, never in git-bug.identity.
+func TestIdentityCreatedSetsOnlyTaskerIdentity(t *testing.T) {
+	dir := testrepo.New(t)
+	got := identityOf(t, dir)
+	wantConfig(t, dir, "tasker.identity", got)
+	wantConfig(t, dir, "git-bug.identity")
+}
+
+// TestIdentityIgnoresATaskerIdentityTheBoardLacks: a tasker.identity naming no
+// board identity (the board deleted, the config copied) is as if unset.
+func TestIdentityIgnoresATaskerIdentityTheBoardLacks(t *testing.T) {
+	dir := testrepo.New(t)
+	stale := strings.Repeat("cd", 32)
+	git(t, dir, "config", "tasker.identity", stale)
+
+	got := identityOf(t, dir)
+	if got == stale {
+		t.Fatalf("Identity() = the stale id %s", stale)
+	}
+	wantConfig(t, dir, "tasker.identity", got)
+	wantConfig(t, dir, "git-bug.identity")
+}
+
+// TestIdentityLastTaskerIdentityWins: of several tasker.identity values the
+// last is used, as git config --get reads it.
+func TestIdentityLastTaskerIdentityWins(t *testing.T) {
+	dir := testrepo.New(t)
+	want := boardIdentity(t, dir)
+	git(t, dir, "config", "--add", "tasker.identity", strings.Repeat("cd", 32))
+	git(t, dir, "config", "--add", "tasker.identity", want)
+
+	if got := identityOf(t, dir); got != want {
+		t.Errorf("Identity() = %s, want the last tasker.identity %s", got, want)
+	}
+	if n := identityCount(t, dir); n != 1 {
+		t.Errorf("board holds %d identities, want the one", n)
+	}
+}
+
 // TestTaskerNewInAGitBugRepoActsAsTheGitBugUser: a task created in a git-bug
 // repository is authored by the identity git-bug acts as.
 func TestTaskerNewInAGitBugRepoActsAsTheGitBugUser(t *testing.T) {
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "In git-bug", "")
-	want := configuredIdentity(t, dir)
+	want := configuredIdentity(t, dir, "git-bug.identity")
 
 	var out, errOut bytes.Buffer
 	if code := cli.Run([]string{"new", "t"}, &out, &errOut, dir); code != 0 {
@@ -169,8 +312,9 @@ func TestTaskerNewInAGitBugRepoActsAsTheGitBugUser(t *testing.T) {
 	}
 }
 
-// TestIdentityStillCreatedWhenConfigNamesNothing: an id found neither on the
-// board nor under refs/identities is replaced by a new identity.
+// TestIdentityStillCreatedWhenConfigNamesNothing: a git-bug.identity found
+// neither on the board nor under refs/identities is passed over for a new
+// identity, named in tasker.identity; git-bug.identity is left alone.
 func TestIdentityStillCreatedWhenConfigNamesNothing(t *testing.T) {
 	dir := testrepo.New(t)
 	stale := strings.Repeat("ab", 32)
@@ -189,7 +333,6 @@ func TestIdentityStillCreatedWhenConfigNamesNothing(t *testing.T) {
 	if got == stale {
 		t.Fatalf("Identity() = the stale id %s", stale)
 	}
-	if cfg := configuredIdentity(t, dir); cfg != got {
-		t.Errorf("git-bug.identity = %s, want the new %s", cfg, got)
-	}
+	wantConfig(t, dir, "tasker.identity", got)
+	wantConfig(t, dir, "git-bug.identity", stale)
 }

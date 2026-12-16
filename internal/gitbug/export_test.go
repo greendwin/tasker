@@ -59,3 +59,8 @@ func (r *Repo) ConvertedHeadForTest(ns, key, head string) (string, error) {
 	}
 	return nodes[repository.Hash(head)].String(), nil
 }
+
+// IdentityCountForTest is how many identities the board holds.
+func (r *Repo) IdentityCountForTest() int {
+	return len(r.cache.Identities().AllIds())
+}

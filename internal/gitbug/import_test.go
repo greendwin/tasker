@@ -155,9 +155,6 @@ func TestImportBesideExistingTasksWithAWarmCache(t *testing.T) {
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// The task set git-bug.identity to its board identity, which git-bug
-	// cannot find under refs/identities; git-bug would make its own.
-	runGit(t, dir, "config", "--unset", "git-bug.identity")
 	ticket := gitbugtest.Ticket(t, dir, "Ticket", "")
 
 	if res := importCopy(t, dir); res.Tickets != 1 {

@@ -35,8 +35,12 @@ func TestCommentMapping(t *testing.T) {
 		t.Fatalf("Resolve: %v", err)
 	}
 
+	author, err := r.author()
+	if err != nil {
+		t.Fatalf("author: %v", err)
+	}
 	before := time.Now().Add(-time.Minute)
-	if _, _, err := cached.AddComment(ctx, "A reply"); err != nil {
+	if _, _, err := cached.AddCommentRaw(author, time.Now().Unix(), "A reply", nil, nil); err != nil {
 		t.Fatalf("AddComment: %v", err)
 	}
 	if err := cached.Commit(ctx); err != nil {
