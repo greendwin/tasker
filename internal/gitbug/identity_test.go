@@ -2,11 +2,15 @@ package gitbug_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os/exec"
 	"slices"
 	"strings"
 	"testing"
+
+	gbidentity "github.com/git-bug/git-bug/entities/identity"
+	"github.com/git-bug/git-bug/repository"
 
 	"github.com/greendwin/tasker/internal/cli"
 	"github.com/greendwin/tasker/internal/gitbug"
@@ -234,6 +238,7 @@ func TestIdentityMovesABoardOnlyGitBugIdentity(t *testing.T) {
 	}
 	wantConfig(t, dir, "tasker.identity", want)
 	wantConfig(t, dir, "git-bug.identity")
+	wantGitBugNoIdentitySet(t, dir)
 
 	id := create(t, dir, "Next")
 	r, err := gitbug.Open(dir)
@@ -243,6 +248,27 @@ func TestIdentityMovesABoardOnlyGitBugIdentity(t *testing.T) {
 	defer closeRepo(t, r)
 	if author, err := r.AuthorForTest(id); err != nil || author != want {
 		t.Errorf("author = %q, %v; want %s", author, err, want)
+	}
+}
+
+// wantGitBugNoIdentitySet checks that git-bug's own user lookup, over its own
+// namespace as the git bug CLI opens it, reports no identity set rather than a
+// configured identity it cannot find.
+func wantGitBugNoIdentitySet(t *testing.T, dir string) {
+	t.Helper()
+	cmd := exec.Command("git", "rev-parse", "--absolute-git-dir")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git rev-parse --absolute-git-dir: %v", err)
+	}
+	repo, err := repository.OpenDefault(strings.TrimSpace(string(out)), "git-bug")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+	if _, err := gbidentity.GetUserIdentity(context.Background(), repo); !errors.Is(err, gbidentity.ErrNoIdentitySet) {
+		t.Errorf("git-bug's user lookup: %v, want %v", err, gbidentity.ErrNoIdentitySet)
 	}
 }
 
