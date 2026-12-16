@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -229,5 +230,79 @@ func TestUpgradePromptNamesFetchedTicketsBesideIdentities(t *testing.T) {
 		"Copy 1 identity onto the board and keep refs/bugs, or move it (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\n"
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
+	}
+}
+
+// A move refused for changed tickets that still imported one, whose heal then
+// fails: stderr is the refusal and its advice, then the heal error on a line
+// of its own, each with the one prefix.
+func TestUpgradeChangedImportThenFailedHealKeepsOnePrefixPerError(t *testing.T) {
+	dir := testrepo.New(t)
+	changed := gitbugtest.Ticket(t, dir, "Changed", "")
+	if _, _, code := runWithStdin(dir, "", "upgrade", "--copy"); code != 0 {
+		t.Fatalf("copy exit %d", code)
+	}
+	gitbugtest.Comment(t, dir, changed, "later")
+	gitbugtest.Ticket(t, dir, "Fresh", "")
+
+	var out, errOut bytes.Buffer
+	e := &env{dir: dir, stdout: &out, stderr: &errOut, colorMode: "never", onOpen: func(*app.App) {
+		// The import is over by the time the heal opens the board; a held
+		// lock then fails the heal's write.
+		lock := filepath.Join(gitIn(t, dir, "", "rev-parse", "--absolute-git-dir"), "refs", "tasker", "data.lock")
+		if err := os.WriteFile(lock, nil, 0o644); err != nil {
+			t.Error(err)
+		}
+	}}
+	if code := runEnv(e, []string{"upgrade", "--move"}, strings.NewReader("")); code != 1 {
+		t.Fatalf("exit %d, want 1; stderr %q", code, errOut.String())
+	}
+	if !strings.HasPrefix(out.String(), "Imported 1 ticket and ") {
+		t.Errorf("out = %q, want the one fresh ticket imported", out.String())
+	}
+	errText := errOut.String()
+	if strings.Contains(errText, "tasker: tasker:") {
+		t.Errorf("stderr doubles a prefix: %q", errText)
+	}
+	want := "tasker: these changed in git-bug since an earlier import, so nothing was deleted.\n" +
+		"The import landed; refs/bugs was kept. Deleting these refs by hand drops git-bug's newer edits.\n" +
+		"tasker: "
+	if !strings.HasPrefix(errText, want) || strings.Count(errText, "\n") != 3 || !strings.Contains(errText, "can't update refs/tasker/data") {
+		t.Errorf("stderr = %q, want %q, then the heal error on one line", errText, want)
+	}
+}
+
+func TestCopyOrMovePromptPluralForms(t *testing.T) {
+	for _, c := range []struct {
+		local, tracking, identities int
+		want                        string
+	}{
+		{0, 2, 0, "2 git-bug tickets only fetched from a remote: copy imports nothing; move merges them, imports them"},
+		{1, 2, 0, "2 git-bug tickets only fetched from a remote: move merges and imports them; copy leaves them out."},
+	} {
+		if got := copyOrMovePrompt(c.local, c.tracking, c.identities); !strings.HasPrefix(got, c.want) {
+			t.Errorf("copyOrMovePrompt(%d, %d, %d) = %q, want it to start %q", c.local, c.tracking, c.identities, got, c.want)
+		}
+	}
+}
+
+// Identities that exist only under a remote-tracking ref are still offered.
+func TestUpgradePromptForIdentitiesOnlyUnderATrackingRef(t *testing.T) {
+	stdinAsTerminal(t, true)
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	ident := gitIn(t, dir, "", "for-each-ref", "--format=%(refname)", "refs/identities/")
+	gitIn(t, dir, "", "update-ref", "refs/remotes/origin/identities/"+strings.TrimPrefix(ident, "refs/identities/"), ident)
+	gitIn(t, dir, "", "update-ref", "-d", ident)
+	gitIn(t, dir, "", "update-ref", "-d", "refs/bugs/"+id)
+
+	out, _, _ := runWithStdin(dir, "q\n", "upgrade")
+	for _, want := range []string{
+		"Copy 1 identity onto the board and keep refs/bugs, or move it (delete refs/bugs afterwards)? [c/m/q] ",
+		"Nothing imported.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("out = %q, want it to contain %q", out, want)
+		}
 	}
 }

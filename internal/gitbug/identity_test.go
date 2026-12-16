@@ -318,18 +318,38 @@ func TestIdentityIgnoresATaskerIdentityTheBoardLacks(t *testing.T) {
 }
 
 // TestIdentityLastTaskerIdentityWins: of several tasker.identity values the
-// last is used, as git config --get reads it.
+// last is used, as git config --get reads it, whichever board identity it
+// names.
 func TestIdentityLastTaskerIdentityWins(t *testing.T) {
 	dir := testrepo.New(t)
-	want := boardIdentity(t, dir)
-	git(t, dir, "config", "--add", "tasker.identity", strings.Repeat("cd", 32))
-	git(t, dir, "config", "--add", "tasker.identity", want)
-
-	if got := identityOf(t, dir); got != want {
-		t.Errorf("Identity() = %s, want the last tasker.identity %s", got, want)
+	first := boardIdentity(t, dir)
+	git(t, dir, "config", "user.name", "Second User")
+	git(t, dir, "config", "user.email", "second@example.com")
+	second := boardIdentity(t, dir)
+	if first == second {
+		t.Fatalf("both board identities are %s", first)
 	}
-	if n := identityCount(t, dir); n != 1 {
-		t.Errorf("board holds %d identities, want the one", n)
+	stale := strings.Repeat("cd", 32)
+
+	for _, c := range []struct {
+		name        string
+		order, want []string
+	}{
+		{"second last", []string{first, second}, []string{second}},
+		{"first last", []string{second, first}, []string{first}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			git(t, dir, "config", "--replace-all", "tasker.identity", stale)
+			for _, id := range c.order {
+				git(t, dir, "config", "--add", "tasker.identity", id)
+			}
+			if got := identityOf(t, dir); got != c.want[0] {
+				t.Errorf("Identity() = %s, want the last tasker.identity %s", got, c.want[0])
+			}
+			if n := identityCount(t, dir); n != 2 {
+				t.Errorf("board holds %d identities, want the two", n)
+			}
+		})
 	}
 }
 

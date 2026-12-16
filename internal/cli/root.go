@@ -166,7 +166,12 @@ func Run(args []string, stdout, stderr io.Writer, dir string) int {
 
 // runWith is Run with stdin given; nil leaves it the process's own.
 func runWith(args []string, stdin io.Reader, stdout, stderr io.Writer, dir string) int {
-	e := &env{dir: dir, stdout: stdout, stderr: stderr}
+	return runEnv(&env{dir: dir, stdout: stdout, stderr: stderr}, args, stdin)
+}
+
+// runEnv is runWith over a prepared env, so a test can set its seams.
+func runEnv(e *env, args []string, stdin io.Reader) int {
+	stdout, stderr := e.stdout, e.stderr
 
 	cmd := newRootCmd(e)
 	cmd.SetArgs(args)
