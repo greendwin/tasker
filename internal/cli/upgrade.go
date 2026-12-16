@@ -96,21 +96,26 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 	return errors.Join(err, healErr)
 }
 
-// copyOrMovePrompt asks copy or move for what the repository holds. With only
-// tickets fetched from a remote, copy imports nothing, so the question says so.
+// copyOrMovePrompt asks copy or move for what the repository holds. Tickets
+// only fetched from a remote are imported by a move alone, so the question
+// says so: with nothing else, copy imports nothing.
 func copyOrMovePrompt(local, trackingOnly, identities int) string {
+	fetched := "them"
+	if trackingOnly == 1 {
+		fetched = "it"
+	}
 	if local+identities == 0 {
-		pronoun := "them"
-		if trackingOnly == 1 {
-			pronoun = "it"
-		}
-		return fmt.Sprintf("%s only fetched from a remote: copy imports nothing; move merges %s, imports %s and deletes refs/bugs afterwards. Copy or move? [c/m/q] ", count(trackingOnly, "git-bug ticket"), pronoun, pronoun)
+		return fmt.Sprintf("%s only fetched from a remote: copy imports nothing; move merges %s, imports %s and deletes refs/bugs afterwards. Copy or move? [c/m/q] ", count(trackingOnly, "git-bug ticket"), fetched, fetched)
 	}
 	pronoun := "them"
 	if local+identities == 1 {
 		pronoun = "it"
 	}
-	return fmt.Sprintf("Copy %s onto the board and keep refs/bugs, or move %s (delete refs/bugs afterwards)? [c/m/q] ", importSubject(local, identities), pronoun)
+	question := fmt.Sprintf("Copy %s onto the board and keep refs/bugs, or move %s (delete refs/bugs afterwards)? [c/m/q] ", importSubject(local, identities), pronoun)
+	if trackingOnly == 0 {
+		return question
+	}
+	return fmt.Sprintf("%s only fetched from a remote: move merges and imports %s; copy leaves %s out.\n", count(trackingOnly, "git-bug ticket"), fetched, fetched) + question
 }
 
 // importSubject is what the prompt offers to copy: the tickets and the

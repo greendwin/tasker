@@ -3,7 +3,9 @@ package cli
 import (
 	"bytes"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -181,6 +183,50 @@ func TestUpgradePromptForTicketsOnlyFetchedFromARemote(t *testing.T) {
 
 	out, _, _ := runWithStdin(dir, "q\n", "upgrade")
 	want := "1 git-bug ticket only fetched from a remote: copy imports nothing; move merges it, imports it and deletes refs/bugs afterwards. Copy or move? [c/m/q] Nothing imported.\n"
+	if out != want {
+		t.Errorf("out = %q, want %q", out, want)
+	}
+}
+
+// A board write that fails imported nothing, so the report claims no import.
+func TestUpgradeReportsNoImportWhenTheBoardWriteFails(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "A", "")
+	lock := filepath.Join(gitIn(t, dir, "", "rev-parse", "--absolute-git-dir"), "refs", "tasker", "data.lock")
+	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, errOut, code := runWithStdin(dir, "", "upgrade", "--copy")
+	if code != 1 {
+		t.Errorf("exit %d, want 1", code)
+	}
+	if out != "" {
+		t.Errorf("out = %q, want nothing", out)
+	}
+	if !strings.HasPrefix(errOut, "tasker: can't update refs/tasker/data: ") || strings.Count(errOut, "\n") != 1 {
+		t.Errorf("stderr = %q, want only the failed board write", errOut)
+	}
+	if gitbugtest.Head(t, dir, "tasker", "data") != "" {
+		t.Errorf("refs/tasker/data written")
+	}
+}
+
+// With an identity to copy, the question is the usual one, but a line before
+// it names the tickets only a move imports.
+func TestUpgradePromptNamesFetchedTicketsBesideIdentities(t *testing.T) {
+	stdinAsTerminal(t, true)
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "Fetched", "")
+	gitIn(t, dir, "", "update-ref", "refs/remotes/origin/bugs/"+id, "refs/bugs/"+id)
+	gitIn(t, dir, "", "update-ref", "-d", "refs/bugs/"+id)
+
+	out, _, _ := runWithStdin(dir, "q\n", "upgrade")
+	want := "1 git-bug ticket only fetched from a remote: move merges and imports it; copy leaves it out.\n" +
+		"Copy 1 identity onto the board and keep refs/bugs, or move it (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\n"
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
 	}

@@ -77,7 +77,8 @@ func (e *ImportChangedError) Unwrap() error { return ErrImportChanged }
 var importStep = func(step string) error { return nil }
 
 // Import brings the git-bug tickets under the local refs/bugs, and every
-// identity under refs/identities, onto the board of the repository containing
+// identity under refs/identities or only under a remote's tracking refs, onto
+// the board of the repository containing
 // dir, in one board commit; what the board already has is kept as it is.
 // It refuses signed history with a *SignedError, writing nothing to the board
 // and deleting no git-bug ref; by then a leftover 0.5 refs/tasker/upgrade has
@@ -128,18 +129,21 @@ func Import(dir string, mode ImportMode) (ImportResult, error) {
 		return res, err
 	}
 	board := newBoardStorage(src.objects, openBoardRef(src.objects, src.gitDir, src.dir))
-	found := res
+	// The counts reach res only once the board write landed: a failed write
+	// imported nothing.
+	var counted ImportResult
 	message := func() string {
-		return fmt.Sprintf("tasker upgrade: %d tickets, %d identities from refs/bugs\n", res.Tickets, res.Identities)
+		return fmt.Sprintf("tasker upgrade: %d tickets, %d identities from refs/bugs\n", counted.Tickets, counted.Identities)
 	}
 	err = board.writeBoard(ctx, message, func(root repository.Hash) (repository.Hash, bool, error) {
-		next, counted, err := importHeads(ctx, src.objects, root, heads, nodes, found)
-		res = counted
-		return next, counted.Tickets+counted.Identities > 0, err
+		next, round, err := importHeads(ctx, src.objects, root, heads, nodes, res)
+		counted = round
+		return next, round.Tickets+round.Identities > 0, err
 	})
 	if err != nil {
 		return res, err
 	}
+	res = counted
 	if err := importStep("import"); err != nil {
 		return res, err
 	}
