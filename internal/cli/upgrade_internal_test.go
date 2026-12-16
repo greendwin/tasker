@@ -168,3 +168,20 @@ func TestUpgradeReportsStepsDoneBeforeAFailure(t *testing.T) {
 		t.Errorf("out = %q, want %q", out, want)
 	}
 }
+
+func TestUpgradePromptForTicketsOnlyFetchedFromARemote(t *testing.T) {
+	stdinAsTerminal(t, true)
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "Fetched", "")
+	gitIn(t, dir, "", "update-ref", "refs/remotes/origin/bugs/"+id, "refs/bugs/"+id)
+	gitIn(t, dir, "", "update-ref", "-d", "refs/bugs/"+id)
+	for _, ref := range strings.Fields(gitIn(t, dir, "", "for-each-ref", "--format=%(refname)", "refs/identities/")) {
+		gitIn(t, dir, "", "update-ref", "-d", ref)
+	}
+
+	out, _, _ := runWithStdin(dir, "q\n", "upgrade")
+	want := "1 git-bug ticket only fetched from a remote: copy imports nothing; move merges it, imports it and deletes refs/bugs afterwards. Copy or move? [c/m/q] Nothing imported.\n"
+	if out != want {
+		t.Errorf("out = %q, want %q", out, want)
+	}
+}

@@ -63,11 +63,7 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 	case !stdinIsTerminal(stdin):
 		return errors.New("tasker: upgrade cannot ask here; run it with --copy (keep refs/bugs) or --move (delete refs/bugs)")
 	default:
-		pronoun := "them"
-		if local+identities == 1 {
-			pronoun = "it"
-		}
-		fmt.Fprintf(e.stdout, "Copy %s onto the board and keep refs/bugs, or move %s (delete refs/bugs afterwards)? [c/m/q] ", importSubject(local, identities), pronoun)
+		fmt.Fprint(e.stdout, copyOrMovePrompt(local, trackingOnly, identities))
 		answer, _ := bufio.NewReader(stdin).ReadString('\n')
 		switch strings.ToLower(strings.TrimSpace(answer)) {
 		case "c":
@@ -98,6 +94,23 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 		err = fmt.Errorf("%w.\n%s", gitbug.ErrImportChanged, gitbug.ImportChangedAdvice)
 	}
 	return errors.Join(err, healErr)
+}
+
+// copyOrMovePrompt asks copy or move for what the repository holds. With only
+// tickets fetched from a remote, copy imports nothing, so the question says so.
+func copyOrMovePrompt(local, trackingOnly, identities int) string {
+	if local+identities == 0 {
+		pronoun := "them"
+		if trackingOnly == 1 {
+			pronoun = "it"
+		}
+		return fmt.Sprintf("%s only fetched from a remote: copy imports nothing; move merges %s, imports %s and deletes refs/bugs afterwards. Copy or move? [c/m/q] ", count(trackingOnly, "git-bug ticket"), pronoun, pronoun)
+	}
+	pronoun := "them"
+	if local+identities == 1 {
+		pronoun = "it"
+	}
+	return fmt.Sprintf("Copy %s onto the board and keep refs/bugs, or move %s (delete refs/bugs afterwards)? [c/m/q] ", importSubject(local, identities), pronoun)
 }
 
 // importSubject is what the prompt offers to copy: the tickets and the
