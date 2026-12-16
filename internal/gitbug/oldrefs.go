@@ -82,8 +82,9 @@ func (f *mergeFilter) ListTrackingRefs(ctx context.Context, remote string, names
 // merge merges each remote's old tracking refs into the local old refs, as a
 // git-bug pull would, through old, the old storage's cache over filter, except
 // for the entities whose local copy cannot be read: those are imported as they
-// are. Any other entity that fails to merge fails the import, naming them all;
-// the merges that succeeded stay.
+// are. Any other entity that fails to merge fails the import, naming them all
+// and the remotes merged without a failure; the merges that succeeded stay in
+// refs/bugs, as with git bug pull.
 func merge(ctx context.Context, old *Repo, filter *mergeFilter, gitDir string) error {
 	filter.skip = map[string]map[string]bool{bugsNamespace: {}, "identities": {}}
 	resolve := map[string]func(entity.Id) error{
@@ -110,8 +111,9 @@ func merge(ctx context.Context, old *Repo, filter *mergeFilter, gitDir string) e
 			return err
 		}
 	}
-	var failed []string
+	var failed, merged []string
 	for _, r := range sortedKeys(remotes) {
+		before := len(failed)
 		for res := range old.cache.MergeAll(ctx, r) {
 			switch {
 			case res.Err != nil:
@@ -120,12 +122,20 @@ func merge(ctx context.Context, old *Repo, filter *mergeFilter, gitDir string) e
 				failed = append(failed, mergeFailure(r, remotes[r], res.Id, res.Reason))
 			}
 		}
+		if len(failed) == before {
+			merged = append(merged, r)
+		}
 	}
 	if len(failed) > 0 {
+		names := "none"
+		if len(merged) > 0 {
+			names = strings.Join(merged, ", ")
+		}
 		return fmt.Errorf("tasker: merging git-bug's tracking refs failed:\n  %s\n"+
+			"merged already: %s\n"+
 			"To import without them, delete those tracking refs with git update-ref -d <ref> "+
 			"and run tasker upgrade again; the next fetch brings them back.",
-			strings.Join(failed, "\n  "))
+			strings.Join(failed, "\n  "), names)
 	}
 	return nil
 }
@@ -222,6 +232,10 @@ func optionalRef(ctx context.Context, git *repository.GoGitRepo, ns, key string)
 	return h, nil
 }
 
+// staleBackupAge is how old a backup-*.tmp or backup-*.tmp.lock must be for
+// a backup to remove it: a younger one may be another run's, still writing.
+const staleBackupAge = 24 * time.Hour
+
 // bundleHook runs after git has bundled the backup to tmpPath, before the
 // rename. An error stops the backup there. Tests only.
 var bundleHook = func(tmpPath string) error { return nil }
@@ -230,30 +244,18 @@ var bundleHook = func(tmpPath string) error { return nil }
 // and returns its path. It never replaces a file: when that name is taken it
 // adds -2, -3, …. The bundle is written under a temporary name in the same
 // folder (so on the same volume) and renamed once git has finished and closed
-// it, so an interrupted run leaves no backup-*.bundle that is not whole. The
-// backup-*.tmp files such a run left, and the backup-*.tmp.lock files git
-// bundle left beside them, are removed first.
-func backupOldRefs(gitDir string, refs []string) (string, error) {
+// it, so an interrupted run leaves no backup-*.bundle that is not whole. A
+// failed run removes its own temporary, and the lock git bundle may leave
+// beside it; the backup-*.tmp and backup-*.tmp.lock files an interrupted run
+// left are removed first, once older than staleBackupAge, since a younger one
+// may be another run's backup in progress.
+func backupOldRefs(gitDir string, refs []string) (path string, err error) {
 	folder := filepath.Join(gitDir, boardNamespace)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", fmt.Errorf("tasker: creating %s: %w", folder, err)
 	}
-	// Matched by name, not globbed over the whole path: the git dir may hold
-	// [, * or ?, which Glob would read as pattern characters.
-	entries, err := os.ReadDir(folder)
-	if err != nil {
-		return "", fmt.Errorf("tasker: listing %s: %w", folder, err)
-	}
-	for _, e := range entries {
-		tmp, _ := filepath.Match("backup-*.tmp", e.Name())
-		lock, _ := filepath.Match("backup-*.tmp.lock", e.Name())
-		if !tmp && !lock {
-			continue
-		}
-		f := filepath.Join(folder, e.Name())
-		if err := os.Remove(f); err != nil {
-			return "", fmt.Errorf("tasker: removing the unfinished backup %s: %w", f, err)
-		}
+	if err := removeStaleTemporaries(folder); err != nil {
+		return "", err
 	}
 	stamp := time.Now().UTC().Format("20060102-150405")
 	tmp, err := os.CreateTemp(folder, "backup-"+stamp+"-*.tmp")
@@ -261,32 +263,65 @@ func backupOldRefs(gitDir string, refs []string) (string, error) {
 		return "", fmt.Errorf("tasker: creating the backup in %s: %w", folder, err)
 	}
 	tmpPath := tmp.Name()
+	defer func() {
+		if err != nil {
+			_ = os.Remove(tmpPath)
+			_ = os.Remove(tmpPath + ".lock")
+		}
+	}()
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
 		return "", fmt.Errorf("tasker: creating the backup %s: %w", tmpPath, err)
 	}
 	stdin := strings.Join(refs, "\n") + "\n"
 	if _, err := gitRun(gitDir, stdin, "bundle", "create", "--quiet", tmpPath, "--stdin"); err != nil {
-		_ = os.Remove(tmpPath)
 		return "", fmt.Errorf("tasker: backing up git-bug's refs: %w", err)
 	}
 	if err := bundleHook(tmpPath); err != nil {
-		_ = os.Remove(tmpPath)
 		return "", err
 	}
 	// The final name is claimed with O_EXCL, so no file is replaced; the
 	// rename then moves the bundle over the empty file just claimed.
-	path, err := reserveBackup(folder, stamp)
-	if err != nil {
-		_ = os.Remove(tmpPath)
+	if path, err = reserveBackup(folder, stamp); err != nil {
 		return "", err
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
 		_ = os.Remove(path)
 		return "", fmt.Errorf("tasker: renaming the backup to %s: %w", path, err)
 	}
 	return path, nil
+}
+
+// removeStaleTemporaries removes from folder the backup-*.tmp and
+// backup-*.tmp.lock files last changed more than staleBackupAge ago.
+func removeStaleTemporaries(folder string) error {
+	// Matched by name, not globbed over the whole path: the git dir may hold
+	// [, * or ?, which Glob would read as pattern characters.
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return fmt.Errorf("tasker: listing %s: %w", folder, err)
+	}
+	for _, e := range entries {
+		tmp, _ := filepath.Match("backup-*.tmp", e.Name())
+		lock, _ := filepath.Match("backup-*.tmp.lock", e.Name())
+		if !tmp && !lock {
+			continue
+		}
+		info, err := e.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // its run removed it meanwhile
+		}
+		if err != nil {
+			return fmt.Errorf("tasker: reading %s: %w", filepath.Join(folder, e.Name()), err)
+		}
+		if time.Since(info.ModTime()) <= staleBackupAge {
+			continue
+		}
+		f := filepath.Join(folder, e.Name())
+		if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("tasker: removing the unfinished backup %s: %w", f, err)
+		}
+	}
+	return nil
 }
 
 // reserveBackup creates an empty file backup-<stamp>.bundle in folder, or

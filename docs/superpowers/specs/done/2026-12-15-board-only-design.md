@@ -88,9 +88,11 @@ Copy vs move: the user chose to ask each time (see Goals).
    flags; nothing changed.
 3. **Merge fetched remote edits** (move mode only, my call): git-bug's merge of each remote's
    tracking refs into the local `refs/bugs`, as the S4 upgrade does today, so edits fetched
-   but never merged are not lost when the refs are deleted. Any failure aborts with nothing
-   changed. Copy mode skips it: it deletes nothing, and the user's git-bug workflow owns
-   those refs.
+   but never merged are not lost when the refs are deleted. A failure stops the move before
+   the import; remotes merged before it stay merged into `refs/bugs`, as with
+   `git bug pull`, and the error names the failure and the remotes merged already
+   (amended by 2026-12-16-board-only-premerge-design.md §q0). Copy mode skips it: it
+   deletes nothing, and the user's git-bug workflow owns those refs.
 4. **Signed history**: refused as today, listing the tickets; nothing changed.
 5. **Import** in one board commit: for each ticket id under the local `refs/bugs` that is
    not on the board, convert its history into node trees and add its folder; the same for
