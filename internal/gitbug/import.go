@@ -115,7 +115,10 @@ func Import(dir string, mode ImportMode) (ImportResult, error) {
 		return res, fmt.Errorf("tasker: listing the git-bug refs: %w", err)
 	}
 	_, res.TrackingOnly = ticketCounts(snapshot)
-	heads, _ := splitOldRefs(snapshot)
+	heads, remotes := splitOldRefs(snapshot)
+	for id, head := range trackingIdentities(heads, remotes) {
+		heads["identities"][id] = head
+	}
 	// Nothing to import, and in a move nothing to delete either.
 	if len(heads[bugsNamespace])+len(heads["identities"]) == 0 && (mode == ImportCopy || len(snapshot) == 0) {
 		return res, nil
@@ -234,6 +237,25 @@ func deleteOldRefs(gitDir string, snapshot map[string]repository.Hash) error {
 		return fmt.Errorf("tasker: deleting git-bug's refs: %w", err)
 	}
 	return nil
+}
+
+// trackingIdentities are the identities some remote's tracking refs hold and
+// heads lacks, id → head; one several remotes hold is taken at the head of the
+// first remote by name. Tickets are not looked at: copy leaves those that are
+// only fetched alone, but the authors of the local ones may be.
+func trackingIdentities(heads oldHeads, remotes map[string]oldHeads) map[string]repository.Hash {
+	found := map[string]repository.Hash{}
+	for _, remote := range sortedKeys(remotes) {
+		for id, head := range remotes[remote]["identities"] {
+			if _, local := heads["identities"][id]; local {
+				continue
+			}
+			if _, seen := found[id]; !seen {
+				found[id] = head
+			}
+		}
+	}
+	return found
 }
 
 // oldTracking reads old's tracking refs, refs/remotes/<r>/<ns>/<key> for

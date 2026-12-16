@@ -2,6 +2,7 @@ package gitbug
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	gbidentity "github.com/git-bug/git-bug/entities/identity"
+	"github.com/git-bug/git-bug/repository"
 
 	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/task"
@@ -862,5 +864,44 @@ func TestImportRefusesAStagingRefHoldingTheOnlyCopy(t *testing.T) {
 	}
 	if got := boardTip(t, dir); got != "" {
 		t.Errorf("board = %s, want none", got)
+	}
+}
+
+// A ticket's author whose identity only a fetch brought, under
+// refs/remotes/origin/identities, comes along with copy.
+func TestImportCopyBringsIdentitiesOnlyInTrackingRefs(t *testing.T) {
+	first := testrepo.New(t)
+	id := gitbugtest.Ticket(t, first, "Shared", "")
+	gitbugtest.Comment(t, first, id, "by the author")
+	author := runGit(t, first, "config", "git-bug.identity")
+
+	second := testrepo.New(t)
+	runGit(t, second, "fetch", "--quiet", first,
+		"+refs/identities/*:refs/remotes/origin/identities/*", "+refs/bugs/*:refs/bugs/*")
+
+	res := importCopy(t, second)
+	if res.Tickets != 1 || res.Identities != 1 {
+		t.Errorf("result = %+v, want 1 ticket and 1 identity", res)
+	}
+	r := openImported(t, second)
+	if _, err := r.board.ResolveRef(t.Context(), "identities", author); err != nil {
+		t.Errorf("identity %s on the board: %v", author, err)
+	}
+	snap, ok := importedSnapshots(t, second)[id]
+	if !ok || len(snap.Comments) != 1 || snap.Comments[0].Author == "" {
+		t.Errorf("board ticket = %+v (found %v), want its comment with an author", snap, ok)
+	}
+}
+
+func TestTrackingIdentitiesLocalWinsThenFirstRemoteByName(t *testing.T) {
+	heads := oldHeads{"identities": {"local": "l0"}}
+	remotes := map[string]oldHeads{
+		"upstream": {"identities": {"local": "l1", "both": "u", "only-up": "u2"}},
+		"origin":   {"identities": {"both": "o", "bugs-less": "o2"}},
+	}
+	got := trackingIdentities(heads, remotes)
+	want := map[string]repository.Hash{"both": "o", "only-up": "u2", "bugs-less": "o2"}
+	if !maps.Equal(got, want) {
+		t.Errorf("trackingIdentities = %v, want %v", got, want)
 	}
 }
