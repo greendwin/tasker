@@ -15,7 +15,7 @@ tasker is a single binary and takes no configuration. It reads `user.name` and
 `user.email` out of git config the first time it writes, and remembers the
 identity it made from them in `git config tasker.identity`. In a git-bug
 repository it reuses the identity `git-bug.identity` names instead, and leaves
-that setting alone.
+that setting alone unless `tasker upgrade --move` deleted that identity.
 
 What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 

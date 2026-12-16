@@ -163,6 +163,35 @@ func TestIdentityCarriesTheConfiguredGitBugIdentity(t *testing.T) {
 	}
 }
 
+// TestIdentityKeepsGitBugIdentityAfterACopy covers the common copy flow:
+// git-bug's identity is on the board after upgrade --copy and still under
+// refs/identities, so a write names it in tasker.identity and leaves
+// git-bug.identity set for git-bug to go on using.
+func TestIdentityKeepsGitBugIdentityAfterACopy(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "In git-bug", "")
+	want := configuredIdentity(t, dir, "git-bug.identity")
+	if _, err := gitbug.Import(dir, gitbug.ImportCopy); err != nil {
+		t.Fatal(err)
+	}
+
+	id := create(t, dir, "After the copy")
+
+	wantConfig(t, dir, "tasker.identity", want)
+	wantConfig(t, dir, "git-bug.identity", want)
+	if gitbugtest.Head(t, dir, "identities", want) == "" {
+		t.Errorf("refs/identities/%s gone after a copy", want)
+	}
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+	if author, err := r.AuthorForTest(id); err != nil || author != want {
+		t.Errorf("author = %q, %v; want git-bug's %s", author, err, want)
+	}
+}
+
 // boardIdentity is the identity a first write in a fresh dir creates on the
 // board, with tasker.identity unset again.
 func boardIdentity(t *testing.T, dir string) string {

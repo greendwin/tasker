@@ -31,7 +31,7 @@ branch so the import ships whole.
 - Two clones showing different aliases for the same board, or `list` showing an alias
   that a later command then gives to another task.
 - tasker writing git-bug's data (`refs/bugs`, `refs/identities`) or a `git-bug.identity`
-  git-bug set.
+  git-bug set, except after a move, which takes git-bug's data away (path 3 below).
 
 ## Design
 
@@ -70,8 +70,10 @@ awkward). `Repo.Identity` then resolves, in order:
 
 All of it under the same interrupt hold and command scope as today. The git-bug-namespace
 Repo used by `mergeTracking` and `checkUserIdentity` keeps reading `git-bug.identity`
-(it is git-bug's data). A move that deletes `refs/identities` leaves `git-bug.identity` as
-it is. README and CHANGELOG say where tasker keeps its identity.
+(it is git-bug's data). A move deletes `refs/identities`, so the next write, usually the
+move's own heal, takes path 3: `git-bug.identity` moves to `tasker.identity` and is
+unset. Restoring the backup bundle then needs `git bug user adopt <id>`. README and
+CHANGELOG say where tasker keeps its identity.
 
 ### Identities from tracking refs in copy mode (p1) — my call
 
