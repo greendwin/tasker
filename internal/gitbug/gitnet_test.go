@@ -15,9 +15,17 @@ import (
 func TestGitNetClearsLocationVariables(t *testing.T) {
 	dir := testrepo.New(t)
 	gitDir := filepath.Join(dir, ".git")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "probe")
+	head := runGit(t, dir, "rev-parse", "HEAD")
 	t.Setenv("GIT_DIR", t.TempDir())
 	t.Setenv("GIT_WORK_TREE", t.TempDir())
+	// --git-dir overrides GIT_DIR, so also probe a variable it does not
+	// override: an empty object directory cannot find the commit.
+	t.Setenv("GIT_OBJECT_DIRECTORY", t.TempDir())
 
+	if kind, err := gitNet(context.Background(), gitDir, netIO{}, "cat-file", "-t", head); err != nil || trimNL(kind) != "commit" {
+		t.Errorf("cat-file -t = %q, %v; want commit", kind, err)
+	}
 	out, err := gitNet(context.Background(), gitDir, netIO{}, "rev-parse", "--git-dir")
 	if err != nil {
 		t.Fatal(err)
@@ -48,6 +56,7 @@ func TestGitNetTimesOut(t *testing.T) {
 			if err != nil {
 				return
 			}
+			// Held open on purpose until the listener closes: the server never answers.
 			defer func() { _ = c.Close() }()
 		}
 	}()
