@@ -46,11 +46,10 @@ func newSyncCmd(e *env) *cobra.Command {
 				return err
 			}
 			n := nameChanged(a.Board(), res.Changed)
-			verb, prep := "Sent", "to"
-			if res.Direction == gitbug.SyncReceived {
-				verb, prep = "Received", "from"
+			if err := a.Close(); err != nil {
+				return err
 			}
-			fmt.Fprintf(e.stdout, "%s %s %s %s%s.\n", verb, n.summary(), prep, res.Remote, n.list())
+			fmt.Fprintln(e.stdout, movedLine(res.Direction, res.Remote, len(res.Changed) == 0, n))
 			return nil
 		},
 	}
@@ -59,15 +58,32 @@ func newSyncCmd(e *env) *cobra.Command {
 	return cmd
 }
 
+// movedLine is what a sync that moved the board says. Changed covers every
+// task and category, so when it is empty only identities moved.
+func movedLine(dir gitbug.SyncDirection, remote string, identitiesOnly bool, n changedNames) string {
+	verb, prep := "Sent", "to"
+	if dir == gitbug.SyncReceived {
+		verb, prep = "Received", "from"
+	}
+	if identitiesOnly {
+		return fmt.Sprintf("%s identity changes %s %s.", verb, prep, remote)
+	}
+	return fmt.Sprintf("%s %s %s %s%s.", verb, n.summary(), prep, remote, n.list())
+}
+
 // divergedError is the refusal for diverged boards, naming what each side
 // changed from the board here. The board is opened only for the names; a
 // board that cannot open leaves the ids as short ids.
 func (e *env) divergedError(d *gitbug.DivergedError) error {
 	var board *task.Board
+	var here, there changedNames
 	if a, err := e.open(); err == nil {
 		board = a.Board()
+		here, there = nameChanged(board, d.HereOnly), nameChanged(board, d.RemoteOnly)
+		_ = a.Close()
+	} else {
+		here, there = nameChanged(nil, d.HereOnly), nameChanged(nil, d.RemoteOnly)
 	}
-	here, there := nameChanged(board, d.HereOnly), nameChanged(board, d.RemoteOnly)
 	hereLabel, thereLabel := "here only:", d.Remote+" only:"
 	width := max(len(hereLabel), len(thereLabel))
 	return fmt.Errorf("tasker: this board and %s's have both changed since they last matched.\n"+
