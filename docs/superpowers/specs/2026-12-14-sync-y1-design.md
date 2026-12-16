@@ -106,7 +106,9 @@ Refused before any network access:
    tracking board a 0.5 `tasker upgrade` built from the old `refs/remotes/<remote>/bugs`,
    and deleting it before the push lands would let `move --delete` remove tasks the
    remote still holds in its old storage.
-2. **Relate the tips** (local `L` = `refs/tasker/data`, remote `R` = the tracking ref):
+2. **Relate the tips** (local `L` = `refs/tasker/data`, remote `R` = the tip this fetch
+   received, absent when the remote has no board; never a leftover tracking ref, which
+   would make a remote with no board look diverged):
    - `R == L` (both absent included): print `Up to date with <remote>.`, done.
    - `R` absent, or `R` an ancestor of `L`: push.
    - `L` absent, or `L` an ancestor of `R`: fast-forward.
@@ -121,8 +123,9 @@ Refused before any network access:
    race (a local write landed since step 1), start the next round.
 4. **Push.** `git push --porcelain <remote> refs/tasker/data:refs/tasker/data`, without
    force, so the remote refuses anything but a fast-forward. Accepted: set the tracking
-   ref to the pushed commit with `git update-ref <tracking> <L> <R-or-zero>` (compare and
-   swap, under an interrupt hold). Rejected as non-fast-forward (someone pushed since step
+   ref to the pushed commit with `git update-ref <tracking> <L> <old>`, where `<old>` is
+   the tracking ref's value as step 1 left it, or zero (compare and swap, under an
+   interrupt hold). Rejected as non-fast-forward (someone pushed since step
    1): start the next round. Any other failure: git's message, exit 1.
 
 At most 3 rounds; then "the board kept changing on <remote> or here during sync; run
@@ -228,7 +231,8 @@ machines.
 - a remote push between fetch and push → second round succeeds; three losses → the
   "kept changing" error;
 - a local write between fetch and fast-forward → next round;
-- remote board deleted → tracking ref removed, then pushed again;
+- remote board deleted, tracking ref left over → pushed again, tracking ref replaced (a
+  leftover tracking ref that is not an ancestor of the local board is not diverged);
 - newer identity on the remote → refused, local board unchanged; newer task → received,
   shown as a stub;
 - `move --delete` refused after sync, allowed before;
