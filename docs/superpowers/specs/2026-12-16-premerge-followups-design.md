@@ -17,8 +17,9 @@ fix; nothing here changes behaviour a user sees except wording.
   - A repository with only tracking-only identities and no tickets: upgrade prompts for
     `1 identity`.
   - A long hint in a narrow TUI status bar.
-  - The `ErrImportChanged` + failed heal `errors.Join` path, with the heal error's
-    `tasker:` prefix not starting a line of its own (fix the output if it does).
+  - The `ErrImportChanged` + failed heal `errors.Join` path, pinned as it prints: the
+    changed-tickets error with its advice, then the heal error on a line of its own,
+    each behind one `tasker:` (two errors, two lines; no prefix doubled).
   - The plural (`them`) forms of the fetched-only-tickets prompt lines are pinned.
   - `TestMoveMergesUnindexedEntities` closes `old` once; `import_test.go` (~1220 lines)
     is split by topic.
