@@ -9,6 +9,7 @@ import (
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/spf13/cobra"
 )
 
@@ -79,11 +80,33 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 		return err
 	}
 	printImport(e, res)
+	if res.Tickets > 0 {
+		if herr := saveAliases(e); herr != nil {
+			return herr
+		}
+	}
 	if err != nil {
 		// printImport listed the changed tickets already.
 		return fmt.Errorf("%w.\n%s", gitbug.ErrImportChanged, gitbug.ImportChangedAdvice)
 	}
 	return nil
+}
+
+// saveAliases opens the board and lets the command's heal write the aliases
+// the imported open tickets lack, in one "tasker: heal" commit, so they are
+// addressable at once rather than at the next command. The command itself
+// changes nothing, so it adds no commit of its own.
+func saveAliases(e *env) (err error) {
+	a, err := e.open()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := a.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	return e.command(a, func() (render.Summary, error) { return render.Summary{}, nil })
 }
 
 // printImport is the report of an import that ran, each line only when it

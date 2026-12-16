@@ -451,3 +451,27 @@ func TestHealReopensAClosedParentOverOpenWork(t *testing.T) {
 		t.Errorf("story is %v, want in-progress", got)
 	}
 }
+
+// The duplicate alias's loser is repaired in the same heal that gives it a
+// fresh alias: one label operation, not a removal followed by an addition.
+func TestHealGivesTheDuplicateLoserOneOperation(t *testing.T) {
+	dir := testrepo.New(t)
+	x := createRaw(t, dir, "X", task.OrdPrefix+"a", task.AliasPrefix+"a1")
+	y := createRaw(t, dir, "Y", task.OrdPrefix+"b", task.AliasPrefix+"a1")
+	loser := max(x, y)
+	before := opCount(t, dir, loser)
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Heal(); err != nil {
+			t.Fatalf("Heal: %v", err)
+		}
+	})
+
+	if got := opCount(t, dir, loser); got != before+1 {
+		t.Errorf("loser ops %d -> %d, want one more", before, got)
+	}
+	labels := rawLabels(t, dir, loser)
+	if !slices.Contains(labels, task.AliasPrefix+"a2") || slices.Contains(labels, task.AliasPrefix+"a1") {
+		t.Errorf("loser labels = %v, want t:alias:a2 and no t:alias:a1", labels)
+	}
+}

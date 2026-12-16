@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"regexp"
+	"sort"
 )
 
 // ErrAliasSpaceExhausted reports that every alias in the space is held by an
@@ -106,4 +107,52 @@ func (b *Board) AllocateAlias(r *rand.Rand) (alias string, reclaimedFrom *Task, 
 		return "", nil, ErrAliasSpaceExhausted
 	}
 	return AliasSeq(free3[r.Intn(len(free3))]), nil, nil
+}
+
+// assignMissingAliases gives every open, readable task that has no alias the
+// first free one in AliasSeq order, oldest first (CreatedAt, then id), and
+// records a repair for each. A closed task never gets one, and no alias a
+// closed task still holds is reclaimed. Run after resolveAliasDuplicates, so
+// a duplicate's loser is a candidate like any other.
+func assignMissingAliases(b *Board, ids []string) {
+	var missing []*Task
+	taken := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		t := b.Tasks[id]
+		if t.Alias != "" {
+			taken[t.Alias] = true
+		} else if !t.Status.Closed() && t.Unreadable == nil {
+			missing = append(missing, t)
+		}
+	}
+	sort.SliceStable(missing, func(i, j int) bool {
+		if !missing[i].CreatedAt.Equal(missing[j].CreatedAt) {
+			return missing[i].CreatedAt.Before(missing[j].CreatedAt)
+		}
+		return missing[i].ID < missing[j].ID
+	})
+	for _, t := range missing {
+		alias := b.firstFreeAlias(taken)
+		if alias == "" {
+			return
+		}
+		taken[alias] = true
+		t.Alias = alias
+		b.Repairs = append(b.Repairs, Repair{
+			TaskID:  t.ID,
+			Add:     []string{AliasPrefix + alias},
+			Message: fmt.Sprintf("task %s: had no alias, given %s", t.ID, alias),
+		})
+	}
+}
+
+// firstFreeAlias is the first alias in AliasSeq order not in taken, or ""
+// when all AliasSpace3 are taken.
+func (b *Board) firstFreeAlias(taken map[string]bool) string {
+	for i := 0; i < AliasSpace3; i++ {
+		if a := AliasSeq(i); !taken[a] {
+			return a
+		}
+	}
+	return ""
 }

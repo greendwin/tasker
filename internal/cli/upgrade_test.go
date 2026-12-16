@@ -35,11 +35,11 @@ func TestUpgradeNothingToImport(t *testing.T) {
 }
 
 // Review Focus 3: imported tickets are root rows, closed ones marked done.
-// A plain git-bug ticket carries no t:alias: label and nothing assigns one, so
-// it is addressed by its short id, as any task without an alias is.
+// A plain git-bug ticket carries no t:alias: label; the heal that follows the
+// import gives each open one, and a closed one is addressed by its short id.
 func TestUpgradeCopyEndToEnd(t *testing.T) {
 	dir := testrepo.New(t)
-	opened := gitbugtest.Ticket(t, dir, "Open ticket", "")
+	gitbugtest.Ticket(t, dir, "Open ticket", "")
 	closed := gitbugtest.Ticket(t, dir, "Closed ticket", "")
 	gitbugtest.Close(t, dir, closed)
 	before := gitBugRefs(t, dir)
@@ -52,7 +52,7 @@ func TestUpgradeCopyEndToEnd(t *testing.T) {
 	}
 
 	list := mustRun(t, dir, "list", "--all", "--color", "never")
-	for _, row := range []string{opened[:7] + ": [ ] Open ticket", closed[:7] + ": [x] Closed ticket"} {
+	for _, row := range []string{"a1: [ ] Open ticket", closed[:7] + ": [x] Closed ticket"} {
 		if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(row) + `$`).MatchString(list) {
 			t.Errorf("list --all has no root row %q:\n%s", row, list)
 		}
@@ -168,5 +168,53 @@ func TestUpgradeVerbTakesNoArguments(t *testing.T) {
 	dir := testrepo.New(t)
 	if _, _, code := run(t, dir, "upgrade", "--copy", "now"); code == 0 {
 		t.Errorf("exit 0, want an error")
+	}
+}
+
+// Imported open tickets get aliases at once, oldest first, in the one heal
+// commit upgrade leaves behind.
+func TestUpgradeGivesImportedOpenTicketsAliases(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "First open", "")
+	gitbugtest.Ticket(t, dir, "Second open", "")
+	closed := gitbugtest.Ticket(t, dir, "Closed one", "")
+	gitbugtest.Close(t, dir, closed)
+
+	mustRun(t, dir, "upgrade", "--copy")
+
+	cmd := exec.Command("git", "log", "-1", "--format=%s", "refs/tasker/data")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git log: %v", err)
+	}
+	if subject := strings.TrimSpace(string(out)); subject != "tasker: heal" {
+		t.Errorf("last board commit = %q, want %q", subject, "tasker: heal")
+	}
+	list := mustRun(t, dir, "list", "--color", "never")
+	for _, row := range []string{"a1: ", "a2: "} {
+		if !strings.Contains(list, row) {
+			t.Errorf("list has no row starting %q:\n%s", row, list)
+		}
+	}
+	if strings.Contains(list, closed[:7]) {
+		t.Errorf("list shows the closed ticket:\n%s", list)
+	}
+	all := mustRun(t, dir, "list", "--all", "--color", "never")
+	if !strings.Contains(all, closed[:7]+": [x] Closed one") {
+		t.Errorf("list --all has no row for the closed ticket by short id:\n%s", all)
+	}
+}
+
+func TestUpgradeTwiceKeepsAliases(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "First open", "")
+	gitbugtest.Ticket(t, dir, "Second open", "")
+
+	mustRun(t, dir, "upgrade", "--copy")
+	before := mustRun(t, dir, "list", "--color", "never")
+	mustRun(t, dir, "upgrade", "--copy")
+	if after := mustRun(t, dir, "list", "--color", "never"); after != before {
+		t.Errorf("list after a second upgrade:\n%s\nwant\n%s", after, before)
 	}
 }

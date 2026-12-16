@@ -70,7 +70,7 @@ func TestBoardNestsAndCapsDepth(t *testing.T) {
 }
 
 func TestBoardTreatsMissingParentAsRoot(t *testing.T) {
-	b := NewBoard([]Snapshot{{ID: "t", Title: "orphan", Labels: []string{"t:parent:gone", "t:ord:a"}}})
+	b := newAliasedBoard([]Snapshot{{ID: "t", Title: "orphan", Labels: []string{"t:parent:gone", "t:ord:a"}}})
 
 	if len(b.Roots) != 1 {
 		t.Errorf("len(Roots) = %d, want 1", len(b.Roots))
@@ -87,7 +87,7 @@ func TestBoardTreatsMissingParentAsRoot(t *testing.T) {
 }
 
 func TestBoardBreaksParentCycle(t *testing.T) { // Review Focus 1
-	b := NewBoard([]Snapshot{
+	b := newAliasedBoard([]Snapshot{
 		{ID: "aaa", Labels: []string{"t:parent:bbb", "t:ord:a"}},
 		{ID: "bbb", Labels: []string{"t:parent:ccc", "t:ord:a"}},
 		{ID: "ccc", Labels: []string{"t:parent:aaa", "t:ord:a"}},
@@ -127,20 +127,23 @@ func TestBoardBreaksParentCycle(t *testing.T) { // Review Focus 1
 // "t:alias:<alias>" — and its TaskID is the task that carries it.
 func TestRepairsCarryTheLabelsThatWouldFixThem(t *testing.T) {
 	b := NewBoard([]Snapshot{
-		{ID: "aaa", Labels: []string{"t:parent:bbb", "t:ord:a"}},
-		{ID: "bbb", Labels: []string{"t:parent:aaa", "t:ord:a"}},
-		{ID: "ccc", Labels: []string{"t:parent:missing", "t:ord:a"}},
+		{ID: "aaa", Labels: []string{"t:parent:bbb", "t:ord:a", "t:alias:x2"}},
+		{ID: "bbb", Labels: []string{"t:parent:aaa", "t:ord:a", "t:alias:x3"}},
+		{ID: "ccc", Labels: []string{"t:parent:missing", "t:ord:a", "t:alias:x4"}},
 		{ID: "ddd", Labels: []string{"t:alias:x1", "t:ord:a"}},
+		// eee loses x1 and is given a fresh alias: two repairs, one task.
 		{ID: "eee", Labels: []string{"t:alias:x1", "t:ord:b"}},
 	})
 
-	if len(b.Repairs) != 3 {
+	if len(b.Repairs) != 4 {
 		t.Fatalf("len(Repairs) = %d, want 3: %+v", len(b.Repairs), b.Repairs)
 	}
 
 	byTask := make(map[string]Repair, len(b.Repairs))
 	for _, r := range b.Repairs {
-		byTask[r.TaskID] = r
+		if len(r.Remove) > 0 {
+			byTask[r.TaskID] = r
+		}
 	}
 
 	// dropped parent link: ccc carries the label pointing at the missing id.
@@ -172,7 +175,7 @@ func TestRepairsCarryTheLabelsThatWouldFixThem(t *testing.T) {
 // repair back actually resolves the duplicate instead of leaving the loser
 // to be found again on the next read.
 func TestADuplicateReservedLabelBecomesARepair(t *testing.T) {
-	b := NewBoard([]Snapshot{
+	b := newAliasedBoard([]Snapshot{
 		{ID: "aaa", Labels: []string{"t:ord:a"}},
 		{ID: "bbb", Labels: []string{"t:ord:b"}},
 		{ID: "ccc", Labels: []string{"t:ord:c", "t:parent:bbb", "t:parent:aaa"}},
@@ -207,7 +210,7 @@ func TestADuplicateReservedLabelBecomesARepair(t *testing.T) {
 // label whose key sorts after "b", and c.Ord is that key on the board, so
 // the tree is drawn in the order the repair would make permanent.
 func TestAMissingOrderKeyIsRepairedToLast(t *testing.T) {
-	b := NewBoard([]Snapshot{
+	b := newAliasedBoard([]Snapshot{
 		{ID: "a", Labels: []string{"t:ord:a"}},
 		{ID: "b", Labels: []string{"t:ord:b"}},
 		{ID: "c"},
@@ -238,7 +241,7 @@ func TestAMissingOrderKeyIsRepairedToLast(t *testing.T) {
 // distinct, both after "a", and ascending in (ID) order — the order the
 // unkeyed tasks already sorted in.
 func TestSeveralMissingOrderKeysGetDistinctAscendingKeys(t *testing.T) {
-	b := NewBoard([]Snapshot{
+	b := newAliasedBoard([]Snapshot{
 		{ID: "a", Labels: []string{"t:ord:a"}},
 		{ID: "b"},
 		{ID: "c"},
@@ -271,7 +274,7 @@ func TestSeveralMissingOrderKeysGetDistinctAscendingKeys(t *testing.T) {
 // t:ord: key at all is given one that sorts it last among its siblings,
 // exactly as an unkeyed root is.
 func TestAnUnkeyedChildGetsAnOrderKey(t *testing.T) {
-	b := NewBoard([]Snapshot{
+	b := newAliasedBoard([]Snapshot{
 		{ID: "s", Labels: []string{"t:ord:a"}},
 		{ID: "t1", Labels: []string{"t:parent:s", "t:ord:a"}},
 		{ID: "t2", Labels: []string{"t:parent:s"}}, // no ord key
@@ -343,7 +346,7 @@ func TestHealPullsBackAParentAheadOfItsWork(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			b := NewBoard([]Snapshot{c.parent, under(c.child, "ppp")})
+			b := newAliasedBoard([]Snapshot{c.parent, under(c.child, "ppp")})
 			if got := b.Tasks["ppp"].Status; got != c.want {
 				t.Errorf("parent is %v, want %v", got, c.want)
 			}
@@ -362,7 +365,7 @@ func TestHealPullsBackAParentAheadOfItsWork(t *testing.T) {
 }
 
 func TestHealLeavesAParentInReviewOverClosedWork(t *testing.T) {
-	b := NewBoard([]Snapshot{inReview("ppp"), under(done("ccc"), "ppp")})
+	b := newAliasedBoard([]Snapshot{inReview("ppp"), under(done("ccc"), "ppp")})
 	if got := b.Tasks["ppp"].Status; got != StatusInReview {
 		t.Errorf("parent is %v, want in-review", got)
 	}
@@ -376,7 +379,7 @@ func TestHealNeverTouchesAnOpenParent(t *testing.T) {
 		"pending over in-review": {pending("ppp"), under(inReview("ccc"), "ppp")},
 		"in-progress over done":  {inProgress("ppp"), under(done("ccc"), "ppp")},
 	} {
-		b := NewBoard(snaps)
+		b := newAliasedBoard(snaps)
 		if len(b.Repairs) != 0 {
 			t.Errorf("%s: repairs = %+v, want none", name, b.Repairs)
 		}
@@ -385,7 +388,7 @@ func TestHealNeverTouchesAnOpenParent(t *testing.T) {
 
 func TestHealSettlesAChainInOnePassWhateverTheIDs(t *testing.T) {
 	for _, g := range []string{"aaa", "zzz"} {
-		b := NewBoard([]Snapshot{
+		b := newAliasedBoard([]Snapshot{
 			done(g), under(done("mmm"), g), under(pending("ccc"), "mmm"),
 		})
 		for _, id := range []string{"mmm", g} {
@@ -397,7 +400,7 @@ func TestHealSettlesAChainInOnePassWhateverTheIDs(t *testing.T) {
 			t.Errorf("%s: repairs = %+v, want 2", g, b.Repairs)
 		}
 
-		b = NewBoard([]Snapshot{
+		b = newAliasedBoard([]Snapshot{
 			done(g), under(inReview("mmm"), g), under(pending("ccc"), "mmm"),
 		})
 		for _, id := range []string{"mmm", g} {
@@ -419,7 +422,7 @@ func TestHealReopenMessageSaysReopened(t *testing.T) {
 		{inReview("ppp"), "task ppp: is ahead of the work beneath it, set to in-progress"},
 	}
 	for _, c := range cases {
-		b := NewBoard([]Snapshot{c.parent, under(pending("ccc"), "ppp")})
+		b := newAliasedBoard([]Snapshot{c.parent, under(pending("ccc"), "ppp")})
 		if len(b.Repairs) != 1 || b.Repairs[0].Message != c.want {
 			t.Errorf("repairs = %+v, want one with %q", b.Repairs, c.want)
 		}

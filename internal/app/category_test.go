@@ -196,7 +196,7 @@ func TestHealConvertsCaseVariantSlugsToOneCategory(t *testing.T) {
 func TestHealDoesNotTouchUnknownCategoryReference(t *testing.T) {
 	dir := testrepo.New(t)
 	unknown := strings.Repeat("ab", 32)
-	story := createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+unknown)
+	story := createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+unknown, task.AliasPrefix+"s1")
 
 	before := opCount(t, dir, story)
 	withApp(t, dir, func(a *app.App) {
@@ -312,7 +312,7 @@ func TestRenameCategoryKeepsStories(t *testing.T) {
 		}
 		catID = c.ID
 	})
-	story = createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+catID)
+	story = createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+catID, task.AliasPrefix+"s1")
 	before := opCount(t, dir, story)
 
 	withApp(t, dir, func(a *app.App) {

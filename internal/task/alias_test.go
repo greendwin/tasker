@@ -3,6 +3,7 @@ package task
 import (
 	"errors"
 	"math/rand"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -210,7 +211,8 @@ func TestAllocateAliasFallsBackToThreeCharactersWhenAllHoldersAreOpen(t *testing
 
 func TestDuplicateAliasLowestIDKeepsIt(t *testing.T) { // Review Focus 2
 	b := NewBoard([]Snapshot{
-		{ID: "bbb", Labels: []string{"t:alias:c4", "t:ord:a"}},
+		// bbb is closed, so losing c4 leaves it without an alias.
+		{ID: "bbb", Closed: true, Labels: []string{"t:alias:c4", "t:ord:a"}},
 		{ID: "aaa", Labels: []string{"t:alias:c4", "t:ord:a"}},
 	})
 
@@ -244,4 +246,125 @@ func TestDuplicateAliasLowestIDKeepsIt(t *testing.T) { // Review Focus 2
 			t.Fatalf("AllocateAlias returned claimed alias %q", a)
 		}
 	}
+}
+
+func repairsOf(b *Board, id string) []Repair {
+	var out []Repair
+	for _, r := range b.Repairs {
+		if r.TaskID == id {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func TestOpenTaskWithoutAliasGetsTheFirstFreeOne(t *testing.T) {
+	b := NewBoard([]Snapshot{
+		{ID: "a1id", Labels: []string{"t:alias:a1", "t:ord:a"}},
+		{ID: "xxx", Labels: []string{"t:ord:b"}},
+		{ID: "yyy", Closed: true, Labels: []string{"t:ord:c"}},
+	})
+
+	if got := b.Tasks["xxx"].Alias; got != "a2" {
+		t.Errorf("X.Alias = %q, want a2", got)
+	}
+	if got := b.Tasks["yyy"].Alias; got != "" {
+		t.Errorf("closed Y.Alias = %q, want none", got)
+	}
+	got := repairsOf(b, "xxx")
+	if len(got) != 1 || len(got[0].Add) != 1 || got[0].Add[0] != "t:alias:a2" {
+		t.Errorf("repairs of X = %+v, want one adding t:alias:a2", got)
+	}
+	if len(b.Repairs) != 1 {
+		t.Errorf("len(Repairs) = %d, want 1: %v", len(b.Repairs), b.Repairs)
+	}
+}
+
+func TestMissingAliasesGoOldestFirst(t *testing.T) {
+	jan := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	snaps := []Snapshot{
+		{ID: "ccc", CreatedAt: jan.Add(time.Hour), Labels: []string{"t:ord:a"}},
+		{ID: "bbb", CreatedAt: jan, Labels: []string{"t:ord:b"}},
+		{ID: "aaa", CreatedAt: jan, Labels: []string{"t:ord:c"}},
+	}
+	for run := 0; run < 2; run++ {
+		b := NewBoard(snaps)
+		for id, want := range map[string]string{"aaa": "a1", "bbb": "a2", "ccc": "a3"} {
+			if got := b.Tasks[id].Alias; got != want {
+				t.Errorf("run %d: %s.Alias = %q, want %q", run, id, got, want)
+			}
+		}
+	}
+}
+
+func TestMissingAliasSkipsStubsAndTakenAliases(t *testing.T) {
+	b := NewBoardWith([]Snapshot{
+		{ID: "old", Closed: true, Labels: []string{"t:alias:a1", "t:ord:a"}},
+		{ID: "new", Labels: []string{"t:ord:b"}},
+	}, []Unreadable{{ID: "stub"}})
+
+	if got := b.Tasks["old"].Alias; got != "a1" {
+		t.Errorf("closed holder lost its alias: %q", got)
+	}
+	if got := b.Tasks["new"].Alias; got != "a2" {
+		t.Errorf("new.Alias = %q, want a2", got)
+	}
+	if got := b.Tasks["stub"].Alias; got != "" {
+		t.Errorf("stub.Alias = %q, want none", got)
+	}
+	if len(repairsOf(b, "stub")) != 0 {
+		t.Errorf("stub was repaired: %v", b.Repairs)
+	}
+}
+
+func TestMissingAliasMovesToThreeCharacters(t *testing.T) {
+	var snaps []Snapshot
+	for i := 0; i < AliasSpace2; i++ {
+		snaps = append(snaps, Snapshot{ID: "id-" + AliasSeq(i), Labels: []string{AliasPrefix + AliasSeq(i), "t:ord:a"}})
+	}
+	snaps = append(snaps, Snapshot{ID: "zzz", Labels: []string{"t:ord:b"}})
+
+	if got := NewBoard(snaps).Tasks["zzz"].Alias; got != "aa1" {
+		t.Errorf("Alias = %q, want aa1", got)
+	}
+}
+
+func TestDuplicateLoserGetsAFreshAlias(t *testing.T) {
+	b := NewBoard([]Snapshot{
+		{ID: "aaa", Labels: []string{"t:alias:a1", "t:ord:a"}},
+		{ID: "bbb", Labels: []string{"t:alias:a1", "t:ord:b"}},
+	})
+
+	if got := b.Tasks["bbb"].Alias; got != "a2" {
+		t.Fatalf("bbb.Alias = %q, want a2", got)
+	}
+	var add, remove []string
+	for _, r := range repairsOf(b, "bbb") {
+		add = append(add, r.Add...)
+		remove = append(remove, r.Remove...)
+	}
+	if len(add) != 1 || add[0] != "t:alias:a2" || len(remove) != 1 || remove[0] != "t:alias:a1" {
+		t.Errorf("repairs of bbb: add %v remove %v, want add t:alias:a2 remove t:alias:a1", add, remove)
+	}
+}
+
+// aliased gives every open task without an alias one of the three-character
+// aliases, so a test of some other repair is not also a test of the alias
+// repair. Snapshots that already carry an alias, and closed ones, are as they were.
+func aliased(snaps []Snapshot) []Snapshot {
+	out := make([]Snapshot, len(snaps))
+	for i, s := range snaps {
+		out[i] = s
+		if s.Closed || slices.ContainsFunc(s.Labels, func(l string) bool { return strings.HasPrefix(l, AliasPrefix) }) {
+			continue
+		}
+		out[i].Labels = append(slices.Clone(s.Labels), AliasPrefix+AliasSeq(AliasSpace2+i))
+	}
+	return out
+}
+
+func newAliasedBoard(snaps []Snapshot) *Board { return NewBoard(aliased(snaps)) }
+
+func newAliasedBoardWith(snaps []Snapshot, unreadable []Unreadable) *Board {
+	return NewBoardWith(aliased(snaps), unreadable)
 }

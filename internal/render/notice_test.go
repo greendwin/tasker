@@ -22,7 +22,7 @@ func TestHeadlineNamesTheTaskAndTheVerb(t *testing.T) {
 // alias.
 func TestHeadlineOfATaskWithoutAnAlias(t *testing.T) {
 	const orphan = "1f3c9ab0000000000000000000000000000000ff"
-	b := board(t, taskSpec{id: orphan, title: "Lost alias", ord: "a", status: task.StatusPending})
+	b := board(t, taskSpec{id: orphan, title: "Lost alias", ord: "a", status: task.StatusDone})
 
 	if got, want := render.Headline(mustResolve(t, b, orphan), "added", render.Options{}),
 		"Task 1f3c9ab added\n"; got != want {

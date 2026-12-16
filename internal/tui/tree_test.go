@@ -163,6 +163,7 @@ func TestTreeScrollsToKeepTheCursorVisible(t *testing.T) {
 	for i := 0; i < 30; i++ {
 		specs = append(specs, taskSpec{
 			id:    fmt.Sprintf("%07d", i) + strings.Repeat("0", 33),
+			alias: task.AliasSeq(i),
 			title: "story " + string(rune('A'+i)),
 			ord:   string(rune('a'+i/26)) + string(rune('a'+i%26)),
 		})

@@ -229,13 +229,15 @@ func TestViewCountsAndNamesSeveralRepairs(t *testing.T) {
 		{ID: idAC3, Title: "Design login flow", Labels: []string{
 			task.AliasPrefix + "ab1", task.ParentPrefix + missingID, task.OrdPrefix + "a"}},
 	})
-	if len(b.Repairs) != 3 {
-		t.Fatalf("fixture produced %d repairs, want 3: %v", len(b.Repairs), b.Repairs)
+	// A dropped parent each, the cleared duplicate alias, and the fresh alias
+	// its loser is given.
+	if len(b.Repairs) != 4 {
+		t.Fatalf("fixture produced %d repairs, want 4: %v", len(b.Repairs), b.Repairs)
 	}
 
 	got := render.View(b, mustResolve(t, b, "ab1"), render.Options{})
 
-	if !strings.Contains(got, "\n3 inconsistencies repaired for display:\n") {
+	if !strings.Contains(got, "\n4 inconsistencies repaired for display:\n") {
 		t.Errorf("view does not count the repairs:\n%s", got)
 	}
 	for _, repair := range b.Repairs {
@@ -314,7 +316,7 @@ func TestViewHeaderShowsAliasAndShortID(t *testing.T) {
 }
 
 func TestViewHeaderWithoutAliasShowsShortIDOnce(t *testing.T) {
-	b := board(t, taskSpec{id: idBH2, title: "Rate limiting", ord: "a", status: task.StatusPending})
+	b := board(t, taskSpec{id: idBH2, title: "Rate limiting", ord: "a", status: task.StatusDone})
 
 	got := firstLine(render.View(b, b.Tasks[idBH2], render.Options{}))
 

@@ -219,10 +219,10 @@ func TestListHighlightFollowsASubtaskCount(t *testing.T) {
 
 func TestListRendersATaskWithNoAliasByIDPrefix(t *testing.T) {
 	const orphan = "1f3c9ab0000000000000000000000000000000ff"
-	b := board(t, taskSpec{id: orphan, title: "Lost alias", ord: "a", status: task.StatusPending})
+	b := board(t, taskSpec{id: orphan, title: "Lost alias", ord: "a", status: task.StatusDone})
 
-	got := render.List(b, render.Options{})
-	want := pad("1f3c9ab: Lost alias", "") + "\n"
+	got := render.ListAll(b, render.Options{})
+	want := pad("1f3c9ab: [x] Lost alias", "") + "\n"
 	diffLines(t, got, want)
 }
 

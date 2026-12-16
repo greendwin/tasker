@@ -45,8 +45,8 @@ func TestImportedAliasClashIsRepaired(t *testing.T) {
 		if got := b.Tasks[lower].Alias; got != alias {
 			t.Errorf("lower id %s holds alias %q, want %q", lower, got, alias)
 		}
-		if got := b.Tasks[higher].Alias; got != "" {
-			t.Errorf("higher id %s holds alias %q, want none", higher, got)
+		if got := b.Tasks[higher].Alias; got == "" || got == alias {
+			t.Errorf("higher id %s holds alias %q, want a fresh one", higher, got)
 		}
 		if got, err := b.Resolve(alias); err != nil || got.ID != lower {
 			t.Errorf("Resolve(%s) = %v, %v; want %s", alias, got, err, lower)

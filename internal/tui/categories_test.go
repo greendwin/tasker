@@ -30,12 +30,12 @@ func catBoard(t *testing.T, loose bool, cats ...[2]string) *task.Board {
 			Labels: []string{"t:kind:category", "t:ord:" + string(ord)}})
 		if !strings.HasPrefix(c[1], "-") {
 			snaps = append(snaps, task.Snapshot{ID: "story-" + string(ord), Title: "Story " + string(ord),
-				Labels: []string{"t:ord:" + string(ord), task.CatPrefix + c[0]}})
+				Labels: []string{"t:ord:" + string(ord), task.CatPrefix + c[0], task.AliasPrefix + "s" + string(rune('0'+ord-'a'))}})
 		}
 		ord++
 	}
 	if loose {
-		snaps = append(snaps, task.Snapshot{ID: "story-loose", Title: "Loose", Labels: []string{"t:ord:z"}})
+		snaps = append(snaps, task.Snapshot{ID: "story-loose", Title: "Loose", Labels: []string{"t:ord:z", task.AliasPrefix + "l1"}})
 	}
 	b := task.NewBoard(snaps)
 	if len(b.Repairs) != 0 {

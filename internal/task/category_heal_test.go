@@ -18,7 +18,7 @@ func repairFor(b *Board, id string) *Repair {
 
 func TestLegacySlugMatchingLiveNameRepointsWithoutConversion(t *testing.T) {
 	live := hexID('a')
-	b := NewBoard([]Snapshot{
+	b := newAliasedBoard([]Snapshot{
 		catSnap(live, "Features", "a", false),
 		{ID: "s", Labels: []string{"t:ord:a", "t:cat:features"}},
 	})
@@ -126,7 +126,7 @@ func TestDuplicateCategoryNamesMergeIntoOldest(t *testing.T) {
 	old.CreatedAt = time.Unix(100, 0)
 	nw := catSnap(newer, "features", "b", false)
 	nw.CreatedAt = time.Unix(200, 0)
-	b := NewBoard([]Snapshot{old, nw,
+	b := newAliasedBoard([]Snapshot{old, nw,
 		{ID: "s", Labels: []string{"t:ord:a", "t:cat:" + newer}},
 	})
 	if len(b.Categories) != 1 || b.Categories[0].ID != older {
@@ -158,7 +158,7 @@ func TestDuplicateCategoryNamesTieBreakOnLowestID(t *testing.T) {
 
 func TestDanglingCategoryReferenceIsRemoved(t *testing.T) {
 	gone := hexID('d')
-	b := NewBoard([]Snapshot{
+	b := newAliasedBoard([]Snapshot{
 		catSnap(gone, "Gone", "a", true),
 		{ID: "s", Labels: []string{"t:ord:a", "t:cat:" + gone}},
 	})
@@ -172,7 +172,7 @@ func TestDanglingCategoryReferenceIsRemoved(t *testing.T) {
 }
 
 func TestUnknownIDShapedCategoryIsLeftAlone(t *testing.T) {
-	b := NewBoard([]Snapshot{
+	b := newAliasedBoard([]Snapshot{
 		{ID: "s", Labels: []string{"t:ord:a", "t:cat:" + strings.Repeat("e", 64)}},
 	})
 	if got := b.Tasks["s"].CatID; got != "" {
@@ -215,7 +215,7 @@ func TestCategoryDroppedLabelsAreRepaired(t *testing.T) {
 
 func TestStoryInClosedCategoryFollowsLiveNamesake(t *testing.T) {
 	live, closed := hexID('a'), hexID('b')
-	b := NewBoard([]Snapshot{
+	b := newAliasedBoard([]Snapshot{
 		catSnap(live, "Features", "a", false),
 		catSnap(closed, "features", "b", true),
 		{ID: "s", Labels: []string{"t:ord:a", "t:cat:" + closed}},
@@ -232,7 +232,7 @@ func TestStoryInClosedCategoryFollowsLiveNamesake(t *testing.T) {
 
 func TestStoryInClosedCategoryWithoutNamesakeIsUncategorized(t *testing.T) {
 	closed := hexID('b')
-	b := NewBoard([]Snapshot{
+	b := newAliasedBoard([]Snapshot{
 		catSnap(hexID('a'), "Features", "a", false),
 		catSnap(closed, "Gone", "b", true),
 		{ID: "s", Labels: []string{"t:ord:a", "t:cat:" + closed}},

@@ -11,7 +11,7 @@ import (
 const stubID = "5eb0000000000000000000000000000000000000"
 
 func stubBoard(extra ...Snapshot) *Board {
-	return NewBoardWith(extra, []Unreadable{{ID: stubID, Newer: true}})
+	return NewBoardWith(aliased(extra), []Unreadable{{ID: stubID, Newer: true}})
 }
 
 func TestStubKeepsItsChildren(t *testing.T) {

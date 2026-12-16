@@ -407,13 +407,13 @@ func TestHiddenAliasMayBeReusedAndIsRepairedLater(t *testing.T) {
 	}
 	b = boardOf(t, dir)
 	pt, qt := b.Tasks[p], b.Tasks[q]
-	// The duplicate repair keeps the alias on one task and clears it from the
-	// other, which is then addressed by its id.
+	// The duplicate repair keeps the alias on one task and gives the other a
+	// fresh one.
 	if (pt.Alias == pAlias) == (qt.Alias == pAlias) {
 		t.Errorf("want exactly one of P=%q, Q=%q to keep %q", pt.Alias, qt.Alias, pAlias)
 	}
-	if pt.Alias != "" && qt.Alias != "" {
-		t.Errorf("both still hold an alias: P=%q Q=%q", pt.Alias, qt.Alias)
+	if pt.Alias == "" || qt.Alias == "" || pt.Alias == qt.Alias {
+		t.Errorf("want two distinct aliases: P=%q Q=%q", pt.Alias, qt.Alias)
 	}
 }
 

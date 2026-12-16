@@ -62,7 +62,8 @@ type Board struct {
 // task carries twice resolves to the label added last, a t:parent: link to
 // an id outside the set is dropped, a parent cycle is broken at the member
 // with the greatest id, a duplicate alias is cleared from every claimant but
-// the lowest-id one, and a task with no t:ord: key at all is given one that
+// the lowest-id one, an open task with no alias is given the first free one,
+// and a task with no t:ord: key at all is given one that
 // sorts it last among its siblings, where it already sorted; each such
 // repair is recorded in Repairs, along with the label edit that would make
 // it permanent.
@@ -118,6 +119,7 @@ func NewBoardWith(snaps []Snapshot, unreadable []Unreadable) *Board {
 	sort.Strings(ids)
 
 	resolveAliasDuplicates(b, ids)
+	assignMissingAliases(b, ids)
 	dropUnknownParents(b, ids)
 	breakParentCycles(b, ids)
 	nestAndSort(b, ids)
