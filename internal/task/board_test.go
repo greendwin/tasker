@@ -136,7 +136,7 @@ func TestRepairsCarryTheLabelsThatWouldFixThem(t *testing.T) {
 	})
 
 	if len(b.Repairs) != 4 {
-		t.Fatalf("len(Repairs) = %d, want 3: %+v", len(b.Repairs), b.Repairs)
+		t.Fatalf("len(Repairs) = %d, want 4: %+v", len(b.Repairs), b.Repairs)
 	}
 
 	byTask := make(map[string]Repair, len(b.Repairs))

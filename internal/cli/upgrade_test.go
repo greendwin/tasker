@@ -7,21 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/cli"
 	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
-
-// gitBugRefs lists the git-bug refs of dir, one full name per line.
-func gitBugRefs(t *testing.T, dir string) string {
-	t.Helper()
-	cmd := exec.Command("git", "for-each-ref", "--format=%(refname)", "refs/bugs/", "refs/identities/", "refs/remotes/")
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("git for-each-ref: %v", err)
-	}
-	return strings.TrimSpace(string(out))
-}
 
 func TestUpgradeNothingToImport(t *testing.T) {
 	dir := testrepo.New(t)
@@ -42,12 +31,12 @@ func TestUpgradeCopyEndToEnd(t *testing.T) {
 	gitbugtest.Ticket(t, dir, "Open ticket", "")
 	closed := gitbugtest.Ticket(t, dir, "Closed ticket", "")
 	gitbugtest.Close(t, dir, closed)
-	before := gitBugRefs(t, dir)
+	before := cli.GitBugRefs(t, dir)
 
 	if out := mustRun(t, dir, "upgrade", "--copy"); out != "Imported 2 tickets and 1 identity.\n" {
 		t.Errorf("out = %q", out)
 	}
-	if after := gitBugRefs(t, dir); after != before {
+	if after := cli.GitBugRefs(t, dir); after != before {
 		t.Errorf("git-bug refs after a copy:\n%s\nwant\n%s", after, before)
 	}
 
@@ -76,7 +65,7 @@ func TestUpgradeMoveEndToEnd(t *testing.T) {
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
 	}
-	if left := gitBugRefs(t, dir); left != "" {
+	if left := cli.GitBugRefs(t, dir); left != "" {
 		t.Errorf("git-bug refs left after a move:\n%s", left)
 	}
 }
@@ -84,13 +73,13 @@ func TestUpgradeMoveEndToEnd(t *testing.T) {
 func TestUpgradeRefusesBothFlags(t *testing.T) {
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
-	before := gitBugRefs(t, dir)
+	before := cli.GitBugRefs(t, dir)
 	out, errOut, code := run(t, dir, "upgrade", "--copy", "--move")
 	if code != 1 || !strings.HasPrefix(errOut, "tasker: ") {
 		t.Errorf("exit %d, stderr %q; want 1 and a tasker: error", code, errOut)
 	}
-	if out != "" || gitBugRefs(t, dir) != before {
-		t.Errorf("stdout %q; refs changed: %v", out, gitBugRefs(t, dir) != before)
+	if out != "" || cli.GitBugRefs(t, dir) != before {
+		t.Errorf("stdout %q; refs changed: %v", out, cli.GitBugRefs(t, dir) != before)
 	}
 }
 
@@ -116,7 +105,7 @@ func TestUpgradeChangedTicketsRefuseTheMove(t *testing.T) {
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	mustRun(t, dir, "upgrade", "--copy")
 	gitbugtest.Comment(t, dir, id, "later")
-	before := gitBugRefs(t, dir)
+	before := cli.GitBugRefs(t, dir)
 
 	out, errOut, code := run(t, dir, "upgrade", "--move")
 	if code != 1 {
@@ -132,7 +121,7 @@ func TestUpgradeChangedTicketsRefuseTheMove(t *testing.T) {
 	if errOut != wantErr {
 		t.Errorf("stderr = %q, want %q", errOut, wantErr)
 	}
-	if after := gitBugRefs(t, dir); after != before {
+	if after := cli.GitBugRefs(t, dir); after != before {
 		t.Errorf("git-bug refs changed by a refused move:\n%s\nwant\n%s", after, before)
 	}
 }
@@ -154,7 +143,7 @@ func TestUpgradePrintsOutdatedRefs(t *testing.T) {
 	id = gitbugtest.Ticket(t, nothing, "A", "")
 	git(t, nothing, "update-ref", outdated, "refs/bugs/"+id)
 	git(t, nothing, "update-ref", "-d", "refs/bugs/"+id)
-	for _, ident := range strings.Fields(gitBugRefs(t, nothing)) {
+	for _, ident := range strings.Fields(cli.GitBugRefs(t, nothing)) {
 		if strings.HasPrefix(ident, "refs/identities/") {
 			git(t, nothing, "update-ref", "-d", ident)
 		}

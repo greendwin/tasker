@@ -204,7 +204,7 @@ func newRootCmd(e *env) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "tasker",
-		Short: "Track tasks as git-bug entities",
+		Short: "Track tasks in the current git repository",
 		Long: "Track tasks in the repository you are working in.\n\n" +
 			"Tasks are kept on the board, the one ref refs/tasker/data, so the task list\n" +
 			"is versioned with the code and travels with a clone. Tasks nest as deep as\n" +

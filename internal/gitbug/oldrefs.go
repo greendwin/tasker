@@ -79,8 +79,8 @@ func (f *mergeFilter) ListTrackingRefs(ctx context.Context, remote string, names
 	return refs, nil
 }
 
-// merge merges each remote's old tracking refs into the local old refs, as a
-// git-bug pull would, through old, the old storage's cache over filter, except
+// merge merges each remote's git-bug tracking refs into the local git-bug refs,
+// as a git-bug pull would, through old, git-bug's cache over filter, except
 // for the entities whose local copy cannot be read: those are imported as they
 // are. Any other entity that fails to merge fails the import, naming them all
 // and the remotes merged without a failure; the merges that succeeded stay in
@@ -141,21 +141,21 @@ func merge(ctx context.Context, old *Repo, filter *mergeFilter, gitDir string) e
 }
 
 // checkUserIdentity fails, naming the identity and the ways out, when
-// git-bug.identity is set but the old storage cannot read it: git-bug's merge
+// git-bug.identity is set but git-bug's cache cannot read it: git-bug's merge
 // needs it, and would stop without saying which identity or what to do.
 func checkUserIdentity(ctx context.Context, old *Repo, gitDir string) error {
 	_, err := old.cache.GetUserIdentity(ctx)
 	if err == nil || errors.Is(err, gbidentity.ErrNoIdentitySet) {
 		return nil
 	}
-	// A failed config read yields no ids; the message then names none.
+	// A failed config read yields no ids; the message then says so.
 	ids, _ := gitRun(gitDir, "", "config", "--get-all", "git-bug.identity")
 	return userIdentityError(strings.Fields(ids), err)
 }
 
 // userIdentityError is checkUserIdentity's error for err, naming ids, the
-// values of git-bug.identity: several set reads differently from one the old
-// storage cannot read.
+// values of git-bug.identity: several set reads differently from one git-bug's
+// cache cannot read.
 func userIdentityError(ids []string, err error) error {
 	if errors.Is(err, gbidentity.ErrMultipleIdentitiesSet) {
 		listed := ""
@@ -167,10 +167,11 @@ func userIdentityError(ids []string, err error) error {
 			"Keep one with git config --unset-all git-bug.identity and git config git-bug.identity <id>, "+
 			"then run tasker upgrade again.", listed, err)
 	}
-	named := ""
-	if len(ids) > 0 {
-		named = " " + strings.Join(ids, ", ")
+	if len(ids) == 0 {
+		return fmt.Errorf("tasker: reading git config failed: %w; "+
+			"check git-bug.identity with git config --get-all git-bug.identity", err)
 	}
+	named := " " + strings.Join(ids, ", ")
 	return fmt.Errorf("tasker: cannot read your git-bug identity%s (git-bug.identity), "+
 		"which merging the remotes' tasks needs: %w\n"+
 		"Repair it, or run git config --unset git-bug.identity and tasker upgrade again.",

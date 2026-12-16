@@ -263,7 +263,7 @@ func trackingIdentities(heads oldHeads, remotes map[string]oldHeads) map[string]
 func oldTracking(ctx context.Context, old *Repo) (map[string]oldHeads, error) {
 	refs, err := oldRefHashes(ctx, old.git)
 	if err != nil {
-		return nil, fmt.Errorf("tasker: listing the old tracking refs: %w", err)
+		return nil, fmt.Errorf("tasker: listing git-bug's tracking refs: %w", err)
 	}
 	_, remotes := splitOldRefs(refs)
 	return remotes, nil
@@ -343,7 +343,8 @@ func historyHolds(ctx context.Context, objects *repository.GoGitRepo, head, want
 // CountTickets counts the git-bug tickets of the repository containing dir:
 // those under the local refs/bugs, and those only under a remote's
 // refs/remotes/<r>/bugs, each counted once however many remotes have it; and
-// the identities under the local refs/identities, which an import brings too.
+// the identities under the local refs/identities and those only under a
+// remote's tracking refs, which an import brings too.
 func CountTickets(dir string) (local, trackingOnly, identities int, err error) {
 	src, err := openObjects(dir, boardNamespace)
 	if err != nil {
@@ -355,8 +356,8 @@ func CountTickets(dir string) (local, trackingOnly, identities int, err error) {
 		return 0, 0, 0, fmt.Errorf("tasker: listing the git-bug refs: %w", err)
 	}
 	local, trackingOnly = ticketCounts(refs)
-	heads, _ := splitOldRefs(refs)
-	return local, trackingOnly, len(heads["identities"]), nil
+	heads, remotes := splitOldRefs(refs)
+	return local, trackingOnly, len(heads["identities"]) + len(trackingIdentities(heads, remotes)), nil
 }
 
 // ticketCounts counts, as CountTickets does, the tickets among refs, the old

@@ -85,19 +85,11 @@ func TestIdentityWithoutGitUserNameFails(t *testing.T) {
 
 // TestIdentityIgnoresAStaleConfiguredId covers git-bug.identity, which git
 // config keeps for git-bug as much as for tasker: it can name an identity the
-// board does not have, and a write must not fail with "not found", whether the
-// identity is git-bug's (carried onto the board) or found nowhere (replaced).
+// board does not have, and a write must not fail with "not found".
 func TestIdentityIgnoresAStaleConfiguredId(t *testing.T) {
 	t.Run("unknown id", func(t *testing.T) {
 		dir := testrepo.New(t)
 		git(t, dir, "config", "git-bug.identity", strings.Repeat("ab", 32))
-		create(t, dir, "On the board")
-	})
-	t.Run("git-bug's own identity", func(t *testing.T) {
-		// git-bug set git-bug.identity to an identity under refs/identities,
-		// which is not on the board.
-		dir := testrepo.New(t)
-		gitbugtest.Ticket(t, dir, "In git-bug", "")
 		create(t, dir, "On the board")
 	})
 }

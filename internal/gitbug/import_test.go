@@ -776,7 +776,7 @@ func TestUserIdentityErrorWording(t *testing.T) {
 	}{
 		{"one id", []string{"abc"}, broken, []string{
 			"cannot read your git-bug identity abc (git-bug.identity)", "broken", "git config --unset git-bug.identity"}},
-		{"no id", nil, broken, []string{"cannot read your git-bug identity (git-bug.identity)", "broken"}},
+		{"no id", nil, broken, []string{"reading git config failed: broken", "git config --get-all git-bug.identity"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := userIdentityError(tc.ids, tc.err)
@@ -1200,5 +1200,18 @@ func TestMoveMergesUnindexedEntities(t *testing.T) {
 	s, ok := importedSnapshots(t, dir)[id]
 	if !ok || len(s.Comments) != 1 || s.Comments[0].Body != "the remote edit" {
 		t.Errorf("board ticket = %+v (found %v), want the remote edit", s, ok)
+	}
+}
+
+func TestCountTicketsCountsIdentitiesOnlyUnderATrackingRef(t *testing.T) {
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	ident := strings.TrimSpace(runGit(t, dir, "for-each-ref", "--format=%(refname)", "refs/identities/"))
+	runGit(t, dir, "update-ref", "refs/remotes/origin/identities/"+strings.TrimPrefix(ident, "refs/identities/"), ident)
+	runGit(t, dir, "update-ref", "-d", ident)
+	runGit(t, dir, "update-ref", "-d", "refs/bugs/"+id)
+
+	if _, _, identities, err := CountTickets(dir); err != nil || identities != 1 {
+		t.Errorf("identities = %d, %v; want 1", identities, err)
 	}
 }

@@ -31,19 +31,19 @@ func runWithStdin(dir, in string, args ...string) (string, string, int) {
 	return out.String(), errOut.String(), code
 }
 
-// bugRefs lists the git-bug refs of dir, one full name per line.
-func bugRefs(t *testing.T, dir string) string {
+func gitIn(t *testing.T, dir, stdin string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", "for-each-ref", "--format=%(refname)", "refs/bugs/", "refs/identities/", "refs/remotes/")
+	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
-	out, err := cmd.Output()
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("git for-each-ref: %v", err)
+		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
 	return strings.TrimSpace(string(out))
 }
 
-const upgradePrompt = "Copy 1 git-bug ticket onto the board and keep refs/bugs, or move them (delete refs/bugs afterwards)? [c/m/q] "
+const upgradePrompt = "Copy 1 git-bug ticket and 1 identity onto the board and keep refs/bugs, or move them (delete refs/bugs afterwards)? [c/m/q] "
 
 func TestUpgradeAsksOnATerminal(t *testing.T) {
 	stdinAsTerminal(t, true)
@@ -58,7 +58,7 @@ func TestUpgradeAsksOnATerminal(t *testing.T) {
 		if !strings.HasPrefix(out, upgradePrompt+"Imported 1 ticket and 1 identity.\nDeleted refs/bugs and refs/identities; backup in ") {
 			t.Errorf("out = %q", out)
 		}
-		if left := bugRefs(t, dir); left != "" {
+		if left := GitBugRefs(t, dir); left != "" {
 			t.Errorf("git-bug refs left after a move:\n%s", left)
 		}
 	})
@@ -66,7 +66,7 @@ func TestUpgradeAsksOnATerminal(t *testing.T) {
 	t.Run("copy", func(t *testing.T) {
 		dir := testrepo.New(t)
 		gitbugtest.Ticket(t, dir, "A", "")
-		before := bugRefs(t, dir)
+		before := GitBugRefs(t, dir)
 		out, errOut, code := runWithStdin(dir, "c\n", "upgrade")
 		if code != 0 {
 			t.Fatalf("exit %d\n%s", code, errOut)
@@ -74,7 +74,7 @@ func TestUpgradeAsksOnATerminal(t *testing.T) {
 		if out != upgradePrompt+"Imported 1 ticket and 1 identity.\n" {
 			t.Errorf("out = %q", out)
 		}
-		if after := bugRefs(t, dir); after != before {
+		if after := GitBugRefs(t, dir); after != before {
 			t.Errorf("git-bug refs after a copy:\n%s\nwant\n%s", after, before)
 		}
 	})
@@ -83,12 +83,12 @@ func TestUpgradeAsksOnATerminal(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := testrepo.New(t)
 			gitbugtest.Ticket(t, dir, "A", "")
-			before := bugRefs(t, dir)
+			before := GitBugRefs(t, dir)
 			out, errOut, code := runWithStdin(dir, in, "upgrade")
 			if code != 0 || out != upgradePrompt+"Nothing imported.\n" || errOut != "" {
 				t.Errorf("exit %d, out %q, stderr %q", code, out, errOut)
 			}
-			if after := bugRefs(t, dir); after != before {
+			if after := GitBugRefs(t, dir); after != before {
 				t.Errorf("git-bug refs changed:\n%s\nwant\n%s", after, before)
 			}
 			if gitbugtest.Head(t, dir, "tasker", "data") != "" {
@@ -102,7 +102,7 @@ func TestUpgradeRefusesWithoutAFlagOffATerminal(t *testing.T) {
 	stdinAsTerminal(t, false)
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
-	before := bugRefs(t, dir)
+	before := GitBugRefs(t, dir)
 
 	out, errOut, code := runWithStdin(dir, "m\n", "upgrade")
 	if code != 1 {
@@ -112,10 +112,59 @@ func TestUpgradeRefusesWithoutAFlagOffATerminal(t *testing.T) {
 	if out != "" || errOut != want {
 		t.Errorf("out %q, stderr %q; want stderr %q", out, errOut, want)
 	}
-	if after := bugRefs(t, dir); after != before {
+	if after := GitBugRefs(t, dir); after != before {
 		t.Errorf("git-bug refs changed:\n%s\nwant\n%s", after, before)
 	}
 	if gitbugtest.Head(t, dir, "tasker", "data") != "" {
 		t.Errorf("refs/tasker/data written by a refused upgrade")
+	}
+}
+
+func TestUpgradePromptCountsIdentities(t *testing.T) {
+	stdinAsTerminal(t, true)
+
+	t.Run("identities only", func(t *testing.T) {
+		dir := testrepo.New(t)
+		id := gitbugtest.Ticket(t, dir, "A", "")
+		gitIn(t, dir, "", "update-ref", "-d", "refs/bugs/"+id)
+		out, _, _ := runWithStdin(dir, "q\n", "upgrade")
+		want := "Copy 1 identity onto the board and keep refs/bugs, or move it (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\n"
+		if out != want {
+			t.Errorf("out = %q, want %q", out, want)
+		}
+	})
+	t.Run("tickets and identities", func(t *testing.T) {
+		dir := testrepo.New(t)
+		gitbugtest.Ticket(t, dir, "A", "")
+		gitbugtest.Ticket(t, dir, "B", "")
+		out, _, _ := runWithStdin(dir, "q\n", "upgrade")
+		want := "Copy 2 git-bug tickets and 1 identity onto the board and keep refs/bugs, or move them (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\n"
+		if out != want {
+			t.Errorf("out = %q, want %q", out, want)
+		}
+	})
+}
+
+// The staging ref went before the import failed on signed history; the
+// report says so rather than leaving the user to find it out.
+func TestUpgradeReportsStepsDoneBeforeAFailure(t *testing.T) {
+	dir := testrepo.New(t)
+	gitIn(t, dir, "", "commit", "--quiet", "--allow-empty", "-m", "root")
+	id := gitbugtest.Ticket(t, dir, "Signed", "")
+	head := gitIn(t, dir, "", "rev-parse", "refs/bugs/"+id)
+	tree := gitIn(t, dir, "", "rev-parse", head+"^{tree}")
+	raw := "tree " + tree + "\nparent " + head + "\n" +
+		"author T <t@example.com> 1700000000 +0000\ncommitter T <t@example.com> 1700000000 +0000\n" +
+		"gpgsig -----BEGIN PGP SIGNATURE-----\n \n eA==\n -----END PGP SIGNATURE-----\n\nsigned\n"
+	signed := gitIn(t, dir, raw, "hash-object", "-t", "commit", "-w", "--stdin")
+	gitIn(t, dir, "", "update-ref", "refs/bugs/"+id, signed, head)
+	gitIn(t, dir, "", "update-ref", "refs/tasker/upgrade", "HEAD")
+
+	out, errOut, code := runWithStdin(dir, "", "upgrade", "--copy")
+	if code == 0 {
+		t.Fatalf("exit 0, want a failure; stderr %q", errOut)
+	}
+	if want := "Removed refs/tasker/upgrade left by an earlier tasker upgrade.\n"; out != want {
+		t.Errorf("out = %q, want %q", out, want)
 	}
 }

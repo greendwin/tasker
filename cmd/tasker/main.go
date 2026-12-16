@@ -1,4 +1,4 @@
-// Command tasker tracks tasks as git-bug entities in the current repository.
+// Command tasker tracks tasks in the current git repository.
 package main
 
 import "github.com/greendwin/tasker/internal/cli"

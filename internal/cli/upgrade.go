@@ -46,10 +46,10 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 		// Nothing is imported, but a 0.5 staging ref still goes and the
 		// outdated refs are still named.
 		res, err := app.Import(e.dir, gitbug.ImportCopy)
+		printStagingRemoved(e, res)
 		if err != nil {
 			return err
 		}
-		printStagingRemoved(e, res)
 		fmt.Fprintln(e.stdout, "No git-bug tickets to import.")
 		printOutdated(e, res)
 		return nil
@@ -63,7 +63,11 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 	case !stdinIsTerminal(stdin):
 		return errors.New("tasker: upgrade cannot ask here; run it with --copy (keep refs/bugs) or --move (delete refs/bugs)")
 	default:
-		fmt.Fprintf(e.stdout, "Copy %s onto the board and keep refs/bugs, or move them (delete refs/bugs afterwards)? [c/m/q] ", count(local, "git-bug ticket"))
+		pronoun := "them"
+		if local+identities == 1 {
+			pronoun = "it"
+		}
+		fmt.Fprintf(e.stdout, "Copy %s onto the board and keep refs/bugs, or move %s (delete refs/bugs afterwards)? [c/m/q] ", importSubject(local, identities), pronoun)
 		answer, _ := bufio.NewReader(stdin).ReadString('\n')
 		switch strings.ToLower(strings.TrimSpace(answer)) {
 		case "c":
@@ -77,19 +81,35 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 
 	res, err := app.Import(e.dir, mode)
 	if err != nil && !errors.Is(err, gitbug.ErrImportChanged) {
+		// What the import did before it failed still happened.
+		printStagingRemoved(e, res)
+		if res.Tickets+res.Identities > 0 {
+			printImported(e, res)
+		}
 		return err
 	}
 	printImport(e, res)
+	var healErr error
 	if res.Tickets > 0 {
-		if herr := saveAliases(e); herr != nil {
-			return herr
-		}
+		healErr = saveAliases(e)
 	}
 	if err != nil {
 		// printImport listed the changed tickets already.
-		return fmt.Errorf("%w.\n%s", gitbug.ErrImportChanged, gitbug.ImportChangedAdvice)
+		err = fmt.Errorf("%w.\n%s", gitbug.ErrImportChanged, gitbug.ImportChangedAdvice)
 	}
-	return nil
+	return errors.Join(err, healErr)
+}
+
+// importSubject is what the prompt offers to copy: the tickets and the
+// identities, each only when there are some.
+func importSubject(tickets, identities int) string {
+	switch {
+	case identities == 0:
+		return count(tickets, "git-bug ticket")
+	case tickets == 0:
+		return count(identities, "identity", "identities")
+	}
+	return count(tickets, "git-bug ticket") + " and " + count(identities, "identity", "identities")
 }
 
 // saveAliases opens the board and lets the command's heal write the aliases
@@ -113,12 +133,7 @@ func saveAliases(e *env) (err error) {
 // applies.
 func printImport(e *env, res gitbug.ImportResult) {
 	printStagingRemoved(e, res)
-	imported := count(res.Tickets, "ticket") + " and " + count(res.Identities, "identity", "identities")
-	if res.Already > 0 {
-		fmt.Fprintf(e.stdout, "Imported %s (%d already on the board).\n", imported, res.Already)
-	} else {
-		fmt.Fprintf(e.stdout, "Imported %s.\n", imported)
-	}
+	printImported(e, res)
 	if len(res.Changed) > 0 {
 		short := make([]string, len(res.Changed))
 		for i, ref := range res.Changed {
@@ -134,6 +149,16 @@ func printImport(e *env, res gitbug.ImportResult) {
 		fmt.Fprintf(e.stdout, "Deleted refs/bugs and refs/identities; backup in %s.\n", res.Backup)
 	}
 	printOutdated(e, res)
+}
+
+// printImported is the "Imported ..." line of res.
+func printImported(e *env, res gitbug.ImportResult) {
+	imported := count(res.Tickets, "ticket") + " and " + count(res.Identities, "identity", "identities")
+	if res.Already > 0 {
+		fmt.Fprintf(e.stdout, "Imported %s (%d already on the board).\n", imported, res.Already)
+	} else {
+		fmt.Fprintf(e.stdout, "Imported %s.\n", imported)
+	}
 }
 
 func printStagingRemoved(e *env, res gitbug.ImportResult) {
