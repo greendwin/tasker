@@ -1,0 +1,159 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/spf13/cobra"
+)
+
+func newSyncCmd(e *env) *cobra.Command {
+	var remote string
+	cmd := &cobra.Command{
+		Use:   "sync",
+		Short: "Share the board with a remote: push, fetch, fast-forward",
+		Long: "Share the board, refs/tasker/data, with one remote: push it when the remote's\n" +
+			"is behind, fast-forward this one when it is behind, and say what moved.\n\n" +
+			"The remote is --remote, else the git config tasker.sync.remote, else origin\n" +
+			"when it exists, else the only remote. The board stays out of plain git push\n" +
+			"and git fetch; only sync moves it.\n\n" +
+			"Boards that have both changed since they last matched are diverged, and sync\n" +
+			"refuses them, changing nothing: merging them is not built yet.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			res, err := app.Sync(e.dir, gitbug.SyncOptions{
+				Remote: remote, Stdin: cmd.InOrStdin(), Stderr: e.stderr,
+			})
+			if err != nil {
+				var d *gitbug.DivergedError
+				if errors.As(err, &d) {
+					return e.divergedError(d)
+				}
+				return err
+			}
+			if res.Direction == gitbug.SyncUpToDate {
+				fmt.Fprintf(e.stdout, "Up to date with %s.\n", res.Remote)
+				return nil
+			}
+			a, err := e.open()
+			if err != nil {
+				return err
+			}
+			n := nameChanged(a.Board(), res.Changed)
+			verb, prep := "Sent", "to"
+			if res.Direction == gitbug.SyncReceived {
+				verb, prep = "Received", "from"
+			}
+			fmt.Fprintf(e.stdout, "%s %s %s %s%s.\n", verb, n.summary(), prep, res.Remote, n.list())
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&remote, "remote", "",
+		"the remote to sync with (default: git config tasker.sync.remote, origin, or the only remote)")
+	return cmd
+}
+
+// divergedError is the refusal for diverged boards, naming what each side
+// changed from the board here. The board is opened only for the names; a
+// board that cannot open leaves the ids as short ids.
+func (e *env) divergedError(d *gitbug.DivergedError) error {
+	var board *task.Board
+	if a, err := e.open(); err == nil {
+		board = a.Board()
+	}
+	here, there := nameChanged(board, d.HereOnly), nameChanged(board, d.RemoteOnly)
+	hereLabel, thereLabel := "here only:", d.Remote+" only:"
+	width := max(len(hereLabel), len(thereLabel))
+	return fmt.Errorf("tasker: this board and %s's have both changed since they last matched.\n"+
+		"  %-*s %s\n"+
+		"  %-*s %s\n"+
+		"Merging diverged boards is not built yet. Bring the changes on one side over to the\n"+
+		"other by hand, or keep working on one side until sync can merge. Nothing was changed.",
+		d.Remote, width, hereLabel, here.inParens(), width, thereLabel, there.inParens())
+}
+
+// changedNames is a set of changed ids sorted into what the board calls them.
+type changedNames struct {
+	named      []string // readable tasks, as alias/id, sorted
+	unreadable int
+	categories int
+}
+
+// nameChanged sorts ids against board: a readable task is named, a stub or a
+// category counted. An id the board lacks is taken for a task and named by
+// its first 7 characters: whether it is a task or a category cannot be told
+// without the board it came from. A nil board names every id that way.
+func nameChanged(board *task.Board, ids []string) changedNames {
+	var n changedNames
+	stubs := map[string]bool{}
+	if board != nil {
+		for _, s := range board.Stubs() {
+			stubs[s.ID] = true
+		}
+	}
+	for _, id := range ids {
+		switch {
+		case board == nil:
+			n.named = append(n.named, shortOf(id))
+		case board.Tasks[id] != nil:
+			if stubs[id] {
+				n.unreadable++
+			} else {
+				n.named = append(n.named, render.HeaderRef(board.Tasks[id]))
+			}
+		case board.CategoryByID[id] != nil || board.ClosedCategories[id]:
+			n.categories++
+		default:
+			n.named = append(n.named, shortOf(id))
+		}
+	}
+	sort.Strings(n.named)
+	return n
+}
+
+func shortOf(id string) string {
+	if len(id) > 7 {
+		return id[:7]
+	}
+	return id
+}
+
+// summary is the counts: "2 tasks", "1 task, 1 category".
+func (n changedNames) summary() string {
+	var parts []string
+	if len(n.named) > 0 {
+		parts = append(parts, count(len(n.named), "task"))
+	}
+	if n.unreadable > 0 {
+		parts = append(parts, count(n.unreadable, "task")+" this tasker cannot read")
+	}
+	if n.categories > 0 {
+		parts = append(parts, count(n.categories, "category", "categories"))
+	}
+	if len(parts) == 0 {
+		return "no tasks"
+	}
+	return strings.Join(parts, ", ")
+}
+
+// list is ": a1/abc1234, b2/def5678" for the named tasks, or "".
+func (n changedNames) list() string {
+	if len(n.named) == 0 {
+		return ""
+	}
+	return ": " + strings.Join(n.named, ", ")
+}
+
+// inParens is the summary with the names after it in parentheses.
+func (n changedNames) inParens() string {
+	if len(n.named) == 0 {
+		return n.summary()
+	}
+	return n.summary() + " (" + strings.Join(n.named, ", ") + ")"
+}

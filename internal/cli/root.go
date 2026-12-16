@@ -256,6 +256,7 @@ func newRootCmd(e *env) *cobra.Command {
 	cmd.AddCommand(newOrderCmd(e))
 	cmd.AddCommand(newTUICmd(e))
 	cmd.AddCommand(newUpgradeCmd(e))
+	cmd.AddCommand(newSyncCmd(e))
 	for _, status := range newStatusCmds(e) {
 		cmd.AddCommand(status)
 	}
