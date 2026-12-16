@@ -67,6 +67,9 @@ type Options struct {
 	// resolved, and EditorErr says why.
 	Editor    []string
 	EditorErr error
+	// Warning, when set, is shown on the status bar as a warning when the
+	// model is built, until the next key press.
+	Warning string
 	// Started, when set, is called once the program is up and about to draw
 	// the board, so the caller knows the status bar showed the warnings.
 	Started func()
@@ -132,6 +135,9 @@ type Model struct {
 func New(src Source, o Options) *Model {
 	m := &Model{src: src, opts: o, folded: map[string]bool{}, marked: map[string]bool{}, exec: tea.ExecProcess}
 	m.rebuild()
+	if o.Warning != "" {
+		m.setStatus(o.Warning, true)
+	}
 	return m
 }
 

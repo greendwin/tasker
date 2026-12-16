@@ -165,7 +165,8 @@ sees it (my call), with a one-line notice.
 - Move refused when a ticket changed in git-bug after an earlier copy; copy reports
   tracking-only tickets without importing them.
 - Open: a repository with `tasker.storage=old-value` opens the board; `refs/bugs` beside a
-  board is not refused; the hint shows only while there is no board.
+  board is not refused; the hint shows only until the board exists (the command that creates it included), a
+  listing failure shows none, and the TUI shows it in its status bar at start.
 
 ### Docs and tickets
 

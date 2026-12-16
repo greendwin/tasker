@@ -32,15 +32,20 @@ var (
 	ErrNeedsNewer   = errors.New("tasker: this board needs a newer tasker")
 )
 
+// listUnimportedTickets is unimportedTickets; a variable so a test can make
+// the listing fail.
+var listUnimportedTickets = unimportedTickets
+
 func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
 	o, err := openObjects(dir, boardNamespace)
 	if err != nil {
 		return nil, err
 	}
-	unimported, err := unimportedTickets(context.Background(), o.objects)
+	// The count only feeds a hint, so a repository whose refs cannot be
+	// listed opens as one with nothing to hint at.
+	unimported, err := listUnimportedTickets(context.Background(), o.objects)
 	if err != nil {
-		_ = o.repo.Close()
-		return nil, fmt.Errorf("tasker: listing the git-bug tickets of %s: %w", o.gitDir, err)
+		unimported = 0
 	}
 	r, err := openBoardOn(o, openBoardRef(o.objects, o.gitDir, o.dir), source)
 	if err != nil {

@@ -68,12 +68,21 @@ func (e *env) warnUnreadable() {
 	for _, w := range render.UnreadableWarnings(e.opened.Board()) {
 		printWarning(e, w)
 	}
-	switch n := e.opened.UnimportedTickets(); {
-	case n == 1:
-		printWarning(e, "tasker: 1 git-bug ticket is not on the board; tasker upgrade imports it.")
-	case n > 1:
-		printWarning(e, fmt.Sprintf("tasker: %d git-bug tickets are not on the board; tasker upgrade imports them.", n))
+	if h := hintText(e.opened.UnimportedTickets()); h != "" {
+		printWarning(e, h)
 	}
+}
+
+// hintText is the hint at the n git-bug tickets not on the board, or "" for
+// none.
+func hintText(n int) string {
+	switch {
+	case n == 1:
+		return "tasker: 1 git-bug ticket is not on the board; tasker upgrade imports it."
+	case n > 1:
+		return fmt.Sprintf("tasker: %d git-bug tickets are not on the board; tasker upgrade imports them.", n)
+	}
+	return ""
 }
 
 // command runs fn as one user command on a: the board is healed, then fn's

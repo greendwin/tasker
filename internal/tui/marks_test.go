@@ -155,3 +155,15 @@ func TestMessageComesBeforeAReloadError(t *testing.T) {
 		t.Errorf("status bar = %q, want the reload error", s)
 	}
 }
+
+// Options.Warning is on the status bar from the start, until the next key.
+func TestOptionsWarningShowsUntilTheNextKey(t *testing.T) {
+	m := sized(New(source(standardBoard(t)), Options{Warning: "careful"}), 100, 12)
+	if !strings.Contains(statusLine(m), "careful") {
+		t.Errorf("status bar = %q, want the warning", statusLine(m))
+	}
+	send(m, "down")
+	if strings.Contains(statusLine(m), "careful") {
+		t.Errorf("status bar = %q, want the warning gone", statusLine(m))
+	}
+}

@@ -50,6 +50,7 @@ func runTUI(e *env) (err error) {
 	// tuiRan is set only once the TUI is up: one that fails to start never
 	// showed its status bar, so Run still prints the unreadable warnings.
 	o := tui.Options{Color: e.color(), Editor: argv, EditorErr: editorErr,
+		Warning: hintText(a.UnimportedTickets()),
 		Started: func() { e.tuiRan = true }}
 	// bubbletea quits on SIGINT and SIGTERM after the running update and
 	// restores the terminal; a hold must not exit before it.

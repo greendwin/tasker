@@ -106,7 +106,10 @@ func TestHintNamesOneUnimportedTicket(t *testing.T) {
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "One", "")
 
-	_, errOut, _ := run(t, dir, "list")
+	_, errOut, code := run(t, dir, "list")
+	if code != 0 {
+		t.Fatalf("list: exit %d\n%s", code, errOut)
+	}
 	if want := "tasker: 1 git-bug ticket is not on the board; tasker upgrade imports it.\n"; errOut != want {
 		t.Errorf("stderr = %q, want %q", errOut, want)
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/testrepo"
 	"github.com/greendwin/tasker/internal/tui"
 )
@@ -96,5 +97,33 @@ func TestTUIStartedSilencesWarnings(t *testing.T) {
 	Run([]string{"--color", "never", "tui"}, &out, &errOut, dir)
 	if strings.Contains(errOut.String(), "warning") {
 		t.Errorf("warned after the TUI started:\n%s", errOut.String())
+	}
+}
+
+// TestTUIStartsWithTheHint: the hint at git-bug tickets not on the board goes
+// to the TUI as its start-up warning, and not to stderr after it.
+func TestTUIStartsWithTheHint(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "One", "")
+
+	var got string
+	prev := runTUIProgram
+	t.Cleanup(func() { runTUIProgram = prev })
+	runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
+		got = o.Warning
+		o.Started()
+		return nil
+	}
+
+	var out, errOut bytes.Buffer
+	asTerminal(t, &out)
+	if code := Run([]string{"--color", "never", "tui"}, &out, &errOut, dir); code != 0 {
+		t.Fatalf("exit %d; stderr %q", code, errOut.String())
+	}
+	if want := "tasker: 1 git-bug ticket is not on the board; tasker upgrade imports it."; got != want {
+		t.Errorf("Options.Warning = %q, want %q", got, want)
+	}
+	if errOut.Len() != 0 {
+		t.Errorf("stderr after the TUI: %q", errOut.String())
 	}
 }
