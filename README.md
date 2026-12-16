@@ -151,11 +151,13 @@ category names are plain display text, so a name never becomes a label.
   `Sent 2 tasks to origin: a1/abc1234, b2/def5678.`
 - when only the remote's changed, it fast-forwards this board and prints
   `Received 1 task from origin: a1/abc1234.`
-- when neither changed, it prints `Up to date with origin.` An identity moving
-  alone is `Sent identity changes to origin.`
+- when the boards are identical, it prints `Up to date with origin.`
 - when both changed, the boards are diverged and it refuses, changing nothing,
   and says what each side changed. Merging is not built yet: bring the changes
   on one side over to the other by hand, or keep working on one side until it is.
+
+When what moved is only identities, a push or a fast-forward says so: `Sent
+identity changes to origin.` or `Received identity changes from origin.`
 
 The remote is `--remote`, else `git config tasker.sync.remote`, else `origin`
 when it exists, else the only remote; with several and none of those, sync
