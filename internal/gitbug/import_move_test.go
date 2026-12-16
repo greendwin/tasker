@@ -194,7 +194,7 @@ func TestImportMoveMergeFailureChangesNothing(t *testing.T) {
 	if err == nil {
 		t.Fatal("Import succeeded with an unmergeable tracking ref")
 	}
-	for _, want := range []string{tracking, "git update-ref -d <ref>", "merged already: none"} {
+	for _, want := range []string{tracking, "git update-ref -d <ref>", "already merged from: none"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%q does not name %s", err, want)
 		}
@@ -328,7 +328,7 @@ func TestMoveMergeFailureNamesTheMergedRemotes(t *testing.T) {
 	if err == nil {
 		t.Fatal("Import succeeded with an unmergeable tracking ref")
 	}
-	for _, want := range []string{bad, "merged already: origin\n"} {
+	for _, want := range []string{bad, "already merged from: origin\n"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%q does not name %q", err, want)
 		}

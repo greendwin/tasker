@@ -2,15 +2,15 @@ package gitbugtest_test
 
 import (
 	"context"
+	"os/exec"
 	"slices"
+	"strings"
+	"testing"
 
 	"github.com/git-bug/git-bug/cache"
 	"github.com/git-bug/git-bug/entities/common"
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
-	"os/exec"
-	"strings"
-	"testing"
 
 	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/testrepo"

@@ -262,8 +262,8 @@ func trackingIdentities(heads oldHeads, remotes map[string]oldHeads) map[string]
 	return found
 }
 
-// oldTracking reads old's tracking refs, refs/remotes/<r>/<ns>/<key> for
-// the old namespaces, as remote → its old heads.
+// oldTracking reads git-bug's tracking refs in old, refs/remotes/<r>/<ns>/<key>
+// for git-bug's namespaces, as remote → its git-bug heads.
 func oldTracking(ctx context.Context, old *Repo) (map[string]oldHeads, error) {
 	refs, err := oldRefHashes(ctx, old.git)
 	if err != nil {
