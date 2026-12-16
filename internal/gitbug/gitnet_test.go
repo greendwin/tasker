@@ -1,0 +1,85 @@
+package gitbug
+
+import (
+	"context"
+	"net"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// Sync may run from a git hook, where GIT_DIR points elsewhere: git must
+// still work on the repository tasker opened.
+func TestGitNetClearsLocationVariables(t *testing.T) {
+	dir := testrepo.New(t)
+	gitDir := filepath.Join(dir, ".git")
+	t.Setenv("GIT_DIR", t.TempDir())
+	t.Setenv("GIT_WORK_TREE", t.TempDir())
+
+	out, err := gitNet(context.Background(), gitDir, netIO{}, "rev-parse", "--git-dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := filepath.Clean(trimNL(out)); got != gitDir {
+		t.Errorf("git-dir = %q, want %q", got, gitDir)
+	}
+}
+
+func trimNL(s string) string {
+	for len(s) > 0 && (s[len(s)-1] == '\n' || s[len(s)-1] == '\r') {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+func TestGitNetTimesOut(t *testing.T) {
+	dir := testrepo.New(t)
+	gitDir := filepath.Join(dir, ".git")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer func() { _ = c.Close() }()
+		}
+	}()
+	prev := netTimeout
+	netTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { netTimeout = prev })
+
+	start := time.Now()
+	_, err = gitNet(context.Background(), gitDir, netIO{}, "fetch", "git://"+ln.Addr().String()+"/x")
+	if err == nil {
+		t.Fatal("gitNet succeeded against a silent server")
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("gitNet took %v, want under 5s", d)
+	}
+}
+
+func TestGitExitCodes(t *testing.T) {
+	dir := testrepo.New(t)
+	gitDir := filepath.Join(dir, ".git")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "a")
+	a := runGit(t, dir, "rev-parse", "HEAD")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "b")
+	b := runGit(t, dir, "rev-parse", "HEAD")
+
+	for _, c := range []struct {
+		x, y string
+		want int
+	}{{a, b, 0}, {b, a, 1}} {
+		code, _, err := gitExit(gitDir, "merge-base", "--is-ancestor", c.x, c.y)
+		if err != nil || code != c.want {
+			t.Errorf("is-ancestor %.7s %.7s = %d, %v; want %d", c.x, c.y, code, err, c.want)
+		}
+	}
+}
