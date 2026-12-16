@@ -50,11 +50,15 @@ whose alias was reclaimed gets one by the same repair.
 
 ### `tasker.identity` (c1) — user's choice, details my call
 
-git-bug's cache reads and writes the user identity only under `git-bug.identity`
-(`identityConfigKey` in git-bug's `entities/identity`). tasker's Repo hands its cache a
-config view in which that key is `tasker.identity` (a wrapper of `repository.Config`), so
-tasker's own reads and `SetUserIdentity` use `tasker.identity` and never touch
-`git-bug.identity`. `Repo.Identity` then resolves, in order:
+git-bug's cache reads and writes its user identity only under `git-bug.identity`
+(`identityConfigKey` in git-bug's `entities/identity`). So tasker stops using the cache's
+user identity: `Repo.Identity` resolves the identity itself and every write passes it as
+the author through git-bug's `*Raw` operations (`Bugs().NewRaw`, `ForceChangeLabelsRaw`,
+`OpenRaw`, `CloseRaw`, `SetTitleRaw`, `EditCreateCommentRaw`, with `time.Now().Unix()`);
+identities are created with `Identities().NewFromGitUser` and never adopted through
+`SetUserIdentity`, so tasker never writes `git-bug.identity` (my call, found while
+planning: simpler than a config wrapper, which git-bug's immutable config snapshot makes
+awkward). `Repo.Identity` then resolves, in order:
 
 1. `tasker.identity` names an identity on the board → use it.
 2. `git-bug.identity` names one under `refs/identities` → carry it onto the board (today's
@@ -71,8 +75,9 @@ it is. README and CHANGELOG say where tasker keeps its identity.
 
 ### Identities from tracking refs in copy mode (p1) — my call
 
-Copy also imports identities found only under `refs/remotes/*/identities` (the newest
-head per id across remotes; local wins), counted with the others. This writes only the
+Copy also imports identities found only under `refs/remotes/*/identities` (for an id
+several remotes hold, the head of the first remote by name; local wins), counted with the
+others. This writes only the
 board. Tickets that exist only in tracking refs stay unimported, as the spec says.
 
 ### The hint (a6) — my call
@@ -80,7 +85,7 @@ board. Tickets that exist only in tracking refs stay unimported, as the spec say
 - Shown until the board exists, the creating command included (the spec's "before the
   first write" is amended to match the code).
 - A failure listing `refs/bugs` drops the hint instead of failing the command.
-- The TUI shows it among its startup warnings; the MCP server does not.
+- The TUI shows it in its status bar at start, as a warning; the MCP server does not.
 
 ### A failed merge during a move (q0) — my call
 
@@ -119,6 +124,6 @@ A run removes its own temporary bundle (and lock) on failure; other `backup-*.tm
 
 ## Left to the builder
 
-- The shape of the config wrapper, and where `tasker.identity` is named once.
+- Where `tasker.identity` is named once.
 - Exact message wording within the rules above.
 - Task split of the plan.
