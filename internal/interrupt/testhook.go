@@ -41,3 +41,11 @@ func FakeForTest(exitFn func(int)) (send func(os.Signal), restore func()) {
 	}
 	return send, restore
 }
+
+// NoticesToForTest sends the exit notices to w until restore is called. Call
+// it after FakeForTest and restore it before FakeForTest's restore. Tests only.
+func NoticesToForTest(w io.Writer) (restore func()) {
+	old := stderr
+	stderr = w
+	return func() { stderr = old }
+}
