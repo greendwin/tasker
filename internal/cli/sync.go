@@ -55,15 +55,16 @@ func newSyncCmd(e *env) *cobra.Command {
 	return cmd
 }
 
-// movedLine is what a sync that moved the board says. Changed covers every
-// task and category, so when it is empty only identities moved.
-func movedLine(dir gitbug.SyncDirection, remote string, identitiesOnly bool, n changedNames) string {
+// movedLine is what a sync that moved the board says. When nothingNamed, the
+// change covers no task or category (an identity moved, or Changed came back
+// empty), so the line says only that the board changed.
+func movedLine(dir gitbug.SyncDirection, remote string, nothingNamed bool, n changedNames) string {
 	verb, prep := "Sent", "to"
 	if dir == gitbug.SyncReceived {
 		verb, prep = "Received", "from"
 	}
-	if identitiesOnly {
-		return fmt.Sprintf("%s identity changes %s %s.", verb, prep, remote)
+	if nothingNamed {
+		return fmt.Sprintf("%s board changes %s %s.", verb, prep, remote)
 	}
 	return fmt.Sprintf("%s %s %s %s%s.", verb, n.summary(), prep, remote, n.list())
 }
@@ -137,14 +138,19 @@ func shortOf(id string) string {
 	return id
 }
 
-// summary is the counts: "2 tasks", "1 task, 1 category".
+// summary is the counts: "2 tasks", "2 tasks (1 this tasker cannot read) and
+// 1 category".
 func (n changedNames) summary() string {
 	var parts []string
-	if len(n.named) > 0 {
-		parts = append(parts, count(len(n.named), "task"))
-	}
-	if n.unreadable > 0 {
-		parts = append(parts, count(n.unreadable, "task")+" this tasker cannot read")
+	if t := len(n.named) + n.unreadable; t > 0 {
+		s := count(t, "task")
+		switch {
+		case n.unreadable == t:
+			s += " this tasker cannot read"
+		case n.unreadable > 0:
+			s += fmt.Sprintf(" (%d this tasker cannot read)", n.unreadable)
+		}
+		parts = append(parts, s)
 	}
 	if n.categories > 0 {
 		parts = append(parts, count(n.categories, "category", "categories"))
@@ -152,7 +158,7 @@ func (n changedNames) summary() string {
 	if len(parts) == 0 {
 		return "no tasks"
 	}
-	return strings.Join(parts, ", ")
+	return strings.Join(parts, " and ")
 }
 
 // list is ": a1/abc1234, b2/def5678" for the named tasks, or "".

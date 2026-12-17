@@ -156,8 +156,8 @@ category names are plain display text, so a name never becomes a label.
   and says what each side changed. Merging is not built yet: bring the changes
   on one side over to the other by hand, or keep working on one side until it is.
 
-When what moved is only identities, a push or a fast-forward says so: `Sent
-identity changes to origin.` or `Received identity changes from origin.`
+When a push or a fast-forward changed no task or category, it says `Sent board
+changes to origin.` or `Received board changes from origin.`
 
 The remote is `--remote`, else `git config tasker.sync.remote`, else `origin`
 when it exists, else the only remote; with several and none of those, sync
