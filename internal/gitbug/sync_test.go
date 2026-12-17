@@ -360,6 +360,23 @@ func TestSyncLeavesOtherRefsAlone(t *testing.T) {
 	}
 }
 
+func TestSyncLeavesOtherSyncsScratch(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	syncOK(t, b)
+	tip := refOf(t, b, boardRefName)
+	runGit(t, b, "update-ref", "refs/tasker/sync/origin/data", tip)
+	runGit(t, b, "update-ref", "refs/tasker/sync/other/data", tip)
+
+	syncOK(t, b)
+	want := tip + " refs/tasker/sync/origin/data\n" + tip + " refs/tasker/sync/other/data"
+	if got := refsUnder(t, b, "refs/tasker/sync/"); got != want {
+		t.Errorf("scratch refs = %q, want %q", got, want)
+	}
+}
+
 func TestSyncUnreachableRemoteChangesNothing(t *testing.T) {
 	b := newClone(t, filepath.Join(t.TempDir(), "missing"))
 	writeTask(t, b, "B")

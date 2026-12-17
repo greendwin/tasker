@@ -4,6 +4,8 @@ package gitbug
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -104,7 +106,12 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if err != nil {
 		return SyncResult{}, err
 	}
-	s := &syncer{objs: objs, remote: remote, io: netIO{Stdin: o.Stdin, Stderr: o.Stderr}}
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return SyncResult{}, fmt.Errorf("tasker: choosing scratch refs: %w", err)
+	}
+	s := &syncer{objs: objs, remote: remote, io: netIO{Stdin: o.Stdin, Stderr: o.Stderr},
+		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:])}
 	for round := 1; round <= maxSyncRounds; round++ {
 		res, done, err := s.round(context.Background(), round)
 		if err != nil || done {
@@ -119,9 +126,11 @@ type syncer struct {
 	objs   repoObjects
 	remote string
 	io     netIO
+	// scratch is this sync's own scratch namespace, without the refs/ prefix.
+	scratch string
 }
 
-func (s *syncer) scratchPrefix() string { return "refs/tasker/sync/" + s.remote + "/" }
+func (s *syncer) scratchPrefix() string { return "refs/" + s.scratch + "/" }
 func (s *syncer) trackingNS() string    { return boardRefNamespace + "/remotes/" + s.remote }
 func (s *syncer) trackingName() string  { return "refs/" + s.trackingNS() + "/" + boardRefKey }
 
@@ -140,7 +149,7 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 	if err != nil {
 		return SyncResult{}, false, err
 	}
-	scratchNS := "tasker/sync/" + s.remote
+	scratchNS := s.scratch
 	if _, err := gitNet(ctx, s.objs.gitDir, s.io, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags",
 		"--no-recurse-submodules", "--refmap=", "--end-of-options", s.remote,
 		"+"+boardRefName+"*:refs/"+scratchNS+"/"+boardRefKey+"*"); err != nil {
@@ -285,7 +294,7 @@ func (s *syncer) setTracking(next, old repository.Hash) (ok bool, err error) {
 	return false, gitFailed("update-ref "+s.trackingName(), code, stderr)
 }
 
-// clearScratch deletes every ref under this remote's scratch prefix.
+// clearScratch deletes every ref under this sync's scratch prefix.
 func (s *syncer) clearScratch() error {
 	code, out, stderr, err := gitExit(s.objs.gitDir, "for-each-ref", "--format=%(refname)", s.scratchPrefix())
 	if err != nil {
