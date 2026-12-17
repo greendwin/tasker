@@ -67,6 +67,16 @@ func (e *DivergedError) Error() string {
 // Is lets errors.Is(err, ErrDiverged) recognise a *DivergedError.
 func (e *DivergedError) Is(target error) bool { return target == ErrDiverged }
 
+// PartialSyncError is a sync that failed after git accepted its push: Sent
+// says what went out, and Err why the sync stopped.
+type PartialSyncError struct {
+	Sent SyncResult
+	Err  error
+}
+
+func (e *PartialSyncError) Error() string { return e.Err.Error() }
+func (e *PartialSyncError) Unwrap() error { return e.Err }
+
 type remoteNeedsNewerError struct{ remote string }
 
 func (e *remoteNeedsNewerError) Error() string {
@@ -133,6 +143,11 @@ type syncer struct {
 	sent []string
 }
 
+// sentResult is the result of a sync whose pushes moved s.sent.
+func (s *syncer) sentResult() SyncResult {
+	return SyncResult{Remote: s.remote, Direction: SyncSent, Changed: s.sent}
+}
+
 func (s *syncer) scratchPrefix() string { return "refs/" + s.scratch + "/" }
 func (s *syncer) trackingNS() string    { return boardRefNamespace + "/remotes/" + s.remote }
 func (s *syncer) trackingName() string  { return "refs/" + s.trackingNS() + "/" + boardRefKey }
@@ -183,7 +198,7 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 	switch rel {
 	case relEqual:
 		if s.sent != nil {
-			return SyncResult{Remote: s.remote, Direction: SyncSent, Changed: s.sent}, true, nil
+			return s.sentResult(), true, nil
 		}
 		return SyncResult{Remote: s.remote, Direction: SyncUpToDate, Changed: []string{}}, true, nil
 	case relBehind:
@@ -242,10 +257,15 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 	}
 	s.sent = mergeSent(s.sent, changed)
 	ok, err := s.setTracking(local, tracking)
-	if err != nil || !ok {
-		return SyncResult{}, false, err
+	if err != nil {
+		return SyncResult{}, false, &PartialSyncError{Sent: s.sentResult(), Err: fmt.Errorf(
+			"tasker: could not record what was sent to %s: %s; run tasker sync again",
+			s.remote, strings.TrimPrefix(err.Error(), "tasker: "))}
 	}
-	return SyncResult{Remote: s.remote, Direction: SyncSent, Changed: s.sent}, true, nil
+	if !ok {
+		return SyncResult{}, false, nil
+	}
+	return s.sentResult(), true, nil
 }
 
 // mergeSent is the entities in sent or changed, sorted and without duplicates:

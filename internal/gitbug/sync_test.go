@@ -588,6 +588,37 @@ func TestSyncTwoPushesReportBoth(t *testing.T) {
 	}
 }
 
+// A push that landed and then could not be recorded is a PartialSyncError
+// that names what went out.
+func TestSyncLandedButUnrecorded(t *testing.T) {
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	writeTask(t, a, "X")
+	syncOK(t, a)
+	y := writeTask(t, a, "Y")
+	lock := filepath.Join(a, ".git", "refs", "tasker", "remotes", "origin", "data.lock")
+	onSyncRound(t, func(int) {
+		if err := os.WriteFile(lock, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Cleanup(func() { _ = os.Remove(lock) })
+	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}})
+	var p *PartialSyncError
+	if !errors.As(err, &p) {
+		t.Fatalf("err = %v, want a *PartialSyncError", err)
+	}
+	wantChanged(t, p.Sent, SyncSent, y)
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "tasker: could not record what was sent to origin: git update-ref "+originTracking+": exited 128: ") ||
+		!strings.HasSuffix(msg, "; run tasker sync again") || strings.Count(msg, "tasker:") != 1 {
+		t.Errorf("err = %q, want the record failure with git's reason", msg)
+	}
+	if got := refOf(t, remote, boardRefName); got != refOf(t, a, boardRefName) {
+		t.Errorf("remote board = %q, want the local board", got)
+	}
+}
+
 func TestSyncSentThenTrackingRaceStillReportsSent(t *testing.T) {
 	remote := newRemote(t)
 	a := newClone(t, remote)

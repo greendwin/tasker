@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -84,5 +86,31 @@ func TestSyncLeavesNoOpenedApp(t *testing.T) {
 	}
 	if e.opened != nil {
 		t.Errorf("e.opened is still set after sync closed its app")
+	}
+}
+
+// stubSync makes the sync command's sync return res and err.
+func stubSync(t *testing.T, res gitbug.SyncResult, err error) {
+	t.Helper()
+	old := syncBoard
+	syncBoard = func(string, gitbug.SyncOptions) (gitbug.SyncResult, error) { return res, err }
+	t.Cleanup(func() { syncBoard = old })
+}
+
+func TestSyncPartialPrintsWhatWentOut(t *testing.T) {
+	dir, id := syncedClone(t)
+	errRecord := errors.New("tasker: could not record what was sent to origin: locked; run tasker sync again")
+	stubSync(t, gitbug.SyncResult{}, &gitbug.PartialSyncError{
+		Sent: gitbug.SyncResult{Remote: "origin", Direction: gitbug.SyncSent, Changed: []string{id}},
+		Err:  errRecord,
+	})
+	e, out := testEnv(dir, nil)
+	code := runEnv(e, []string{"sync"}, nil)
+	if got := out.String(); !strings.HasPrefix(got, "Sent 1 task to origin: ") || !strings.Contains(got, "/"+id[:7]+".") {
+		t.Errorf("stdout = %q, want the Sent line naming %s", got, id[:7])
+	}
+	errOut := e.stderr.(*bytes.Buffer).String()
+	if code != 1 || errOut != "tasker: could not record what was sent to origin: locked; run tasker sync again\n" {
+		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }

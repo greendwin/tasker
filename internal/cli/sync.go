@@ -13,6 +13,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// syncBoard runs the sync; a test replaces it to return a chosen outcome.
+var syncBoard = app.Sync
+
 func newSyncCmd(e *env) *cobra.Command {
 	var remote string
 	cmd := &cobra.Command{
@@ -27,13 +30,18 @@ func newSyncCmd(e *env) *cobra.Command {
 			"refuses them, changing nothing: merging them is not built yet.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			res, err := app.Sync(e.dir, gitbug.SyncOptions{
+			res, err := syncBoard(e.dir, gitbug.SyncOptions{
 				Remote: remote, Stdin: cmd.InOrStdin(), Stderr: e.stderr,
 			})
 			if err != nil {
 				var d *gitbug.DivergedError
 				if errors.As(err, &d) {
 					return e.divergedError(d)
+				}
+				var p *gitbug.PartialSyncError
+				if errors.As(err, &p) {
+					// What went out is said even though the sync then failed.
+					_ = e.reportMoved(p.Sent, e.open)
 				}
 				return err
 			}
