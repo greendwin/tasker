@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"errors"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/testrepo"
 )
 
 // A change that names no task or category cannot be made through the CLI
@@ -39,5 +42,47 @@ func TestChangedNamesSummary(t *testing.T) {
 		if got := c.n.summary(); got != c.want {
 			t.Errorf("summary(%+v) = %q, want %q", c.n, got, c.want)
 		}
+	}
+}
+
+// syncedClone is a clone with one task, whose origin is a fresh bare remote.
+func syncedClone(t *testing.T) (dir, taskID string) {
+	t.Helper()
+	remote := t.TempDir()
+	gitIn(t, remote, "", "init", "--bare", "--quiet")
+	dir = testrepo.New(t)
+	gitIn(t, dir, "", "remote", "add", "origin", remote)
+	id := seedApp(t, dir, func(a *app.App) string { return mustCreate(t, a, "One", "").ID })
+	return dir, id
+}
+
+func TestSyncMovedLineWhenOpenFails(t *testing.T) {
+	dir, id := syncedClone(t)
+	e, out := testEnv(dir, nil)
+	errOpen := errors.New("tasker: cannot open the board")
+
+	res, err := app.Sync(dir, gitbug.SyncOptions{Stderr: e.stderr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = e.reportMoved(res, func() (*app.App, error) { return nil, errOpen })
+	if !errors.Is(err, errOpen) {
+		t.Fatalf("err = %v, want %v", err, errOpen)
+	}
+	if want := "Sent 1 task to origin: " + id[:7] + ".\n"; out.String() != want {
+		t.Errorf("stdout = %q, want %q", out, want)
+	}
+}
+
+func TestSyncLeavesNoOpenedApp(t *testing.T) {
+	dir, _ := syncedClone(t)
+	e, _ := testEnv(dir, nil)
+	cmd := newSyncCmd(e)
+	cmd.SetArgs(nil)
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if e.opened != nil {
+		t.Errorf("e.opened is still set after sync closed its app")
 	}
 }

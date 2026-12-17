@@ -41,18 +41,28 @@ func newSyncCmd(e *env) *cobra.Command {
 				fmt.Fprintf(e.stdout, "Up to date with %s.\n", res.Remote)
 				return nil
 			}
-			a, err := e.open()
-			if err != nil {
-				return err
-			}
-			n := nameChanged(a.Board(), res.Changed)
-			fmt.Fprintln(e.stdout, movedLine(res.Direction, res.Remote, len(res.Changed) == 0, n))
-			return a.Close()
+			return e.reportMoved(res, e.open)
 		},
 	}
 	cmd.Flags().StringVar(&remote, "remote", "",
 		"the remote to sync with (default: git config tasker.sync.remote, origin, or the only remote)")
 	return cmd
+}
+
+// reportMoved says what a sync that moved the board changed, naming tasks from
+// the board open returns. A board that cannot open still gets the line, with
+// the changed ids as short ids, before the open error.
+func (e *env) reportMoved(res gitbug.SyncResult, open func() (*app.App, error)) error {
+	a, err := open()
+	if err != nil {
+		fmt.Fprintln(e.stdout, movedLine(res.Direction, res.Remote, len(res.Changed) == 0, nameChanged(nil, res.Changed)))
+		return err
+	}
+	n := nameChanged(a.Board(), res.Changed)
+	fmt.Fprintln(e.stdout, movedLine(res.Direction, res.Remote, len(res.Changed) == 0, n))
+	err = a.Close()
+	e.opened = nil
+	return err
 }
 
 // movedLine is what a sync that moved the board says. When nothingNamed, the
@@ -79,6 +89,7 @@ func (e *env) divergedError(d *gitbug.DivergedError) error {
 		board = a.Board()
 		here, there = nameChanged(board, d.HereOnly), nameChanged(board, d.RemoteOnly)
 		_ = a.Close()
+		e.opened = nil
 	} else {
 		here, there = nameChanged(nil, d.HereOnly), nameChanged(nil, d.RemoteOnly)
 	}
