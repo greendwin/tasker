@@ -65,13 +65,11 @@ func TestSyncMovedLineWhenOpenFails(t *testing.T) {
 	dir, id := syncedClone(t)
 	e, out := testEnv(dir, nil)
 	errOpen := errors.New("tasker: cannot open the board")
+	e.appOpen = func(string) (*app.App, error) { return nil, errOpen }
 
-	res, err := app.Sync(dir, gitbug.SyncOptions{Stderr: e.stderr})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = e.reportMoved(res, func() (*app.App, error) { return nil, errOpen })
-	if !errors.Is(err, errOpen) {
+	cmd := newSyncCmd(e)
+	cmd.SetArgs(nil)
+	if err := cmd.Execute(); !errors.Is(err, errOpen) {
 		t.Fatalf("err = %v, want %v", err, errOpen)
 	}
 	if want := "Sent 1 task to origin: " + id[:7] + ".\n"; out.String() != want {
@@ -81,11 +79,15 @@ func TestSyncMovedLineWhenOpenFails(t *testing.T) {
 
 func TestSyncLeavesNoOpenedApp(t *testing.T) {
 	dir, _ := syncedClone(t)
-	e, _ := testEnv(dir, nil)
+	var opened *app.App
+	e, _ := testEnv(dir, func(a *app.App) { opened = a })
 	cmd := newSyncCmd(e)
 	cmd.SetArgs(nil)
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
+	}
+	if opened == nil {
+		t.Fatal("sync never opened the board to name what moved")
 	}
 	if e.opened != nil {
 		t.Errorf("e.opened is still set after sync closed its app")
@@ -190,5 +192,22 @@ func TestListenSignalsWithoutSignal(t *testing.T) {
 	}
 	if ctx.Err() == nil {
 		t.Error("context still live after stop")
+	}
+}
+
+// The diverged refusal closes the board it opened for the names.
+func TestDivergedErrorLeavesNoOpenedApp(t *testing.T) {
+	dir, id := syncedClone(t)
+	var opened *app.App
+	e, _ := testEnv(dir, func(a *app.App) { opened = a })
+	err := e.divergedError(&gitbug.DivergedError{Remote: "origin", HereOnly: []string{id}})
+	if err == nil || !strings.Contains(err.Error(), "/"+id[:7]) {
+		t.Fatalf("err = %v, want the refusal naming %s", err, id[:7])
+	}
+	if opened == nil {
+		t.Fatal("divergedError never opened the board")
+	}
+	if e.opened != nil {
+		t.Errorf("e.opened is still set after divergedError closed its app")
 	}
 }
