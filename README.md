@@ -161,7 +161,7 @@ identity changes to origin.` or `Received identity changes from origin.`
 
 The remote is `--remote`, else `git config tasker.sync.remote`, else `origin`
 when it exists, else the only remote; with several and none of those, sync
-fails naming them.
+fails naming them. Sync needs git 2.29 or newer (`--no-write-fetch-head`).
 
 Plain `git push` and `git fetch` never carry the board: only sync moves it. On
 the remote it is `refs/tasker/data`; sync keeps what it last saw of it in the
