@@ -173,6 +173,18 @@ func (r *Repo) SetDescription(id, body string) error {
 	})
 }
 
+// AddComment appends a comment to one task. It is a new git-bug comment after
+// the first, which is the description, so Task.Comments reads it back. It
+// always writes: two identical comments are two comments.
+func (r *Repo) AddComment(id, body string) error {
+	return r.change(id, "comment", func(cached *cache.BugCache, author identity.Interface, now int64) (bool, error) {
+		if _, _, err := cached.AddCommentRaw(author, now, body, nil, nil); err != nil {
+			return false, err
+		}
+		return true, nil
+	})
+}
+
 // change applies one edit to a task and commits it. apply stages the edit,
 // authored by author at now, and reports whether it had anything to do; an
 // edit with no effect writes nothing at all — not even an operation recording

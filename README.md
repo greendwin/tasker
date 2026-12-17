@@ -339,6 +339,7 @@ subtasks)` says how many subtasks expanding the row would show.
 | `tasker add <parent> <title> [-d/--desc <text>] [-e]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it; `-e` then opens it in git's editor |
 | `tasker edit <ref> [-t/--title <text>] [-d/--desc <text>]` | change a title or a description; `--desc ""` clears it, and with neither flag the task opens in git's editor as `# title`, a blank line, then the description (deleting the `# ` line keeps the title) |
 | `tasker label <ref>... [--add <l,...>] [--remove <l,...>]` | add or remove labels; a label has no spaces or commas and does not start with `t:` |
+| `tasker comment <ref> [-m <text> \| -m -]` | add a comment; without `-m` git's editor opens, `-m -` reads stdin |
 | `tasker todo \| untodo <ref>... [--scope <s>]` | mark tasks `todo`, or `todo/<s>`; `untodo` removes every todo label, or only `todo/<s>` |
 | `tasker cat new <name>` | create a category, ordered last |
 | `tasker cat rename <cat> <name>` | rename a category |

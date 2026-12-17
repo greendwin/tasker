@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `tasker comment <ref> [-m <text> | -m -]` adds a comment to a task: `-m` gives the text, `-m -` reads stdin, and without `-m` git's editor opens on an empty file. An empty comment is refused and nothing is written.
 - List rows show a task's labels after the title as `#label`, at most three, then `+N`. `todo` and `todo/*` are yellow; other labels get a stable colour from a palette without green or blue.
 - `tasker label <ref>... [--add <l,...>] [--remove <l,...>]` adds or removes labels on one or more tasks, in one commit. A label has no whitespace, comma or control character and does not start with `t:`; every label is checked before any task is written.
 - `tasker todo <ref>... [--scope <s>]` marks tasks with the label `todo` (or `todo/<s>`), and `tasker untodo` clears it: every `todo` and `todo/*` label, or only `todo/<s>` with `--scope`. `tasker list --todo[=<scope>]` shows only the tasks marked todo, with the tasks above them; it cannot be combined with `<ref>...` or `--rev`.
