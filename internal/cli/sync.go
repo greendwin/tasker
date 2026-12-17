@@ -44,6 +44,14 @@ func listenSignals() (ctx context.Context, got func() os.Signal, stop func()) {
 			first = sig
 			cancel()
 		case <-quit:
+			// select picks at random between ready cases: a signal already
+			// waiting is still the one received.
+			select {
+			case sig := <-ch:
+				first = sig
+				cancel()
+			default:
+			}
 		}
 	}()
 	var once sync.Once
@@ -90,17 +98,20 @@ func newSyncCmd(e *env) *cobra.Command {
 			stop()
 			sig := got()
 			if err != nil {
-				var d *gitbug.DivergedError
-				if errors.As(err, &d) {
-					return e.divergedError(d)
-				}
 				var p *gitbug.PartialSyncError
 				if errors.As(err, &p) {
 					// What went out is said even though the sync then failed.
 					_ = e.reportMoved(p.Sent, e.open)
 				}
-				if errors.Is(err, gitbug.ErrSyncInterrupted) {
-					return &exitStatusError{code: interrupt.ExitStatus(sig), err: err}
+				var d *gitbug.DivergedError
+				if errors.As(err, &d) {
+					return e.divergedError(d)
+				}
+				// A terminal's Ctrl+C reaches git too, which can fail before
+				// the signal cancels the sync: after a signal, any failure is
+				// the interrupt.
+				if sig != nil || errors.Is(err, gitbug.ErrSyncInterrupted) {
+					return &exitStatusError{code: interrupt.ExitStatus(sig), err: gitbug.ErrSyncInterrupted}
 				}
 				return err
 			}

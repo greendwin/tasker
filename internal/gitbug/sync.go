@@ -134,19 +134,31 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	res, err = s.rounds(ctx)
+	var p *PartialSyncError
+	if err != nil && s.sent != nil && !errors.As(err, &p) {
+		// Whatever stopped the sync, git accepted an earlier push of it.
+		err = &PartialSyncError{Sent: s.sentResult(), Err: err}
+	}
+	return res, err
+}
+
+// rounds runs the sync's rounds until one finishes, fails or the context
+// stops them.
+func (s *syncer) rounds(ctx context.Context) (SyncResult, error) {
 	for round := 1; round <= maxSyncRounds; round++ {
 		if ctx.Err() != nil {
-			return SyncResult{}, s.interrupted()
+			return SyncResult{}, ErrSyncInterrupted
 		}
 		res, done, err := s.round(ctx, round)
 		if err != nil && ctx.Err() != nil {
-			return SyncResult{}, s.interrupted()
+			return SyncResult{}, ErrSyncInterrupted
 		}
 		if err != nil || done {
 			return res, err
 		}
 	}
-	return SyncResult{}, &syncKeptChangingError{remote: remote}
+	return SyncResult{}, &syncKeptChangingError{remote: s.remote}
 }
 
 // syncer is one sync against one remote.
@@ -158,15 +170,6 @@ type syncer struct {
 	scratch string
 	// sent is the tasks a push of this sync moved; nil until git accepts one.
 	sent []string
-}
-
-// interrupted is the error of a sync stopped by its context, naming what an
-// earlier push of it sent.
-func (s *syncer) interrupted() error {
-	if s.sent != nil {
-		return &PartialSyncError{Sent: s.sentResult(), Err: ErrSyncInterrupted}
-	}
-	return ErrSyncInterrupted
 }
 
 // sentResult is the result of a sync whose pushes moved s.sent.

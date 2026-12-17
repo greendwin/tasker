@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -698,6 +699,31 @@ func TestSyncInterruptedAfterPushIsPartial(t *testing.T) {
 		t.Fatalf("err = %v, want a PartialSyncError for ErrSyncInterrupted", err)
 	}
 	wantChanged(t, p.Sent, SyncSent, y)
+}
+
+// A sync that gives up after its pushes landed still says what they sent.
+func TestSyncKeptChangingAfterPushesIsPartial(t *testing.T) {
+	a := newClone(t, newRemote(t))
+	writeTask(t, a, "X")
+	syncOK(t, a)
+	sent := []string{writeTask(t, a, "Y")}
+	// Every round's record loses a race, and a new task leaves the next round
+	// a push to make.
+	onSyncRound(t, func(round int) {
+		runGit(t, a, "update-ref", originTracking, refOf(t, a, boardRefName))
+		if round < maxSyncRounds {
+			sent = append(sent, writeTask(t, a, fmt.Sprintf("T%d", round)))
+		}
+	})
+	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}})
+	var p *PartialSyncError
+	if !errors.As(err, &p) {
+		t.Fatalf("err = %v, want a *PartialSyncError", err)
+	}
+	if !strings.Contains(err.Error(), "kept changing") {
+		t.Errorf("err = %q, want the kept-changing failure", err)
+	}
+	wantChanged(t, p.Sent, SyncSent, sent...)
 }
 
 func TestSyncSentThenTrackingRaceStillReportsSent(t *testing.T) {

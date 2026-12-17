@@ -211,3 +211,32 @@ func TestDivergedErrorLeavesNoOpenedApp(t *testing.T) {
 		t.Errorf("e.opened is still set after divergedError closed its app")
 	}
 }
+
+// A failure after a signal is the interrupt: git, killed by the same Ctrl+C,
+// can fail before the signal cancels the sync.
+func TestSyncFailureAfterSignalIsInterrupt(t *testing.T) {
+	dir, _ := syncedClone(t)
+	stubSync(t, gitbug.SyncResult{}, errors.New("tasker: git fetch origin: killed by signal"))
+	stubSignals(t, context.Background(), os.Interrupt)
+	e, _ := testEnv(dir, nil)
+	code := runEnv(e, []string{"sync"}, nil)
+	if errOut := e.stderr.(*bytes.Buffer).String(); code != 130 || errOut != "tasker: interrupted\n" {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+// A push that landed before the boards diverged is said before the refusal.
+func TestSyncPartialThenDiverged(t *testing.T) {
+	dir, id := syncedClone(t)
+	stubSync(t, gitbug.SyncResult{}, &gitbug.PartialSyncError{
+		Sent: gitbug.SyncResult{Remote: "origin", Direction: gitbug.SyncSent, Changed: []string{id}},
+		Err:  &gitbug.DivergedError{Remote: "origin", HereOnly: []string{id}},
+	})
+	e, out := testEnv(dir, nil)
+	code := runEnv(e, []string{"sync"}, nil)
+	errOut := e.stderr.(*bytes.Buffer).String()
+	if code != 1 || !strings.HasPrefix(out.String(), "Sent 1 task to origin: ") ||
+		!strings.Contains(errOut, "have both changed since they last matched") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
