@@ -128,6 +128,8 @@ type syncer struct {
 	io     netIO
 	// scratch is this sync's own scratch namespace, without the refs/ prefix.
 	scratch string
+	// sent is the tasks a push of this sync moved; nil until git accepts one.
+	sent []string
 }
 
 func (s *syncer) scratchPrefix() string { return "refs/" + s.scratch + "/" }
@@ -179,6 +181,9 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 	}
 	switch rel {
 	case relEqual:
+		if s.sent != nil {
+			return SyncResult{Remote: s.remote, Direction: SyncSent, Changed: s.sent}, true, nil
+		}
 		return SyncResult{Remote: s.remote, Direction: SyncUpToDate, Changed: []string{}}, true, nil
 	case relBehind:
 		return s.fastForward(ctx, scratchNS, local, remoteTip)
@@ -234,6 +239,7 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 		}
 		return SyncResult{}, false, netFailed(s.remote, err)
 	}
+	s.sent = changed
 	ok, err := s.setTracking(local, tracking)
 	if err != nil || !ok {
 		return SyncResult{}, false, err

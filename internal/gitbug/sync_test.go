@@ -551,3 +551,25 @@ func TestSyncTrackingUpdateFailureNamesGitsReason(t *testing.T) {
 		t.Errorf("err = %q, want git's update-ref reason", msg)
 	}
 }
+
+func TestSyncSentThenTrackingRaceStillReportsSent(t *testing.T) {
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	writeTask(t, a, "X")
+	syncOK(t, a)
+	y := writeTask(t, a, "Y")
+	board := refOf(t, a, boardRefName)
+	onSyncRound(t, func(round int) {
+		if round == 1 {
+			runGit(t, a, "update-ref", originTracking, board)
+		}
+	})
+	res := syncOK(t, a)
+	wantChanged(t, res, SyncSent, y)
+	if got := refOf(t, remote, boardRefName); got != board {
+		t.Errorf("remote board = %q, want %q", got, board)
+	}
+	if got := refOf(t, a, originTracking); got != board {
+		t.Errorf("tracking = %q, want %q", got, board)
+	}
+}
