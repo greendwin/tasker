@@ -21,7 +21,9 @@ const emptyBoard = "No tasks to show."
 var errListSelectors = errors.New("tasker: give only one of <ref>..., --rev and --todo")
 
 // todoAll is what --todo holds when given without a value: every todo task.
-const todoAll = "\x00all"
+// It is printable, because pflag shows it in the help, and is no valid scope:
+// a scope has no whitespace.
+const todoAll = " "
 
 func newListCmd(e *env) *cobra.Command {
 	var all, rev bool
@@ -46,6 +48,9 @@ func newListCmd(e *env) *cobra.Command {
 				}
 			}
 			if n > 1 {
+				if todoSet && todo == todoAll && len(args) == 1 && !rev {
+					return fmt.Errorf("%w\ndid you mean --todo=%s?", errListSelectors, args[0])
+				}
 				return errListSelectors
 			}
 			if todoSet {

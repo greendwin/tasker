@@ -166,3 +166,40 @@ func TestLabelKeysRefuseStubs(t *testing.T) {
 		wantCalls(t, src)
 	}
 }
+
+func TestLabelPromptLeavesUnparsableLabelsAlone(t *testing.T) {
+	specs := labelBoardSpecs()
+	for i := range specs {
+		if specs[i].id == idAE2 {
+			specs[i].labels = []string{"good first issue", "x"}
+		}
+	}
+	src := source(board(t, specs...))
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idAE2, "")
+	send(m, "L")
+	if got := string(m.prompt.input); got != "x" {
+		t.Fatalf("prefill = %q, want x", got)
+	}
+	send(m, " ", "y", "enter")
+	wantCalls(t, src, "SetLabels "+idAE2+" add=[y] remove=[]")
+	if got := strings.Join(src.Board().Tasks[idAE2].Labels, "|"); got != "good first issue|x|y" {
+		t.Errorf("labels = %q", got)
+	}
+}
+
+func TestPromptPrefillIsFiltered(t *testing.T) {
+	specs := labelBoardSpecs()
+	for i := range specs {
+		if specs[i].id == idAD7 {
+			specs[i].title = "Red \x1b[31mtitle"
+		}
+	}
+	src := source(board(t, specs...))
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idAD7, "")
+	send(m, "e")
+	if got := string(m.prompt.input); strings.ContainsRune(got, 0x1b) {
+		t.Errorf("e prefill = %q holds ESC", got)
+	}
+}

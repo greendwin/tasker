@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -80,6 +81,43 @@ func TestSetLabelsRefusesSameLabelBothWays(t *testing.T) {
 		}
 		if len(a.Board().Tasks[id].Labels) != 0 {
 			t.Errorf("Labels = %v, want none", a.Board().Tasks[id].Labels)
+		}
+	})
+}
+
+// A label git-bug accepts but tasker would refuse to add (an imported "good
+// first issue") can still be removed.
+func TestSetLabelsRemovesLabelWithSpace(t *testing.T) {
+	dir := testrepo.New(t)
+	var id string
+	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Task", "") })
+
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetLabels(id, []string{"good first issue", "todo/a b"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.SetLabels(id, nil, []string{"good first issue", "todo/a b"}); err != nil {
+			t.Fatalf("remove = %v, want nil", err)
+		}
+		if got := a.Board().Tasks[id].Labels; len(got) != 0 {
+			t.Errorf("Labels = %v, want none", got)
+		}
+		if _, err := a.SetLabels(id, nil, []string{"t:status:done"}); !errors.Is(err, task.ErrBadLabel) {
+			t.Errorf("remove reserved = %v, want ErrBadLabel", err)
+		}
+		if _, err := a.SetLabels(id, nil, []string{""}); !errors.Is(err, task.ErrBadLabel) {
+			t.Errorf("remove empty = %v, want ErrBadLabel", err)
+		}
+		if _, err := a.SetLabels(id, []string{"a b"}, nil); !errors.Is(err, task.ErrBadLabel) {
+			t.Errorf("add with space = %v, want ErrBadLabel", err)
 		}
 	})
 }

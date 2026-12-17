@@ -21,9 +21,10 @@ func newLabelCmd(e *env) *cobra.Command {
 		Use:   "label <ref>... [--add a,b] [--remove c]",
 		Short: "Add or remove labels on tasks",
 		Long: "Add or remove labels on one or more tasks and print them in context.\n\n" +
-			"A label has no spaces or commas and does not start with t:. Adding a label a\n" +
-			"task has, or removing one it lacks, changes nothing. Every label is checked\n" +
-			"before any task is written.",
+			"A label added is not empty, has no whitespace, comma or control character and\n" +
+			"does not start with t:. Removal accepts any label but t: ones, so labels\n" +
+			"imported with spaces can go. Adding a label a task has, or removing one it\n" +
+			"lacks, changes nothing. Every label is checked before any task is written.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runLabel(e, args, labelFlag(cmd, "add"), labelFlag(cmd, "remove"))

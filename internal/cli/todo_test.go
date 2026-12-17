@@ -111,7 +111,7 @@ func TestListTodoWithRefsOrRevRefused(t *testing.T) {
 	dir, s1, _, _, _, _ := todoSeed(t)
 	for _, args := range [][]string{{"list", s1, "--todo"}, {"list", "--rev", "--todo"}} {
 		_, stderr, code := run(t, dir, args...)
-		if code != 1 || stderr != "tasker: give only one of <ref>..., --rev and --todo\n" {
+		if code != 1 || !strings.HasPrefix(stderr, "tasker: give only one of <ref>..., --rev and --todo\n") {
 			t.Errorf("%v: exit %d, stderr %q", args, code, stderr)
 		}
 	}

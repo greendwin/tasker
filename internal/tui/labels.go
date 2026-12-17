@@ -74,8 +74,11 @@ func (m *Model) editLabels() {
 	for _, t := range targets[1:] {
 		shared = slices.DeleteFunc(shared, func(l string) bool { return !slices.Contains(t.Labels, l) })
 	}
+	// A label the prompt cannot spell back (whitespace, say) is left out, so the
+	// edit never touches it.
+	shared = slices.DeleteFunc(shared, func(l string) bool { return task.ValidateLabel(l) != nil })
 	slices.Sort(shared)
-	m.ask(prompt{label: "labels: ", input: []rune(strings.Join(shared, " ")), submit: func(text string) tea.Cmd {
+	m.ask(prompt{label: "labels: ", input: promptText(strings.Join(shared, " ")), submit: func(text string) tea.Cmd {
 		want := strings.Fields(text)
 		var remove []string
 		for _, l := range shared {

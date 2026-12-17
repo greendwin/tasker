@@ -332,3 +332,26 @@ func TestListRevCountsOnlyTheReviewSet(t *testing.T) {
 		t.Errorf("review leaf missing:\n%s", out)
 	}
 }
+
+func TestListHelpHasNoControlBytes(t *testing.T) {
+	dir := testrepo.New(t)
+	out, _, _ := run(t, dir, "list", "--help")
+	for _, b := range []byte(out) {
+		if b < 0x20 && b != '\n' && b != '\t' {
+			t.Fatalf("help holds byte %#x:\n%s", b, out)
+		}
+	}
+}
+
+func TestListTodoWithOneRefHints(t *testing.T) {
+	dir := testrepo.New(t)
+	s := refOf(t, mustRun(t, dir, "new", "Story one"), "created")
+	_, errOut, code := run(t, dir, "list", "--todo", s)
+	if code != 1 || !strings.Contains(errOut, "did you mean --todo="+s+"?") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	_, errOut, _ = run(t, dir, "list", "--todo=ui", s)
+	if strings.Contains(errOut, "did you mean") {
+		t.Errorf("hint given for --todo=ui: %q", errOut)
+	}
+}
