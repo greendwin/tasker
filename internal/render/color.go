@@ -38,6 +38,8 @@ type Styles struct {
 	// Warn styles the headline of a refusal: a command that could have gone
 	// ahead, had it been asked for again.
 	Warn func(string) string
+	// Label returns the style of one label's "#label" tag in a row.
+	Label func(label string) func(string) string
 }
 
 // NewStyles builds the palette. With enabled false every function is the
@@ -48,7 +50,8 @@ func NewStyles(enabled bool) Styles {
 			Ref: plain, RefDeep: plain, Pending: plain, Progress: plain,
 			Done: plain, Cancelled: plain, Review: plain, Count: plain,
 			Cat: plain, Mark: plain, Section: plain, Success: plain,
-			Warn: plain,
+			Warn:  plain,
+			Label: func(string) func(string) string { return plain },
 		}
 	}
 	return Styles{
@@ -65,6 +68,9 @@ func NewStyles(enabled bool) Styles {
 		Section:   styleFunc(color.Bold),
 		Success:   styleFunc(color.FgGreen),
 		Warn:      styleFunc(color.FgHiYellow),
+		Label: func(label string) func(string) string {
+			return styleFunc(labelAttr(label))
+		},
 	}
 }
 

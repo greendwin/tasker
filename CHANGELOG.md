@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- List rows show a task's labels after the title as `#label`, at most three, then `+N`. `todo` and `todo/*` are yellow; other labels get a stable colour from a palette without green or blue.
 - `tasker label <ref>... [--add <l,...>] [--remove <l,...>]` adds or removes labels on one or more tasks, in one commit. A label has no whitespace, comma or control character and does not start with `t:`; every label is checked before any task is written.
 - `tasker sync [--remote <name>]` shares the board with a remote: it pushes when only this board changed, fast-forwards when only the remote's did, and refuses, changing nothing, when both did. The remote is --remote, else git config tasker.sync.remote, else origin, else the only remote. Once a remote holds a task, `move --delete` refuses it. Ctrl+C or SIGTERM stops a sync and exits 130 or 143 with "tasker: interrupted"; a push that landed is still reported, even when the sync then fails.
 - **Breaking:** the board is the only storage: tasker reads and writes `refs/tasker/data` alone, and `tasker.storage` is ignored. A repository still on tasker's old storage runs tasker 0.5's `tasker upgrade` first, or imports its tasks with this `tasker upgrade` (hierarchy and categories come across; its remotes' "already pushed" state does not). Until a repository has a board, every command says how many git-bug tickets under `refs/bugs` are not on it.

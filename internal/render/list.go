@@ -395,12 +395,13 @@ func expandCount(b *task.Board, t *task.Task, vis map[string]bool, keep Filter) 
 // separated by one space, already styled by the caller; with none the row
 // has no trailing whitespace.
 func Row(t *task.Task, level int, deep bool, showPending bool, annots []string, s Styles) string {
-	return row(t, Ref(t), level, deep, showPending, annots, s)
+	return row(t, Ref(t), true, level, deep, showPending, annots, s)
 }
 
 // row is Row with the ref given: a list row passes Ref, a view's header
-// passes HeaderRef. Everything else about the line is the same.
-func row(t *task.Task, r string, level int, deep bool, showPending bool, annots []string, s Styles) string {
+// passes HeaderRef. A view's header passes withLabels false: the view has
+// its own "Labels:" line. Everything else about the line is the same.
+func row(t *task.Task, r string, withLabels bool, level int, deep bool, showPending bool, annots []string, s Styles) string {
 	refStyle := s.Ref
 	if deep {
 		refStyle = s.RefDeep
@@ -441,7 +442,28 @@ func row(t *task.Task, r string, level int, deep bool, showPending bool, annots 
 	title := stripControl(t.Title)
 	add(title, titleStyle(title))
 
+	var tags []string
+	if withLabels {
+		tags = labelTags(t.Labels)
+	}
+	for _, tag := range tags {
+		add(" ", " ")
+		add(tag, labelTagStyle(t, tag, s)(tag))
+	}
+
 	return annotate(plainText.String(), styled.String(), annots)
+}
+
+// labelTagStyle styles one tag from labelTags: a cancelled row dims every
+// tag, the "+N" overflow count is a count, and a label gets its own colour.
+func labelTagStyle(t *task.Task, tag string, s Styles) func(string) string {
+	switch {
+	case t.Status == task.StatusCancelled:
+		return s.Cancelled
+	case strings.HasPrefix(tag, "+"):
+		return s.Count
+	}
+	return s.Label(strings.TrimPrefix(tag, "#"))
 }
 
 // reviewTag is printed literally: Go has no console markup, so the

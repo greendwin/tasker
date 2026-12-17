@@ -217,6 +217,8 @@ the commands below.
 | `[x]` | done |
 | `[x]` | cancelled, which also dims the whole row |
 
+Labels show after the title as `#label`, at most three, then `+N`.
+
 `tasker list` hides closed tasks and prints pending ones with no marker;
 `tasker list --all` shows both.
 
