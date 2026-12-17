@@ -103,6 +103,16 @@ func TestGitExitCodes(t *testing.T) {
 	}
 }
 
+func TestGitEnvDropsLowercaseLocationVars(t *testing.T) {
+	t.Setenv("git_dir", t.TempDir())
+	for _, kv := range gitEnv() {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.ToUpper(name) == "GIT_DIR" {
+			t.Errorf("gitEnv keeps %q", kv)
+		}
+	}
+}
+
 func TestIsAncestorUnknownCommitErrs(t *testing.T) {
 	dir := testrepo.New(t)
 	runGit(t, dir, "commit", "--allow-empty", "-m", "a")

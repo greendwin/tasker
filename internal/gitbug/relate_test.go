@@ -3,6 +3,7 @@ package gitbug
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/git-bug/git-bug/repository"
@@ -19,7 +20,7 @@ func commitStoreAt(t *testing.T, dir string) (commitStore, string) {
 	return repo.(*repository.ComposedRepo).RepoData.(*repository.GoGitRepo), gitDir
 }
 
-func hash(s string) repository.Hash { return repository.Hash(s) }
+func toHash(s string) repository.Hash { return repository.Hash(s) }
 
 func TestRelate(t *testing.T) {
 	dir := newClone(t, newRemote(t))
@@ -47,7 +48,7 @@ func TestRelate(t *testing.T) {
 		{"local absent", "", c2, relBehind},
 		{"diverged", c3, c4, relDiverged},
 	} {
-		got, err := relate(gitDir, hash(tc.local), hash(tc.remote))
+		got, err := relate(gitDir, toHash(tc.local), toHash(tc.remote))
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -66,7 +67,7 @@ func TestChangedHeadsNewAndEdited(t *testing.T) {
 	c2 := refOf(t, dir, boardRefName)
 	s, _ := commitStoreAt(t, dir)
 
-	got, err := changedHeads(t.Context(), s, hash(c2), hash(c1))
+	got, err := changedHeads(t.Context(), s, toHash(c2), toHash(c1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,14 +76,14 @@ func TestChangedHeadsNewAndEdited(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("changedHeads(C2, C1) = %v, want %v", got, want)
 	}
-	got, err = changedHeads(t.Context(), s, hash(c1), hash(c2))
+	got, err = changedHeads(t.Context(), s, toHash(c1), toHash(c2))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(got, []string{a}) {
 		t.Fatalf("changedHeads(C1, C2) = %v, want [%s]", got, a)
 	}
-	got, err = changedHeads(t.Context(), s, hash(c1), "")
+	got, err = changedHeads(t.Context(), s, toHash(c1), "")
 	if err != nil || !slices.Equal(got, []string{a}) {
 		t.Fatalf("changedHeads(C1, empty) = %v, %v", got, err)
 	}
@@ -99,7 +100,7 @@ func TestDivergedSidesSharedBase(t *testing.T) {
 	remote := refOf(t, dir, boardRefName)
 	s, gitDir := commitStoreAt(t, dir)
 
-	hereOnly, remoteOnly, err := divergedSides(t.Context(), s, gitDir, hash(here), hash(remote))
+	hereOnly, remoteOnly, err := divergedSides(t.Context(), s, gitDir, toHash(here), toHash(remote))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,11 +122,22 @@ func TestDivergedSidesUnrelatedChains(t *testing.T) {
 	remote := runGit(t, dir, "commit-tree", "-m", "remote", remoteTree)
 	s, gitDir := commitStoreAt(t, dir)
 
-	hereOnly, remoteOnly, err := divergedSides(t.Context(), s, gitDir, hash(here), hash(remote))
+	hereOnly, remoteOnly, err := divergedSides(t.Context(), s, gitDir, toHash(here), toHash(remote))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(hereOnly, []string{h}) || !slices.Equal(remoteOnly, []string{r}) {
 		t.Fatalf("hereOnly %v, remoteOnly %v; want [%s], [%s]", hereOnly, remoteOnly, h, r)
+	}
+}
+
+func TestDivergedSidesUnknownCommitErrs(t *testing.T) {
+	dir := newClone(t, newRemote(t))
+	writeTask(t, dir, "A")
+	head := refOf(t, dir, boardRefName)
+	s, gitDir := commitStoreAt(t, dir)
+	_, _, err := divergedSides(t.Context(), s, gitDir, toHash(head), toHash("0123456789012345678901234567890123456789"))
+	if err == nil || !strings.Contains(err.Error(), "exited 128") {
+		t.Errorf("err = %v, want exited 128", err)
 	}
 }

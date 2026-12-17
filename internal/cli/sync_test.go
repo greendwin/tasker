@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"os/exec"
+	"sort"
 	"strings"
 	"testing"
 
@@ -74,9 +75,10 @@ func TestSyncTwoTasksPlural(t *testing.T) {
 	r1, _ := newTask(t, a, "One")
 	r2, _ := newTask(t, a, "Two")
 	got := mustRun(t, a, "sync")
-	w1, w2 := r1+", "+r2, r2+", "+r1
-	if got != "Sent 2 tasks to origin: "+w1+".\n" && got != "Sent 2 tasks to origin: "+w2+".\n" {
-		t.Errorf("sync = %q", got)
+	refs := []string{r1, r2}
+	sort.Strings(refs)
+	if want := "Sent 2 tasks to origin: " + refs[0] + ", " + refs[1] + ".\n"; got != want {
+		t.Errorf("sync = %q, want %q", got, want)
 	}
 }
 

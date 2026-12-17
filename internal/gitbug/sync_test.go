@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -436,6 +437,8 @@ func titleOpsOf(t *testing.T, dir, id string) []string {
 	return titles
 }
 
+// Sync records no clocks: the next board open witnesses the received ones,
+// and that is what this test guards.
 func TestWriteAfterSyncOrdersAfterReceivedEdits(t *testing.T) {
 	remote := newRemote(t)
 	a := newClone(t, remote)
@@ -504,6 +507,9 @@ func TestSyncQuietOnSuccess(t *testing.T) {
 }
 
 func TestSyncPushRefusedByHookKeepsGitsReason(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the pre-receive hook is a shell script")
+	}
 	remote := newRemote(t)
 	hook := filepath.Join(remote, "hooks", "pre-receive")
 	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
@@ -516,7 +522,7 @@ func TestSyncPushRefusedByHookKeepsGitsReason(t *testing.T) {
 	writeTask(t, a, "A")
 	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}})
 	if err == nil {
-		t.Skip("the remote's pre-receive hook did not run")
+		t.Fatal("Sync succeeded despite the refusing pre-receive hook")
 	}
 	msg := err.Error()
 	if !strings.HasPrefix(msg, "tasker: ") || strings.Count(msg, "tasker:") != 1 ||
@@ -572,4 +578,44 @@ func TestSyncSentThenTrackingRaceStillReportsSent(t *testing.T) {
 	if got := refOf(t, a, originTracking); got != board {
 		t.Errorf("tracking = %q, want %q", got, board)
 	}
+}
+
+func TestSyncCleansScratchAfterRefusals(t *testing.T) {
+	t.Run("hook refusal", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("the pre-receive hook is a shell script")
+		}
+		remote := newRemote(t)
+		hook := filepath.Join(remote, "hooks", "pre-receive")
+		if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a := newClone(t, remote)
+		writeTask(t, a, "A")
+		if _, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}}); err == nil {
+			t.Fatal("Sync succeeded despite the refusing pre-receive hook")
+		}
+		if got := refsUnder(t, a, "refs/tasker/sync/"); got != "" {
+			t.Errorf("scratch refs left after a refused push: %q", got)
+		}
+	})
+	t.Run("diverged", func(t *testing.T) {
+		remote := newRemote(t)
+		a, b := newClone(t, remote), newClone(t, remote)
+		writeTask(t, a, "shared")
+		syncOK(t, a)
+		syncOK(t, b)
+		writeTask(t, a, "A")
+		syncOK(t, a)
+		writeTask(t, b, "B")
+		if _, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}}); !errors.Is(err, ErrDiverged) {
+			t.Fatalf("err = %v, want ErrDiverged", err)
+		}
+		if got := refsUnder(t, b, "refs/tasker/sync/"); got != "" {
+			t.Errorf("scratch refs left after a diverged refusal: %q", got)
+		}
+	})
 }

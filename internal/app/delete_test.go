@@ -138,5 +138,9 @@ func TestMoveDeleteRefusedAfterSync(t *testing.T) {
 		if err := a.CheckDelete(story, false); !errors.Is(err, app.ErrPushed) {
 			t.Fatalf("CheckDelete after sync = %v, want ErrPushed", err)
 		}
+		fresh := mustCreate(t, a, "Fresh", "")
+		if err := a.CheckDelete(fresh, false); err != nil {
+			t.Fatalf("CheckDelete of a task made after sync = %v, want nil", err)
+		}
 	})
 }

@@ -62,7 +62,7 @@ func isAncestor(gitDir string, a, b repository.Hash) (bool, error) {
 	switch code {
 	case 0:
 		return true, nil
-	case 1:
+	case 1: // not an ancestor
 		return false, nil
 	}
 	return false, gitFailed("merge-base --is-ancestor "+a.String()+" "+b.String(), code, stderr)
@@ -114,7 +114,7 @@ func divergedSides(ctx context.Context, s commitStore, gitDir string, local, rem
 	case 0:
 		base := repository.Hash(strings.TrimSpace(out))
 		baseHere, baseRemote = base, base
-	case 1:
+	case 1: // no common commit: each side against the other
 	default:
 		return nil, nil, gitFailed("merge-base "+local.String()+" "+remote.String(), code, stderr)
 	}
