@@ -55,7 +55,7 @@ func relate(gitDir string, local, remote repository.Hash) (relation, error) {
 
 // isAncestor reports whether commit a is an ancestor of commit b.
 func isAncestor(gitDir string, a, b repository.Hash) (bool, error) {
-	code, _, err := gitExit(gitDir, "merge-base", "--is-ancestor", a.String(), b.String())
+	code, _, stderr, err := gitExit(gitDir, "merge-base", "--is-ancestor", a.String(), b.String())
 	if err != nil {
 		return false, fmt.Errorf("tasker: %w", err)
 	}
@@ -65,7 +65,7 @@ func isAncestor(gitDir string, a, b repository.Hash) (bool, error) {
 	case 1:
 		return false, nil
 	}
-	return false, fmt.Errorf("tasker: git merge-base --is-ancestor %s %s exited %d", a, b, code)
+	return false, gitFailed("merge-base --is-ancestor "+a.String()+" "+b.String(), code, stderr)
 }
 
 // changedHeads lists, sorted, the tasks whose head in board commit a is
@@ -105,7 +105,7 @@ func commitHeads(ctx context.Context, s commitStore, commit repository.Hash) (ma
 // divergedSides lists the tasks each side of diverged boards changed: against
 // their merge base, or against each other when the chains share no commit.
 func divergedSides(ctx context.Context, s commitStore, gitDir string, local, remote repository.Hash) (hereOnly, remoteOnly []string, err error) {
-	code, out, err := gitExit(gitDir, "merge-base", local.String(), remote.String())
+	code, out, stderr, err := gitExit(gitDir, "merge-base", local.String(), remote.String())
 	if err != nil {
 		return nil, nil, fmt.Errorf("tasker: %w", err)
 	}
@@ -116,7 +116,7 @@ func divergedSides(ctx context.Context, s commitStore, gitDir string, local, rem
 		baseHere, baseRemote = base, base
 	case 1:
 	default:
-		return nil, nil, fmt.Errorf("tasker: git merge-base %s %s exited %d", local, remote, code)
+		return nil, nil, gitFailed("merge-base "+local.String()+" "+remote.String(), code, stderr)
 	}
 	if hereOnly, err = changedHeads(ctx, s, local, baseHere); err != nil {
 		return nil, nil, err

@@ -51,8 +51,41 @@ func gitEnv() []string {
 	return append(env, "LC_ALL=C")
 }
 
+// netError is a failed network git command. Its text is "git <command>:
+// <reason>"; callers that know the remote compose their own with netFailed.
+type netError struct {
+	cmd    string
+	reason string
+	err    error
+}
+
+func (e *netError) Error() string { return e.cmd + ": " + e.reason }
+func (e *netError) Unwrap() error { return e.err }
+
+// netFailed is the error of a failed git command on remote: "tasker: git
+// <command> <remote>: <reason>".
+func netFailed(remote string, err error) error {
+	var ne *netError
+	if errors.As(err, &ne) {
+		return &netError{cmd: "tasker: " + ne.cmd + " " + remote, reason: ne.reason, err: ne.err}
+	}
+	return fmt.Errorf("tasker: %w", err)
+}
+
+// shortDuration formats d without trailing zero units: 10m0s is 10m.
+func shortDuration(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
+}
+
 // gitNet runs git on gitDir for at most netTimeout, returning its standard
-// output. A non-zero exit is an *exec.ExitError wrapped in the error.
+// output. A failure is a *netError wrapping the *exec.ExitError.
 func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, netTimeout)
 	defer cancel()
@@ -64,24 +97,48 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
-		return stdout.String(), fmt.Errorf("git %s: %w", args[0], err)
+		reason := err.Error()
+		var ee *exec.ExitError
+		switch {
+		case ctx.Err() == context.DeadlineExceeded:
+			reason = "timed out after " + shortDuration(netTimeout)
+		case errors.As(err, &ee) && ee.ExitCode() >= 0:
+			reason = fmt.Sprintf("exited %d", ee.ExitCode())
+		case errors.As(err, &ee):
+			reason = "killed by signal"
+		}
+		return stdout.String(), &netError{cmd: "git " + args[0], reason: reason, err: err}
 	}
 	return stdout.String(), nil
 }
 
-// gitExit runs git locally and returns its exit code; err is set only when
-// git could not run.
-func gitExit(gitDir string, args ...string) (code int, stdout string, err error) {
+// gitExit runs git locally and returns its exit code and standard error; err
+// is set when git could not run or was killed by a signal.
+func gitExit(gitDir string, args ...string) (code int, stdout, stderr string, err error) {
 	cmd := exec.Command("git", append([]string{"--git-dir=" + gitDir}, args...)...)
 	cmd.Env = gitEnv()
-	var out bytes.Buffer
+	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
+	cmd.Stderr = &errOut
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
-			return ee.ExitCode(), out.String(), nil
+			if ee.ExitCode() < 0 {
+				return -1, out.String(), errOut.String(), fmt.Errorf("git %s: killed by signal", args[0])
+			}
+			return ee.ExitCode(), out.String(), errOut.String(), nil
 		}
-		return 0, out.String(), fmt.Errorf("git %s: %w", args[0], err)
+		return 0, out.String(), errOut.String(), fmt.Errorf("git %s: %w", args[0], err)
 	}
-	return 0, out.String(), nil
+	return 0, out.String(), errOut.String(), nil
+}
+
+// gitFailed is the error of a local git command that exited code: what names
+// the command and its telling arguments, without the leading "git ".
+func gitFailed(what string, code int, stderr string) error {
+	msg := fmt.Sprintf("tasker: git %s exited %d", what, code)
+	if stderr = strings.TrimRight(stderr, " \t\r\n"); stderr != "" {
+		msg += ": " + stderr
+	}
+	return errors.New(msg)
 }

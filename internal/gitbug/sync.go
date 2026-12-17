@@ -144,7 +144,7 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 	if _, err := gitNet(ctx, s.objs.gitDir, s.io, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags",
 		"--no-recurse-submodules", "--refmap=", "--end-of-options", s.remote,
 		"+"+boardRefName+"*:refs/"+scratchNS+"/"+boardRefKey+"*"); err != nil {
-		return SyncResult{}, false, fmt.Errorf("tasker: %w", err)
+		return SyncResult{}, false, netFailed(s.remote, err)
 	}
 	remoteTip, err := optionalRef(ctx, s.objs.objects, scratchNS, boardRefKey)
 	if err != nil {
@@ -221,9 +221,9 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 	}
 	if err != nil {
 		if lines := pushRefusals(out); lines != "" {
-			return SyncResult{}, false, fmt.Errorf("tasker: %w\n%s", err, lines)
+			return SyncResult{}, false, fmt.Errorf("%w\n%s", netFailed(s.remote, err), lines)
 		}
-		return SyncResult{}, false, fmt.Errorf("tasker: %w", err)
+		return SyncResult{}, false, netFailed(s.remote, err)
 	}
 	ok, err := s.setTracking(local, tracking)
 	if err != nil || !ok {
@@ -268,7 +268,7 @@ func (s *syncer) setTracking(next, old repository.Hash) (ok bool, err error) {
 	if old != "" {
 		want = old.String()
 	}
-	code, _, err := gitExit(s.objs.gitDir, "update-ref", s.trackingName(), next.String(), want)
+	code, _, stderr, err := gitExit(s.objs.gitDir, "update-ref", s.trackingName(), next.String(), want)
 	if err != nil {
 		return false, fmt.Errorf("tasker: %w", err)
 	}
@@ -282,25 +282,25 @@ func (s *syncer) setTracking(next, old repository.Hash) (ok bool, err error) {
 	if now != old {
 		return false, nil
 	}
-	return false, fmt.Errorf("tasker: git update-ref %s exited %d", s.trackingName(), code)
+	return false, gitFailed("update-ref "+s.trackingName(), code, stderr)
 }
 
 // clearScratch deletes every ref under this remote's scratch prefix.
 func (s *syncer) clearScratch() error {
-	code, out, err := gitExit(s.objs.gitDir, "for-each-ref", "--format=%(refname)", s.scratchPrefix())
+	code, out, stderr, err := gitExit(s.objs.gitDir, "for-each-ref", "--format=%(refname)", s.scratchPrefix())
 	if err != nil {
 		return fmt.Errorf("tasker: %w", err)
 	}
 	if code != 0 {
-		return fmt.Errorf("tasker: git for-each-ref %s exited %d", s.scratchPrefix(), code)
+		return gitFailed("for-each-ref "+s.scratchPrefix(), code, stderr)
 	}
 	for _, ref := range strings.Fields(out) {
-		code, _, err := gitExit(s.objs.gitDir, "update-ref", "-d", ref)
+		code, _, stderr, err := gitExit(s.objs.gitDir, "update-ref", "-d", ref)
 		if err != nil {
 			return fmt.Errorf("tasker: %w", err)
 		}
 		if code != 0 {
-			return fmt.Errorf("tasker: git update-ref -d %s exited %d", ref, code)
+			return gitFailed("update-ref -d "+ref, code, stderr)
 		}
 	}
 	return nil

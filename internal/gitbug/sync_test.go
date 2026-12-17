@@ -369,6 +369,9 @@ func TestSyncUnreachableRemoteChangesNothing(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "tasker: ") {
 		t.Fatalf("err = %v, want a tasker: error", err)
 	}
+	if !strings.Contains(err.Error(), "git fetch origin:") {
+		t.Errorf("err = %v, want git fetch origin:", err)
+	}
 	if !strings.Contains(stderr.String(), "fatal:") {
 		t.Errorf("stderr = %q, want git's message", stderr.String())
 	}
@@ -505,5 +508,29 @@ func TestSyncPushRefusedByHookKeepsGitsReason(t *testing.T) {
 	}
 	if got := refOf(t, a, originTracking); got != "" {
 		t.Errorf("tracking = %q, want none", got)
+	}
+}
+
+func TestSyncTrackingUpdateFailureNamesGitsReason(t *testing.T) {
+	a := newClone(t, newRemote(t))
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	writeTask(t, a, "A2")
+	lock := filepath.Join(a, ".git", "refs", "tasker", "remotes", "origin", "data.lock")
+	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(lock) })
+	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}})
+	if err == nil {
+		t.Fatal("Sync succeeded with the tracking ref locked")
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "tasker: git update-ref refs/tasker/remotes/origin/data exited") ||
+		!strings.Contains(msg, ".lock") || strings.Count(msg, "tasker:") != 1 {
+		t.Errorf("err = %q, want git's update-ref reason", msg)
 	}
 }

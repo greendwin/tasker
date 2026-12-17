@@ -4,8 +4,11 @@ import (
 	"context"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/git-bug/git-bug/repository"
 
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -72,6 +75,9 @@ func TestGitNetTimesOut(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("gitNet took %v, want under 5s", d)
 	}
+	if msg := err.Error(); !strings.Contains(msg, "timed out after 50ms") || strings.Contains(msg, "signal") {
+		t.Errorf("err = %q, want a timeout reason", msg)
+	}
 }
 
 func TestGitExitCodes(t *testing.T) {
@@ -86,9 +92,23 @@ func TestGitExitCodes(t *testing.T) {
 		x, y string
 		want int
 	}{{a, b, 0}, {b, a, 1}} {
-		code, _, err := gitExit(gitDir, "merge-base", "--is-ancestor", c.x, c.y)
+		code, _, _, err := gitExit(gitDir, "merge-base", "--is-ancestor", c.x, c.y)
 		if err != nil || code != c.want {
 			t.Errorf("is-ancestor %.7s %.7s = %d, %v; want %d", c.x, c.y, code, err, c.want)
 		}
+	}
+	code, _, stderr, err := gitExit(gitDir, "merge-base", "--is-ancestor", a, "0123456789012345678901234567890123456789")
+	if err != nil || code != 128 || stderr == "" {
+		t.Errorf("unknown commit = %d, %q, %v; want 128 with stderr", code, stderr, err)
+	}
+}
+
+func TestIsAncestorUnknownCommitErrs(t *testing.T) {
+	dir := testrepo.New(t)
+	runGit(t, dir, "commit", "--allow-empty", "-m", "a")
+	a := runGit(t, dir, "rev-parse", "HEAD")
+	_, err := isAncestor(filepath.Join(dir, ".git"), repository.Hash(a), repository.Hash("0123456789012345678901234567890123456789"))
+	if err == nil || !strings.Contains(err.Error(), "exited 128") || !strings.Contains(err.Error(), "fatal:") {
+		t.Errorf("err = %v, want exited 128 and git's fatal:", err)
 	}
 }
