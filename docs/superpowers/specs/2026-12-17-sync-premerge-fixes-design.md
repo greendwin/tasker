@@ -17,7 +17,8 @@ Each section below records the choice made and the main alternative rejected.
   in its defer, as today.
 - Two concurrent syncs, or remotes `foo` and `foo/bar`, can no longer delete each other's
   fetched refs.
-- A sync killed by SIGKILL leaves its namespace behind. That is accepted, and there is no
+- A sync that is killed or interrupted (Ctrl+C) leaves its namespace behind, because
+  deferred cleanup does not run when the process dies. That is accepted, and there is no
   sweep.
 - Rejected: a lock file that serializes syncs. It needs stale-lock recovery.
 

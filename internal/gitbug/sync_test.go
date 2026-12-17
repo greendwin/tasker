@@ -506,11 +506,9 @@ func TestSyncQuietOnSuccess(t *testing.T) {
 	}
 }
 
-func TestSyncPushRefusedByHookKeepsGitsReason(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the pre-receive hook is a shell script")
-	}
-	remote := newRemote(t)
+// refuseAllPushes installs a pre-receive hook on remote that declines every push.
+func refuseAllPushes(t *testing.T, remote string) {
+	t.Helper()
 	hook := filepath.Join(remote, "hooks", "pre-receive")
 	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
 		t.Fatal(err)
@@ -518,6 +516,14 @@ func TestSyncPushRefusedByHookKeepsGitsReason(t *testing.T) {
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestSyncPushRefusedByHookKeepsGitsReason(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the pre-receive hook is a shell script")
+	}
+	remote := newRemote(t)
+	refuseAllPushes(t, remote)
 	a := newClone(t, remote)
 	writeTask(t, a, "A")
 	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}})
@@ -586,15 +592,11 @@ func TestSyncCleansScratchAfterRefusals(t *testing.T) {
 			t.Skip("the pre-receive hook is a shell script")
 		}
 		remote := newRemote(t)
-		hook := filepath.Join(remote, "hooks", "pre-receive")
-		if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
 		a := newClone(t, remote)
 		writeTask(t, a, "A")
+		syncOK(t, a) // the remote now has a board, so the next fetch writes scratch refs
+		refuseAllPushes(t, remote)
+		writeTask(t, a, "B")
 		if _, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}}); err == nil {
 			t.Fatal("Sync succeeded despite the refusing pre-receive hook")
 		}
