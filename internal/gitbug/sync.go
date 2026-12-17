@@ -141,7 +141,7 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 		return SyncResult{}, false, err
 	}
 	scratchNS := "tasker/sync/" + s.remote
-	if _, err := gitNet(ctx, s.objs.gitDir, s.io, "fetch", "--no-write-fetch-head", "--no-tags",
+	if _, err := gitNet(ctx, s.objs.gitDir, s.io, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags",
 		"--no-recurse-submodules", "--refmap=", "--end-of-options", s.remote,
 		"+"+boardRefName+"*:refs/"+scratchNS+"/"+boardRefKey+"*"); err != nil {
 		return SyncResult{}, false, fmt.Errorf("tasker: %w", err)
@@ -215,11 +215,14 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 		return SyncResult{}, false, err
 	}
 	out, err := gitNet(ctx, s.objs.gitDir, s.io, "push", "--porcelain", "--no-verify",
-		"--end-of-options", s.remote, boardRefName+":"+boardRefName)
+		"--end-of-options", s.remote, local.String()+":"+boardRefName)
 	if pushLost(out) {
 		return SyncResult{}, false, nil
 	}
 	if err != nil {
+		if lines := pushRefusals(out); lines != "" {
+			return SyncResult{}, false, fmt.Errorf("tasker: %w\n%s", err, lines)
+		}
 		return SyncResult{}, false, fmt.Errorf("tasker: %w", err)
 	}
 	ok, err := s.setTracking(local, tracking)
@@ -227,6 +230,18 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 		return SyncResult{}, false, err
 	}
 	return SyncResult{Remote: s.remote, Direction: SyncSent, Changed: changed}, true, nil
+}
+
+// pushRefusals is the lines of git push --porcelain output that name a
+// refused ref, git's reason included.
+func pushRefusals(porcelain string) string {
+	var lines []string
+	for _, line := range strings.Split(porcelain, "\n") {
+		if strings.HasPrefix(line, "!") {
+			lines = append(lines, strings.TrimRight(line, "\r"))
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // pushLost reports whether git push --porcelain says the remote refused the

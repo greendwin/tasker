@@ -3,6 +3,7 @@ package gitbug
 import (
 	"bytes"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -438,5 +439,71 @@ func TestWriteAfterSyncOrdersAfterReceivedEdits(t *testing.T) {
 	}
 	if got := titleOpsOf(t, a, id); !slices.Equal(got, want) {
 		t.Errorf("A lists %v, want %v", got, want)
+	}
+}
+
+func TestSyncPushesTheCommitItRelated(t *testing.T) {
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	first := writeTask(t, a, "first")
+	related := refOf(t, a, boardRefName)
+	var second string
+	onSyncRound(t, func(round int) {
+		if round == 1 {
+			second = writeTask(t, a, "second")
+		}
+	})
+	res := syncOK(t, a)
+	wantChanged(t, res, SyncSent, first)
+	if got := refOf(t, remote, boardRefName); got != related {
+		t.Errorf("remote board = %q, want the related commit %q", got, related)
+	}
+	if got := refOf(t, a, originTracking); got != related {
+		t.Errorf("tracking = %q, want %q", got, related)
+	}
+	duringSyncRound = nil
+	wantChanged(t, syncOK(t, a), SyncSent, second)
+	if got, want := refOf(t, remote, boardRefName), refOf(t, a, boardRefName); got != want {
+		t.Errorf("remote board = %q, want %q", got, want)
+	}
+}
+
+func TestSyncQuietOnSuccess(t *testing.T) {
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	writeTask(t, a, "A")
+	var stderr bytes.Buffer
+	for range 2 {
+		if _, err := Sync(a, SyncOptions{Stderr: &stderr}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want nothing", stderr.String())
+	}
+}
+
+func TestSyncPushRefusedByHookKeepsGitsReason(t *testing.T) {
+	remote := newRemote(t)
+	hook := filepath.Join(remote, "hooks", "pre-receive")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := newClone(t, remote)
+	writeTask(t, a, "A")
+	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}})
+	if err == nil {
+		t.Skip("the remote's pre-receive hook did not run")
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "tasker: ") || strings.Count(msg, "tasker:") != 1 ||
+		!strings.Contains(msg, "pre-receive hook declined") {
+		t.Errorf("err = %q, want one tasker: prefix and git's hook reason", msg)
+	}
+	if got := refOf(t, a, originTracking); got != "" {
+		t.Errorf("tracking = %q, want none", got)
 	}
 }

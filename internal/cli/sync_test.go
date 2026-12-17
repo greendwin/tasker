@@ -101,7 +101,7 @@ func TestSyncDivergedMessage(t *testing.T) {
 		"  origin only: 1 task (" + aID[:7] + ")\n" +
 		"Merging diverged boards is not built yet. Bring the changes on one side over to the\n" +
 		"other by hand, or keep working on one side until sync can merge. Nothing was changed.\n"
-	if code != 1 || out != "" || !strings.HasSuffix(errOut, want) || strings.Count(errOut, "tasker:") != 1 {
+	if code != 1 || out != "" || errOut != want {
 		t.Errorf("exit %d, stdout %q, stderr %q; want exit 1, stderr %q", code, out, errOut, want)
 	}
 }
@@ -115,8 +115,7 @@ func TestSyncNeedsNewer(t *testing.T) {
 
 	_, errOut, code := run(t, b, "sync")
 	want := "tasker: origin's board needs a newer tasker; upgrade tasker and sync again\n"
-	// git's own fetch report may come first on stderr.
-	if code != 1 || !strings.HasSuffix(errOut, want) {
+	if code != 1 || errOut != want {
 		t.Errorf("exit %d, stderr %q; want exit 1, %q", code, errOut, want)
 	}
 }
