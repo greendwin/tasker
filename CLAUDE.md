@@ -22,11 +22,21 @@ convention holds but is not yet on the board.
 - `plan` — the task carries an implementation plan, ready to execute.
 - no label — a placeholder or a user-written ticket; brainstorm it first.
 
+### Board layout
+
+- Categories are milestones: `prototype` (what the functional prototype needs) and
+  `after prototype`. A story whose work straddles the line is split in two.
+- Every open task sits under a story; the root level holds only stories.
+- Area stories (`sync: after the prototype`, `TUI`, `code health`, ...) are long-lived
+  stories that group follow-ups by feature area. They never go to review as a whole.
+  finalize-plan files follow-ups under the matching area story, never under the spec
+  story they came from: an open subtask keeps a spec story out of review.
+
 ### Tasks created from specs and plans
 
 - A spec is a story; each of its implementation plans is a subtask under it.
-- Open stories for unbuilt specs go in category `features`; closed history stories for
-  finished work get no category.
+- Open stories for unbuilt specs go in the milestone category their work belongs to;
+  closed history stories for finished work get no category.
 - The description is a short summary of the decisions, ending with the file it came from,
   by name only: `Spec: <file>.md §<section>` or `Plan: <file>.md`. File names are unique,
   and a finished file moves into `done/` without the task changing.
