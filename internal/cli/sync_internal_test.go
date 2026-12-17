@@ -114,3 +114,16 @@ func TestSyncPartialPrintsWhatWentOut(t *testing.T) {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }
+
+func TestSyncPrintsWarnings(t *testing.T) {
+	dir, _ := syncedClone(t)
+	stubSync(t, gitbug.SyncResult{Remote: "origin", Direction: gitbug.SyncUpToDate,
+		Warnings: []string{"could not remove scratch refs: locked"}}, nil)
+	e, out := testEnv(dir, nil)
+	code := runEnv(e, []string{"sync"}, nil)
+	errOut := e.stderr.(*bytes.Buffer).String()
+	if code != 0 || out.String() != "Up to date with origin.\n" ||
+		errOut != "tasker: warning: could not remove scratch refs: locked\n" {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}

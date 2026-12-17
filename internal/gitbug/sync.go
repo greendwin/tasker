@@ -46,6 +46,9 @@ type SyncResult struct {
 	Remote    string
 	Direction SyncDirection
 	Changed   []string
+	// Warnings are problems that did not stop the sync, without a "tasker:"
+	// prefix.
+	Warnings []string
 }
 
 var (
@@ -159,7 +162,14 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 		return SyncResult{}, false, err
 	}
 	defer func() {
-		if cerr := s.clearScratch(); cerr != nil && err == nil {
+		cerr := s.clearScratch()
+		switch {
+		case cerr == nil || err != nil:
+		case done:
+			// The sync landed; a leftover scratch ref costs only space.
+			res.Warnings = append(res.Warnings,
+				"could not remove scratch refs: "+strings.TrimPrefix(cerr.Error(), "tasker: "))
+		default:
 			res, done, err = SyncResult{}, false, cerr
 		}
 	}()

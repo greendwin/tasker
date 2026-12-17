@@ -45,6 +45,12 @@ func newSyncCmd(e *env) *cobra.Command {
 				}
 				return err
 			}
+			// The warnings follow the line that says how the sync went.
+			defer func() {
+				for _, w := range res.Warnings {
+					printWarning(e, w)
+				}
+			}()
 			if res.Direction == gitbug.SyncUpToDate {
 				fmt.Fprintf(e.stdout, "Up to date with %s.\n", res.Remote)
 				return nil

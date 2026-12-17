@@ -619,6 +619,30 @@ func TestSyncLandedButUnrecorded(t *testing.T) {
 	}
 }
 
+// A sync that landed stays a success when its scratch refs cannot be
+// removed; the leftover is a warning.
+func TestSyncCleanupFailureAfterLandingWarns(t *testing.T) {
+	a := newClone(t, newRemote(t))
+	writeTask(t, a, "X")
+	syncOK(t, a)
+	y := writeTask(t, a, "Y")
+	onSyncRound(t, func(int) {
+		for _, line := range strings.Split(refsUnder(t, a, "refs/tasker/sync/"), "\n") {
+			_, ref, _ := strings.Cut(line, " ")
+			lock := filepath.Join(a, ".git", filepath.FromSlash(ref)+".lock")
+			if err := os.WriteFile(lock, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Remove(lock) })
+		}
+	})
+	res := syncOK(t, a)
+	wantChanged(t, res, SyncSent, y)
+	if len(res.Warnings) != 1 || !strings.HasPrefix(res.Warnings[0], "could not remove scratch refs: git update-ref -d refs/tasker/sync/") {
+		t.Errorf("warnings = %q, want one about the scratch refs", res.Warnings)
+	}
+}
+
 func TestSyncSentThenTrackingRaceStillReportsSent(t *testing.T) {
 	remote := newRemote(t)
 	a := newClone(t, remote)
