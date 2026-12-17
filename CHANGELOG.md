@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- TUI: `t` toggles todo on the task or the marked tasks, `L` edits their labels in a prompt (with marks, it starts from the labels they all share and keeps the ones only some carry), and `n` adds a comment in the editor.
 - `tasker comment <ref> [-m <text> | -m -]` adds a comment to a task: `-m` gives the text, `-m -` reads stdin, and without `-m` git's editor opens on an empty file. An empty comment is refused and nothing is written.
 - List rows show a task's labels after the title as `#label`, at most three, then `+N`. `todo` and `todo/*` are yellow; other labels get a stable colour from a palette without green or blue.
 - `tasker label <ref>... [--add <l,...>] [--remove <l,...>]` adds or removes labels on one or more tasks, in one commit. A label has no whitespace, comma or control character and does not start with `t:`; every label is checked before any task is written.

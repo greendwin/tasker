@@ -384,6 +384,9 @@ unless those subtasks are marked too.
 | `s` `r` `d` `x` `o` | start / review / done / cancel / reset |
 | `c` / `C` | new sibling / new child, asking for a title (`ctrl+e` there: the editor) |
 | `e` / `E` | edit the title (a prompt; on a category header, rename the category) / the title and description (the editor) |
+| `t` | toggle todo on the task, or on the marked tasks |
+| `L` | edit labels (a prompt; with marks, the labels they all share) |
+| `n` | add a comment (the editor) |
 | `N` | new category |
 | `#` | set the category of the story (empty ungroups it) |
 | `m` | move under a parent (empty makes it a story) |

@@ -1,0 +1,168 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+)
+
+func labelBoardSpecs() []taskSpec {
+	specs := standardSpecs()
+	for i := range specs {
+		switch specs[i].id {
+		case idAC3:
+			specs[i].labels = []string{"plan", "spec"}
+		case idAD7:
+			specs[i].labels = []string{"todo/ui"}
+		case idAE2:
+			specs[i].labels = []string{"x", "y"}
+		case idAF9:
+			specs[i].labels = []string{"y"}
+		}
+	}
+	return specs
+}
+
+func labelModel(t *testing.T, src *fakeSource, f *fakeEditor) *Model {
+	t.Helper()
+	m := editorModel(t, src, f)
+	m.all = true
+	m.rebuild()
+	return m
+}
+
+func TestTodoKeyTogglesCursorTask(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idCJ5, "")
+	send(m, "t")
+	wantCalls(t, src, "SetLabels "+idCJ5+" add=[todo] remove=[]")
+	if src.summary.Verb != "todo" {
+		t.Errorf("verb = %q", src.summary.Verb)
+	}
+	send(m, "t")
+	wantCalls(t, src, "SetLabels "+idCJ5+" add=[todo] remove=[]", "SetLabels "+idCJ5+" add=[] remove=[todo]")
+	if src.summary.Verb != "untodo" {
+		t.Errorf("verb = %q", src.summary.Verb)
+	}
+}
+
+func TestTodoKeyOnMarkedMixed(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idAD7, "")
+	send(m, "space")
+	cursorTo(t, m, idCJ5, "")
+	send(m, "space", "t")
+	wantCalls(t, src, "SetLabels "+idCJ5+" add=[todo] remove=[]")
+	if src.commands != 1 {
+		t.Errorf("commands = %d", src.commands)
+	}
+
+	specs := labelBoardSpecs()
+	for i := range specs {
+		if specs[i].id == idCJ5 {
+			specs[i].labels = []string{"todo"}
+		}
+	}
+	src = source(board(t, specs...))
+	m = labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idAD7, "")
+	send(m, "space")
+	cursorTo(t, m, idCJ5, "")
+	send(m, "space", "t")
+	wantCalls(t, src,
+		"SetLabels "+idAD7+" add=[] remove=[todo/ui]",
+		"SetLabels "+idCJ5+" add=[] remove=[todo]")
+	if src.commands != 1 {
+		t.Errorf("commands = %d", src.commands)
+	}
+}
+
+func TestLabelPromptPrefilledWithCursorLabels(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idAC3, "")
+	send(m, "L")
+	if got := string(m.prompt.input); got != "plan spec" {
+		t.Fatalf("prefill = %q", got)
+	}
+	send(m, "backspace", "backspace", "backspace", "backspace", "backspace", "backspace", "backspace", "backspace", "backspace")
+	for _, r := range "spec ui" {
+		send(m, string(r))
+	}
+	send(m, "enter")
+	wantCalls(t, src, "SetLabels "+idAC3+" add=[ui] remove=[plan]")
+	if src.summary.Verb != "label" {
+		t.Errorf("verb = %q", src.summary.Verb)
+	}
+}
+
+func TestLabelPromptKeepsLabelsNotShared(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idAE2, "")
+	send(m, "space")
+	cursorTo(t, m, idAF9, "")
+	send(m, "space", "L")
+	if got := string(m.prompt.input); got != "y" {
+		t.Fatalf("prefill = %q", got)
+	}
+	send(m, " ", "z", "enter")
+	wantCalls(t, src,
+		"SetLabels "+idAE2+" add=[z] remove=[]",
+		"SetLabels "+idAF9+" add=[z] remove=[]")
+	if got := strings.Join(src.Board().Tasks[idAE2].Labels, " "); got != "x y z" {
+		t.Errorf("labels = %q", got)
+	}
+}
+
+func TestLabelPromptBadLabelShowsError(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idCJ5, "")
+	send(m, "L")
+	for _, r := range "t:bad" {
+		send(m, string(r))
+	}
+	send(m, "enter")
+	wantCalls(t, src)
+	if !strings.Contains(m.msg, "t:bad") {
+		t.Errorf("status = %q", m.msg)
+	}
+}
+
+func TestCommentKeyAddsComment(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	f := &fakeEditor{saved: "note"}
+	m := labelModel(t, src, f)
+	cursorTo(t, m, idAD7, "")
+	edited(t, m, send(m, "n"))
+	wantCalls(t, src, "AddComment "+idAD7+` "note"`)
+	if src.summary.Verb != "comment" {
+		t.Errorf("verb = %q", src.summary.Verb)
+	}
+
+	src = source(board(t, labelBoardSpecs()...))
+	m = labelModel(t, src, &fakeEditor{saved: "  \n\t\n"})
+	cursorTo(t, m, idAD7, "")
+	edited(t, m, send(m, "n"))
+	wantCalls(t, src)
+}
+
+func TestLabelKeysRefuseStubs(t *testing.T) {
+	for _, k := range []string{"t", "L", "n"} {
+		src := source(newerBoard(t))
+		m := sized(New(src, Options{Editor: []string{"false"}}), 80, 20)
+		cursorTo(t, m, idNewer, "")
+		if cmd := send(m, k); cmd != nil {
+			t.Errorf("%s started the editor", k)
+		}
+		if m.mode == modePrompt {
+			t.Errorf("%s opened a prompt", k)
+		}
+		if want := idNewer[:7] + " needs a newer tasker"; m.msg != want {
+			t.Errorf("%s: status = %q, want %q", k, m.msg, want)
+		}
+		wantCalls(t, src)
+	}
+}
