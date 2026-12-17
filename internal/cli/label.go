@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -69,14 +70,19 @@ func runLabel(e *env, refs, add, remove []string) (err error) {
 
 func labelRun(e *env, a *app.App, refs, add, remove []string) (render.Summary, error) {
 	none := render.Summary{}
-	ids := make([]string, len(refs))
-	named := make([]*task.Task, len(refs))
-	for i, ref := range refs {
+	// Two refs for one task are one task: it is labelled and reported once.
+	var ids []string
+	var named []*task.Task
+	for _, ref := range refs {
 		id, err := identify(a, ref)
 		if err != nil {
 			return none, err
 		}
-		ids[i], named[i] = id, a.Board().Tasks[id]
+		if slices.Contains(ids, id) {
+			continue
+		}
+		ids = append(ids, id)
+		named = append(named, a.Board().Tasks[id])
 	}
 	summary := render.Summary{Verb: "label", Named: named}
 

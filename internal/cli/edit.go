@@ -125,10 +125,10 @@ func identify(a *app.App, ref string) (string, error) {
 	return t.ID, nil
 }
 
-// printUpdated is what edit and label report, with done and unchanged the
-// headline verbs for a task that changed and one that did not: the headline every mutating verb
-// opens with, then the task in context. The task is read off the board the
-// write left behind, so the tree shows the edit.
+// printUpdated is what edit and label report: a headline, then the task in
+// context. The headline carries done when the command changed the task and
+// unchanged when it found the task already as asked. The task is read off the
+// board the write left behind, so the tree shows the edit.
 //
 // A command that found the task already as asked says so and marks nothing:
 // "<<<" says this command changed that row, the way `tasker start` on a task

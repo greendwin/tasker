@@ -94,3 +94,16 @@ func TestLabelRefusesBadLabelBeforeAnyWrite(t *testing.T) {
 		t.Errorf("a,,b exit = %d, want 1", code)
 	}
 }
+
+func TestLabelNamingATaskTwiceReportsItOnce(t *testing.T) {
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+
+	out := mustRun(t, dir, "label", a, a, "--add", "x")
+	if n := strings.Count(out, "Task "+a+" "); n != 1 {
+		t.Errorf("headlines for %s = %d, want 1:\n%s", a, n, out)
+	}
+	if !strings.HasPrefix(out, "Task "+a+" labelled\n") {
+		t.Errorf("output = %q", out)
+	}
+}
