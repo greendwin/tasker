@@ -174,10 +174,11 @@ func (r *Repo) SetDescription(id, body string) error {
 }
 
 // change applies one edit to a task and commits it. apply stages the edit,
-// authored by author at now, and reports whether it had anything to do; an edit with no effect writes nothing
-// at all — not even an operation recording that nothing happened, which git-bug
-// would otherwise keep in the entity's timeline for good. what names the field
-// being written, for the error a failure reads as.
+// authored by author at now, and reports whether it had anything to do; an
+// edit with no effect writes nothing at all — not even an operation recording
+// that nothing happened, which git-bug would otherwise keep in the entity's
+// timeline for good. what names the field being written, for the error a
+// failure reads as.
 func (r *Repo) change(id, what string, apply func(cached *cache.BugCache, author identity.Interface, now int64) (bool, error)) error {
 	defer interrupt.Hold()()
 	author, err := r.author()

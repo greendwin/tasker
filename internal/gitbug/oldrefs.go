@@ -132,7 +132,7 @@ func merge(ctx context.Context, old *Repo, filter *mergeFilter, gitDir string) e
 			names = strings.Join(merged, ", ")
 		}
 		return fmt.Errorf("tasker: merging git-bug's tracking refs failed:\n  %s\n"+
-			"merged already: %s\n"+
+			"already merged from: %s\n"+
 			"To import without them, delete those tracking refs with git update-ref -d <ref> "+
 			"and run tasker upgrade again; the next fetch brings them back.",
 			strings.Join(failed, "\n  "), names)
@@ -179,7 +179,7 @@ func userIdentityError(ids []string, err error) error {
 }
 
 // mergeFailure names the tracking ref of remote whose entity id failed to
-// merge, found in heads, the remote's old heads: "<ref>: <reason>". With no
+// merge, found in heads, the remote's git-bug heads: "<ref>: <reason>". With no
 // id, or one heads lacks, it names the remote and the id instead.
 func mergeFailure(remote string, heads oldHeads, id entity.Id, reason string) string {
 	if id == "" {

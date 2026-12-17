@@ -27,6 +27,9 @@ type env struct {
 	// onOpen, when set, is given each app a command opens before it is
 	// used, so a test can set the app's failure seams. Tests only.
 	onOpen func(a *app.App)
+	// appOpen, when set, opens the board instead of app.Open, so a test can
+	// make opening fail. Tests only.
+	appOpen func(dir string) (*app.App, error)
 	// opened is the app the command opened last; Run reads its board for
 	// the unreadable-task warnings once the command is done.
 	opened *app.App
@@ -35,8 +38,12 @@ type env struct {
 	tuiRan bool
 }
 
-// open is app.Open(e.dir), handed to onOpen when one is set.
+// open is app.Open(e.dir), or appOpen when set, handed to onOpen when one is
+// set.
 func (e *env) open() (*app.App, error) {
+	if e.appOpen != nil {
+		return e.opening(e.appOpen)
+	}
 	return e.opening(app.Open)
 }
 
@@ -166,7 +173,22 @@ func Run(args []string, stdout, stderr io.Writer, dir string) int {
 
 // runWith is Run with stdin given; nil leaves it the process's own.
 func runWith(args []string, stdin io.Reader, stdout, stderr io.Writer, dir string) int {
-	e := &env{dir: dir, stdout: stdout, stderr: stderr}
+	return runEnv(&env{dir: dir, stdout: stdout, stderr: stderr}, args, stdin)
+}
+
+// exitStatusError is a failure that ends tasker with code instead of 1, such
+// as 130 for a command Ctrl+C stopped.
+type exitStatusError struct {
+	code int
+	err  error
+}
+
+func (e *exitStatusError) Error() string { return e.err.Error() }
+func (e *exitStatusError) Unwrap() error { return e.err }
+
+// runEnv is runWith over a prepared env, so a test can set its seams.
+func runEnv(e *env, args []string, stdin io.Reader) int {
+	stdout, stderr := e.stdout, e.stderr
 
 	cmd := newRootCmd(e)
 	cmd.SetArgs(args)
@@ -187,6 +209,10 @@ func runWith(args []string, stdin io.Reader, stdout, stderr io.Writer, dir strin
 			return 1
 		}
 		fmt.Fprintf(stderr, "tasker: %s\n", message(err))
+		var st *exitStatusError
+		if errors.As(err, &st) {
+			return st.code
+		}
 		return 1
 	}
 	return 0
@@ -251,6 +277,7 @@ func newRootCmd(e *env) *cobra.Command {
 	cmd.AddCommand(newOrderCmd(e))
 	cmd.AddCommand(newTUICmd(e))
 	cmd.AddCommand(newUpgradeCmd(e))
+	cmd.AddCommand(newSyncCmd(e))
 	for _, status := range newStatusCmds(e) {
 		cmd.AddCommand(status)
 	}

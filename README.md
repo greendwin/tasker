@@ -124,9 +124,9 @@ converted, and `.tasker/` stays exactly as it is.
 
 In the repository you run it from, on the board: the single ref
 `refs/tasker/data`, which holds every task. It is ordinary git data: it is
-committed, it is pushed and fetched like any other ref, so the task list is
-versioned with the code and travels with a clone. tasker finds the repository
-the way git does, so it works from a subdirectory and from a linked worktree.
+committed and versioned with the code, and `tasker sync` shares it with a remote
+(see [Sharing the board](#sharing-the-board)). tasker finds the repository the
+way git does, so it works from a subdirectory and from a linked worktree.
 
 Everything tasker needs beyond a title and a description it stores in labels
 under the prefix `t:`:
@@ -142,6 +142,38 @@ under the prefix `t:`:
 
 The whole `t:` prefix is reserved. Those labels are never shown to you, and
 category names are plain display text, so a name never becomes a label.
+
+## Sharing the board
+
+`tasker sync [--remote <name>]` shares the board with one remote:
+
+- when only this board changed since the two last matched, it pushes, and prints
+  `Sent 2 tasks to origin: a1/abc1234, b2/def5678.`
+- when only the remote's changed, it fast-forwards this board and prints
+  `Received 1 task from origin: a1/abc1234.`
+- when the boards are identical, it prints `Up to date with origin.`
+- when both changed, the boards are diverged and it refuses, changing nothing,
+  and says what each side changed. Merging is not built yet: bring the changes
+  on one side over to the other by hand, or keep working on one side until it is.
+
+When a push or a fast-forward changed no task or category, it says `Sent board
+changes to origin.` or `Received board changes from origin.`
+
+The remote is `--remote`, else `git config tasker.sync.remote`, else `origin`
+when it exists, else the only remote; with several and none of those, sync
+fails naming them. Sync needs git 2.29 or newer (`--no-write-fetch-head`).
+
+Plain `git push` and `git fetch` never carry the board: only sync moves it. On
+the remote it is `refs/tasker/data`; sync keeps what it last saw of it in the
+tracking board `refs/tasker/remotes/<remote>/data`, which nothing else writes.
+Once a remote holds a task, `tasker move --delete` refuses it, so cancel it
+instead.
+
+Ctrl+C or SIGTERM stops a sync, killing the git command it is waiting on, and
+exits (130 or 143) with `tasker: interrupted`; a sync whose push already landed
+first prints its `Sent ...` line. A signal that comes while sync records what it
+sent lets that finish: the sync then reports what it did and exits with
+`tasker: interrupted after the sync finished`.
 
 ## Nesting
 
@@ -311,6 +343,7 @@ subtasks)` says how many subtasks expanding the row would show.
 | `tasker move <ref>... --parent <ref> \| --root \| --cat <cat> \| --no-cat \| --delete [--force]` | reparent one or more tasks, or make them root stories in a category or in none; `--parent` also takes a category. `--delete` removes a task created by accident from this clone (`--force` takes its subtasks too); it is refused once a remote holds the task — cancel it instead — and is CLI only |
 | `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories |
 | `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional); `done`, `review` and `cancel` refuse a task with open subtasks unless `--force` carries them along |
+| `tasker sync [--remote <name>]` | push, fetch and fast-forward the board against one remote; refuses diverged boards (see [Sharing the board](#sharing-the-board)) |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 | `tasker upgrade [--copy\|--move]` | import this repository's git-bug tickets onto the board (see [Importing git-bug tickets](#importing-git-bug-tickets)) |
 

@@ -2,8 +2,10 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/interrupt"
@@ -14,35 +16,55 @@ import (
 // TestTUIHeldSignalLeavesQuittingToTheTUI: bubbletea quits on its own after
 // the running update and restores the terminal, so a signal held during a TUI
 // write neither exits nor prints; once the TUI returns, a held signal exits
-// again.
+// again. A TUI that fails to start still turns CallerExits off.
 func TestTUIHeldSignalLeavesQuittingToTheTUI(t *testing.T) {
-	dir := testrepo.New(t)
-	var exits []int
-	send, restore := interrupt.FakeForTest(func(c int) { exits = append(exits, c) })
-	defer restore()
-
-	prev := runTUIProgram
-	t.Cleanup(func() { runTUIProgram = prev })
-	runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
-		release := interrupt.Hold()
-		send(os.Interrupt)
-		release()
-		return nil
+	cases := []struct {
+		name     string
+		tuiErr   error
+		wantCode func(int) bool
+	}{
+		{"returns", nil, func(c int) bool { return c == 0 }},
+		{"fails to start", errors.New("tui failed"), func(c int) bool { return c != 0 }},
 	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := testrepo.New(t)
+			var exits []int
+			send, restore := interrupt.FakeForTest(func(c int) { exits = append(exits, c) })
+			defer restore()
+			var notices bytes.Buffer
+			defer interrupt.NoticesToForTest(&notices)()
 
-	var out, errOut bytes.Buffer
-	asTerminal(t, &out)
-	if code := Run([]string{"--color", "never", "tui"}, &out, &errOut, dir); code != 0 {
-		t.Fatalf("exit %d, stderr %q", code, errOut.String())
-	}
-	if len(exits) != 0 {
-		t.Errorf("exits during the TUI = %v, want none", exits)
-	}
+			prev := runTUIProgram
+			t.Cleanup(func() { runTUIProgram = prev })
+			runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
+				release := interrupt.Hold()
+				send(os.Interrupt)
+				release()
+				return tc.tuiErr
+			}
 
-	release := interrupt.Hold()
-	send(os.Interrupt)
-	release()
-	if len(exits) != 1 || exits[0] != 130 {
-		t.Errorf("exits after the TUI = %v, want [130]", exits)
+			var out, errOut bytes.Buffer
+			asTerminal(t, &out)
+			if code := Run([]string{"--color", "never", "tui"}, &out, &errOut, dir); !tc.wantCode(code) {
+				t.Fatalf("exit %d, stderr %q", code, errOut.String())
+			}
+			if len(exits) != 0 {
+				t.Errorf("exits during the TUI = %v, want none", exits)
+			}
+			if notices.Len() != 0 {
+				t.Errorf("a signal during a TUI write printed %q, want nothing", notices.String())
+			}
+
+			release := interrupt.Hold()
+			send(os.Interrupt)
+			release()
+			if len(exits) != 1 || exits[0] != 130 {
+				t.Errorf("exits after the TUI = %v, want [130]", exits)
+			}
+			if !strings.Contains(notices.String(), "tasker: interrupted after the write finished") {
+				t.Errorf("notices after the TUI = %q, want the interrupted notice", notices.String())
+			}
+		})
 	}
 }

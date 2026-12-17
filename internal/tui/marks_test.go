@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -165,5 +166,29 @@ func TestOptionsWarningShowsUntilTheNextKey(t *testing.T) {
 	send(m, "down")
 	if strings.Contains(statusLine(m), "careful") {
 		t.Errorf("status bar = %q, want the warning gone", statusLine(m))
+	}
+}
+
+// A long Options.Warning, such as the git-bug unimported-tickets hint, in a
+// narrow window: the key hints are cut first, then the hint itself, and the
+// status bar stays one line no wider than the window.
+func TestLongWarningInANarrowStatusBarIsCutToOneLine(t *testing.T) {
+	const hint = "tasker: 12 git-bug tickets are not on the board; tasker upgrade imports them."
+	const width = 40
+	m := sized(New(source(standardBoard(t)), Options{Warning: hint}), width, 12)
+	screen := plainScreen(m)
+	if len(screen) != 12 {
+		t.Fatalf("screen has %d lines, want 12 (the status bar wrapped)", len(screen))
+	}
+	got := screen[len(screen)-1]
+	if w := ansi.StringWidth(got); w > width {
+		t.Errorf("status bar is %d cells wide, want at most %d: %q", w, width, got)
+	}
+	want := ansi.Truncate(hint, width, "…")
+	if strings.TrimRight(got, " ") != want {
+		t.Errorf("status bar = %q, want the hint cut to %q", got, want)
+	}
+	if strings.Contains(got, "space mark") {
+		t.Errorf("status bar = %q, want the key hints cut first", got)
 	}
 }
