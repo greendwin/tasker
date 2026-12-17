@@ -297,7 +297,7 @@ func TestListRefsAndRevTogetherFail(t *testing.T) {
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "Story one"), "created")
 	_, errOut, code := run(t, dir, "list", s, "--rev")
-	if code != 1 || errOut != "tasker: give either <ref>... or --rev, not both\n" {
+	if code != 1 || errOut != "tasker: give only one of <ref>..., --rev and --todo\n" {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }

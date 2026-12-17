@@ -3,9 +3,9 @@ package render
 import (
 	"hash/fnv"
 	"strconv"
-	"strings"
 
 	"github.com/fatih/color"
+	"github.com/greendwin/tasker/internal/task"
 )
 
 // maxLabelTags is how many labels a row shows before the rest collapse into
@@ -47,15 +47,10 @@ var labelPalette = []color.Attribute{
 // of the palette, picked by a stable hash so a label looks the same on every
 // row and every run.
 func labelAttr(label string) color.Attribute {
-	if isTodoLabel(label) {
+	if task.IsTodo(label) {
 		return color.FgYellow
 	}
 	h := fnv.New32a()
 	h.Write([]byte(label))
 	return labelPalette[h.Sum32()%uint32(len(labelPalette))]
-}
-
-// isTodoLabel reports whether label is "todo" or a scoped "todo/...".
-func isTodoLabel(label string) bool {
-	return label == "todo" || strings.HasPrefix(label, "todo/")
 }

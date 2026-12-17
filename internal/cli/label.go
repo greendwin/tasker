@@ -69,6 +69,18 @@ func runLabel(e *env, refs, add, remove []string) (err error) {
 }
 
 func labelRun(e *env, a *app.App, refs, add, remove []string) (render.Summary, error) {
+	return labelEach(e, a, "label", refs, labelVerbs{"labelled", "labels already up to date"},
+		func(*task.Task) ([]string, []string) { return add, remove })
+}
+
+// labelVerbs are the headline words of a labelling command: done for a task
+// it changed, unchanged for one it found as asked.
+type labelVerbs struct{ done, unchanged string }
+
+// labelEach sets labels on each task the refs name, once each, with what
+// plan makes of its add and remove lists, and prints them in context. It is
+// the loop `label`, `todo` and `untodo` share.
+func labelEach(e *env, a *app.App, verb string, refs []string, words labelVerbs, plan func(*task.Task) (add, remove []string)) (render.Summary, error) {
 	none := render.Summary{}
 	// Two refs for one task are one task: it is labelled and reported once.
 	var ids []string
@@ -84,16 +96,17 @@ func labelRun(e *env, a *app.App, refs, add, remove []string) (render.Summary, e
 		ids = append(ids, id)
 		named = append(named, a.Board().Tasks[id])
 	}
-	summary := render.Summary{Verb: "label", Named: named}
+	summary := render.Summary{Verb: verb, Named: named}
 
 	changed := make([]bool, len(ids))
 	for i, id := range ids {
+		add, remove := plan(named[i])
 		c, err := a.SetLabels(id, add, remove)
 		if readBackFailed(err) {
 			// The write landed but the board was not read back: headlines
 			// only, no tree off a stale board.
 			for _, t := range named[:i+1] {
-				fmt.Fprint(e.stdout, render.Headline(t, "labelled", render.Options{Color: e.color()}))
+				fmt.Fprint(e.stdout, render.Headline(t, words.done, render.Options{Color: e.color()}))
 			}
 			return summary, err
 		}
@@ -103,7 +116,7 @@ func labelRun(e *env, a *app.App, refs, add, remove []string) (render.Summary, e
 		changed[i] = c
 	}
 	for i, id := range ids {
-		if err := printUpdated(e, a, id, changed[i], "labelled", "labels already up to date"); err != nil {
+		if err := printUpdated(e, a, id, changed[i], words.done, words.unchanged); err != nil {
 			return summary, err
 		}
 	}
