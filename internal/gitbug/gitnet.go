@@ -136,7 +136,7 @@ func gitExit(gitDir string, args ...string) (code int, stdout, stderr string, er
 // gitFailed is the error of a local git command that exited code: what names
 // the command and its telling arguments, without the leading "git ".
 func gitFailed(what string, code int, stderr string) error {
-	msg := fmt.Sprintf("tasker: git %s exited %d", what, code)
+	msg := fmt.Sprintf("tasker: git %s: exited %d", what, code)
 	if stderr = strings.TrimRight(stderr, " \t\r\n"); stderr != "" {
 		msg += ": " + stderr
 	}

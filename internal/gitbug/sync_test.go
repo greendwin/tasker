@@ -558,7 +558,7 @@ func TestSyncTrackingUpdateFailureNamesGitsReason(t *testing.T) {
 		t.Fatal("Sync succeeded with the tracking ref locked")
 	}
 	msg := err.Error()
-	if !strings.HasPrefix(msg, "tasker: git update-ref refs/tasker/remotes/origin/data exited") ||
+	if !strings.HasPrefix(msg, "tasker: git update-ref refs/tasker/remotes/origin/data: exited") ||
 		!strings.Contains(msg, ".lock") || strings.Count(msg, "tasker:") != 1 {
 		t.Errorf("err = %q, want git's update-ref reason", msg)
 	}

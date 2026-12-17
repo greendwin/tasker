@@ -122,3 +122,19 @@ func TestIsAncestorUnknownCommitErrs(t *testing.T) {
 		t.Errorf("err = %v, want exited 128 and git's fatal:", err)
 	}
 }
+
+// A local git failure reads like a network one: the command, a colon, then
+// the reason and git's own message.
+func TestGitFailedText(t *testing.T) {
+	for _, c := range []struct {
+		code         int
+		stderr, want string
+	}{
+		{128, "fatal: bad object\n", "tasker: git merge-base: exited 128: fatal: bad object"},
+		{1, "", "tasker: git merge-base: exited 1"},
+	} {
+		if got := gitFailed("merge-base", c.code, c.stderr).Error(); got != c.want {
+			t.Errorf("gitFailed = %q, want %q", got, c.want)
+		}
+	}
+}
