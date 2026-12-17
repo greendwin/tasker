@@ -564,6 +564,30 @@ func TestSyncTrackingUpdateFailureNamesGitsReason(t *testing.T) {
 	}
 }
 
+// A sync whose first push loses the tracking race and whose board then gains
+// a task pushes twice; the result names what both pushes sent.
+func TestSyncTwoPushesReportBoth(t *testing.T) {
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	writeTask(t, a, "X")
+	syncOK(t, a)
+	y := writeTask(t, a, "Y")
+	board := refOf(t, a, boardRefName)
+	var z string
+	onSyncRound(t, func(round int) {
+		// The hook runs after the round read the board, so Z waits for round 2.
+		if round == 1 {
+			runGit(t, a, "update-ref", originTracking, board)
+			z = writeTask(t, a, "Z")
+		}
+	})
+	res := syncOK(t, a)
+	wantChanged(t, res, SyncSent, y, z)
+	if got := refOf(t, remote, boardRefName); got != refOf(t, a, boardRefName) {
+		t.Errorf("remote board = %q, want the local board", got)
+	}
+}
+
 func TestSyncSentThenTrackingRaceStillReportsSent(t *testing.T) {
 	remote := newRemote(t)
 	a := newClone(t, remote)

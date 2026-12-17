@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/git-bug/git-bug/repository"
@@ -239,12 +240,20 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 		}
 		return SyncResult{}, false, netFailed(s.remote, err)
 	}
-	s.sent = changed
+	s.sent = mergeSent(s.sent, changed)
 	ok, err := s.setTracking(local, tracking)
 	if err != nil || !ok {
 		return SyncResult{}, false, err
 	}
-	return SyncResult{Remote: s.remote, Direction: SyncSent, Changed: changed}, true, nil
+	return SyncResult{Remote: s.remote, Direction: SyncSent, Changed: s.sent}, true, nil
+}
+
+// mergeSent is the entities in sent or changed, sorted and without duplicates:
+// what every push of one sync moved. It is never nil.
+func mergeSent(sent, changed []string) []string {
+	all := append(slices.Clone(sent), changed...)
+	slices.Sort(all)
+	return append([]string{}, slices.Compact(all)...)
 }
 
 // pushRefusals is the lines of git push --porcelain output that name a
