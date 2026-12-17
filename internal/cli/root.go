@@ -272,6 +272,7 @@ func newRootCmd(e *env) *cobra.Command {
 	cmd.AddCommand(newNewCmd(e))
 	cmd.AddCommand(newAddCmd(e))
 	cmd.AddCommand(newEditCmd(e))
+	cmd.AddCommand(newLabelCmd(e))
 	cmd.AddCommand(newCatCmd(e))
 	cmd.AddCommand(newMoveCmd(e))
 	cmd.AddCommand(newOrderCmd(e))

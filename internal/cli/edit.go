@@ -77,7 +77,7 @@ func editRun(e *env, a *app.App, ref string, title, desc *string) (render.Summar
 			return none, err
 		}
 		if title == nil && desc == nil {
-			return summary, printUpdated(e, a, id, false)
+			return summary, printUpdated(e, a, id, false, "updated", "was already up to date")
 		}
 	}
 	changed, err := a.Edit(id, title, desc)
@@ -90,7 +90,7 @@ func editRun(e *env, a *app.App, ref string, title, desc *string) (render.Summar
 	if err != nil {
 		return none, err
 	}
-	return summary, printUpdated(e, a, id, changed)
+	return summary, printUpdated(e, a, id, changed, "updated", "was already up to date")
 }
 
 // editInEditor opens t in the editor and returns the fields the reader
@@ -125,7 +125,8 @@ func identify(a *app.App, ref string) (string, error) {
 	return t.ID, nil
 }
 
-// printUpdated is what edit reports: the headline every mutating verb
+// printUpdated is what edit and label report, with done and unchanged the
+// headline verbs for a task that changed and one that did not: the headline every mutating verb
 // opens with, then the task in context. The task is read off the board the
 // write left behind, so the tree shows the edit.
 //
@@ -133,16 +134,16 @@ func identify(a *app.App, ref string) (string, error) {
 // "<<<" says this command changed that row, the way `tasker start` on a task
 // already in progress draws it without marking it. The tree is still printed —
 // the reader asked to see the task, and it is the same tree either way.
-func printUpdated(e *env, a *app.App, id string, changed bool) error {
+func printUpdated(e *env, a *app.App, id string, changed bool, done, unchanged string) error {
 	edited, ok := a.Board().Tasks[id]
 	if !ok {
 		return fmt.Errorf("tasker: the task %s is no longer in the repository it was written to", id)
 	}
 
 	o := render.Options{Color: e.color()}
-	verb := "was already up to date"
+	verb := unchanged
 	if changed {
-		verb = "updated"
+		verb = done
 		o.Highlight = map[string]bool{id: true}
 	}
 
