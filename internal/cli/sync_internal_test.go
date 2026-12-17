@@ -2,8 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -125,5 +128,67 @@ func TestSyncPrintsWarnings(t *testing.T) {
 	if code != 0 || out.String() != "Up to date with origin.\n" ||
 		errOut != "tasker: warning: could not remove scratch refs: locked\n" {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+// stubSignals makes the sync command's context ctx and the signal it reports
+// sig.
+func stubSignals(t *testing.T, ctx context.Context, sig os.Signal) {
+	t.Helper()
+	old := syncSignals
+	syncSignals = func() (context.Context, func() os.Signal, func()) {
+		return ctx, func() os.Signal { return sig }, func() {}
+	}
+	t.Cleanup(func() { syncSignals = old })
+}
+
+// A sync stopped by Ctrl+C says so and ends with status 130 (143 for SIGTERM).
+func TestSyncInterruptedExitStatus(t *testing.T) {
+	for _, c := range []struct {
+		sig  os.Signal
+		code int
+	}{{os.Interrupt, 130}, {syscall.SIGTERM, 143}} {
+		dir, _ := syncedClone(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		stubSignals(t, ctx, c.sig)
+		e, out := testEnv(dir, nil)
+		code := runEnv(e, []string{"sync"}, nil)
+		errOut := e.stderr.(*bytes.Buffer).String()
+		if code != c.code || out.String() != "" || errOut != "tasker: interrupted\n" {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", c.sig, code, out, errOut)
+		}
+	}
+}
+
+// A sync that finished although a signal came says what it did, then that it
+// was interrupted.
+func TestSyncFinishedDespiteSignal(t *testing.T) {
+	dir, _ := syncedClone(t)
+	stubSync(t, gitbug.SyncResult{Remote: "origin", Direction: gitbug.SyncUpToDate}, nil)
+	stubSignals(t, context.Background(), os.Interrupt)
+	e, out := testEnv(dir, nil)
+	code := runEnv(e, []string{"sync"}, nil)
+	errOut := e.stderr.(*bytes.Buffer).String()
+	if code != 130 || out.String() != "Up to date with origin.\n" ||
+		errOut != "tasker: interrupted after the sync finished\n" {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+// With no signal, the listener's context stays live until stop and reports no
+// signal.
+func TestListenSignalsWithoutSignal(t *testing.T) {
+	ctx, got, stop := listenSignals()
+	if ctx.Err() != nil {
+		t.Fatal("context done before any signal")
+	}
+	stop()
+	stop() // idempotent
+	if got() != nil {
+		t.Errorf("got = %v, want nil", got())
+	}
+	if ctx.Err() == nil {
+		t.Error("context still live after stop")
 	}
 }

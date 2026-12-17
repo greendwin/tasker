@@ -1,20 +1,70 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
+	"os/signal"
 	"sort"
 	"strings"
+	"sync"
+	"syscall"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/interrupt"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/spf13/cobra"
 )
 
-// syncBoard runs the sync; a test replaces it to return a chosen outcome.
-var syncBoard = app.Sync
+// Seams for tests: syncBoard runs the sync, and syncSignals listens for the
+// signals that stop it.
+var (
+	syncBoard   = app.Sync
+	syncSignals = listenSignals
+)
+
+// listenSignals returns a context the first SIGINT or SIGTERM cancels, then
+// stops listening, so a second signal has its default effect. got is the
+// signal that cancelled it, nil if none did; stop ends the listening and
+// waits for it to finish, so got is final once stop returns.
+func listenSignals() (ctx context.Context, got func() os.Signal, stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
+	quit, finished := make(chan struct{}), make(chan struct{})
+	var first os.Signal
+	go func() {
+		defer close(finished)
+		select {
+		case sig := <-ch:
+			signal.Stop(ch)
+			first = sig
+			cancel()
+		case <-quit:
+		}
+	}()
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			signal.Stop(ch)
+			close(quit)
+			<-finished
+			cancel()
+		})
+	}
+	got = func() os.Signal {
+		select {
+		case <-finished:
+			return first
+		default:
+			return nil
+		}
+	}
+	return ctx, got, stop
+}
 
 func newSyncCmd(e *env) *cobra.Command {
 	var remote string
@@ -30,9 +80,15 @@ func newSyncCmd(e *env) *cobra.Command {
 			"refuses them, changing nothing: merging them is not built yet.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// Sync handles SIGINT and SIGTERM itself: the first one stops it
+			// and its scratch refs are still removed.
+			defer interrupt.CallerExits()()
+			ctx, got, stop := syncSignals()
 			res, err := syncBoard(e.dir, gitbug.SyncOptions{
-				Remote: remote, Stdin: cmd.InOrStdin(), Stderr: e.stderr,
+				Remote: remote, Stdin: cmd.InOrStdin(), Stderr: e.stderr, Context: ctx,
 			})
+			stop()
+			sig := got()
 			if err != nil {
 				var d *gitbug.DivergedError
 				if errors.As(err, &d) {
@@ -42,6 +98,9 @@ func newSyncCmd(e *env) *cobra.Command {
 				if errors.As(err, &p) {
 					// What went out is said even though the sync then failed.
 					_ = e.reportMoved(p.Sent, e.open)
+				}
+				if errors.Is(err, gitbug.ErrSyncInterrupted) {
+					return &exitStatusError{code: interrupt.ExitStatus(sig), err: err}
 				}
 				return err
 			}
@@ -53,9 +112,15 @@ func newSyncCmd(e *env) *cobra.Command {
 			}()
 			if res.Direction == gitbug.SyncUpToDate {
 				fmt.Fprintf(e.stdout, "Up to date with %s.\n", res.Remote)
-				return nil
+			} else if err := e.reportMoved(res, e.open); err != nil {
+				return err
 			}
-			return e.reportMoved(res, e.open)
+			if sig != nil {
+				// The signal came while the sync's last write was held.
+				return &exitStatusError{code: interrupt.ExitStatus(sig),
+					err: errors.New("tasker: interrupted after the sync finished")}
+			}
+			return nil
 		},
 	}
 	cmd.Flags().StringVar(&remote, "remote", "",

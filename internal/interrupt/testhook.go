@@ -27,7 +27,7 @@ func FakeForTest(exitFn func(int)) (send func(os.Signal), restore func()) {
 		s := cur
 		mu.Unlock()
 		if s == nil {
-			exitFn(status(sig))
+			exitFn(ExitStatus(sig))
 			return
 		}
 		s.ch <- sig

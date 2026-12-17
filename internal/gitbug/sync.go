@@ -29,6 +29,9 @@ type SyncOptions struct {
 	Remote string
 	Stdin  io.Reader
 	Stderr io.Writer
+	// Context, when done, stops the sync: a running network git command is
+	// killed and the sync returns ErrSyncInterrupted. nil never stops it.
+	Context context.Context
 }
 
 // SyncDirection is which way a sync moved the board.
@@ -55,6 +58,7 @@ var (
 	ErrDiverged         = errors.New("tasker: the boards diverged")
 	ErrRemoteNeedsNewer = errors.New("tasker: the remote's board needs a newer tasker")
 	ErrSyncKeptChanging = errors.New("tasker: the board kept changing during sync")
+	ErrSyncInterrupted  = errors.New("tasker: interrupted")
 )
 
 // DivergedError names the tasks each side of diverged boards changed.
@@ -126,8 +130,18 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	}
 	s := &syncer{objs: objs, remote: remote, io: netIO{Stdin: o.Stdin, Stderr: o.Stderr},
 		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:])}
+	ctx := o.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	for round := 1; round <= maxSyncRounds; round++ {
-		res, done, err := s.round(context.Background(), round)
+		if ctx.Err() != nil {
+			return SyncResult{}, s.interrupted()
+		}
+		res, done, err := s.round(ctx, round)
+		if err != nil && ctx.Err() != nil {
+			return SyncResult{}, s.interrupted()
+		}
 		if err != nil || done {
 			return res, err
 		}
@@ -144,6 +158,15 @@ type syncer struct {
 	scratch string
 	// sent is the tasks a push of this sync moved; nil until git accepts one.
 	sent []string
+}
+
+// interrupted is the error of a sync stopped by its context, naming what an
+// earlier push of it sent.
+func (s *syncer) interrupted() error {
+	if s.sent != nil {
+		return &PartialSyncError{Sent: s.sentResult(), Err: ErrSyncInterrupted}
+	}
+	return ErrSyncInterrupted
 }
 
 // sentResult is the result of a sync whose pushes moved s.sent.

@@ -123,7 +123,7 @@ func releaseOne() {
 	// watch is the only writer of first and exited, and it has finished.
 	if s.first != nil && !s.exited && !quiet {
 		fmt.Fprintln(stderr, "tasker: interrupted after the write finished")
-		exit(status(s.first))
+		exit(ExitStatus(s.first))
 	}
 }
 
@@ -136,7 +136,7 @@ func (s *session) watch() {
 		} else if !s.exited {
 			s.exited = true
 			fmt.Fprintln(stderr, "tasker: interrupted")
-			exit(status(s.first))
+			exit(ExitStatus(s.first))
 		}
 		if took != nil {
 			took()
@@ -144,8 +144,9 @@ func (s *session) watch() {
 	}
 }
 
-// status is the exit status of a process ended by sig: 128 plus its number.
-func status(sig os.Signal) int {
+// ExitStatus is the exit status of a process ended by sig: 128 plus its
+// number, 143 for SIGTERM and 130 for SIGINT or any other signal.
+func ExitStatus(sig os.Signal) int {
 	if sig == syscall.SIGTERM {
 		return 143
 	}

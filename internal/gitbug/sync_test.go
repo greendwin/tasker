@@ -2,6 +2,7 @@ package gitbug
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -641,6 +642,62 @@ func TestSyncCleanupFailureAfterLandingWarns(t *testing.T) {
 	if len(res.Warnings) != 1 || !strings.HasPrefix(res.Warnings[0], "could not remove scratch refs: git update-ref -d refs/tasker/sync/") {
 		t.Errorf("warnings = %q, want one about the scratch refs", res.Warnings)
 	}
+}
+
+// A sync whose context is cancelled before its push stops, sends nothing and
+// leaves no scratch refs.
+func TestSyncInterruptedCleansUp(t *testing.T) {
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	writeTask(t, a, "X")
+	syncOK(t, a)
+	before := refOf(t, remote, boardRefName)
+	writeTask(t, a, "Y")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	onSyncRound(t, func(int) { cancel() })
+	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}, Context: ctx})
+	if !errors.Is(err, ErrSyncInterrupted) || err.Error() != "tasker: interrupted" {
+		t.Fatalf("err = %v, want ErrSyncInterrupted", err)
+	}
+	var p *PartialSyncError
+	if errors.As(err, &p) {
+		t.Errorf("err is a PartialSyncError, but nothing was sent")
+	}
+	if got := refOf(t, remote, boardRefName); got != before {
+		t.Errorf("remote board moved to %q", got)
+	}
+	if left := refsUnder(t, a, "refs/tasker/sync/"); left != "" {
+		t.Errorf("scratch refs left: %q", left)
+	}
+}
+
+// A sync interrupted after an earlier round's push landed says what went out.
+func TestSyncInterruptedAfterPushIsPartial(t *testing.T) {
+	a := newClone(t, newRemote(t))
+	writeTask(t, a, "X")
+	syncOK(t, a)
+	y := writeTask(t, a, "Y")
+	board := refOf(t, a, boardRefName)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Round 1's push lands but its record loses a race, and Z leaves round 2
+	// a push of its own to make when the interrupt comes.
+	onSyncRound(t, func(round int) {
+		switch round {
+		case 1:
+			runGit(t, a, "update-ref", originTracking, board)
+			writeTask(t, a, "Z")
+		case 2:
+			cancel()
+		}
+	})
+	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}, Context: ctx})
+	var p *PartialSyncError
+	if !errors.As(err, &p) || !errors.Is(err, ErrSyncInterrupted) {
+		t.Fatalf("err = %v, want a PartialSyncError for ErrSyncInterrupted", err)
+	}
+	wantChanged(t, p.Sent, SyncSent, y)
 }
 
 func TestSyncSentThenTrackingRaceStillReportsSent(t *testing.T) {

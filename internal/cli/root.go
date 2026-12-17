@@ -170,6 +170,16 @@ func runWith(args []string, stdin io.Reader, stdout, stderr io.Writer, dir strin
 }
 
 // runEnv is runWith over a prepared env, so a test can set its seams.
+// exitStatusError is a failure that ends tasker with code instead of 1, such
+// as 130 for a command Ctrl+C stopped.
+type exitStatusError struct {
+	code int
+	err  error
+}
+
+func (e *exitStatusError) Error() string { return e.err.Error() }
+func (e *exitStatusError) Unwrap() error { return e.err }
+
 func runEnv(e *env, args []string, stdin io.Reader) int {
 	stdout, stderr := e.stdout, e.stderr
 
@@ -192,6 +202,10 @@ func runEnv(e *env, args []string, stdin io.Reader) int {
 			return 1
 		}
 		fmt.Fprintf(stderr, "tasker: %s\n", message(err))
+		var st *exitStatusError
+		if errors.As(err, &st) {
+			return st.code
+		}
 		return 1
 	}
 	return 0

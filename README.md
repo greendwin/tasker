@@ -169,6 +169,12 @@ tracking board `refs/tasker/remotes/<remote>/data`, which nothing else writes.
 Once a remote holds a task, `tasker move --delete` refuses it, so cancel it
 instead.
 
+Ctrl+C or SIGTERM stops a sync, killing the git command it is waiting on, and
+exits (130 or 143) with `tasker: interrupted`; a sync whose push already landed
+first prints its `Sent ...` line. A signal that comes while sync records what it
+sent lets that finish: the sync then reports what it did and exits with
+`tasker: interrupted after the sync finished`.
+
 ## Nesting
 
 A story, a task beneath it, a subtask beneath that, and as many levels below
