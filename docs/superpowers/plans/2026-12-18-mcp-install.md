@@ -29,7 +29,7 @@
 
 ---
 
-### Task 1: `tasker mcp install`
+### Task 1: `tasker mcp install` (e7/d6d4a9e)
 
 **Files:**
 - Create: `internal/cli/mcpinstall.go`
@@ -88,7 +88,7 @@ git add internal/cli/mcp.go internal/cli/mcpinstall.go internal/cli/mcpinstall_t
 git commit -m "mcp: tasker mcp install prints the claude mcp add command"
 ```
 
-### Task 2: server outside a repository; docs
+### Task 2: server outside a repository; docs (g5/ebe6ef6)
 
 **Files:**
 - Modify: `internal/mcpserver/server.go`, `internal/cli/mcp.go`, `README.md`, `CHANGELOG.md`
