@@ -26,7 +26,7 @@ func Categories(b *task.Board, o Options) string {
 				open++
 			}
 		}
-		name := stripControl(c.Name)
+		name := StripControl(c.Name)
 		count := fmt.Sprintf("%d open / %s", open, storyCount(len(stories)))
 		out.WriteString(annotate(name, st.Cat(name), []string{st.Count(count)}))
 		out.WriteString("\n")

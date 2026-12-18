@@ -20,7 +20,7 @@ func labelTags(labels []string) []string {
 	var tags []string
 	hidden := 0
 	for _, l := range labels {
-		l = stripControl(l)
+		l = StripControl(l)
 		if l == "" {
 			continue
 		}

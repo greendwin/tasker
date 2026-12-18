@@ -79,5 +79,5 @@ func (s Summary) Message() string {
 
 // TaskLine is "alias/id title", one task as a commit message lists it.
 func TaskLine(t *task.Task) string {
-	return HeaderRef(t) + " " + stripControl(t.Title)
+	return HeaderRef(t) + " " + StripControl(t.Title)
 }

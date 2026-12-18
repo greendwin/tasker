@@ -9,11 +9,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/git-bug/git-bug/cache"
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
 	"github.com/git-bug/gitconfig"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
@@ -157,12 +160,51 @@ func openCache(repo repository.Repo, gitDir string, source func(gitDir string) r
 		_ = repo.Close()
 		return nil, fmt.Errorf("tasker: rebuilding the task clocks of %s: %w", gitDir, err)
 	}
-	c, err := cache.NewRepoCacheNoEvents(repo, source(gitDir))
+	c, err := newCacheRetryingBusy(repo, source(gitDir))
 	if err != nil {
 		_ = repo.Close()
 		return nil, fmt.Errorf("tasker: loading the task cache of %s: %w", gitDir, err)
 	}
 	return &Repo{cache: c, git: repo}, nil
+}
+
+// newCache is git-bug's cache open, a variable for a test to make it fail.
+var newCache = cache.NewRepoCacheNoEvents
+
+// busyRetries and busyDelay bound the retry of a cache open that fails with
+// SQLITE_BUSY: up to busyRetries more attempts, waiting busyDelay, then twice
+// that, and so on (about 3s in all). Variables for a test to shorten them.
+var (
+	busyRetries = 6
+	busyDelay   = 50 * time.Millisecond
+)
+
+// newCacheRetryingBusy opens the cache, trying again when the open fails with
+// SQLITE_BUSY: two processes building a fresh task index at once can lose the
+// race in git-bug's index, though its own busy timeout should have covered it.
+// A failed attempt leaves nothing to close but the index connection, which
+// repo owns and the next attempt reuses; any other error is returned as is.
+func newCacheRetryingBusy(repo repository.Repo, changes repository.ChangeSource) (*cache.RepoCache, error) {
+	delay := busyDelay
+	for attempt := 0; ; attempt++ {
+		c, err := newCache(repo, changes)
+		if err == nil || !isBusy(err) || attempt >= busyRetries {
+			return c, err
+		}
+		time.Sleep(delay)
+		delay *= 2
+	}
+}
+
+// isBusy reports whether err is SQLite's "database is locked".
+func isBusy(err error) bool {
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) {
+		return sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY
+	}
+	// An error flattened to text on the way up.
+	msg := err.Error()
+	return strings.Contains(msg, "SQLITE_BUSY") || strings.Contains(msg, "database is locked")
 }
 
 // checkRepoFormat refuses what tasker cannot read.

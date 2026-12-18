@@ -1,0 +1,316 @@
+package mcpserver
+
+import (
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// tip is the commit refs/tasker/data points at.
+func tip(t *testing.T, dir string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "refs/tasker/data").Output()
+	if err != nil {
+		t.Fatalf("rev-parse: %v", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// commits is the number of commits on refs/tasker/data.
+func commits(t *testing.T, dir string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "rev-list", "--count", "refs/tasker/data").Output()
+	if err != nil {
+		t.Fatalf("rev-list: %v", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// seed opens dir, runs fn and closes the app again.
+func seed(t *testing.T, dir string, fn func(a *app.App)) {
+	t.Helper()
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn(a)
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// board reads the board of dir fresh.
+func board(t *testing.T, dir string) *task.Board {
+	t.Helper()
+	var b *task.Board
+	seed(t, dir, func(a *app.App) { b = a.Board() })
+	return b
+}
+
+// decode reads the Mutation out of a tool's text and the raw keys beside it.
+func decode(t *testing.T, out string, isErr bool) (Mutation, map[string]any) {
+	t.Helper()
+	if isErr {
+		t.Fatalf("tool error: %s", out)
+	}
+	var m Mutation
+	if err := json.Unmarshal([]byte(out), &m); err != nil {
+		t.Fatalf("result %q is not a mutation: %v", out, err)
+	}
+	var raw map[string]any
+	_ = json.Unmarshal([]byte(out), &raw)
+	return m, raw
+}
+
+func TestCreateRootInCategory(t *testing.T) {
+	dir := testrepo.New(t)
+	seed(t, dir, func(a *app.App) {
+		if _, err := a.NewCategory("prototype"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	cs := connect(t, dir)
+	before := commits(t, dir)
+	out, isErr := callText(t, cs, "create_task", map[string]any{"title": "x", "category": "prototype"})
+	m, raw := decode(t, out, isErr)
+	if m.Status != "pending" || m.ID == "" || m.Alias == "" {
+		t.Errorf("mutation = %+v", m)
+	}
+	if _, ok := raw["affected"]; ok {
+		t.Errorf("affected present: %s", out)
+	}
+	b := board(t, dir)
+	got := b.Tasks[m.ID]
+	if got == nil || got.Title != "x" || b.CategoryByID[got.CatID] == nil || b.CategoryByID[got.CatID].Name != "prototype" {
+		t.Errorf("stored task = %+v", got)
+	}
+	if after := commits(t, dir); after == before {
+		t.Error("no commit")
+	} else if n, a := atoi(before), atoi(after); a != n+1 {
+		t.Errorf("commits %d -> %d, want one new", n, a)
+	}
+}
+
+func atoi(s string) int {
+	n := 0
+	for _, c := range s {
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+func TestCreateUnderParentPullsBack(t *testing.T) {
+	dir := testrepo.New(t)
+	var p *task.Task
+	seed(t, dir, func(a *app.App) {
+		p = mk(t, a, "parent", "", "", "")
+		if _, err := a.SetStatuses([]string{p.ID}, task.StatusInReview, false); err != nil {
+			t.Fatal(err)
+		}
+	})
+	cs := connect(t, dir)
+	out, isErr := callText(t, cs, "create_task", map[string]any{"title": "kid", "parent": p.Alias})
+	m, _ := decode(t, out, isErr)
+	if len(m.Affected) != 1 || m.Affected[0] != ref(p) {
+		t.Errorf("affected = %v, want [%s]", m.Affected, ref(p))
+	}
+	if b := board(t, dir); b.Tasks[m.ID].ParentID != p.ID {
+		t.Error("kid is not under the parent")
+	}
+}
+
+func TestCreateParentAndCategoryRefused(t *testing.T) {
+	dir := testrepo.New(t)
+	var p *task.Task
+	seed(t, dir, func(a *app.App) {
+		if _, err := a.NewCategory("prototype"); err != nil {
+			t.Fatal(err)
+		}
+		p = mk(t, a, "parent", "", "", "")
+	})
+	cs := connect(t, dir)
+	before := tip(t, dir)
+	out, isErr := callText(t, cs, "create_task", map[string]any{"title": "k", "parent": p.Alias, "category": "prototype"})
+	if !isErr || !strings.Contains(out, app.ErrCategoryOnChild.Error()) {
+		t.Errorf("out = %q, isError %v", out, isErr)
+	}
+	if tip(t, dir) != before {
+		t.Error("board changed")
+	}
+}
+
+func TestEditTitle(t *testing.T) {
+	dir := testrepo.New(t)
+	var x *task.Task
+	seed(t, dir, func(a *app.App) {
+		x = mk(t, a, "old", "", "", "")
+		if _, err := a.SetStatuses([]string{x.ID}, task.StatusInProgress, false); err != nil {
+			t.Fatal(err)
+		}
+	})
+	cs := connect(t, dir)
+	out, isErr := callText(t, cs, "edit_task", map[string]any{"task_ref": ref(x), "title": "new"})
+	m, _ := decode(t, out, isErr)
+	if m.Status != "in-progress" || m.ID != x.ID {
+		t.Errorf("mutation = %+v", m)
+	}
+	if got := board(t, dir).Tasks[x.ID]; got.Title != "new" || got.Status != task.StatusInProgress {
+		t.Errorf("task = %+v", got)
+	}
+	before := tip(t, dir)
+	if out, isErr := callText(t, cs, "edit_task", map[string]any{"task_ref": x.Alias}); !isErr || out != "tasker: nothing to edit: pass title or description" {
+		t.Errorf("empty edit: %q, %v", out, isErr)
+	}
+	if tip(t, dir) != before {
+		t.Error("board changed")
+	}
+}
+
+func TestStatusTools(t *testing.T) {
+	dir := testrepo.New(t)
+	var x *task.Task
+	seed(t, dir, func(a *app.App) { x = mk(t, a, "x", "", "", "") })
+	cs := connect(t, dir)
+	for _, step := range []struct{ tool, status string }{
+		{"start_task", "in-progress"},
+		{"review_task", "in-review"},
+		{"reset_task", "pending"},
+		{"finish_task", "done"},
+		{"reset_task", "pending"},
+		{"cancel_task", "cancelled"},
+	} {
+		out, isErr := callText(t, cs, step.tool, map[string]any{"task_ref": x.Alias})
+		m, _ := decode(t, out, isErr)
+		if m.Status != step.status || m.ID != x.ID || m.Alias != x.Alias {
+			t.Errorf("%s: %+v, want status %s", step.tool, m, step.status)
+		}
+		if got := board(t, dir).Tasks[x.ID].Status.String(); got != step.status {
+			t.Errorf("%s: stored %s", step.tool, got)
+		}
+	}
+}
+
+func TestFinishWithOpenSubtasksRefused(t *testing.T) {
+	dir := testrepo.New(t)
+	var p, k *task.Task
+	seed(t, dir, func(a *app.App) {
+		p = mk(t, a, "parent", "", "", "")
+		k = mk(t, a, "kid", p.ID, "", "")
+	})
+	cs := connect(t, dir)
+	before := tip(t, dir)
+	out, isErr := callText(t, cs, "finish_task", map[string]any{"task_ref": p.Alias})
+	want := "tasker: task " + ref(p) + " has 1 open subtasks (" + ref(k) + "); Finish them first, or pass force: true"
+	if !isErr || out != want {
+		t.Errorf("out = %q, isError %v", out, isErr)
+	}
+	if tip(t, dir) != before {
+		t.Error("board changed")
+	}
+}
+
+func TestFinishForceReportsAffected(t *testing.T) {
+	dir := testrepo.New(t)
+	var p, k1, k2 *task.Task
+	seed(t, dir, func(a *app.App) {
+		p = mk(t, a, "parent", "", "", "")
+		k1 = mk(t, a, "kid1", p.ID, "", "")
+		k2 = mk(t, a, "kid2", p.ID, "", "")
+	})
+	cs := connect(t, dir)
+	before := commits(t, dir)
+	out, isErr := callText(t, cs, "finish_task", map[string]any{"task_ref": p.Alias, "force": true})
+	m, _ := decode(t, out, isErr)
+	if m.Status != "done" || len(m.Affected) != 2 {
+		t.Fatalf("mutation = %+v", m)
+	}
+	want := map[string]bool{ref(k1): true, ref(k2): true}
+	for _, a := range m.Affected {
+		if !want[a] {
+			t.Errorf("unexpected affected %s", a)
+		}
+	}
+	if n := atoi(commits(t, dir)) - atoi(before); n != 1 {
+		t.Errorf("%d commits, want 1", n)
+	}
+}
+
+func TestUnknownRefIsToolError(t *testing.T) {
+	dir := testrepo.New(t)
+	seed(t, dir, func(a *app.App) { mk(t, a, "x", "", "", "") })
+	cs := connect(t, dir)
+	before := tip(t, dir)
+	for _, tool := range []string{"start_task", "edit_task", "finish_task"} {
+		args := map[string]any{"task_ref": "zz"}
+		if tool == "edit_task" {
+			args["title"] = "t"
+		}
+		out, isErr := callText(t, cs, tool, args)
+		if !isErr || !strings.Contains(out, "zz") {
+			t.Errorf("%s: %q, isError %v", tool, out, isErr)
+		}
+	}
+	if out, isErr := callText(t, cs, "create_task", map[string]any{"title": "t", "parent": "zz"}); !isErr || !strings.Contains(out, "zz") {
+		t.Errorf("create: %q, %v", out, isErr)
+	}
+	if tip(t, dir) != before {
+		t.Error("board changed")
+	}
+}
+
+func TestUnsafeDescriptionRefusedInMCPWords(t *testing.T) {
+	dir := testrepo.New(t)
+	var x *task.Task
+	seed(t, dir, func(a *app.App) { x = mk(t, a, "x", "", "", "") })
+	cs := connect(t, dir)
+	want := "tasker: description must be printable text"
+	if out, isErr := callText(t, cs, "create_task", map[string]any{"title": "t", "description": "bad\x1b[0m"}); !isErr || out != want {
+		t.Errorf("create: %q, %v", out, isErr)
+	}
+	if out, isErr := callText(t, cs, "edit_task", map[string]any{"task_ref": x.Alias, "description": "bad\x07"}); !isErr || out != want {
+		t.Errorf("edit: %q, %v", out, isErr)
+	}
+}
+
+// Several writes at once are serialised: none fails, and each is one task and
+// one commit.
+func TestConcurrentCreatesSerialised(t *testing.T) {
+	dir := testrepo.New(t)
+	seed(t, dir, func(a *app.App) { mk(t, a, "first", "", "", "") })
+	cs := connect(t, dir)
+	const n = 5
+	tasksBefore, commitsBefore := len(board(t, dir).Tasks), atoi(commits(t, dir))
+
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			out, isErr, err := callTextErr(cs, "create_task", map[string]any{"title": fmt.Sprintf("task %d", i)})
+			if err != nil {
+				errs <- err
+			} else if isErr {
+				errs <- fmt.Errorf("create_task %d: %s", i, out)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Error(e)
+	}
+	if got := len(board(t, dir).Tasks); got != tasksBefore+n {
+		t.Errorf("tasks %d -> %d, want %d new", tasksBefore, got, n)
+	}
+	if got := atoi(commits(t, dir)); got != commitsBefore+n {
+		t.Errorf("commits %d -> %d, want %d new", commitsBefore, got, n)
+	}
+}

@@ -125,3 +125,20 @@ func refuseStub(t *Task) (*Task, error) {
 	}
 	return t, nil
 }
+
+// RefError words a failed Resolve or Lookup of ref for the reader: the
+// candidates of an ambiguous prefix, or that nothing matched. The model
+// reports what went wrong but not what was typed, and a reference failure is
+// only actionable when it quotes the reference back. Every front end (the CLI,
+// the MCP server) words a refused ref through it, so they read the same.
+func RefError(ref string, err error) error {
+	var ambiguous *AmbiguousError
+	switch {
+	case errors.As(err, &ambiguous):
+		return fmt.Errorf("%q matches more than one task: %s", ref, ambiguous.Candidates())
+	case errors.Is(err, ErrNotFound):
+		return fmt.Errorf("no task matching %q", ref)
+	default:
+		return err
+	}
+}

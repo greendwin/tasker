@@ -38,7 +38,7 @@ func stubHeadline(t *task.Task) string {
 	if t.Unreadable.Newer {
 		return line
 	}
-	if r := stripControl(t.Unreadable.Reason); r != "" {
+	if r := StripControl(t.Unreadable.Reason); r != "" {
 		line += ": " + r
 	}
 	return line
@@ -79,7 +79,7 @@ func UnreadableWarnings(b *task.Board) []string {
 	}
 	for _, s := range damaged {
 		line := "task " + shortID(s) + " " + s.Unreadable.Text()
-		if r := stripControl(s.Unreadable.Reason); r != "" {
+		if r := StripControl(s.Unreadable.Reason); r != "" {
 			line += ": " + r
 		}
 		out = append(out, line)

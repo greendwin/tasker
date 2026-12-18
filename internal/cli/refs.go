@@ -1,9 +1,6 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
-
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -27,7 +24,7 @@ func resolve(b *task.Board, ref string) (*task.Task, error) {
 	if err == nil {
 		return t, nil
 	}
-	return nil, refError(ref, err)
+	return nil, task.RefError(ref, err)
 }
 
 // lookup is resolve for a command that only reads: a ref naming a stub
@@ -37,19 +34,5 @@ func lookup(b *task.Board, ref string) (*task.Task, error) {
 	if err == nil {
 		return t, nil
 	}
-	return nil, refError(ref, err)
-}
-
-// refError words a failed b.Resolve(ref) for the reader: the candidates of an
-// ambiguous prefix, or that nothing matched.
-func refError(ref string, err error) error {
-	var ambiguous *task.AmbiguousError
-	switch {
-	case errors.As(err, &ambiguous):
-		return fmt.Errorf("%q matches more than one task: %s", ref, ambiguous.Candidates())
-	case errors.Is(err, task.ErrNotFound):
-		return fmt.Errorf("no task matching %q", ref)
-	default:
-		return err
-	}
+	return nil, task.RefError(ref, err)
 }
