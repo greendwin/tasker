@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -12,34 +13,154 @@ import (
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// A board move that names no task (an identity moved) cannot be made through
-// the CLI, so the lines are tested directly.
-func TestMovedLinesNothingNamed(t *testing.T) {
-	got := movedLines(gitbug.SyncResult{Remote: "origin", Landed: true}, nil)
-	if want := []string{"Sent board changes to origin."}; !slices.Equal(got, want) {
-		t.Errorf("movedLines = %q, want %q", got, want)
-	}
-}
-
 func TestChangedNamesSummary(t *testing.T) {
+	a, b := changedTask{ref: "a"}, changedTask{ref: "b"}
 	for _, c := range []struct {
 		n    changedNames
 		want string
 	}{
-		{changedNames{named: []string{"a"}}, "1 task"},
-		{changedNames{named: []string{"a"}, unreadable: 1, categories: 1},
+		{changedNames{named: []changedTask{a}}, "1 task"},
+		{changedNames{named: []changedTask{a}, unreadable: 1, categories: 1},
 			"2 tasks (1 this tasker cannot read) and 1 category"},
 		{changedNames{unreadable: 2}, "2 tasks this tasker cannot read"},
 		{changedNames{categories: 2}, "2 categories"},
-		{changedNames{named: []string{"a", "b"}, categories: 1}, "2 tasks and 1 category"},
+		{changedNames{named: []changedTask{a, b}, categories: 1}, "2 tasks and 1 category"},
 		{changedNames{}, "no tasks"},
 	} {
 		if got := c.n.summary(); got != c.want {
 			t.Errorf("summary(%+v) = %q, want %q", c.n, got, c.want)
 		}
+	}
+}
+
+// summaryBoard is a clone holding 14 tasks titled T01..T14, with a fresh
+// bare remote as origin; refs are their alias/ids as the summary prints them,
+// in the order it sorts them.
+func summaryBoard(t *testing.T) (dir string, ids, refs []string) {
+	t.Helper()
+	dir, _ = syncedClone(t)
+	seedApp(t, dir, func(a *app.App) struct{} {
+		for i := 1; i <= 14; i++ {
+			tk := mustCreate(t, a, fmt.Sprintf("T%02d", i), "")
+			ids = append(ids, tk.ID)
+		}
+		return struct{}{}
+	})
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	byRef := map[string]string{}
+	for _, id := range ids {
+		ref := render.HeaderRef(a.Board().Tasks[id])
+		refs = append(refs, ref)
+		byRef[ref] = id
+	}
+	slices.Sort(refs)
+	ids = ids[:0]
+	for _, r := range refs {
+		ids = append(ids, byRef[r])
+	}
+	return dir, ids, refs
+}
+
+func TestSyncSummaryLines(t *testing.T) {
+	dir, ids, refs := summaryBoard(t)
+	title := func(i int) string {
+		a, err := app.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer a.Close()
+		return a.Board().Tasks[ids[i]].Title
+	}
+	item := func(verb string, i int) string {
+		return fmt.Sprintf("  %-8s  %s  %s", verb, refs[i], title(i))
+	}
+	var twelve []string
+	for i := range 12 {
+		twelve = append(twelve, item("received", i))
+	}
+	for _, c := range []struct {
+		name    string
+		res     gitbug.SyncResult
+		verbose bool
+		want    []string
+	}{
+		{"up to date", gitbug.SyncResult{Remote: "origin"}, false,
+			[]string{"Up to date with origin."}},
+		{"board changes only", gitbug.SyncResult{Remote: "origin", Landed: true}, false,
+			[]string{"Synced with origin: board changes only."}},
+		{"received one", gitbug.SyncResult{Remote: "origin", Received: ids[:1], Landed: true}, false,
+			[]string{"Synced with origin: received 1 task.", item("received", 0)}},
+		{"all three", gitbug.SyncResult{Remote: "origin", Received: ids[3:6], Merged: ids[1:3],
+			Sent: ids[6:11], Landed: true}, false,
+			[]string{"Synced with origin: received 3 tasks, merged 2 tasks, sent 5 tasks.",
+				item("received", 3), item("received", 4), item("received", 5),
+				item("merged", 1), item("merged", 2)}},
+		{"twelve received", gitbug.SyncResult{Remote: "origin", Received: ids[:12], Landed: true}, false,
+			append([]string{"Synced with origin: received 12 tasks."}, append(slices.Clone(twelve[:10]), "  … and 2 more")...)},
+		{"verbose", gitbug.SyncResult{Remote: "origin", Received: ids[:12], Sent: ids[12:], Landed: true}, true,
+			append(append([]string{"Synced with origin: received 12 tasks, sent 2 tasks."}, twelve...),
+				item("sent", 12), item("sent", 13))},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stubSync(t, c.res, nil)
+			e, out := testEnv(dir, nil)
+			args := []string{"sync"}
+			if c.verbose {
+				args = append(args, "-v")
+			}
+			if code := runEnv(e, args, nil); code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, e.stderr)
+			}
+			if want := strings.Join(c.want, "\n") + "\n"; out.String() != want {
+				t.Errorf("stdout:\n%s\nwant:\n%s", out, want)
+			}
+		})
+	}
+}
+
+func TestSyncMergeFailedMessage(t *testing.T) {
+	dir, ids, refs := summaryBoard(t)
+	stubSync(t, gitbug.SyncResult{}, &gitbug.MergeFailedError{
+		Remote: "origin",
+		Failed: []gitbug.MergeFailure{
+			{ID: ids[0], Namespace: "bugs", Reason: "remote bug is not readable"},
+			{ID: "def5678aaaaaaaaaaaaaaaaaaaaa", Namespace: "bugs", Reason: "bad op"},
+			{ID: "1234567bbbbbbbbbbbbbbbbb", Namespace: "identities", Reason: "bad identity"},
+			{Namespace: "bugs", Reason: "listing failed"},
+		},
+		Merged: gitbug.SyncResult{Remote: "origin", Received: ids[1:2], Landed: true},
+	})
+	e, out := testEnv(dir, nil)
+	code := runEnv(e, []string{"sync"}, nil)
+	if want := "Synced with origin: received 1 task.\n  received  " + refs[1] + "  T"; !strings.HasPrefix(out.String(), want) {
+		t.Errorf("stdout = %q, want the summary first", out)
+	}
+	w := max(len(refs[0]), len("identity 1234567"))
+	want := "tasker: 4 tasks from origin could not be merged, so nothing was sent:\n" +
+		fmt.Sprintf("  %-*s  remote bug is not readable\n", w, refs[0]) +
+		fmt.Sprintf("  %-*s  bad op\n", w, "def5678") +
+		fmt.Sprintf("  %-*s  bad identity\n", w, "identity 1234567") +
+		fmt.Sprintf("  %-*s  listing failed\n", w, "(merge)") +
+		"What merged is kept here. Fix or remove those tasks on one side and sync again;\n" +
+		"a task this tasker cannot read needs a newer tasker on this side.\n"
+	if errOut := e.stderr.(*bytes.Buffer).String(); code != 1 || errOut != want {
+		t.Errorf("exit %d, stderr:\n%s\nwant:\n%s", code, errOut, want)
+	}
+}
+
+func TestSyncMergeFailedOneTask(t *testing.T) {
+	err := mergeFailedError(&gitbug.MergeFailedError{Remote: "origin",
+		Failed: []gitbug.MergeFailure{{ID: "abcdef0123", Namespace: "bugs", Reason: "bad"}}}, nil)
+	if want := "tasker: 1 task from origin could not be merged, so nothing was sent:\n  abcdef0  bad\n"; !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("err = %q, want prefix %q", err, want)
 	}
 }
 
@@ -54,18 +175,18 @@ func syncedClone(t *testing.T) (dir, taskID string) {
 	return dir, id
 }
 
-func TestSyncMovedLineWhenOpenFails(t *testing.T) {
+func TestSyncSummaryWhenOpenFails(t *testing.T) {
 	dir, id := syncedClone(t)
 	e, out := testEnv(dir, nil)
 	errOpen := errors.New("tasker: cannot open the board")
 	e.appOpen = func(string) (*app.App, error) { return nil, errOpen }
 
 	cmd := newSyncCmd(e)
-	cmd.SetArgs(nil)
+	cmd.SetArgs([]string{"-v"})
 	if err := cmd.Execute(); !errors.Is(err, errOpen) {
 		t.Fatalf("err = %v, want %v", err, errOpen)
 	}
-	if want := "Sent 1 task to origin: " + id[:7] + ".\n"; out.String() != want {
+	if want := "Synced with origin: sent 1 task.\n  sent      " + id[:7] + "\n"; out.String() != want {
 		t.Errorf("stdout = %q, want %q", out, want)
 	}
 }
@@ -104,8 +225,8 @@ func TestSyncPartialPrintsWhatWentOut(t *testing.T) {
 	})
 	e, out := testEnv(dir, nil)
 	code := runEnv(e, []string{"sync"}, nil)
-	if got := out.String(); !strings.HasPrefix(got, "Sent 1 task to origin: ") || !strings.Contains(got, "/"+id[:7]+".") {
-		t.Errorf("stdout = %q, want the Sent line naming %s", got, id[:7])
+	if got := out.String(); got != "Synced with origin: sent 1 task.\n" {
+		t.Errorf("stdout = %q, want the summary of what was sent", got)
 	}
 	errOut := e.stderr.(*bytes.Buffer).String()
 	if code != 1 || errOut != "tasker: could not record what was sent to origin: locked; run tasker sync again\n" {

@@ -59,10 +59,10 @@ func TestSyncSendsAndReceives(t *testing.T) {
 	a, b := syncClone(t, remote), syncClone(t, remote)
 	ref, _ := newTask(t, a, "One")
 
-	if got, want := mustRun(t, a, "sync"), "Sent 1 task to origin: "+ref+".\n"; got != want {
+	if got, want := mustRun(t, a, "sync"), "Synced with origin: sent 1 task.\n"; got != want {
 		t.Errorf("A sync = %q, want %q", got, want)
 	}
-	if got, want := mustRun(t, b, "sync"), "Received 1 task from origin: "+ref+".\n"; got != want {
+	if got, want := mustRun(t, b, "sync"), "Synced with origin: received 1 task.\n  received  "+ref+"  One\n"; got != want {
 		t.Errorf("B sync = %q, want %q", got, want)
 	}
 	if got, want := mustRun(t, b, "sync"), "Up to date with origin.\n"; got != want {
@@ -74,10 +74,10 @@ func TestSyncTwoTasksPlural(t *testing.T) {
 	a := syncClone(t, syncRemote(t))
 	r1, _ := newTask(t, a, "One")
 	r2, _ := newTask(t, a, "Two")
-	got := mustRun(t, a, "sync")
-	refs := []string{r1, r2}
-	sort.Strings(refs)
-	if want := "Sent 2 tasks to origin: " + refs[0] + ", " + refs[1] + ".\n"; got != want {
+	got := mustRun(t, a, "sync", "--verbose")
+	lines := []string{"  sent      " + r1 + "  One", "  sent      " + r2 + "  Two"}
+	sort.Strings(lines)
+	if want := "Synced with origin: sent 2 tasks.\n" + strings.Join(lines, "\n") + "\n"; got != want {
 		t.Errorf("sync = %q, want %q", got, want)
 	}
 }
@@ -85,7 +85,7 @@ func TestSyncTwoTasksPlural(t *testing.T) {
 func TestSyncReportsCategoryOnlyChange(t *testing.T) {
 	a := syncClone(t, syncRemote(t))
 	mustRun(t, a, "cat", "new", "Work")
-	if got, want := mustRun(t, a, "sync"), "Sent 1 category to origin.\n"; got != want {
+	if got, want := mustRun(t, a, "sync"), "Synced with origin: sent 1 category.\n"; got != want {
 		t.Errorf("sync = %q, want %q", got, want)
 	}
 }
@@ -133,9 +133,35 @@ func TestSyncNoRemote(t *testing.T) {
 
 func TestSyncHelp(t *testing.T) {
 	out := mustRun(t, testrepo.New(t), "sync", "--help")
-	for _, want := range []string{"--remote", "tasker.sync.remote", "diverged"} {
+	for _, want := range []string{"--remote", "--verbose", "tasker.sync.remote",
+		"are merged, task by task", "nothing is sent"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("sync --help lacks %q:\n%s", want, out)
 		}
+	}
+	if out := mustRun(t, testrepo.New(t), "--help"); !strings.Contains(out, "Share the board with a remote: send, receive, merge") {
+		t.Errorf("tasker --help lacks the sync line:\n%s", out)
+	}
+}
+
+// Two clones that both changed the board since they last matched are merged
+// and the merge is sent.
+func TestSyncMergesForReal(t *testing.T) {
+	remote := syncRemote(t)
+	a, b := syncClone(t, remote), syncClone(t, remote)
+	newTask(t, a, "Shared")
+	mustRun(t, a, "sync")
+	mustRun(t, b, "sync")
+	refA, _ := newTask(t, a, "From A")
+	mustRun(t, a, "sync")
+	newTask(t, b, "From B")
+
+	got := mustRun(t, b, "sync")
+	want := "Synced with origin: received 1 task, sent 1 task.\n  received  " + refA + "  From A\n"
+	if got != want {
+		t.Errorf("B sync = %q, want %q", got, want)
+	}
+	if got := mustRun(t, a, "sync"); !strings.HasPrefix(got, "Synced with origin: received 1 task.\n") {
+		t.Errorf("A sync = %q, want B's task received", got)
 	}
 }

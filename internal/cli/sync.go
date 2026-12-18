@@ -76,16 +76,18 @@ func listenSignals() (ctx context.Context, got func() os.Signal, stop func()) {
 
 func newSyncCmd(e *env) *cobra.Command {
 	var remote string
+	var verbose bool
 	cmd := &cobra.Command{
 		Use:   "sync",
-		Short: "Share the board with a remote: push, fetch, fast-forward",
+		Short: "Share the board with a remote: send, receive, merge",
 		Long: "Share the board, refs/tasker/data, with one remote: push it when the remote's\n" +
 			"is behind, fast-forward this one when it is behind, and say what moved.\n\n" +
 			"The remote is --remote, else the git config tasker.sync.remote, else origin\n" +
 			"when it exists, else the only remote. The board stays out of plain git push\n" +
 			"and git fetch; only sync moves it.\n\n" +
-			"Boards that have both changed since they last matched are diverged, and sync\n" +
-			"refuses them, changing nothing: merging them is not built yet.",
+			"Boards that have both changed since they last matched are merged, task by task, and\n" +
+			"the merge is sent. When a task cannot be merged, nothing is sent: what merged is kept\n" +
+			"here and the tasks that failed are listed.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Sync handles SIGINT and SIGTERM itself: the first one stops it
@@ -99,9 +101,17 @@ func newSyncCmd(e *env) *cobra.Command {
 			sig := got()
 			if err != nil {
 				var p *gitbug.PartialSyncError
-				if errors.As(err, &p) {
+				var m *gitbug.MergeFailedError
+				switch {
+				case errors.As(err, &m):
+					// What merged is said, then which tasks did not.
+					err = e.reportMergeFailed(m, verbose, e.open)
+					for _, w := range m.Merged.Warnings {
+						printWarning(e, w)
+					}
+				case errors.As(err, &p):
 					// What went out is said even though the sync then failed.
-					_ = e.reportMoved(p.Result, e.open)
+					_ = e.reportSync(p.Result, verbose, e.open)
 				}
 				// A terminal's Ctrl+C reaches git too, which can fail before
 				// the signal cancels the sync: after a signal, any failure is
@@ -111,15 +121,13 @@ func newSyncCmd(e *env) *cobra.Command {
 				}
 				return err
 			}
-			// The warnings follow the line that says how the sync went.
+			// The warnings follow the lines that say how the sync went.
 			defer func() {
 				for _, w := range res.Warnings {
 					printWarning(e, w)
 				}
 			}()
-			if !res.Landed {
-				fmt.Fprintf(e.stdout, "Up to date with %s.\n", res.Remote)
-			} else if err := e.reportMoved(res, e.open); err != nil {
+			if err := e.reportSync(res, verbose, e.open); err != nil {
 				return err
 			}
 			if sig != nil {
@@ -132,60 +140,139 @@ func newSyncCmd(e *env) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&remote, "remote", "",
 		"the remote to sync with (default: git config tasker.sync.remote, origin, or the only remote)")
+	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false,
+		"list every task received, merged and sent")
 	return cmd
 }
 
-// reportMoved says what a sync that moved the board changed, naming tasks from
-// the board open returns. A board that cannot open still gets the lines, with
-// the changed ids as short ids, before the open error.
-func (e *env) reportMoved(res gitbug.SyncResult, open func() (*app.App, error)) error {
+// maxSyncItems is how many task lines a sync prints without --verbose.
+const maxSyncItems = 10
+
+// reportSync says what a sync did: one summary line, then a line for each
+// task received or merged (sent too when verbose), naming tasks from the
+// board open returns. A board that cannot open still gets the lines, with
+// the changed ids as short ids, before the open error. A sync that moved
+// nothing does not open the board.
+func (e *env) reportSync(res gitbug.SyncResult, verbose bool, open func() (*app.App, error)) error {
+	if len(res.Received)+len(res.Merged)+len(res.Sent) == 0 {
+		for _, line := range syncLines(res, nil, verbose) {
+			fmt.Fprintln(e.stdout, line)
+		}
+		return nil
+	}
+	return e.withBoard(open, func(board *task.Board) {
+		for _, line := range syncLines(res, board, verbose) {
+			fmt.Fprintln(e.stdout, line)
+		}
+	})
+}
+
+// reportMergeFailed says what a merge that failed kept, when it kept
+// anything, and returns the error naming the tasks that failed.
+func (e *env) reportMergeFailed(m *gitbug.MergeFailedError, verbose bool, open func() (*app.App, error)) error {
+	var msg error
+	_ = e.withBoard(open, func(board *task.Board) {
+		if m.Merged.Landed {
+			for _, line := range syncLines(m.Merged, board, verbose) {
+				fmt.Fprintln(e.stdout, line)
+			}
+		}
+		msg = mergeFailedError(m, board)
+	})
+	return msg
+}
+
+// withBoard calls f with the board open returns, or nil when it cannot open,
+// then closes it. The error is open's, or Close's.
+func (e *env) withBoard(open func() (*app.App, error), f func(*task.Board)) error {
 	a, err := open()
-	var board *task.Board
-	if err == nil {
-		board = a.Board()
-	}
-	for _, line := range movedLines(res, board) {
-		fmt.Fprintln(e.stdout, line)
-	}
 	if err != nil {
+		f(nil)
 		return err
 	}
+	f(a.Board())
 	err = a.Close()
 	e.opened = nil
 	return err
 }
 
-// movedLines is what a sync that moved the board says: a line for what it
-// sent and one for what it received, or only that the board changed when no
-// task did (an identity moved).
-func movedLines(res gitbug.SyncResult, board *task.Board) []string {
+// syncLines is what a sync says: the summary line, then the task lines.
+func syncLines(res gitbug.SyncResult, board *task.Board, verbose bool) []string {
+	lists := []struct {
+		verb string
+		ids  []string
+	}{{"received", res.Received}, {"merged", res.Merged}, {"sent", res.Sent}}
+	var parts, items []string
+	for _, l := range lists {
+		if len(l.ids) == 0 {
+			continue
+		}
+		n := nameChanged(board, l.ids)
+		parts = append(parts, l.verb+" "+n.summary())
+		if l.verb == "sent" && !verbose {
+			continue
+		}
+		for _, c := range n.named {
+			items = append(items, strings.TrimRight(fmt.Sprintf("  %-8s  %s  %s", l.verb, c.ref, c.title), " "))
+		}
+	}
 	var lines []string
-	if len(res.Sent) > 0 {
-		lines = append(lines, movedLine(false, res.Remote, nameChanged(board, res.Sent)))
+	switch {
+	case len(parts) > 0:
+		lines = append(lines, fmt.Sprintf("Synced with %s: %s.", res.Remote, strings.Join(parts, ", ")))
+	case res.Landed:
+		lines = append(lines, fmt.Sprintf("Synced with %s: board changes only.", res.Remote))
+	default:
+		return []string{fmt.Sprintf("Up to date with %s.", res.Remote)}
 	}
-	if len(res.Received) > 0 {
-		lines = append(lines, movedLine(true, res.Remote, nameChanged(board, res.Received)))
+	if !verbose && len(items) > maxSyncItems {
+		more := len(items) - maxSyncItems
+		items = append(items[:maxSyncItems], fmt.Sprintf("  … and %d more", more))
 	}
-	if len(lines) == 0 {
-		lines = append(lines, fmt.Sprintf("Sent board changes to %s.", res.Remote))
-	}
-	return lines
+	return append(lines, items...)
 }
 
-// movedLine says what one direction of a sync moved.
-func movedLine(received bool, remote string, n changedNames) string {
-	verb, prep := "Sent", "to"
-	if received {
-		verb, prep = "Received", "from"
+// mergeFailedError is the error a merge that failed ends with: which tasks
+// failed and why, and what to do.
+func mergeFailedError(m *gitbug.MergeFailedError, board *task.Board) error {
+	names := make([]string, len(m.Failed))
+	width := 0
+	for i, f := range m.Failed {
+		switch {
+		case f.ID == "":
+			names[i] = "(merge)"
+		case f.Namespace == "identities":
+			names[i] = "identity " + shortOf(f.ID)
+		default:
+			if n := nameChanged(board, []string{f.ID}).named; len(n) == 1 {
+				names[i] = n[0].ref
+			} else {
+				names[i] = shortOf(f.ID)
+			}
+		}
+		width = max(width, len(names[i]))
 	}
-	return fmt.Sprintf("%s %s %s %s%s.", verb, n.summary(), prep, remote, n.list())
+	var b strings.Builder
+	fmt.Fprintf(&b, "tasker: %s from %s could not be merged, so nothing was sent:\n", count(len(m.Failed), "task"), m.Remote)
+	for i, f := range m.Failed {
+		fmt.Fprintf(&b, "  %-*s  %s\n", width, names[i], f.Reason)
+	}
+	b.WriteString("What merged is kept here. Fix or remove those tasks on one side and sync again;\n")
+	b.WriteString("a task this tasker cannot read needs a newer tasker on this side.")
+	return errors.New(b.String())
 }
 
 // changedNames is a set of changed ids sorted into what the board calls them.
 type changedNames struct {
-	named      []string // readable tasks, as alias/id, sorted
+	named      []changedTask // readable tasks, sorted by ref
 	unreadable int
 	categories int
+}
+
+// changedTask is a changed task as a sync names it.
+type changedTask struct {
+	ref   string // alias/id, or the short id
+	title string // "" when the board lacks the task
 }
 
 // nameChanged sorts ids against board: a readable task is named, a stub or a
@@ -203,20 +290,20 @@ func nameChanged(board *task.Board, ids []string) changedNames {
 	for _, id := range ids {
 		switch {
 		case board == nil:
-			n.named = append(n.named, shortOf(id))
+			n.named = append(n.named, changedTask{ref: shortOf(id)})
 		case board.Tasks[id] != nil:
 			if stubs[id] {
 				n.unreadable++
 			} else {
-				n.named = append(n.named, render.HeaderRef(board.Tasks[id]))
+				n.named = append(n.named, changedTask{ref: render.HeaderRef(board.Tasks[id]), title: board.Tasks[id].Title})
 			}
 		case board.CategoryByID[id] != nil || board.ClosedCategories[id]:
 			n.categories++
 		default:
-			n.named = append(n.named, shortOf(id))
+			n.named = append(n.named, changedTask{ref: shortOf(id)})
 		}
 	}
-	sort.Strings(n.named)
+	sort.Slice(n.named, func(i, j int) bool { return n.named[i].ref < n.named[j].ref })
 	return n
 }
 
@@ -248,12 +335,4 @@ func (n changedNames) summary() string {
 		return "no tasks"
 	}
 	return strings.Join(parts, " and ")
-}
-
-// list is ": a1/abc1234, b2/def5678" for the named tasks, or "".
-func (n changedNames) list() string {
-	if len(n.named) == 0 {
-		return ""
-	}
-	return ": " + strings.Join(n.named, ", ")
 }
