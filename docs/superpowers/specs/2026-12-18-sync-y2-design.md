@@ -160,6 +160,7 @@ type SyncResult struct {
 	Received []string // ids changed only on the remote side, now here
 	Sent     []string // ids changed only here, now on the remote
 	Merged   []string // ids changed on both sides, merged
+	Landed   bool     // a push, fast-forward or merge moved a board
 	Warnings []string
 }
 ```
@@ -171,7 +172,7 @@ commit too): merged head = the remote head → Received; = the local head → Se
 else (git-bug wrote a merge node) → Merged. An entity only one side has goes to that
 side's list. The push that follows a merge adds nothing to these lists: what it sends is
 already in Sent or Merged. A sync that pushed in one round and fast-forwarded in a later
-one keeps both (g1/7caa9ae). An id appears in one list only.
+one keeps both (g1/7caa9ae). An id appears in one list only. The lists hold task ids (the `bugs` namespace), as Y1's `Changed` does.
 
 **Anything that landed is reported.** Once a push, a fast-forward or a merge has landed,
 every later error of the sync (a failed push after a merge, running out of rounds, Ctrl+C,
