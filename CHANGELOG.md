@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `tasker mcp` serves the board to an agent over MCP on stdio, with mcp-tasker's tools: `create_task`, `list_tasks`, `view_tasks`, `edit_task`, `start_task`, `review_task`, `reset_task`, `cancel_task`, `finish_task`, `order_tasks`, `move_task`, `comment_task` and `label_task`. Results are compact text or `{id, alias, status, affected?}`; refusals are tool errors with tasker's own message. Each write is one commit and nothing syncs. The README no longer sends agents to mcp-tasker's server.
+- `tasker mcp install [--user | --project]` prints the `claude mcp add` command that registers the server (and, with `--project`, the `.mcp.json` to commit); it installs nothing. It warns when the `tasker` on PATH is not the binary you ran, or when there is none. Outside a git repository `tasker mcp` now starts and refuses each call with "not a git repository", so a user-scope registration works in every session.
 - Two tasker processes opening a fresh clone at once no longer fail with `database is locked` (SQLITE_BUSY): the open retries for up to a few seconds before giving up.
 - TUI: `t` toggles todo on the task or the marked tasks, `L` edits their labels in a prompt (with marks, it starts from the labels they all share and keeps the ones only some carry), and `n` adds a comment in the editor.
 - `tasker comment <ref> [-m <text> | -m -]` adds a comment to a task: `-m` gives the text, `-m -` reads stdin, and without `-m` git's editor opens on an empty file. An empty comment is refused and nothing is written.

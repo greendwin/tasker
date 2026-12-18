@@ -72,6 +72,10 @@ func configRoot(abs string) (string, error) {
 	}
 }
 
+// ErrNotARepo is wrapped by the error opening a board gives when no git
+// repository holds the folder or any of its parents.
+var ErrNotARepo = repository.ErrNotARepo
+
 // isGitDir tells if dir holds a HEAD file and objects and refs folders.
 func isGitDir(dir string) bool {
 	if _, err := os.Lstat(filepath.Join(dir, "HEAD")); err != nil {

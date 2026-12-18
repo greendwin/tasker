@@ -22,14 +22,26 @@ What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 ## MCP server
 
 `tasker mcp` serves the board to an agent over MCP on stdio, with the tools of
-[mcp-tasker](https://github.com/greendwin/mcp-tasker). Run it from the project's
-directory. Register it with Claude Code:
+[mcp-tasker](https://github.com/greendwin/mcp-tasker). `tasker mcp install` prints the
+command that registers it with Claude Code; it installs nothing:
 
 ```
+$ tasker mcp install            # this project, only you (Claude's local scope)
 claude mcp add tasker -- tasker mcp
+$ tasker mcp install --user     # every project
+claude mcp add --scope user tasker -- tasker mcp
+$ tasker mcp install --project  # the project's .mcp.json, for everyone
+claude mcp add --scope project tasker -- tasker mcp
 ```
 
-or in the project's `.mcp.json`:
+`--project` also prints the `.mcp.json` to commit instead. The command names `tasker`
+as found on PATH (`go install github.com/greendwin/tasker/cmd/tasker@latest`); `install`
+warns when that is not the binary you ran, or when there is none.
+
+The server works on the repository it is started in, searching the folder and its
+parents, so a user-scope registration serves whichever project the session is in.
+Outside a git repository it still starts, and refuses each call with "not a git
+repository". The `.mcp.json` by hand:
 
 ```json
 {
@@ -119,6 +131,9 @@ first, since the name is already taken, then register this one:
 claude mcp remove tasker
 claude mcp add tasker -- tasker mcp
 ```
+
+Remove it in the scope you added it to (`--scope user` or `--scope project`), and see
+`tasker mcp install --user` or `--project` for the matching add.
 
 ### Importing git-bug tickets
 
