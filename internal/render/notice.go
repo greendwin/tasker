@@ -45,6 +45,6 @@ func OpenSubtasks(b *task.Board, t *task.Task, open []*task.Task, verb string, o
 // its id prefix, since it no longer has an alias of its own.
 func Reclaimed(alias string, from *task.Task, o Options) string {
 	st := NewStyles(o.Color)
-	line := fmt.Sprintf("%s reclaimed from %s (%s)", alias, Ref(from), stripControl(from.Title))
+	line := fmt.Sprintf("%s reclaimed from %s (%s)", alias, Ref(from), StripControl(from.Title))
 	return st.Count(line) + "\n"
 }

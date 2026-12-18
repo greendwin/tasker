@@ -48,13 +48,13 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 	// Everything below comes from the store as the title does, so it is
 	// filtered as the title is: stored text must never be able to emit an
 	// escape sequence of its own.
-	if desc := strings.TrimRight(stripControlMultiline(t.Description), " \t\n"); desc != "" {
+	if desc := strings.TrimRight(StripControlMultiline(t.Description), " \t\n"); desc != "" {
 		fmt.Fprintf(&out, "\n%s\n", desc)
 	}
 	if len(t.Labels) > 0 {
 		labels := make([]string, len(t.Labels))
 		for i, l := range t.Labels {
-			labels[i] = stripControl(l)
+			labels[i] = StripControl(l)
 		}
 		fmt.Fprintf(&out, "\n%s %s\n", st.Section("Labels:"), strings.Join(labels, ", "))
 	}
@@ -112,14 +112,14 @@ func writeRepairs(out *strings.Builder, repairs []task.Repair, st Styles) {
 	}
 	fmt.Fprintf(out, "\n%s\n", st.Count(heading))
 	for _, repair := range repairs {
-		fmt.Fprintf(out, "%s%s\n", repairIndent, st.Count(stripControl(repair.Message)))
+		fmt.Fprintf(out, "%s%s\n", repairIndent, st.Count(StripControl(repair.Message)))
 	}
 }
 
 // writeComment emits one comment: its author and local time, then its body
 // indented beneath them. An empty body leaves just the author line.
 func writeComment(out *strings.Builder, c task.Comment) {
-	fmt.Fprintf(out, "  %s · %s\n", stripControl(c.Author), localTime(c.At))
+	fmt.Fprintf(out, "  %s · %s\n", StripControl(c.Author), localTime(c.At))
 	for _, line := range bodyLines(c.Body) {
 		fmt.Fprintf(out, "%s%s\n", commentBodyIndent, line)
 	}
@@ -136,7 +136,7 @@ func localTime(at time.Time) string { return at.Local().Format(commentTimeLayout
 // only whitespace yields no lines at all. A CRLF body loses its carriage
 // returns to the filter, so it splits on the newline like any other.
 func bodyLines(body string) []string {
-	body = strings.TrimRight(stripControlMultiline(body), " \t\n")
+	body = strings.TrimRight(StripControlMultiline(body), " \t\n")
 	if body == "" {
 		return nil
 	}

@@ -297,7 +297,7 @@ func storyCount(n int) string {
 // when folded and annotated "empty" with no story; a list header carries
 // its story count in the annotation column, and an empty one is bare.
 func header(g group, glyph string, tui, folded bool, st Styles) string {
-	name := stripControl(g.name)
+	name := StripControl(g.name)
 	if g.cat == "" {
 		name = uncategorizedHeader
 	}
@@ -439,7 +439,7 @@ func row(t *task.Task, r string, withLabels bool, level int, deep bool, showPend
 		add(" ", " ")
 	}
 
-	title := stripControl(t.Title)
+	title := StripControl(t.Title)
 	add(title, titleStyle(title))
 
 	var tags []string
@@ -478,7 +478,7 @@ const reviewTag = "**review**"
 // reaches every row, every headline and every refusal block.
 func Ref(t *task.Task) string {
 	if t.Alias != "" {
-		return stripControl(t.Alias)
+		return StripControl(t.Alias)
 	}
 	return shortID(t)
 }
@@ -488,7 +488,7 @@ func Ref(t *task.Task) string {
 // alone can be reused. A task without an alias shows its short id once.
 func HeaderRef(t *task.Task) string {
 	if t.Alias != "" {
-		return stripControl(t.Alias) + "/" + shortID(t)
+		return StripControl(t.Alias) + "/" + shortID(t)
 	}
 	return shortID(t)
 }
@@ -534,12 +534,15 @@ func annotate(plainText, styled string, annots []string) string {
 	return styled + strings.Join(annots, " ")
 }
 
-// stripControl removes the control characters from a single-line field: the
+// StripControl removes the control characters from a single-line field: the
 // C0 range and DEL, and the C1 range U+0080-U+009F with them, where U+009B is
 // a single-byte CSI that some terminals act on exactly as they act on
 // "ESC [". Such a field is otherwise printed literally — there is no markup
 // to escape — but it must never be able to emit an escape sequence of its own.
-func stripControl(s string) string {
+//
+// It is exported so that every renderer of stored text, such as the MCP
+// server's, filters by this one rule.
+func StripControl(s string) string {
 	return strings.Map(func(r rune) rune {
 		if isControl(r) {
 			return -1
@@ -548,11 +551,11 @@ func stripControl(s string) string {
 	}, s)
 }
 
-// stripControlMultiline is stripControl for text that is written across more
+// StripControlMultiline is StripControl for text that is written across more
 // than one line: a description or a comment body. It keeps the newline and
 // the tab, which such text lays itself out with, and removes every other
-// control character — the same rule, for the same reason, as stripControl.
-func stripControlMultiline(s string) string {
+// control character — the same rule, for the same reason, as StripControl.
+func StripControlMultiline(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\t' {
 			return r
