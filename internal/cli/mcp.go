@@ -15,7 +15,7 @@ import (
 var mcpSignals = listenSignals
 
 func newMcpCmd(e *env) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "mcp",
 		Short: "Serve tasker's tools to an agent over MCP (stdio)",
 		Long: "Serve tasker's tools to an agent over MCP, on stdin and stdout. The board stays\n" +
@@ -27,6 +27,8 @@ func newMcpCmd(e *env) *cobra.Command {
 			return runMcp(e)
 		},
 	}
+	cmd.AddCommand(newMcpInstallCmd(e))
+	return cmd
 }
 
 func runMcp(e *env) (err error) {
