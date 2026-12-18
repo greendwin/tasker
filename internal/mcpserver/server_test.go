@@ -2,7 +2,9 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -228,5 +230,53 @@ func TestFailedReloadIsRetried(t *testing.T) {
 	}
 	if got != task.StatusInProgress {
 		t.Errorf("status = %v after the retried reload, want in-progress", got)
+	}
+}
+
+// toolNames lists the tools a session's server offers, sorted.
+func toolNames(t *testing.T, cs *mcp.ClientSession) []string {
+	t.Helper()
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	var names []string
+	for _, tool := range res.Tools {
+		names = append(names, tool.Name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Without a board the server offers every tool and refuses each call with the
+// error opening the board gave.
+func TestWithoutBoardRefusesEveryTool(t *testing.T) {
+	const msg = "tasker: not a git repository: X, or any of its parents"
+	ctx, cancel := context.WithCancel(context.Background())
+	ct, st := mcp.NewInMemoryTransports()
+	done := make(chan error, 1)
+	go func() { done <- NewWithoutBoard(errors.New(msg), "test").Run(ctx, st) }()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		cancel()
+		t.Fatalf("client connect: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cs.Close()
+		cancel()
+		<-done
+	})
+
+	want := toolNames(t, connect(t, testrepo.New(t)))
+	if got := toolNames(t, cs); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("tools = %v, want %v", got, want)
+	}
+	for _, c := range []struct {
+		tool string
+		args any
+	}{{"list_tasks", map[string]any{}}, {"create_task", map[string]any{"title": "t"}}} {
+		if out, isErr := callText(t, cs, c.tool, c.args); !isErr || out != msg {
+			t.Errorf("%s: isError %v, text %q", c.tool, isErr, out)
+		}
 	}
 }

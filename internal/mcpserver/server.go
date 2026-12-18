@@ -27,6 +27,9 @@ type Server struct {
 	stale bool
 	// reload is a.Reload; a field so a test can make it fail.
 	reload func() error
+	// openErr, when set, is why there is no board: a is nil and every call
+	// is refused with it.
+	openErr error
 }
 
 // New builds the server over a, which must watch the board (app.OpenWatching)
@@ -36,6 +39,20 @@ func New(a *app.App, version string) *Server {
 		a:      a,
 		reload: a.Reload,
 		srv:    mcp.NewServer(&mcp.Implementation{Name: "tasker", Version: version}, nil),
+	}
+	s.registerRead()
+	s.registerWrite()
+	s.registerOrganize()
+	return s
+}
+
+// NewWithoutBoard builds a server for a place where the board could not be
+// opened, such as a folder outside any git repository: it offers every tool
+// and refuses each call with err.
+func NewWithoutBoard(err error, version string) *Server {
+	s := &Server{
+		openErr: err,
+		srv:     mcp.NewServer(&mcp.Implementation{Name: "tasker", Version: version}, nil),
 	}
 	s.registerRead()
 	s.registerWrite()
@@ -60,6 +77,9 @@ func (s *Server) Run(ctx context.Context, t mcp.Transport) error {
 func (s *Server) do(fn func(a *app.App) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.openErr != nil {
+		return s.openErr
+	}
 	select {
 	case <-s.a.Changed():
 		s.stale = true
