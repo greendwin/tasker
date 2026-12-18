@@ -55,7 +55,31 @@ var (
 	ErrRemoteNeedsNewer = errors.New("tasker: the remote's board needs a newer tasker")
 	ErrSyncKeptChanging = errors.New("tasker: the board kept changing during sync")
 	ErrSyncInterrupted  = errors.New("tasker: interrupted")
+	ErrMergeFailed      = errors.New("tasker: some tasks could not be merged")
 )
+
+// MergeFailure is an entity a merge could not take from the remote's board:
+// its id ("" for an error naming none), its namespace ("bugs" or
+// "identities") and git-bug's reason.
+type MergeFailure struct{ ID, Namespace, Reason string }
+
+// MergeFailedError is a merge that left entities out: what merged was kept
+// here as a commit whose only parent is the local board, and nothing was
+// sent to Remote.
+type MergeFailedError struct {
+	Remote string
+	// Failed is sorted by Namespace, then ID.
+	Failed []MergeFailure
+	// Merged is what the sync received, earlier rounds included; Landed when
+	// it moved a board.
+	Merged SyncResult
+}
+
+func (e *MergeFailedError) Error() string {
+	return fmt.Sprintf("tasker: %d tasks from %s could not be merged, so nothing was sent", len(e.Failed), e.Remote)
+}
+
+func (e *MergeFailedError) Is(target error) bool { return target == ErrMergeFailed }
 
 // PartialSyncError is a sync that failed after it moved a board: Result says
 // what landed, and Err why the sync stopped.
@@ -107,8 +131,10 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 			err = fmt.Errorf("tasker: closing %s: %w", objs.gitDir, cerr)
 		}
 		var p *PartialSyncError
-		if err != nil && s != nil && s.res.Landed && !errors.As(err, &p) {
-			// Whatever stopped the sync, something it did had landed.
+		var m *MergeFailedError
+		if err != nil && s != nil && s.res.Landed && !errors.As(err, &p) && !errors.As(err, &m) {
+			// Whatever stopped the sync, something it did had landed. A
+			// failed merge says what landed itself.
 			err = &PartialSyncError{Result: s.res, Err: err}
 		}
 	}()

@@ -370,3 +370,214 @@ func TestMergedRootUnion(t *testing.T) {
 		t.Errorf("warnings = %q, want %q", warnings, wantW)
 	}
 }
+
+// replaceAt is tree with the entry at path, a /-separated path, set to line,
+// a git ls-tree line without its name, or removed when line is "". The
+// path's folders must exist; a folder left empty is removed.
+func replaceAt(t *testing.T, dir, tree, path, line string) string {
+	t.Helper()
+	first, rest, nested := strings.Cut(path, "/")
+	var lines []string
+	found := false
+	for _, l := range strings.Split(runGit(t, dir, "ls-tree", tree), "\n") {
+		meta, name, _ := strings.Cut(l, "\t")
+		if l == "" || name != first {
+			if l != "" {
+				lines = append(lines, l)
+			}
+			continue
+		}
+		found = true
+		next := line
+		if nested {
+			sub := replaceAt(t, dir, strings.Fields(meta)[2], rest, line)
+			next = ""
+			if runGit(t, dir, "ls-tree", sub) != "" {
+				next = "040000 tree " + sub
+			}
+		}
+		if next != "" {
+			lines = append(lines, next+"\t"+first)
+		}
+	}
+	if !found && !nested && line != "" {
+		lines = append(lines, line+"\t"+first)
+	}
+	if len(lines) == 0 {
+		return runGitIn(t, dir, "", "mktree")
+	}
+	return runGitIn(t, dir, strings.Join(lines, "\n")+"\n", "mktree")
+}
+
+// taskPath is the board path of task id's folder.
+func taskPath(id string) string { return "bugs/" + id[:2] + "/" + id }
+
+// rewriteBoard commits root onto dir's board and pushes the raw board to
+// origin, forced.
+func rewriteBoard(t *testing.T, dir, root string) {
+	t.Helper()
+	tip := refOf(t, dir, boardRefName)
+	runGit(t, dir, "update-ref", boardRefName, commitOn(t, dir, root, tip), tip)
+	runGit(t, dir, "push", "--force", "origin", boardRefName+":"+boardRefName)
+}
+
+// corruptTask rewrites the operations of task id's latest node on dir's
+// board into a blob git-bug cannot read, and pushes the raw board.
+func corruptTask(t *testing.T, dir, id string) {
+	t.Helper()
+	folder := taskPath(id)
+	head := runGit(t, dir, "cat-file", "blob", boardRefName+":"+folder+"/head")
+	bad := runGitIn(t, dir, "{", "hash-object", "-w", "--stdin")
+	node := replaceAt(t, dir, head, "data/ops", "100644 blob "+bad)
+	headBlob := runGitIn(t, dir, node+"\n", "hash-object", "-w", "--stdin")
+	root := refOf(t, dir, boardRefName+"^{tree}")
+	root = replaceAt(t, dir, root, folder+"/nodes/"+node, "040000 tree "+node)
+	root = replaceAt(t, dir, root, folder+"/nodes/"+head, "")
+	root = replaceAt(t, dir, root, folder+"/head", "100644 blob "+headBlob)
+	rewriteBoard(t, dir, root)
+}
+
+// dropTask removes task id from dir's board and pushes the raw board.
+func dropTask(t *testing.T, dir, id string) {
+	t.Helper()
+	rewriteBoard(t, dir, replaceAt(t, dir, refOf(t, dir, boardRefName+"^{tree}"), taskPath(id), ""))
+}
+
+// wantMergeFailed checks that err is a MergeFailedError naming only bad as
+// a task that could not be merged, and returns it.
+func wantMergeFailed(t *testing.T, err error, bad string) *MergeFailedError {
+	t.Helper()
+	if !errors.Is(err, ErrMergeFailed) {
+		t.Fatalf("err = %v, want ErrMergeFailed", err)
+	}
+	var m *MergeFailedError
+	if !errors.As(err, &m) {
+		t.Fatalf("err = %T, want a *MergeFailedError", err)
+	}
+	if len(m.Failed) != 1 || m.Failed[0].ID != bad || m.Failed[0].Namespace != "bugs" || m.Failed[0].Reason == "" {
+		t.Fatalf("Failed = %+v, want one bugs entry for %s with a reason", m.Failed, bad)
+	}
+	if strings.HasPrefix(m.Failed[0].Reason, "tasker:") {
+		t.Errorf("Reason = %q, want git-bug's text", m.Failed[0].Reason)
+	}
+	if got, want := m.Error(), "tasker: 1 tasks from origin could not be merged, so nothing was sent"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+	if m.Remote != "origin" {
+		t.Errorf("Remote = %q, want origin", m.Remote)
+	}
+	return m
+}
+
+// failedMerge sets up the merge of TestSyncMergeFailurePushesNothing: A
+// sends ta and a task tbad git-bug cannot read, B writes tb, and B syncs.
+func failedMerge(t *testing.T) (remote, a, b, ta, tbad, tb string) {
+	t.Helper()
+	remote = newRemote(t)
+	a, b = newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	ta = writeTask(t, a, "A")
+	tbad = writeTask(t, a, "bad")
+	corruptTask(t, a, tbad)
+	tb = writeTask(t, b, "B")
+	bTip, rTip := refOf(t, b, boardRefName), refOf(t, remote, boardRefName)
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	m := wantMergeFailed(t, err, tbad)
+	var p *PartialSyncError
+	if errors.As(err, &p) {
+		t.Errorf("err is a PartialSyncError")
+	}
+	wantResult(t, m.Merged, []string{ta}, nil, nil)
+	if got := refOf(t, remote, boardRefName); got != rTip {
+		t.Errorf("the remote moved to %s", got)
+	}
+	c := refOf(t, b, boardRefName)
+	if got := runGit(t, b, "rev-list", "--parents", "-1", c); got != c+" "+bTip {
+		t.Errorf("B's board commit and parents = %q, want one parent %s", got, bTip)
+	}
+	if got := runGit(t, b, "log", "-1", "--format=%B", c); got != "Merge origin's board (partial)" {
+		t.Errorf("message = %q", got)
+	}
+	if !testrepo.TaskStored(t, b, ta) {
+		t.Errorf("B lacks %s", ta)
+	}
+	if testrepo.TaskStored(t, b, tbad) {
+		t.Errorf("B holds %s", tbad)
+	}
+	if got := refOf(t, b, originTracking); got != rTip {
+		t.Errorf("tracking = %q, want the remote tip %q", got, rTip)
+	}
+	if left := refsUnder(t, b, "refs/tasker/sync/"); left != "" {
+		t.Errorf("scratch refs left: %q", left)
+	}
+	return remote, a, b, ta, tbad, tb
+}
+
+func TestSyncMergeFailurePushesNothing(t *testing.T) {
+	failedMerge(t)
+}
+
+func TestSyncMergeFailureThenFixedMerges(t *testing.T) {
+	remote, a, b, ta, tbad, tb := failedMerge(t)
+	dropTask(t, a, tbad)
+
+	wantSent(t, syncOK(t, b), tb)
+	for _, id := range []string{ta, tb} {
+		if !testrepo.TaskStored(t, remote, id) {
+			t.Errorf("the remote lacks %s", id)
+		}
+	}
+	if testrepo.TaskStored(t, remote, tbad) {
+		t.Errorf("the remote holds %s", tbad)
+	}
+	c := refOf(t, b, boardRefName)
+	if got := refOf(t, remote, boardRefName); got != c {
+		t.Errorf("remote board = %q, want B's merge %q", got, c)
+	}
+	if got := len(strings.Fields(runGit(t, b, "rev-list", "--parents", "-1", c))); got != 3 {
+		t.Errorf("B's board commit has %d parents, want 2", got-1)
+	}
+}
+
+func TestSyncMergeFailureIsNotPartial(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	tb := writeTask(t, b, "B")
+	var tbad, rTip, bTip string
+	onSyncPush(t, func() {
+		if tbad != "" {
+			return
+		}
+		// B's push landed. A takes it and sends a task git-bug cannot read,
+		// B writes another task, and B's tracking update loses, so the next
+		// round merges.
+		syncOK(t, a)
+		tbad = writeTask(t, a, "bad")
+		corruptTask(t, a, tbad)
+		pushed := refOf(t, b, boardRefName)
+		writeTask(t, b, "C")
+		runGit(t, b, "update-ref", originTracking, pushed)
+		rTip, bTip = refOf(t, remote, boardRefName), refOf(t, b, boardRefName)
+	})
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	var p *PartialSyncError
+	if errors.As(err, &p) {
+		t.Fatalf("err is a PartialSyncError: %v", err)
+	}
+	m := wantMergeFailed(t, err, tbad)
+	wantSent(t, m.Merged, tb)
+	if got := refOf(t, remote, boardRefName); got != rTip {
+		t.Errorf("the remote moved to %s", got)
+	}
+	// Nothing merged in the failed round, so B's board did not move.
+	if got := refOf(t, b, boardRefName); got != bTip {
+		t.Errorf("B's board moved to %s", got)
+	}
+}

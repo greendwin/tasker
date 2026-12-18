@@ -1,9 +1,12 @@
 // This file is the merge round of tasker sync: diverged boards are merged by
 // git-bug's entity merge on a scratch board seeded with the local tip, and
-// the result lands as one board commit whose parents are both tips.
+// the result lands as one board commit whose parents are both tips. When an
+// entity fails to merge, what merged lands with the local tip as its only
+// parent and nothing is pushed.
 package gitbug
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,7 +29,8 @@ var duringMerge func()
 // merge merges the diverged boards local and remoteTip, moves the board to
 // the merge and pushes it. done is false, with no error, when the board moved
 // under the merge or the push lost to a faster pusher: the next round starts
-// over.
+// over. When an entity fails to merge, the board keeps what merged and the
+// error is a *MergeFailedError: nothing is pushed.
 func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (res SyncResult, done bool, err error) {
 	if err := s.refuseNewer(ctx); err != nil {
 		return SyncResult{}, false, err
@@ -48,7 +52,7 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 		local = now
 	}
 
-	scratchTree, err := s.mergeOnScratch(ctx, local, self)
+	scratchTip, scratchTree, failed, err := s.mergeOnScratch(ctx, local, self)
 	if err != nil {
 		return SyncResult{}, false, err
 	}
@@ -82,6 +86,9 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 		return SyncResult{}, false, err
 	}
 	board := openBoardRef(s.objs.objects, s.objs.gitDir, s.objs.dir)
+	if len(failed) > 0 {
+		return s.keepPartial(ctx, board, local, remoteTip, scratchTip, tree, warnings, who, failed)
+	}
 	merged, err := board.commitParents(ctx, tree, []repository.Hash{local, remoteTip}, "Merge "+s.remote+"'s board\n", who)
 	if err != nil {
 		return SyncResult{}, false, err
@@ -94,7 +101,7 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 		return SyncResult{}, false, fmt.Errorf("tasker: moving %s: %w", boardRefName, err)
 	}
 
-	moved, err := s.classify(ctx, local, remoteTip, merged)
+	moved, err := s.classify(ctx, local, remoteTip, merged, true)
 	if err != nil {
 		return SyncResult{}, false, err
 	}
@@ -102,6 +109,35 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 	s.add(moved)
 	// What the push sends is already in Sent or Merged.
 	return s.send(ctx, merged, remoteTip, SyncResult{})
+}
+
+// keepPartial lands a merge some entities failed: what merged, the scratch
+// board at scratchTip with root tree, becomes a commit whose only parent is
+// local, so the boards stay diverged and the next sync merges what is left.
+// Nothing is pushed; the error is a *MergeFailedError naming failed. When
+// nothing merged the board does not move.
+func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remoteTip, scratchTip, tree repository.Hash,
+	warnings []string, who commitIdentity, failed []MergeFailure) (SyncResult, bool, error) {
+	if scratchTip != local {
+		partial, err := board.commitParents(ctx, tree, []repository.Hash{local}, "Merge "+s.remote+"'s board (partial)\n", who)
+		if err != nil {
+			return SyncResult{}, false, err
+		}
+		err = board.move(ctx, local, partial)
+		if errors.Is(err, repository.ErrRefChanged) {
+			return SyncResult{}, false, nil
+		}
+		if err != nil {
+			return SyncResult{}, false, fmt.Errorf("tasker: moving %s: %w", boardRefName, err)
+		}
+		moved, err := s.classify(ctx, local, remoteTip, partial, false)
+		if err != nil {
+			return SyncResult{}, false, err
+		}
+		moved.Landed, moved.Warnings = true, warnings
+		s.add(moved)
+	}
+	return SyncResult{}, false, &MergeFailedError{Remote: s.remote, Failed: failed, Merged: s.res}
 }
 
 // refuseNewer refuses a fetched remote board holding an identity or a task
@@ -137,11 +173,12 @@ func selfIdentity(dir string) (id entity.Id, err error) {
 
 // mergeOnScratch merges the remote's identities and then its tasks into a
 // scratch board seeded with local, the identity self authoring any merge
-// node, and returns the scratch board's tree.
-func (s *syncer) mergeOnScratch(ctx context.Context, local repository.Hash, self entity.Id) (repository.Hash, error) {
+// node, and returns the scratch board's tip and tree and the entities that
+// failed to merge, sorted by namespace and then id.
+func (s *syncer) mergeOnScratch(ctx context.Context, local repository.Hash, self entity.Id) (tip, tree repository.Hash, failed []MergeFailure, err error) {
 	ref := openBoardRefAt(s.objs.objects, s.objs.gitDir, s.objs.dir, s.scratch, mergeRefKey)
 	if err := ref.move(ctx, "", local); err != nil {
-		return "", fmt.Errorf("tasker: creating %s: %w", ref.name(), err)
+		return "", "", nil, fmt.Errorf("tasker: creating %s: %w", ref.name(), err)
 	}
 	// git-bug's merge works on a repository.Repo: the sync's own, with the
 	// scratch board as its data for the length of the merge.
@@ -150,38 +187,48 @@ func (s *syncer) mergeOnScratch(ctx context.Context, local repository.Hash, self
 	defer func() { s.objs.composed.RepoData = saved }()
 	repo := s.objs.composed
 
-	if err := s.mergeResults(ctx, identity.MergeAll(ctx, repo, s.remote)); err != nil {
-		return "", err
+	failed, err = mergeResults(ctx, identity.Namespace, identity.MergeAll(ctx, repo, s.remote))
+	if err != nil {
+		return "", "", nil, err
 	}
 	author, err := identity.Read(ctx, repo, self)
 	if err != nil {
-		return "", fmt.Errorf("tasker: reading identity %s: %w", self.Human(), err)
+		return "", "", nil, fmt.Errorf("tasker: reading identity %s: %w", self.Human(), err)
 	}
 	resolvers := entity.Resolvers{
 		&identity.Identity{}: entity.NewCachedResolver(identity.NewSimpleResolver(repo)),
 	}
-	if err := s.mergeResults(ctx, bug.MergeAll(ctx, repo, resolvers, s.remote, author)); err != nil {
-		return "", err
+	bugs, err := mergeResults(ctx, bugsNamespace, bug.MergeAll(ctx, repo, resolvers, s.remote, author))
+	if err != nil {
+		return "", "", nil, err
 	}
-	_, tree, err := ref.tip(ctx)
-	return tree, err
+	failed = append(failed, bugs...)
+	slices.SortFunc(failed, func(a, b MergeFailure) int {
+		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.ID, b.ID))
+	})
+	tip, tree, err = ref.tip(ctx)
+	return tip, tree, failed, err
 }
 
-// mergeResults drains one MergeAll's results, failing on the first entity
-// that could not be merged. A cancelled context is the interrupt.
-func (s *syncer) mergeResults(ctx context.Context, results <-chan entity.MergeResult) error {
-	var failed error
+// mergeResults drains one MergeAll's results over namespace and returns the
+// entities that could not be merged, with git-bug's reasons. A cancelled
+// context is the interrupt, not a failure.
+func mergeResults(ctx context.Context, namespace string, results <-chan entity.MergeResult) ([]MergeFailure, error) {
+	var failed []MergeFailure
 	for r := range results {
-		switch {
-		case failed != nil:
-		case r.Status == entity.MergeStatusInvalid, r.Status == entity.MergeStatusError:
-			failed = fmt.Errorf("tasker: could not merge %s from %s's board: %s", r.Id.Human(), s.remote, r)
+		if r.Status != entity.MergeStatusInvalid && r.Status != entity.MergeStatusError && r.Err == nil {
+			continue
 		}
+		reason := r.Reason
+		if r.Err != nil {
+			reason = r.Err.Error()
+		}
+		failed = append(failed, MergeFailure{ID: r.Id.String(), Namespace: namespace, Reason: reason})
 	}
 	if ctx.Err() != nil {
-		return ErrSyncInterrupted
+		return nil, ErrSyncInterrupted
 	}
-	return failed
+	return failed, nil
 }
 
 // treeOf is the tree of a board commit.
@@ -249,8 +296,9 @@ func entityRoot(name string) bool {
 // classify sorts the tasks whose heads differ between the local and remote
 // board commits by their head in the merged one: the remote's was received,
 // the local one's sent, and any other merged. A task only one side has goes
-// to that side's list.
-func (s *syncer) classify(ctx context.Context, local, remote, merged repository.Hash) (SyncResult, error) {
+// to that side's list. When sending is false the merge is not pushed: a task
+// whose head is still the local one was neither sent nor received.
+func (s *syncer) classify(ctx context.Context, local, remote, merged repository.Hash, sending bool) (SyncResult, error) {
 	var res SyncResult
 	lh, err := commitHeads(ctx, s.objs.objects, local)
 	if err != nil {
@@ -274,6 +322,9 @@ func (s *syncer) classify(ctx context.Context, local, remote, merged repository.
 	for id := range ids {
 		switch l, r, m := lh[id], rh[id], mh[id]; {
 		case l == r:
+		case !sending && m == l:
+		case !sending && m == r:
+			res.Received = append(res.Received, id)
 		case l == "", m == r:
 			res.Received = append(res.Received, id)
 		case r == "", m == l:
