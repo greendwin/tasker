@@ -469,3 +469,24 @@ func TestSignalDuringSquashExitsAfterItLands(t *testing.T) {
 		t.Errorf("board tip = %q, want the squash %q", got, message)
 	}
 }
+
+func TestAddCommentReadsBackAsComment(t *testing.T) {
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	id, err := r.Create("A task", "The description", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AddComment(id, "hello"); err != nil {
+		t.Fatalf("AddComment: %v", err)
+	}
+	snap := snapshotOf(t, r, id)
+	if snap.Description != "The description" || len(snap.Comments) != 1 || snap.Comments[0].Body != "hello" {
+		t.Errorf("snapshot = %+v", snap)
+	}
+}

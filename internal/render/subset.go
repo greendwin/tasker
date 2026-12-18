@@ -22,6 +22,25 @@ func ReviewSet(b *task.Board) map[string]bool {
 	return vis
 }
 
+// TodoSet is every task marked todo together with the ancestors that place it
+// in the tree: the open ones only, unless all. Scope "" matches "todo" and
+// "todo/*"; otherwise only the exact "todo/<scope>".
+func TodoSet(b *task.Board, scope string, all bool) map[string]bool {
+	vis := map[string]bool{}
+	for _, t := range b.Tasks {
+		if !all && t.Status.Closed() {
+			continue
+		}
+		for _, l := range t.Labels {
+			if (scope == "" && task.IsTodo(l)) || (scope != "" && l == task.TodoScope(scope)) {
+				withAncestors(b, vis, t)
+				break
+			}
+		}
+	}
+	return vis
+}
+
 // SubtreeSet is each root, its ancestors, and its descendants: the open ones
 // only unless all, though an open task under a closed one still brings the
 // closed one in, as List does. A named root is always included, closed or

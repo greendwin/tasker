@@ -15,8 +15,8 @@ id.
 
 ### Labels: how far a task has been worked out
 
-Applied once tasker has its own `label` command (see the `polish` story); until then the
-convention holds but is not yet on the board.
+Set with `tasker label <ref>... --add spec` / `--add plan`; prepare-plan applies them when
+it links a plan.
 
 - `spec` — the design is settled; a story with it is ready to be planned.
 - `plan` — the task carries an implementation plan, ready to execute.

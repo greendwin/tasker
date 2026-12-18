@@ -16,12 +16,18 @@ import (
 // or every task in it is filtered out.
 const emptyBoard = "No tasks to show."
 
-// errRefsAndRev refuses a list given both refs and --rev: each picks what is
-// shown, and the two would disagree.
-var errRefsAndRev = errors.New("tasker: give either <ref>... or --rev, not both")
+// errListSelectors refuses a list given more than one of refs, --rev and
+// --todo: each picks what is shown, and they would disagree.
+var errListSelectors = errors.New("tasker: give only one of <ref>..., --rev and --todo")
+
+// todoAll is what --todo holds when given without a value: every todo task.
+// It is printable, because pflag shows it in the help, and is no valid scope:
+// a scope has no whitespace.
+const todoAll = " "
 
 func newListCmd(e *env) *cobra.Command {
 	var all, rev bool
+	var todo string
 
 	cmd := &cobra.Command{
 		Use:   "list [<ref>...]",
@@ -29,11 +35,32 @@ func newListCmd(e *env) *cobra.Command {
 		Long: "Print every open task as a tree, grouped by category.\n\n" +
 			"Closed tasks are hidden unless --all is given. With <ref>... only those\n" +
 			"tasks are shown, with their subtasks and the tasks above them. With --rev\n" +
-			"only the tasks awaiting review are shown, with the tasks above them.",
+			"only the tasks awaiting review are shown, with the tasks above them. With --todo\n" +
+			"only the tasks marked todo are shown, with the tasks above them; --todo=<scope>\n" +
+			"shows those marked todo/<scope>.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) > 0 && rev {
-				return errRefsAndRev
+			todoSet := cmd.Flags().Changed("todo")
+			n := 0
+			for _, on := range []bool{len(args) > 0, rev, todoSet} {
+				if on {
+					n++
+				}
+			}
+			if n > 1 {
+				if todoSet && todo == todoAll && len(args) == 1 && !rev {
+					return fmt.Errorf("%w\ndid you mean --todo=%s?", errListSelectors, args[0])
+				}
+				return errListSelectors
+			}
+			if todoSet {
+				scope := todo
+				if scope == todoAll {
+					scope = ""
+				} else if err := task.ValidateLabel(task.TodoScope(scope)); err != nil {
+					return err
+				}
+				return runListTodo(e, scope, all)
 			}
 			return runList(e, args, all, rev)
 		},
@@ -41,7 +68,28 @@ func newListCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&all, "all", false, "include closed tasks, and mark pending ones")
 	cmd.Flags().BoolVar(&rev, "rev", false, "show only the tasks awaiting review")
 
+	cmd.Flags().StringVar(&todo, "todo", "", "show only the tasks marked todo, or todo/<scope>")
+	cmd.Flags().Lookup("todo").NoOptDefVal = todoAll
+
 	return cmd
+}
+
+// runListTodo prints the tasks marked todo, with the tasks above them.
+func runListTodo(e *env, scope string, all bool) (err error) {
+	a, err := e.open()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := a.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	b := a.Board()
+	set := render.TodoSet(b, scope, all)
+	inSet := func(t *task.Task) bool { return set[t.ID] }
+	fmt.Fprint(e.stdout, subsetText(b, set, inSet, all, emptyBoard, render.Options{Color: e.color()}))
+	return nil
 }
 
 // runList is the pattern every later command follows: open the repository,

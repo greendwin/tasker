@@ -1,0 +1,109 @@
+package cli_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+func labelsOf(t *testing.T, dir, ref string) []string {
+	t.Helper()
+	return resolveTask(t, boardOf(t, dir), ref).Labels
+}
+
+func TestLabelAddRemove(t *testing.T) {
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	b := refOf(t, mustRun(t, dir, "new", "B"), "created")
+	mustRun(t, dir, "label", a, "--add", "x")
+	before := len(boardSubjects(t, dir))
+
+	out := mustRun(t, dir, "label", a, b, "--add", "spec,plan", "--remove", "x")
+	lines := strings.Split(out, "\n")
+	if lines[0] != "Task "+a+" labelled" {
+		t.Errorf("first line = %q", lines[0])
+	}
+	if !strings.Contains(out, "Task "+b+" labelled") {
+		t.Errorf("no headline for %s:\n%s", b, out)
+	}
+	for _, ref := range []string{a, b} {
+		if got := labelsOf(t, dir, ref); !slices.Equal(got, []string{"plan", "spec"}) {
+			t.Errorf("%s labels = %v, want [plan spec]", ref, got)
+		}
+	}
+	subjects := boardSubjects(t, dir)
+	if len(subjects) != before+1 {
+		t.Fatalf("commits = %d, want %d", len(subjects), before+1)
+	}
+	if !strings.HasPrefix(subjects[0], "tasker: label") {
+		t.Errorf("subject = %q", subjects[0])
+	}
+}
+
+func TestLabelWithoutFlagsRefused(t *testing.T) {
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	_, stderr, code := run(t, dir, "label", a)
+	if code != 1 {
+		t.Errorf("exit = %d, want 1", code)
+	}
+	if !strings.Contains(stderr, "--add") || !strings.Contains(stderr, "--remove") {
+		t.Errorf("stderr = %q, want it to name --add and --remove", stderr)
+	}
+}
+
+func TestLabelAlreadyUpToDate(t *testing.T) {
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	mustRun(t, dir, "label", a, "--add", "spec")
+	before := len(boardSubjects(t, dir))
+
+	out := mustRun(t, dir, "label", a, "--add", "spec")
+	if first, _, _ := strings.Cut(out, "\n"); first != "Task "+a+" labels already up to date" {
+		t.Errorf("headline = %q", first)
+	}
+	if strings.Contains(out, "<<<") {
+		t.Errorf("row highlighted:\n%s", out)
+	}
+	if n := len(boardSubjects(t, dir)); n != before {
+		t.Errorf("commits = %d, want %d", n, before)
+	}
+}
+
+func TestLabelRefusesBadLabelBeforeAnyWrite(t *testing.T) {
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	b := refOf(t, mustRun(t, dir, "new", "B"), "created")
+	before := len(boardSubjects(t, dir))
+
+	_, _, code := run(t, dir, "label", a, b, "--add", "ok,bad label")
+	if code != 1 {
+		t.Errorf("exit = %d, want 1", code)
+	}
+	for _, ref := range []string{a, b} {
+		if got := labelsOf(t, dir, ref); len(got) != 0 {
+			t.Errorf("%s labels = %v, want none", ref, got)
+		}
+	}
+	if n := len(boardSubjects(t, dir)); n != before {
+		t.Errorf("commits = %d, want %d", n, before)
+	}
+	if _, _, code := run(t, dir, "label", a, "--add", "a,,b"); code != 1 {
+		t.Errorf("a,,b exit = %d, want 1", code)
+	}
+}
+
+func TestLabelNamingATaskTwiceReportsItOnce(t *testing.T) {
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+
+	out := mustRun(t, dir, "label", a, a, "--add", "x")
+	if n := strings.Count(out, "Task "+a+" "); n != 1 {
+		t.Errorf("headlines for %s = %d, want 1:\n%s", a, n, out)
+	}
+	if !strings.HasPrefix(out, "Task "+a+" labelled\n") {
+		t.Errorf("output = %q", out)
+	}
+}

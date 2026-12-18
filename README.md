@@ -217,6 +217,8 @@ the commands below.
 | `[x]` | done |
 | `[x]` | cancelled, which also dims the whole row |
 
+Labels show after the title as `#label`, at most three, then `+N`.
+
 `tasker list` hides closed tasks and prints pending ones with no marker;
 `tasker list --all` shows both.
 
@@ -331,11 +333,14 @@ subtasks)` says how many subtasks expanding the row would show.
 
 | command | what it does |
 | --- | --- |
-| `tasker list [<ref>...] [--all] [--rev]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them |
+| `tasker list [<ref>...] [--all] [--rev] [--todo[=<scope>]]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them; `--todo` only the tasks marked todo (`--todo=<scope>`: only `todo/<scope>`), with the tasks above them; give only one of the three |
 | `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
 | `tasker new <title> [--cat <cat>] [-d/--desc <text>] [-e]` | create a story, in an existing category; `-e` then opens it in git's editor |
 | `tasker add <parent> <title> [-d/--desc <text>] [-e]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it; `-e` then opens it in git's editor |
 | `tasker edit <ref> [-t/--title <text>] [-d/--desc <text>]` | change a title or a description; `--desc ""` clears it, and with neither flag the task opens in git's editor as `# title`, a blank line, then the description (deleting the `# ` line keeps the title) |
+| `tasker label <ref>... [--add <l,...>] [--remove <l,...>]` | add or remove labels; an added label is not empty, has no whitespace, comma or control character and does not start with `t:`; removal accepts any label except `t:` ones |
+| `tasker comment <ref> [-m <text> \| -m -]` | add a comment; without `-m` git's editor opens, `-m -` reads stdin |
+| `tasker todo \| untodo <ref>... [--scope <s>]` | mark tasks `todo`, or `todo/<s>`; `untodo` removes every todo label, or only `todo/<s>` |
 | `tasker cat new <name>` | create a category, ordered last |
 | `tasker cat rename <cat> <name>` | rename a category |
 | `tasker cat rm <cat>` | delete a category; refused while any story uses it |
@@ -379,6 +384,9 @@ unless those subtasks are marked too.
 | `s` `r` `d` `x` `o` | start / review / done / cancel / reset |
 | `c` / `C` | new sibling / new child, asking for a title (`ctrl+e` there: the editor) |
 | `e` / `E` | edit the title (a prompt; on a category header, rename the category) / the title and description (the editor) |
+| `t` | toggle todo on the task, or on the marked tasks |
+| `L` | edit labels (a prompt; with marks, the labels they all share) |
+| `n` | add a comment (the editor) |
 | `N` | new category |
 | `#` | set the category of the story (empty ungroups it) |
 | `m` | move under a parent (empty makes it a story) |

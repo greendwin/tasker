@@ -38,6 +38,12 @@ type Source interface {
 	SetStatuses(refs []string, s task.Status, force bool) ([]*task.Task, error)
 	// Edit changes a title or description; nil leaves a field alone.
 	Edit(ref string, title, description *string) (bool, error)
+	// SetLabels adds and removes user labels on one task.
+	SetLabels(ref string, add, remove []string) (bool, error)
+	// CheckLabels refuses labels SetLabels would, without writing.
+	CheckLabels(add, remove []string) error
+	// AddComment appends a comment to a task.
+	AddComment(ref, body string) error
 	// NewCategory creates a category and returns it.
 	NewCategory(name string) (*task.Category, error)
 	// RenameCategory renames the category ref names.
@@ -252,6 +258,12 @@ func (m *Model) key(k string) tea.Cmd {
 		}
 	case "E":
 		return m.editTask()
+	case "t":
+		m.toggleTodo()
+	case "L":
+		m.editLabels()
+	case "n":
+		return m.addComment()
 	case "#":
 		m.setCategory()
 	case "m":

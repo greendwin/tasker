@@ -3,12 +3,14 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -160,6 +162,44 @@ func (s *fakeSource) Edit(ref string, title, description *string) (bool, error) 
 	return err == nil, err
 }
 
+// SetLabels applies the change to the current board's task, as a write does.
+func (s *fakeSource) SetLabels(ref string, add, remove []string) (bool, error) {
+	if err := s.refuseStub(ref); err != nil {
+		return false, err
+	}
+	if err := s.write(fmt.Sprintf("SetLabels %s add=%v remove=%v", ref, add, remove)); err != nil {
+		return false, err
+	}
+	t := s.Board().Tasks[ref]
+	before := t.Labels
+	var out []string
+	for _, l := range before {
+		if !slices.Contains(remove, l) {
+			out = append(out, l)
+		}
+	}
+	for _, l := range add {
+		if !slices.Contains(out, l) {
+			out = append(out, l)
+		}
+	}
+	slices.Sort(out)
+	t.Labels = out
+	return !slices.Equal(before, out), nil
+}
+
+// CheckLabels is the App's validation, without a write.
+func (s *fakeSource) CheckLabels(add, remove []string) error {
+	return (&app.App{}).CheckLabels(add, remove)
+}
+
+func (s *fakeSource) AddComment(ref, body string) error {
+	if err := s.refuseStub(ref); err != nil {
+		return err
+	}
+	return s.write(fmt.Sprintf("AddComment %s %q", ref, body))
+}
+
 func (s *fakeSource) MoveToCategory(ref, catRef string) (bool, error) {
 	if err := s.refuseStub(ref); err != nil {
 		return false, err
@@ -259,6 +299,7 @@ const (
 type taskSpec struct {
 	id, alias, title, parent, ord, cat, desc string
 	status                                   task.Status
+	labels                                   []string
 }
 
 // board builds a Board as internal/gitbug would; it fails the test if the
@@ -289,6 +330,7 @@ func boardWithRepairs(specs ...taskSpec) *task.Board {
 		if s.cat != "" {
 			labels = append(labels, task.CatPrefix+s.cat)
 		}
+		labels = append(labels, s.labels...)
 		if statusLabel != "" {
 			labels = append(labels, task.StatusPrefix+statusLabel)
 		}
