@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/git-bug/git-bug/entities/bug"
 	"github.com/git-bug/git-bug/entities/identity"
@@ -107,8 +108,31 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 	}
 	moved.Landed, moved.Warnings = true, warnings
 	s.add(moved)
-	// What the push sends is already in Sent or Merged.
-	return s.send(ctx, merged, remoteTip, SyncResult{})
+	return s.heal(ctx, merged, remoteTip)
+}
+
+// heal runs SyncOptions.AfterMerge on the merge that just landed, then
+// pushes the board as it is now: the merge, or a heal on top of it. What the
+// merge itself sends is already in Sent or Merged; tasks the hook changed are
+// added as sent. A failing hook is a warning: the merge is pushed unhealed.
+func (s *syncer) heal(ctx context.Context, merged, remoteTip repository.Hash) (SyncResult, bool, error) {
+	if s.afterMerge != nil {
+		if err := s.afterMerge(); err != nil {
+			s.add(SyncResult{Warnings: []string{"could not heal the merged board: " + strings.TrimPrefix(err.Error(), "tasker: ")}})
+		}
+	}
+	now, err := optionalRef(ctx, s.objs.objects, boardRefNamespace, boardRefKey)
+	if err != nil {
+		return SyncResult{}, false, err
+	}
+	if now == "" || now == merged {
+		return s.send(ctx, merged, remoteTip, SyncResult{})
+	}
+	healed, err := changedHeads(ctx, s.objs.objects, now, merged)
+	if err != nil {
+		return SyncResult{}, false, err
+	}
+	return s.send(ctx, now, remoteTip, SyncResult{Sent: healed})
 }
 
 // keepPartial lands a merge some entities failed: what merged, the scratch

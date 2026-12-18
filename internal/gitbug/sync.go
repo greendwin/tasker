@@ -32,6 +32,11 @@ type SyncOptions struct {
 	// Context, when done, stops the sync: a running network git command is
 	// killed and the sync returns ErrSyncInterrupted. nil never stops it.
 	Context context.Context
+	// AfterMerge, when set, runs after a merge of diverged boards lands and
+	// before it is pushed; what it writes onto the board is pushed with the
+	// merge. An error from it becomes a warning. It is not called for a merge
+	// that failed, a fast-forward or a plain push.
+	AfterMerge func() error
 }
 
 // SyncResult is what a sync did with which remote. The lists hold task ids,
@@ -150,7 +155,7 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return SyncResult{}, fmt.Errorf("tasker: choosing scratch refs: %w", err)
 	}
-	s = &syncer{objs: objs, remote: remote, io: netIO{Stdin: o.Stdin, Stderr: o.Stderr},
+	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, io: netIO{Stdin: o.Stdin, Stderr: o.Stderr},
 		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}}
 	ctx := o.Context
 	if ctx == nil {
@@ -186,6 +191,8 @@ type syncer struct {
 	scratch string
 	// res is what the sync's rounds have done so far.
 	res SyncResult
+	// afterMerge is SyncOptions.AfterMerge.
+	afterMerge func() error
 }
 
 // add records what one step of the sync did in s.res. An id already in

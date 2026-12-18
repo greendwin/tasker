@@ -581,3 +581,66 @@ func TestSyncMergeFailureIsNotPartial(t *testing.T) {
 		t.Errorf("B's board moved to %s", got)
 	}
 }
+
+func TestSyncMergeCallsAfterMergeBeforePush(t *testing.T) {
+	remote, _, b, _, ta, tb := divergedPair(t)
+	rTip := refOf(t, remote, boardRefName)
+	var calls int
+	var boardAt, remoteAt, th string
+	res, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}, AfterMerge: func() error {
+		calls++
+		boardAt, remoteAt = refOf(t, b, boardRefName), refOf(t, remote, boardRefName)
+		th = writeTask(t, b, "healed")
+		return nil
+	}})
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("AfterMerge called %d times, want 1", calls)
+	}
+	if got := runGit(t, b, "rev-list", "--parents", "-n1", boardAt); len(strings.Fields(got)) != 3 {
+		t.Errorf("board at AfterMerge = %q, want the merge commit", got)
+	}
+	if remoteAt != rTip {
+		t.Errorf("remote at AfterMerge = %s, want the old tip %s", remoteAt, rTip)
+	}
+	if !testrepo.TaskStored(t, remote, th) {
+		t.Errorf("remote lacks %s, written by AfterMerge", th)
+	}
+	if got, want := refOf(t, remote, boardRefName), refOf(t, b, boardRefName); got != want {
+		t.Errorf("remote board = %s, want the healed board %s", got, want)
+	}
+	wantResult(t, res, []string{ta}, []string{tb, th}, nil)
+}
+
+func TestSyncMergeDoesNotCallAfterMergeWithoutAMerge(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	never := func() error { t.Error("AfterMerge called"); return nil }
+	for _, dir := range []string{a, b, a} { // push, fast-forward, up to date
+		if _, err := Sync(dir, SyncOptions{Stderr: &bytes.Buffer{}, AfterMerge: never}); err != nil {
+			t.Fatalf("Sync(%s): %v", dir, err)
+		}
+	}
+	_, _, b2, _, _, _ := failedMerge(t)
+	if _, err := Sync(b2, SyncOptions{Stderr: &bytes.Buffer{}, AfterMerge: never}); !errors.Is(err, ErrMergeFailed) {
+		t.Fatalf("Sync = %v, want ErrMergeFailed", err)
+	}
+}
+
+func TestSyncMergeAfterMergeErrorWarns(t *testing.T) {
+	remote, _, b, _, ta, tb := divergedPair(t)
+	res, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}, AfterMerge: func() error { return errors.New("boom") }})
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if got, want := refOf(t, remote, boardRefName), refOf(t, b, boardRefName); got != want {
+		t.Errorf("remote board = %s, want the merge %s", got, want)
+	}
+	if !slices.Contains(res.Warnings, "could not heal the merged board: boom") {
+		t.Errorf("Warnings = %q, want the heal failure", res.Warnings)
+	}
+	wantResult(t, res, []string{ta}, []string{tb}, nil)
+}
