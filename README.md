@@ -194,17 +194,30 @@ category names are plain display text, so a name never becomes a label.
 
 `tasker sync [--remote <name>]` shares the board with one remote:
 
-- when only this board changed since the two last matched, it pushes, and prints
-  `Sent 2 tasks to origin: a1/abc1234, b2/def5678.`
-- when only the remote's changed, it fast-forwards this board and prints
-  `Received 1 task from origin: a1/abc1234.`
-- when the boards are identical, it prints `Up to date with origin.`
-- when both changed, the boards are diverged and it refuses, changing nothing,
-  and says what each side changed. Merging is not built yet: bring the changes
-  on one side over to the other by hand, or keep working on one side until it is.
+- when only this board changed since the two last matched, it pushes;
+- when only the remote's changed, it fast-forwards this board;
+- when both changed, it merges them task by task with git-bug's merge, heals the
+  merged board (a done story over work that was reopened on the other side is
+  pulled back, as every writing command does) and sends the merge.
 
-When a push or a fast-forward changed no task or category, it says `Sent board
-changes to origin.` or `Received board changes from origin.`
+It then prints one summary, and a line for each task it received or merged:
+
+```
+Synced with origin: received 3 tasks, merged 2 tasks, sent 5 tasks.
+  received  b4/1a2b3c4  Fix the login page
+  merged    d2/9a8b7c6  Sync: merge diverged boards
+```
+
+At most 10 task lines are printed, then `… and N more`; `-v` (`--verbose`)
+lists every task, the sent ones too. When the boards are identical it prints
+`Up to date with origin.`, and when only something other than a task or a
+category moved, `Synced with origin: board changes only.`
+
+When a task cannot be merged (its history on one side is damaged, or written by
+a newer tasker), sync sends nothing. What did merge is kept on this board, and
+sync lists the tasks that failed, with git-bug's reason, and exits 1. Fix or
+remove those tasks on one side and sync again; a task this tasker cannot read
+needs a newer tasker on this side. The next sync merges only what is left.
 
 The remote is `--remote`, else `git config tasker.sync.remote`, else `origin`
 when it exists, else the only remote; with several and none of those, sync
@@ -395,7 +408,7 @@ subtasks)` says how many subtasks expanding the row would show.
 | `tasker move <ref>... --parent <ref> \| --root \| --cat <cat> \| --no-cat \| --delete [--force]` | reparent one or more tasks, or make them root stories in a category or in none; `--parent` also takes a category. `--delete` removes a task created by accident from this clone (`--force` takes its subtasks too); it is refused once a remote holds the task — cancel it instead — and is CLI only |
 | `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories |
 | `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional); `done`, `review` and `cancel` refuse a task with open subtasks unless `--force` carries them along |
-| `tasker sync [--remote <name>]` | push, fetch and fast-forward the board against one remote; refuses diverged boards (see [Sharing the board](#sharing-the-board)) |
+| `tasker sync [--remote <name>] [-v]` | send, receive and merge the board with one remote (see [Sharing the board](#sharing-the-board)) |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 | `tasker upgrade [--copy\|--move]` | import this repository's git-bug tickets onto the board (see [Importing git-bug tickets](#importing-git-bug-tickets)) |
 
