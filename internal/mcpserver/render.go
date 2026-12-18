@@ -1,7 +1,6 @@
 package mcpserver
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -139,25 +138,11 @@ func todoText(b *task.Board, scope string) string {
 	return joinGroups(gs, func(t *task.Task) []string { return tree(t, 0) })
 }
 
-// refError words a failed ref lookup for the reader, as the CLI does: the
-// candidates of an ambiguous prefix, or that nothing matched.
-func refError(ref string, err error) error {
-	var ambiguous *task.AmbiguousError
-	switch {
-	case errors.As(err, &ambiguous):
-		return fmt.Errorf("%q matches more than one task: %s", ref, ambiguous.Candidates())
-	case errors.Is(err, task.ErrNotFound):
-		return fmt.Errorf("no task matching %q", ref)
-	default:
-		return err
-	}
-}
-
-// resolve is b.Resolve with refError's wording.
+// resolve is b.Resolve with the wording every front end uses.
 func resolve(b *task.Board, ref string) (*task.Task, error) {
 	t, err := b.Resolve(ref)
 	if err != nil {
-		return nil, refError(ref, err)
+		return nil, task.RefError(ref, err)
 	}
 	return t, nil
 }

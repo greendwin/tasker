@@ -167,3 +167,53 @@ func TestConcurrentCallsSerialised(t *testing.T) {
 		t.Error(e)
 	}
 }
+
+// A Reload that fails after the change signal was taken is retried by the
+// next call, not forgotten.
+func TestFailedReloadIsRetried(t *testing.T) {
+	dir := testrepo.New(t)
+	a, err := app.OpenWatching(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	x := mk(t, a, "story", "", "", "")
+	s := New(a, "test")
+	// Drain whatever the setup write signalled.
+	_ = s.do(func(*app.App) error { return nil })
+
+	fail := true
+	s.reload = func() error {
+		if fail {
+			return fmt.Errorf("boom")
+		}
+		return a.Reload()
+	}
+	other, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.SetStatuses([]string{x.ID}, task.StatusInProgress, false); err != nil {
+		t.Fatal(err)
+	}
+	_ = other.Close()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if err := s.do(func(*app.App) error { return nil }); err != nil {
+			break // the signal arrived and the reload failed
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no change signal")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	fail = false
+	var got task.Status
+	if err := s.do(func(a *app.App) error { got = a.Board().Tasks[x.ID].Status; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got != task.StatusInProgress {
+		t.Errorf("status = %v after the retried reload, want in-progress", got)
+	}
+}

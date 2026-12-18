@@ -20,14 +20,20 @@ type Server struct {
 	// concurrent use.
 	mu sync.Mutex
 	a  *app.App
+	// stale is set when another process changed the board and cleared once
+	// a Reload has seen it, so a failed Reload is retried by the next call.
+	stale bool
+	// reload is a.Reload; a field so a test can make it fail.
+	reload func() error
 }
 
 // New builds the server over a, which must watch the board (app.OpenWatching)
 // for the server to see other processes' writes. It registers every tool.
 func New(a *app.App, version string) *Server {
 	s := &Server{
-		a:   a,
-		srv: mcp.NewServer(&mcp.Implementation{Name: "tasker", Version: version}, nil),
+		a:      a,
+		reload: a.Reload,
+		srv:    mcp.NewServer(&mcp.Implementation{Name: "tasker", Version: version}, nil),
 	}
 	s.registerRead()
 	return s
@@ -52,10 +58,14 @@ func (s *Server) do(fn func(a *app.App) error) error {
 	defer s.mu.Unlock()
 	select {
 	case <-s.a.Changed():
-		if err := s.a.Reload(); err != nil {
+		s.stale = true
+	default:
+	}
+	if s.stale {
+		if err := s.reload(); err != nil {
 			return err
 		}
-	default:
+		s.stale = false
 	}
 	return fn(s.a)
 }

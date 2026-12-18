@@ -1,10 +1,7 @@
 package cli
 
 import (
-	"context"
-	"os"
-	"os/signal"
-	"syscall"
+	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
@@ -12,6 +9,10 @@ import (
 	"github.com/greendwin/tasker/internal/interrupt"
 	"github.com/greendwin/tasker/internal/mcpserver"
 )
+
+// mcpSignals listens for the signals that stop the server; a variable so a
+// test can stand in for them.
+var mcpSignals = listenSignals
 
 func newMcpCmd(e *env) *cobra.Command {
 	return &cobra.Command{
@@ -38,11 +39,16 @@ func runMcp(e *env) (err error) {
 			err = cerr
 		}
 	}()
-	// The server ends itself on a signal: a write in progress holds it back
-	// (interrupt.Hold), and the held signal is reported by the server's own
-	// exit, not by the hold ending the process.
+	// A signal ends the server through ctx; a write in progress is held by
+	// interrupt.Hold, and Server.Run returns only once it has finished.
+	// CallerExits keeps the hold from ending the process itself, so that this
+	// command reports the interrupt below.
 	defer interrupt.CallerExits()()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	return mcpserver.New(a, buildVersion()).Run(ctx, &mcp.StdioTransport{})
+	ctx, got, stop := mcpSignals()
+	err = mcpserver.New(a, buildVersion()).Run(ctx, &mcp.StdioTransport{})
+	stop()
+	if sig := got(); sig != nil {
+		return &exitStatusError{code: interrupt.ExitStatus(sig), err: errors.New("tasker: interrupted")}
+	}
+	return err
 }
