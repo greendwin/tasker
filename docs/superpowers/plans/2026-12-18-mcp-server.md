@@ -13,7 +13,7 @@ same `app` methods the CLI commands call, inside `a.Command`, with the same
 **Tech Stack:** Go 1.26, `github.com/modelcontextprotocol/go-sdk` v1.9.1 (already in
 go.mod on this branch), git-bug v0.12, cobra.
 
-**Spec:** `docs/superpowers/specs/2026-12-18-mcp-server-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-18-mcp-server-design.md` (story h7/4052f8a, plan task m1/e81fdba)
 
 ## Global Constraints
 
@@ -84,7 +84,7 @@ go.mod on this branch), git-bug v0.12, cobra.
   clone at once no longer fail). Commit:
   `gitbug: retry opening the cache on SQLITE_BUSY (c3/87fe23f)`.
 
-### Task 2: server, tasker mcp, list_tasks and view_tasks (h7/4052f8a)
+### Task 2: server, tasker mcp, list_tasks and view_tasks (o1/f7ad55f)
 
 **Files:**
 - Create: `internal/mcpserver/server.go` (Server, lifecycle, locking, reload, registration)
@@ -158,9 +158,9 @@ go.mod on this branch), git-bug v0.12, cobra.
   treats signals). Tool descriptions state the signs, the line format and the result
   shape. Short help: `Serve tasker's tools to an agent over MCP (stdio)`.
 - [ ] **Step 6:** Run `go test -race ./internal/mcpserver` and `go test ./...`. Expected: PASS.
-- [ ] **Step 7:** Commit: `mcp: tasker mcp with list_tasks and view_tasks (h7/4052f8a)`.
+- [ ] **Step 7:** Commit: `mcp: tasker mcp with list_tasks and view_tasks (o1/f7ad55f)`.
 
-### Task 3: create, edit and status tools (h7/4052f8a)
+### Task 3: create, edit and status tools (t0/3803f23)
 
 **Files:**
 - Create: `internal/mcpserver/write.go`
@@ -197,9 +197,9 @@ go.mod on this branch), git-bug v0.12, cobra.
   `affected` for status tools: the tasks `SetStatuses` changed other than the named one; for
   create: `Creation.Pulled`.
 - [ ] **Step 4:** Run `go test ./...`. Expected: PASS.
-- [ ] **Step 5:** Commit: `mcp: create, edit and status tools (h7/4052f8a)`.
+- [ ] **Step 5:** Commit: `mcp: create, edit and status tools (t0/3803f23)`.
 
-### Task 4: move, order, comment and label tools; docs (h7/4052f8a)
+### Task 4: move, order, comment and label tools; docs (u8/6eeb50b)
 
 **Files:**
 - Modify: `internal/mcpserver/write.go`, `internal/mcpserver/server.go`
@@ -233,4 +233,4 @@ go.mod on this branch), git-bug v0.12, cobra.
   mcp-tasker" section no longer says tasker has no MCP server and no longer sends agents to
   `uvx --from mcp-tasker==1.8.1 tasker mcp`. CHANGELOG: a bullet for `tasker mcp`.
 - [ ] **Step 5:** Run `gofmt -l .`, `go vet ./...`, `go test ./...`. Expected: clean, PASS.
-- [ ] **Step 6:** Commit: `mcp: move, order, comment and label tools; docs (h7/4052f8a)`.
+- [ ] **Step 6:** Commit: `mcp: move, order, comment and label tools; docs (u8/6eeb50b)`.
