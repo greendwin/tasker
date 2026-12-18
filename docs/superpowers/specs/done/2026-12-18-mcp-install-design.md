@@ -13,6 +13,10 @@ repository.
 
 ### Printer
 
+> Superseded in part (h4/737ce56): the scope flags are gone. `install` prints all three
+> registrations on one screen (user scope first, as recommended), with commands
+> indented and in colour per `--color`; the PATH warning's fix is its own indented line.
+
 - `tasker mcp install` prints the registration command to stdout and installs nothing: it
   never runs `claude` and never writes a file.
 - Scope flags, mutually exclusive, follow Claude Code's scopes:

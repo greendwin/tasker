@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/greendwin/tasker/internal/render"
 )
 
 // lookTasker finds the tasker an MCP client would start, and selfExecutable
@@ -36,8 +38,6 @@ func lookPathOnly() (string, error) {
 	return "", exec.ErrNotFound
 }
 
-var errInstallScopes = errors.New("tasker: give only one of --user and --project")
-
 const mcpInstallJSON = `{
   "mcpServers": {
     "tasker": {
@@ -45,67 +45,79 @@ const mcpInstallJSON = `{
       "args": ["mcp"]
     }
   }
-}
-`
+}`
+
+const goInstall = "go install github.com/greendwin/tasker/cmd/tasker@latest"
 
 func newMcpInstallCmd(e *env) *cobra.Command {
-	var user, project bool
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:   "install",
 		Short: "Print how to register tasker mcp with Claude Code",
-		Long: "Print the command that registers tasker's MCP server with Claude Code. Nothing\n" +
-			"is installed: run the printed command yourself.\n\n" +
-			"Without a flag the server is registered in Claude's local scope: this project,\n" +
-			"only you. --user registers it for every project; the server finds the repository\n" +
-			"from the session's folder, and outside a repository it refuses each call.\n" +
-			"--project registers it in the project's .mcp.json, to commit for everyone; the\n" +
-			"file's content is printed too.\n\n" +
-			"The command names tasker as found on PATH. When that is not this binary, or\n" +
+		Long: "Print the commands that register tasker's MCP server with Claude Code, one per\n" +
+			"scope: every project, this project for you alone, and this project for everyone\n" +
+			"through its .mcp.json. Nothing is installed: run the one you want yourself.\n\n" +
+			"The commands name tasker as found on PATH. When that is not this binary, or\n" +
 			"tasker is not on PATH, a warning says so.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if user && project {
-				return errInstallScopes
-			}
-			runMcpInstall(e, user, project)
+			runMcpInstall(e)
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&user, "user", false, "register for every project (Claude's user scope)")
-	cmd.Flags().BoolVar(&project, "project", false, "register in the project's .mcp.json (Claude's project scope)")
-	return cmd
 }
 
-func runMcpInstall(e *env, user, project bool) {
-	switch {
-	case user:
-		fmt.Fprintln(e.stdout, "claude mcp add --scope user tasker -- tasker mcp")
-	case project:
-		fmt.Fprintln(e.stdout, "claude mcp add --scope project tasker -- tasker mcp")
-		fmt.Fprint(e.stdout, "\nor commit this as .mcp.json in the project's root:\n\n"+mcpInstallJSON)
-	default:
-		fmt.Fprintln(e.stdout, "claude mcp add tasker -- tasker mcp")
+func runMcpInstall(e *env) {
+	st := render.NewStyles(e.color())
+	w := e.stdout
+	heading := func(s string) { fmt.Fprintln(w, st.Section(s)) }
+	// Count's faint is the palette's style for a quiet aside.
+	note := func(s string) { fmt.Fprintln(w, "  "+st.Count(s)) }
+	command := func(block string) {
+		for _, line := range strings.Split(block, "\n") {
+			fmt.Fprintln(w, "    "+st.Command(line))
+		}
 	}
-	if w := pathWarning(); w != "" {
-		printWarning(e, w)
+
+	fmt.Fprint(w, "Register tasker's MCP server with Claude Code by running one of these:\n\n")
+	heading("Every project (recommended)")
+	note("Only you; the server works on whichever repository the session is in.")
+	command("claude mcp add --scope user tasker -- tasker mcp")
+	fmt.Fprintln(w)
+	heading("This project, only you")
+	command("claude mcp add tasker -- tasker mcp")
+	fmt.Fprintln(w)
+	heading("This project, everyone")
+	note("Claude writes .mcp.json; commit it.")
+	command("claude mcp add --scope project tasker -- tasker mcp")
+	fmt.Fprintln(w, "  or add this to the project's .mcp.json:")
+	command(mcpInstallJSON)
+	fmt.Fprint(w, "\nOutside a git repository the server starts but refuses each call.\n")
+
+	if text, fix := pathWarning(); text != "" {
+		wst := render.NewStyles(e.colorFor(e.stderr))
+		fmt.Fprintf(e.stderr, "%s %s", wst.Warn("tasker: warning:"), text)
+		if fix != "" {
+			fmt.Fprintf(e.stderr, ":\n    %s", wst.Command(fix))
+		}
+		fmt.Fprintln(e.stderr)
 	}
 }
 
-// pathWarning is the warning about the tasker an MCP client would start, or ""
-// when that is this binary.
-func pathWarning() string {
+// pathWarning is the warning about the tasker an MCP client would start and
+// the command that fixes it, if one does; text is "" when that is this binary.
+func pathWarning() (text, fix string) {
 	onPath, err := lookTasker()
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return "tasker is not on PATH; install it with go install github.com/greendwin/tasker/cmd/tasker@latest"
+			return "tasker is not on PATH; install it with", goInstall
 		}
-		return fmt.Sprintf("cannot look tasker up on PATH: %s", err)
+		return fmt.Sprintf("cannot look tasker up on PATH: %s", err), ""
 	}
 	self, err := selfExecutable()
 	if err != nil || sameFile(onPath, self) {
-		return ""
+		return "", ""
 	}
-	return fmt.Sprintf("tasker on PATH is %s, not this binary (%s); the client will start the one on PATH", onPath, self)
+	return fmt.Sprintf("tasker on PATH is %s, not this binary (%s); the client will start the one on PATH", onPath, self), ""
 }
 
 // sameFile reports whether a and b name one file once symlinks are resolved. A
