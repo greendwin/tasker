@@ -95,6 +95,16 @@ func (b *boardRef) tip(ctx context.Context) (commit, tree repository.Hash, err e
 // commit stores a board commit authored and committed by who on tree. An
 // empty parent makes it a root commit.
 func (b *boardRef) commit(ctx context.Context, tree, parent repository.Hash, msg string, who commitIdentity) (repository.Hash, error) {
+	var parents []repository.Hash
+	if parent != "" {
+		parents = []repository.Hash{parent}
+	}
+	return b.commitParents(ctx, tree, parents, msg, who)
+}
+
+// commitParents is commit with any number of parents, in order; none makes
+// a root commit.
+func (b *boardRef) commitParents(ctx context.Context, tree repository.Hash, parents []repository.Hash, msg string, who commitIdentity) (repository.Hash, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -105,8 +115,8 @@ func (b *boardRef) commit(ctx context.Context, tree, parent repository.Hash, msg
 		Message:   msg,
 		TreeHash:  plumbing.NewHash(tree.String()),
 	}
-	if parent != "" {
-		c.ParentHashes = []plumbing.Hash{plumbing.NewHash(parent.String())}
+	for _, p := range parents {
+		c.ParentHashes = append(c.ParentHashes, plumbing.NewHash(p.String()))
 	}
 	obj := &plumbing.MemoryObject{}
 	if err := c.Encode(obj); err != nil {

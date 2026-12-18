@@ -3,7 +3,6 @@ package gitbug
 import (
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/git-bug/git-bug/repository"
@@ -86,58 +85,5 @@ func TestChangedHeadsNewAndEdited(t *testing.T) {
 	got, err = changedHeads(t.Context(), s, toHash(c1), "")
 	if err != nil || !slices.Equal(got, []string{a}) {
 		t.Fatalf("changedHeads(C1, empty) = %v, %v", got, err)
-	}
-}
-
-func TestDivergedSidesSharedBase(t *testing.T) {
-	dir := newClone(t, newRemote(t))
-	a := writeTask(t, dir, "A")
-	base := refOf(t, dir, boardRefName)
-	editTask(t, dir, a, "A here")
-	here := refOf(t, dir, boardRefName)
-	runGit(t, dir, "update-ref", boardRefName, base)
-	r := writeTask(t, dir, "R")
-	remote := refOf(t, dir, boardRefName)
-	s, gitDir := commitStoreAt(t, dir)
-
-	hereOnly, remoteOnly, err := divergedSides(t.Context(), s, gitDir, toHash(here), toHash(remote))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(hereOnly, []string{a}) || !slices.Equal(remoteOnly, []string{r}) {
-		t.Fatalf("hereOnly %v, remoteOnly %v; want [%s], [%s]", hereOnly, remoteOnly, a, r)
-	}
-}
-
-func TestDivergedSidesUnrelatedChains(t *testing.T) {
-	dir := newClone(t, newRemote(t))
-	writeTask(t, dir, "S")
-	base := refOf(t, dir, boardRefName)
-	h := writeTask(t, dir, "H")
-	hereTree := runGit(t, dir, "rev-parse", boardRefName+"^{tree}")
-	runGit(t, dir, "update-ref", boardRefName, base)
-	r := writeTask(t, dir, "R")
-	remoteTree := runGit(t, dir, "rev-parse", boardRefName+"^{tree}")
-	here := runGit(t, dir, "commit-tree", "-m", "here", hereTree)
-	remote := runGit(t, dir, "commit-tree", "-m", "remote", remoteTree)
-	s, gitDir := commitStoreAt(t, dir)
-
-	hereOnly, remoteOnly, err := divergedSides(t.Context(), s, gitDir, toHash(here), toHash(remote))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(hereOnly, []string{h}) || !slices.Equal(remoteOnly, []string{r}) {
-		t.Fatalf("hereOnly %v, remoteOnly %v; want [%s], [%s]", hereOnly, remoteOnly, h, r)
-	}
-}
-
-func TestDivergedSidesUnknownCommitErrs(t *testing.T) {
-	dir := newClone(t, newRemote(t))
-	writeTask(t, dir, "A")
-	head := refOf(t, dir, boardRefName)
-	s, gitDir := commitStoreAt(t, dir)
-	_, _, err := divergedSides(t.Context(), s, gitDir, toHash(head), toHash("0123456789012345678901234567890123456789"))
-	if err == nil || !strings.Contains(err.Error(), "exited 128") {
-		t.Errorf("err = %v, want exited 128", err)
 	}
 }

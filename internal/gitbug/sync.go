@@ -1,5 +1,5 @@
-// This file is tasker sync: rounds of fetch, relate and then a fast-forward
-// or a push of the board against one remote, refusing diverged boards.
+// This file is tasker sync: rounds of fetch, relate and then a fast-forward,
+// a push or a merge (see merge.go) of the board against one remote.
 package gitbug
 
 import (
@@ -52,24 +52,10 @@ type SyncResult struct {
 }
 
 var (
-	ErrDiverged         = errors.New("tasker: the boards diverged")
 	ErrRemoteNeedsNewer = errors.New("tasker: the remote's board needs a newer tasker")
 	ErrSyncKeptChanging = errors.New("tasker: the board kept changing during sync")
 	ErrSyncInterrupted  = errors.New("tasker: interrupted")
 )
-
-// DivergedError names the tasks each side of diverged boards changed.
-type DivergedError struct {
-	Remote               string
-	HereOnly, RemoteOnly []string
-}
-
-func (e *DivergedError) Error() string {
-	return fmt.Sprintf("tasker: this board and %s's have both changed since they last matched", e.Remote)
-}
-
-// Is lets errors.Is(err, ErrDiverged) recognise a *DivergedError.
-func (e *DivergedError) Is(target error) bool { return target == ErrDiverged }
 
 // PartialSyncError is a sync that failed after it moved a board: Result says
 // what landed, and Err why the sync stopped.
@@ -109,7 +95,7 @@ var afterSyncPush func()
 var closeSyncRepo = func(r repository.Repo) error { return r.Close() }
 
 // Sync brings the board and remote's into line: it pushes when the remote's
-// is behind, fast-forwards when this one is, and refuses diverged boards.
+// is behind, fast-forwards when this one is, and merges diverged boards.
 func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	objs, err := openObjects(dir, boardNamespace)
 	if err != nil {
@@ -266,11 +252,7 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 	case relAhead:
 		return s.push(ctx, local, remoteTip, tracking)
 	}
-	hereOnly, remoteOnly, err := divergedSides(ctx, s.objs.objects, s.objs.gitDir, local, remoteTip)
-	if err != nil {
-		return SyncResult{}, false, err
-	}
-	return SyncResult{}, false, &DivergedError{Remote: s.remote, HereOnly: hereOnly, RemoteOnly: remoteOnly}
+	return s.merge(ctx, local, remoteTip)
 }
 
 // fastForward moves the board from local to the fetched remoteTip, refusing a
@@ -305,6 +287,12 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 	if err != nil {
 		return SyncResult{}, false, err
 	}
+	return s.send(ctx, local, tracking, SyncResult{Sent: changed, Landed: true})
+}
+
+// send pushes local to the remote, records sent in the sync's result once
+// git accepts it, and then sets the tracking ref from tracking to local.
+func (s *syncer) send(ctx context.Context, local, tracking repository.Hash, sent SyncResult) (SyncResult, bool, error) {
 	out, err := gitNet(ctx, s.objs.gitDir, s.io, "push", "--porcelain", "--no-verify",
 		"--end-of-options", s.remote, local.String()+":"+boardRefName)
 	if pushLost(out) {
@@ -316,7 +304,7 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 		}
 		return SyncResult{}, false, netFailed(s.remote, err)
 	}
-	s.add(SyncResult{Sent: changed, Landed: true})
+	s.add(sent)
 	if afterSyncPush != nil {
 		afterSyncPush()
 	}

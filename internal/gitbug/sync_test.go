@@ -158,58 +158,6 @@ func TestSyncAheadPushes(t *testing.T) {
 	}
 }
 
-func TestSyncDivergedChangesNothing(t *testing.T) {
-	remote := newRemote(t)
-	a, b := newClone(t, remote), newClone(t, remote)
-	writeTask(t, a, "shared")
-	syncOK(t, a)
-	syncOK(t, b)
-	ta := writeTask(t, a, "A")
-	syncOK(t, a)
-	tb := writeTask(t, b, "B")
-	bBoard, rBoard, aBoard := refOf(t, b, boardRefName), refOf(t, remote, boardRefName), refOf(t, a, boardRefName)
-
-	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
-	var d *DivergedError
-	if !errors.As(err, &d) || !errors.Is(err, ErrDiverged) {
-		t.Fatalf("err = %v, want a DivergedError", err)
-	}
-	if !slices.Equal(d.HereOnly, []string{tb}) || !slices.Equal(d.RemoteOnly, []string{ta}) || d.Remote != "origin" {
-		t.Errorf("DivergedError = %+v, want here [%s], remote [%s]", d, tb, ta)
-	}
-	if want := "tasker: this board and origin's have both changed since they last matched"; err.Error() != want {
-		t.Errorf("err = %q, want %q", err, want)
-	}
-	if got := refOf(t, b, boardRefName); got != bBoard {
-		t.Errorf("B's board moved to %s", got)
-	}
-	if got := refOf(t, remote, boardRefName); got != rBoard {
-		t.Errorf("the remote moved to %s", got)
-	}
-	if got := refOf(t, a, boardRefName); got != aBoard {
-		t.Errorf("A's board moved to %s", got)
-	}
-	if got := refOf(t, b, originTracking); got != rBoard {
-		t.Errorf("tracking = %q, want the remote board %q", got, rBoard)
-	}
-}
-
-func TestSyncDivergedUnrelatedChains(t *testing.T) {
-	remote := newRemote(t)
-	a, b := newClone(t, remote), newClone(t, remote)
-	ta := writeTask(t, a, "A")
-	tb := writeTask(t, b, "B")
-	syncOK(t, a)
-	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
-	var d *DivergedError
-	if !errors.As(err, &d) {
-		t.Fatalf("err = %v, want a DivergedError", err)
-	}
-	if !slices.Equal(d.HereOnly, []string{tb}) || !slices.Equal(d.RemoteOnly, []string{ta}) {
-		t.Errorf("DivergedError = %+v, want here [%s], remote [%s]", d, tb, ta)
-	}
-}
-
 func TestSyncRetriesWhenTheRemoteMoves(t *testing.T) {
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
@@ -284,17 +232,10 @@ func TestSyncLocalWriteBeforeFastForward(t *testing.T) {
 			local = writeTask(t, b, "B")
 		}
 	})
-	before := refOf(t, remote, boardRefName)
-	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
-	var d *DivergedError
-	if !errors.As(err, &d) {
-		t.Fatalf("err = %v, want a DivergedError", err)
-	}
-	if !slices.Equal(d.HereOnly, []string{local}) || !slices.Equal(d.RemoteOnly, []string{id}) {
-		t.Errorf("DivergedError = %+v, want here [%s], remote [%s]", d, local, id)
-	}
-	if got := refOf(t, remote, boardRefName); got != before {
-		t.Errorf("the remote moved to %s", got)
+	// The fast-forward loses to the write, and the next round merges.
+	wantResult(t, syncOK(t, b), []string{id}, []string{local}, nil)
+	if got, want := refOf(t, remote, boardRefName), refOf(t, b, boardRefName); got != want {
+		t.Errorf("remote board = %q, want B's %q", got, want)
 	}
 }
 
@@ -784,7 +725,7 @@ func TestSyncCleansScratchAfterRefusals(t *testing.T) {
 			t.Errorf("scratch refs left after a refused push: %q", got)
 		}
 	})
-	t.Run("diverged", func(t *testing.T) {
+	t.Run("merge", func(t *testing.T) {
 		remote := newRemote(t)
 		a, b := newClone(t, remote), newClone(t, remote)
 		writeTask(t, a, "shared")
@@ -793,11 +734,9 @@ func TestSyncCleansScratchAfterRefusals(t *testing.T) {
 		writeTask(t, a, "A")
 		syncOK(t, a)
 		writeTask(t, b, "B")
-		if _, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}}); !errors.Is(err, ErrDiverged) {
-			t.Fatalf("err = %v, want ErrDiverged", err)
-		}
+		syncOK(t, b)
 		if got := refsUnder(t, b, "refs/tasker/sync/"); got != "" {
-			t.Errorf("scratch refs left after a diverged refusal: %q", got)
+			t.Errorf("scratch refs left after a merge: %q", got)
 		}
 	})
 }

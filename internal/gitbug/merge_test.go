@@ -1,0 +1,372 @@
+package gitbug
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/git-bug/git-bug/repository"
+	"github.com/git-bug/git-bug/repository/repotest"
+
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// onMerge sets duringMerge for the test.
+func onMerge(t *testing.T, f func()) {
+	t.Helper()
+	duringMerge = f
+	t.Cleanup(func() { duringMerge = nil })
+}
+
+// divergedPair makes two clones of one remote whose boards diverged: both
+// hold a shared task, A has sent ta, and B has written tb.
+func divergedPair(t *testing.T) (remote, a, b, shared, ta, tb string) {
+	t.Helper()
+	remote = newRemote(t)
+	a, b = newClone(t, remote), newClone(t, remote)
+	shared = writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	ta = writeTask(t, a, "A")
+	syncOK(t, a)
+	tb = writeTask(t, b, "B")
+	return remote, a, b, shared, ta, tb
+}
+
+// addTopLevel commits onto dir's board a root with entries added: a name is
+// a blob holding the content, dir/name a tree holding one such blob.
+func addTopLevel(t *testing.T, dir string, entries map[string]string) {
+	t.Helper()
+	tip := refOf(t, dir, boardRefName)
+	lines := runGit(t, dir, "ls-tree", tip)
+	for path, content := range entries {
+		blob := runGitIn(t, dir, content, "hash-object", "-w", "--stdin")
+		line := "100644 blob " + blob + "\t" + path
+		if folder, name, ok := strings.Cut(path, "/"); ok {
+			sub := runGitIn(t, dir, "100644 blob "+blob+"\t"+name+"\n", "mktree")
+			line = "040000 tree " + sub + "\t" + folder
+		}
+		lines += "\n" + line
+	}
+	root := runGitIn(t, dir, lines+"\n", "mktree")
+	runGit(t, dir, "update-ref", boardRefName, commitOn(t, dir, root, tip), tip)
+}
+
+// selfOf is the identity tasker acts as in dir.
+func selfOf(t *testing.T, dir string) string {
+	t.Helper()
+	return runGit(t, dir, "config", "tasker.identity")
+}
+
+func TestSyncMergeDifferentTasks(t *testing.T) {
+	remote, a, b, _, ta, tb := divergedPair(t)
+	bTip, rTip := refOf(t, b, boardRefName), refOf(t, remote, boardRefName)
+
+	wantResult(t, syncOK(t, b), []string{ta}, []string{tb}, nil)
+	c := refOf(t, b, boardRefName)
+	if got, want := runGit(t, b, "rev-parse", c+"^1", c+"^2"), bTip+"\n"+rTip; got != want {
+		t.Errorf("parents = %q, want %q", got, want)
+	}
+	if got := runGit(t, b, "log", "-1", "--format=%B", c); got != "Merge origin's board" {
+		t.Errorf("message = %q", got)
+	}
+	if got := refOf(t, remote, boardRefName); got != c {
+		t.Errorf("remote board = %q, want the merge %q", got, c)
+	}
+	if got := refOf(t, b, originTracking); got != c {
+		t.Errorf("tracking = %q, want the merge %q", got, c)
+	}
+	wantReceived(t, syncOK(t, a), tb)
+	if !testrepo.TaskStored(t, a, tb) {
+		t.Errorf("A lacks %s", tb)
+	}
+}
+
+func TestSyncMergeSameTask(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	shared := writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	editTask(t, a, shared, "edit in A")
+	syncOK(t, a)
+	editTask(t, b, shared, "edit in B")
+
+	wantResult(t, syncOK(t, b), nil, nil, []string{shared})
+	titles := titleOpsOf(t, b, shared)
+	if !slices.Contains(titles, "edit in A") || !slices.Contains(titles, "edit in B") {
+		t.Errorf("titles = %v, want both edits", titles)
+	}
+	path := "bugs/" + shared[:2] + "/" + shared
+	head := runGit(t, b, "cat-file", "blob", boardRefName+":"+path+"/head")
+	if parents := runGit(t, b, "cat-file", "blob", head+":parents"); len(strings.Fields(parents)) != 2 {
+		t.Fatalf("head %s parents = %q, want a merge node", head, parents)
+	}
+	ops := runGit(t, b, "cat-file", "blob", head+":data/ops")
+	if self := selfOf(t, b); !strings.Contains(ops, self) {
+		t.Errorf("merge node ops = %s, want author %s", ops, self)
+	}
+	if got, want := refOf(t, remote, boardRefName), refOf(t, b, boardRefName); got != want {
+		t.Errorf("remote board = %q, want %q", got, want)
+	}
+}
+
+func TestSyncMergeUnrelatedChainsClassifies(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	ta := writeTask(t, a, "A")
+	tb := writeTask(t, b, "B")
+	syncOK(t, a)
+
+	wantResult(t, syncOK(t, b), []string{ta}, []string{tb}, nil)
+	wantReceived(t, syncOK(t, a), tb)
+	for _, dir := range []string{a, b, remote} {
+		for _, id := range []string{ta, tb} {
+			if !testrepo.TaskStored(t, dir, id) {
+				t.Errorf("%s lacks %s", dir, id)
+			}
+		}
+	}
+}
+
+func TestSyncMergeNewIdentityEachSide(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	runGit(t, a, "config", "user.email", "a@example.com")
+	runGit(t, b, "config", "user.email", "b@example.com")
+	writeTask(t, a, "A")
+	writeTask(t, b, "B")
+	syncOK(t, a)
+	syncOK(t, b)
+
+	ids := runGit(t, b, "ls-tree", "--name-only", boardRefName+":identities/"+selfOf(t, a)[:2])
+	if !strings.Contains(ids, selfOf(t, a)) {
+		t.Errorf("B lacks A's identity %s", selfOf(t, a))
+	}
+	ids = runGit(t, b, "ls-tree", "--name-only", boardRefName+":identities/"+selfOf(t, b)[:2])
+	if !strings.Contains(ids, selfOf(t, b)) {
+		t.Errorf("B lacks its own identity %s", selfOf(t, b))
+	}
+}
+
+func TestSyncMergeRemoteNeedsNewer(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	ta := writeTask(t, a, "A")
+	testrepo.MakeNewer(t, a, ta)
+	runGit(t, a, "push", "origin", boardRefName+":"+boardRefName)
+	writeTask(t, b, "B")
+	bTip, rTip := refOf(t, b, boardRefName), refOf(t, remote, boardRefName)
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	if !errors.Is(err, ErrRemoteNeedsNewer) {
+		t.Fatalf("err = %v, want ErrRemoteNeedsNewer", err)
+	}
+	if got := refOf(t, b, boardRefName); got != bTip {
+		t.Errorf("B's board moved to %s", got)
+	}
+	if got := refOf(t, remote, boardRefName); got != rTip {
+		t.Errorf("the remote moved to %s", got)
+	}
+}
+
+func TestSyncMergeRerunsWhenTheBoardMoves(t *testing.T) {
+	remote, _, b, _, ta, tb := divergedPair(t)
+	var tc string
+	onMerge(t, func() {
+		if tc == "" {
+			tc = writeTask(t, b, "C")
+		}
+	})
+
+	res := syncOK(t, b)
+	wantResult(t, res, []string{ta}, []string{tb, tc}, nil)
+	for _, dir := range []string{b, remote} {
+		if !testrepo.TaskStored(t, dir, tc) {
+			t.Errorf("%s lacks %s", dir, tc)
+		}
+	}
+	if got, want := refOf(t, remote, boardRefName), refOf(t, b, boardRefName); got != want {
+		t.Errorf("remote board = %q, want %q", got, want)
+	}
+}
+
+func TestSyncMergeThenPushLostMergesAgain(t *testing.T) {
+	remote, a, b, _, ta, tb := divergedPair(t)
+	var td string
+	onMerge(t, func() {
+		if td == "" {
+			td = writeTask(t, a, "D")
+			syncOK(t, a)
+		}
+	})
+
+	res := syncOK(t, b)
+	wantResult(t, res, []string{ta, td}, []string{tb}, nil)
+	for _, id := range []string{tb, td} {
+		if !testrepo.TaskStored(t, remote, id) {
+			t.Errorf("the remote lacks %s", id)
+		}
+	}
+	if !testrepo.TaskStored(t, b, td) {
+		t.Errorf("B lacks %s", td)
+	}
+	if got, want := refOf(t, remote, boardRefName), refOf(t, b, boardRefName); got != want {
+		t.Errorf("remote board = %q, want %q", got, want)
+	}
+}
+
+func TestSyncMergeKeepsUnknownTopLevel(t *testing.T) {
+	remote, a, b, _, _, _ := divergedPair(t)
+	addTopLevel(t, a, map[string]string{"README": "r", "extra/x": "from A"})
+	syncOK(t, a)
+	addTopLevel(t, b, map[string]string{"extra/x": "from B"})
+	bExtra := runGit(t, b, "rev-parse", boardRefName+":extra")
+
+	res := syncOK(t, b)
+	if got := runGit(t, b, "cat-file", "blob", boardRefName+":README"); got != "r" {
+		t.Errorf("README = %q, want r", got)
+	}
+	if got := runGit(t, b, "rev-parse", boardRefName+":extra"); got != bExtra {
+		t.Errorf("extra = %s, want B's %s", got, bExtra)
+	}
+	want := []string{"extra differs on origin's board; kept this one"}
+	if !slices.Equal(res.Warnings, want) {
+		t.Errorf("warnings = %q, want %q", res.Warnings, want)
+	}
+	if got, want := runGit(t, remote, "rev-parse", boardRefName+"^{tree}"),
+		runGit(t, b, "rev-parse", boardRefName+"^{tree}"); got != want {
+		t.Errorf("remote tree = %s, want B's %s", got, want)
+	}
+}
+
+func TestSyncMergeNeedsUserEmail(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	syncOK(t, b)
+	addTopLevel(t, b, map[string]string{"extra": "e"})
+	writeTask(t, a, "A2")
+	syncOK(t, a)
+	runGit(t, b, "config", "--unset", "user.email")
+	bTip, rTip := refOf(t, b, boardRefName), refOf(t, remote, boardRefName)
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	if err == nil || !strings.Contains(err.Error(), "user.email") {
+		t.Fatalf("err = %v, want one about user.email", err)
+	}
+	if got := refOf(t, b, boardRefName); got != bTip {
+		t.Errorf("B's board moved to %s", got)
+	}
+	if got := refOf(t, remote, boardRefName); got != rTip {
+		t.Errorf("the remote moved to %s", got)
+	}
+}
+
+func TestSyncMergeThenPushRefusedIsPartial(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the pre-receive hook is a shell script")
+	}
+	remote, _, b, _, ta, tb := divergedPair(t)
+	refuseAllPushes(t, remote)
+	bTip, rTip := refOf(t, b, boardRefName), refOf(t, remote, boardRefName)
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	var p *PartialSyncError
+	if !errors.As(err, &p) {
+		t.Fatalf("err = %v, want a PartialSyncError", err)
+	}
+	wantResult(t, p.Result, []string{ta}, []string{tb}, nil)
+	c := refOf(t, b, boardRefName)
+	if got, want := runGit(t, b, "rev-parse", c+"^1", c+"^2"), bTip+"\n"+rTip; got != want {
+		t.Errorf("B's board parents = %q, want the merge of %q", got, want)
+	}
+	if got := refOf(t, remote, boardRefName); got != rTip {
+		t.Errorf("the remote moved to %s", got)
+	}
+}
+
+func TestSyncMergeInterrupted(t *testing.T) {
+	_, _, b, _, _, _ := divergedPair(t)
+	bTip := refOf(t, b, boardRefName)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	onMerge(t, cancel)
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}, Context: ctx})
+	if !errors.Is(err, ErrSyncInterrupted) {
+		t.Fatalf("err = %v, want ErrSyncInterrupted", err)
+	}
+	var p *PartialSyncError
+	if errors.As(err, &p) {
+		t.Errorf("err is a PartialSyncError, but nothing landed")
+	}
+	if got := refOf(t, b, boardRefName); got != bTip {
+		t.Errorf("B's board moved to %s", got)
+	}
+	if left := refsUnder(t, b, "refs/tasker/sync/"); left != "" {
+		t.Errorf("scratch refs left: %q", left)
+	}
+}
+
+func TestMergedRootUnion(t *testing.T) {
+	ctx := context.Background()
+	r := repotest.NewGoGitRepo(t, false)
+	blob := func(s string) repository.Hash {
+		h, err := r.StoreData(ctx, []byte(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	tree := func(entries ...repository.TreeEntry) repository.Hash {
+		h, err := r.StoreTree(ctx, entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	sub := func(name, content string) repository.TreeEntry {
+		return repository.TreeEntry{ObjectType: repository.Tree, Name: name,
+			Hash: tree(repository.TreeEntry{ObjectType: repository.Blob, Name: "x", Hash: blob(content)})}
+	}
+	file := func(name, content string) repository.TreeEntry {
+		return repository.TreeEntry{ObjectType: repository.Blob, Name: name, Hash: blob(content)}
+	}
+	scratchBugs, scratchIDs := sub("bugs", "s1"), sub("identities", "s2")
+	localA := file("a", "local")
+	remoteB := file("b", "remote")
+	scratch := tree(scratchBugs, scratchIDs)
+	local := tree(sub("bugs", "l1"), sub("identities", "l2"), localA)
+	remote := tree(sub("bugs", "r1"), sub("identities", "r2"), file("a", "remote"), remoteB)
+
+	root, warnings, err := mergedRoot(ctx, r, scratch, local, remote, "origin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.ReadTree(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]repository.Hash{"bugs": scratchBugs.Hash, "identities": scratchIDs.Hash,
+		"a": localA.Hash, "b": remoteB.Hash}
+	if len(got) != len(want) {
+		t.Errorf("root = %v, want %v", got, want)
+	}
+	for _, e := range got {
+		if want[e.Name] != e.Hash {
+			t.Errorf("%s = %s, want %s", e.Name, e.Hash, want[e.Name])
+		}
+	}
+	if wantW := []string{"a differs on origin's board; kept this one"}; !slices.Equal(warnings, wantW) {
+		t.Errorf("warnings = %q, want %q", warnings, wantW)
+	}
+}

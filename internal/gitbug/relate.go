@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/git-bug/git-bug/repository"
 )
@@ -100,29 +99,4 @@ func commitHeads(ctx context.Context, s commitStore, commit repository.Hash) (ma
 		return nil, fmt.Errorf("tasker: board commit %s: %w", commit, err)
 	}
 	return boardHeads(ctx, s, commit.String(), c.TreeHash, bugsNamespace)
-}
-
-// divergedSides lists the tasks each side of diverged boards changed: against
-// their merge base, or against each other when the chains share no commit.
-func divergedSides(ctx context.Context, s commitStore, gitDir string, local, remote repository.Hash) (hereOnly, remoteOnly []string, err error) {
-	code, out, stderr, err := gitExit(gitDir, "merge-base", local.String(), remote.String())
-	if err != nil {
-		return nil, nil, fmt.Errorf("tasker: %w", err)
-	}
-	var baseHere, baseRemote repository.Hash = remote, local
-	switch code {
-	case 0:
-		base := repository.Hash(strings.TrimSpace(out))
-		baseHere, baseRemote = base, base
-	case 1: // no common commit: each side against the other
-	default:
-		return nil, nil, gitFailed("merge-base "+local.String()+" "+remote.String(), code, stderr)
-	}
-	if hereOnly, err = changedHeads(ctx, s, local, baseHere); err != nil {
-		return nil, nil, err
-	}
-	if remoteOnly, err = changedHeads(ctx, s, remote, baseRemote); err != nil {
-		return nil, nil, err
-	}
-	return hereOnly, remoteOnly, nil
 }

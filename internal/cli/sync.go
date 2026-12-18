@@ -103,10 +103,6 @@ func newSyncCmd(e *env) *cobra.Command {
 					// What went out is said even though the sync then failed.
 					_ = e.reportMoved(p.Result, e.open)
 				}
-				var d *gitbug.DivergedError
-				if errors.As(err, &d) {
-					return e.divergedError(d)
-				}
 				// A terminal's Ctrl+C reaches git too, which can fail before
 				// the signal cancels the sync: after a signal, any failure is
 				// the interrupt.
@@ -185,30 +181,6 @@ func movedLine(received bool, remote string, n changedNames) string {
 	return fmt.Sprintf("%s %s %s %s%s.", verb, n.summary(), prep, remote, n.list())
 }
 
-// divergedError is the refusal for diverged boards, naming what each side
-// changed from the board here. The board is opened only for the names; a
-// board that cannot open leaves the ids as short ids.
-func (e *env) divergedError(d *gitbug.DivergedError) error {
-	var board *task.Board
-	var here, there changedNames
-	if a, err := e.open(); err == nil {
-		board = a.Board()
-		here, there = nameChanged(board, d.HereOnly), nameChanged(board, d.RemoteOnly)
-		_ = a.Close()
-		e.opened = nil
-	} else {
-		here, there = nameChanged(nil, d.HereOnly), nameChanged(nil, d.RemoteOnly)
-	}
-	hereLabel, thereLabel := "here only:", d.Remote+" only:"
-	width := max(len(hereLabel), len(thereLabel))
-	return fmt.Errorf("tasker: this board and %s's have both changed since they last matched.\n"+
-		"  %-*s %s\n"+
-		"  %-*s %s\n"+
-		"Merging diverged boards is not built yet. Bring the changes on one side over to the\n"+
-		"other by hand, or keep working on one side until sync can merge. Nothing was changed.",
-		d.Remote, width, hereLabel, here.inParens(), width, thereLabel, there.inParens())
-}
-
 // changedNames is a set of changed ids sorted into what the board calls them.
 type changedNames struct {
 	named      []string // readable tasks, as alias/id, sorted
@@ -284,12 +256,4 @@ func (n changedNames) list() string {
 		return ""
 	}
 	return ": " + strings.Join(n.named, ", ")
-}
-
-// inParens is the summary with the names after it in parentheses.
-func (n changedNames) inParens() string {
-	if len(n.named) == 0 {
-		return n.summary()
-	}
-	return n.summary() + " (" + strings.Join(n.named, ", ") + ")"
 }

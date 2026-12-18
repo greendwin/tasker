@@ -90,24 +90,6 @@ func TestSyncReportsCategoryOnlyChange(t *testing.T) {
 	}
 }
 
-func TestSyncDivergedMessage(t *testing.T) {
-	remote := syncRemote(t)
-	a, b := syncClone(t, remote), syncClone(t, remote)
-	_, aID := newTask(t, a, "A")
-	mustRun(t, a, "sync")
-	bRef, _ := newTask(t, b, "B")
-
-	out, errOut, code := run(t, b, "sync")
-	want := "tasker: this board and origin's have both changed since they last matched.\n" +
-		"  here only:   1 task (" + bRef + ")\n" +
-		"  origin only: 1 task (" + aID[:7] + ")\n" +
-		"Merging diverged boards is not built yet. Bring the changes on one side over to the\n" +
-		"other by hand, or keep working on one side until sync can merge. Nothing was changed.\n"
-	if code != 1 || out != "" || errOut != want {
-		t.Errorf("exit %d, stdout %q, stderr %q; want exit 1, stderr %q", code, out, errOut, want)
-	}
-}
-
 func TestSyncNeedsNewer(t *testing.T) {
 	remote := syncRemote(t)
 	a, b := syncClone(t, remote), syncClone(t, remote)
