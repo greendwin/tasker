@@ -15,9 +15,26 @@ import (
 // lookTasker finds the tasker an MCP client would start, and selfExecutable
 // is the binary that is running; variables so a test can stand in for PATH.
 var (
-	lookTasker     = func() (string, error) { return exec.LookPath("tasker") }
+	lookTasker     = lookPathOnly
 	selfExecutable = os.Executable
 )
+
+// lookPathOnly finds tasker in PATH's absolute folders alone. exec.LookPath
+// also accepts the current folder (on Windows, before PATH) and then fails
+// with exec.ErrDot, but a client starts from a folder of its own, so a tasker
+// found there says nothing about the one it would run.
+func lookPathOnly() (string, error) {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		// A name with a folder is checked as it is, with PATHEXT on Windows.
+		if p, err := exec.LookPath(filepath.Join(dir, "tasker")); err == nil {
+			return p, nil
+		}
+	}
+	return "", exec.ErrNotFound
+}
 
 var errInstallScopes = errors.New("tasker: give only one of --user and --project")
 

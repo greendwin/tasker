@@ -2,9 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -125,5 +127,36 @@ func TestMcpInstallOutsideRepo(t *testing.T) {
 	out, errOut, code := runInstall(t, t.TempDir())
 	if code != 0 || out != "claude mcp add tasker -- tasker mcp\n" || errOut != "" {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+// The look-up searches PATH alone: a tasker in the current folder is not the
+// one a client starts, and on Windows exec.LookPath would return it with
+// exec.ErrDot instead.
+func TestLookTaskerSearchesPathOnly(t *testing.T) {
+	name := "tasker"
+	if runtime.GOOS == "windows" {
+		name = "tasker.exe"
+	}
+	onPath := t.TempDir()
+	want := filepath.Join(onPath, name)
+	if err := os.WriteFile(want, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cwd, name), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(cwd)
+	t.Setenv("PATH", strings.Join([]string{".", onPath}, string(os.PathListSeparator)))
+
+	got, err := lookTasker()
+	if err != nil || !sameFile(got, want) {
+		t.Errorf("lookTasker = %q, %v; want %q", got, err, want)
+	}
+
+	t.Setenv("PATH", ".")
+	if got, err := lookTasker(); !errors.Is(err, exec.ErrNotFound) {
+		t.Errorf("only . on PATH: lookTasker = %q, %v; want exec.ErrNotFound", got, err)
 	}
 }
