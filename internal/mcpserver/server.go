@@ -36,6 +36,7 @@ func New(a *app.App, version string) *Server {
 		srv:    mcp.NewServer(&mcp.Implementation{Name: "tasker", Version: version}, nil),
 	}
 	s.registerRead()
+	s.registerWrite()
 	return s
 }
 
