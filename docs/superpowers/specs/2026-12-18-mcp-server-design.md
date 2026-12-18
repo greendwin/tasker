@@ -39,8 +39,8 @@ included.
 | `list_tasks` | `todo?` (bool), `todo_scope?` | text |
 | `view_tasks` | `task_refs[]` | text |
 | `edit_task` | `task_ref`, `title?`, `description?` | mutation |
-| `start_task`, `review_task` | `task_ref` | mutation |
-| `reset_task`, `cancel_task`, `finish_task` | `task_ref`, `force?` | mutation |
+| `start_task` | `task_ref` | mutation |
+| `review_task`, `reset_task`, `cancel_task`, `finish_task` | `task_ref`, `force?` | mutation |
 | `order_tasks` | `task_refs[]` (anchor first) | text: one compact line per task, in order |
 | `move_task` | `task_ref`, `parent?`, `category?` | mutation |
 | `comment_task` | `task_ref`, `body` | mutation |

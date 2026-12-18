@@ -5,6 +5,8 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -41,12 +43,12 @@ func New(a *app.App, version string) *Server {
 	return s
 }
 
-// Run serves over t until the transport closes or ctx ends. It returns only
-// once a tool call still running has finished, so a write is never cut off by
-// the caller closing the app.
+// Run serves over t until the transport closes or ctx ends. The SDK's
+// connection Close already waits for the calls in flight, so a write is not
+// cut off by the caller closing the app; taking the lock afterwards is
+// insurance that holds even if a handler outlives it.
 func (s *Server) Run(ctx context.Context, t mcp.Transport) error {
 	err := s.srv.Run(ctx, t)
-	// Taking the lock waits for the call in flight.
 	s.mu.Lock()
 	s.mu.Unlock()
 	return err
@@ -69,7 +71,27 @@ func (s *Server) do(fn func(a *app.App) error) error {
 		}
 		s.stale = false
 	}
-	return fn(s.a)
+	return refusal(fn(s.a))
+}
+
+// refusal words err for an agent. The CLI's refusals name flags (--desc,
+// --title, --front) that no tool has, so those are mapped here to the tools'
+// own parameters; every other error passes through as tasker says it.
+func refusal(err error) error {
+	var anchor *app.AnchorIsMovingError
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, app.ErrNothingToEdit):
+		return errors.New("tasker: nothing to edit: pass title or description")
+	case errors.Is(err, app.ErrUnsafeDescription):
+		return errors.New("tasker: description must be printable text")
+	case errors.Is(err, app.ErrNothingToOrder):
+		return errors.New("tasker: name the anchor and at least one task to place after it")
+	case errors.As(err, &anchor):
+		return fmt.Errorf("tasker: %s is the anchor; name a different sibling to group it after", anchor.Anchor.ID)
+	}
+	return err
 }
 
 // textResult is a tool result of one text block.

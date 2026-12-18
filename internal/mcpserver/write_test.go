@@ -2,8 +2,10 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -163,7 +165,7 @@ func TestEditTitle(t *testing.T) {
 		t.Errorf("task = %+v", got)
 	}
 	before := tip(t, dir)
-	if out, isErr := callText(t, cs, "edit_task", map[string]any{"task_ref": x.Alias}); !isErr || !strings.Contains(out, app.ErrNothingToEdit.Error()) {
+	if out, isErr := callText(t, cs, "edit_task", map[string]any{"task_ref": x.Alias}); !isErr || out != "tasker: nothing to edit: pass title or description" {
 		t.Errorf("empty edit: %q, %v", out, isErr)
 	}
 	if tip(t, dir) != before {
@@ -205,14 +207,13 @@ func TestFinishWithOpenSubtasksRefused(t *testing.T) {
 	cs := connect(t, dir)
 	before := tip(t, dir)
 	out, isErr := callText(t, cs, "finish_task", map[string]any{"task_ref": p.Alias})
-	if !isErr || !strings.Contains(out, "has open subtasks") || !strings.Contains(out, "or use --force") ||
-		!strings.Contains(out, "kid") || strings.Contains(out, "\x1b") {
+	want := "tasker: task " + ref(p) + " has 1 open subtasks (" + ref(k) + "); Finish them first, or pass force: true"
+	if !isErr || out != want {
 		t.Errorf("out = %q, isError %v", out, isErr)
 	}
 	if tip(t, dir) != before {
 		t.Error("board changed")
 	}
-	_ = k
 }
 
 func TestFinishForceReportsAffected(t *testing.T) {
@@ -261,5 +262,55 @@ func TestUnknownRefIsToolError(t *testing.T) {
 	}
 	if tip(t, dir) != before {
 		t.Error("board changed")
+	}
+}
+
+func TestUnsafeDescriptionRefusedInMCPWords(t *testing.T) {
+	dir := testrepo.New(t)
+	var x *task.Task
+	seed(t, dir, func(a *app.App) { x = mk(t, a, "x", "", "", "") })
+	cs := connect(t, dir)
+	want := "tasker: description must be printable text"
+	if out, isErr := callText(t, cs, "create_task", map[string]any{"title": "t", "description": "bad\x1b[0m"}); !isErr || out != want {
+		t.Errorf("create: %q, %v", out, isErr)
+	}
+	if out, isErr := callText(t, cs, "edit_task", map[string]any{"task_ref": x.Alias, "description": "bad\x07"}); !isErr || out != want {
+		t.Errorf("edit: %q, %v", out, isErr)
+	}
+}
+
+// Several writes at once are serialised: none fails, and each is one task and
+// one commit.
+func TestConcurrentCreatesSerialised(t *testing.T) {
+	dir := testrepo.New(t)
+	seed(t, dir, func(a *app.App) { mk(t, a, "first", "", "", "") })
+	cs := connect(t, dir)
+	const n = 5
+	tasksBefore, commitsBefore := len(board(t, dir).Tasks), atoi(commits(t, dir))
+
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			out, isErr, err := callTextErr(cs, "create_task", map[string]any{"title": fmt.Sprintf("task %d", i)})
+			if err != nil {
+				errs <- err
+			} else if isErr {
+				errs <- fmt.Errorf("create_task %d: %s", i, out)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Error(e)
+	}
+	if got := len(board(t, dir).Tasks); got != tasksBefore+n {
+		t.Errorf("tasks %d -> %d, want %d new", tasksBefore, got, n)
+	}
+	if got := atoi(commits(t, dir)); got != commitsBefore+n {
+		t.Errorf("commits %d -> %d, want %d new", commitsBefore, got, n)
 	}
 }

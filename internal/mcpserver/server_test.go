@@ -44,9 +44,19 @@ func connect(t *testing.T, dir string) *mcp.ClientSession {
 // callText calls a tool and returns its text content and its isError flag.
 func callText(t *testing.T, cs *mcp.ClientSession, tool string, args any) (string, bool) {
 	t.Helper()
+	out, isErr, err := callTextErr(cs, tool, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out, isErr
+}
+
+// callTextErr is callText for goroutines: a failed call is returned, not
+// reported with FailNow.
+func callTextErr(cs *mcp.ClientSession, tool string, args any) (string, bool, error) {
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
-		t.Fatalf("CallTool %s: %v", tool, err)
+		return "", false, fmt.Errorf("CallTool %s: %w", tool, err)
 	}
 	var sb strings.Builder
 	for _, c := range res.Content {
@@ -54,7 +64,7 @@ func callText(t *testing.T, cs *mcp.ClientSession, tool string, args any) (strin
 			sb.WriteString(tc.Text)
 		}
 	}
-	return sb.String(), res.IsError
+	return sb.String(), res.IsError, nil
 }
 
 func TestListToolsNamesReadTools(t *testing.T) {
@@ -156,7 +166,10 @@ func TestConcurrentCallsSerialised(t *testing.T) {
 			if i%2 == 1 {
 				tool, args = "view_tasks", map[string]any{"task_refs": []string{x.ID}}
 			}
-			if out, isErr := callText(t, cs, tool, args); isErr {
+			out, isErr, err := callTextErr(cs, tool, args)
+			if err != nil {
+				errs <- err.Error()
+			} else if isErr {
 				errs <- fmt.Sprintf("%s: %s", tool, out)
 			}
 		}(i)

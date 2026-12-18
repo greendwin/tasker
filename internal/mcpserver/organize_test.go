@@ -120,8 +120,12 @@ func TestOrderTasks(t *testing.T) {
 	if strings.Join(order, ",") != strings.Join([]string{a1.ID, c1.ID, b1.ID}, ",") {
 		t.Errorf("stored order = %v", order)
 	}
-	if out, isErr := callText(t, cs, "order_tasks", map[string]any{"task_refs": []string{a1.Alias}}); !isErr || !strings.Contains(out, app.ErrNothingToOrder.Error()) {
+	if out, isErr := callText(t, cs, "order_tasks", map[string]any{"task_refs": []string{a1.Alias}}); !isErr || out != "tasker: name the anchor and at least one task to place after it" {
 		t.Errorf("lone ref: %q, %v", out, isErr)
+	}
+	if out, isErr := callText(t, cs, "order_tasks", map[string]any{"task_refs": []string{a1.Alias, b1.Alias, a1.Alias}}); !isErr ||
+		out != "tasker: "+a1.ID+" is the anchor; name a different sibling to group it after" {
+		t.Errorf("repeated anchor: %q, %v", out, isErr)
 	}
 }
 

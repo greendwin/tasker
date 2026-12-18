@@ -50,8 +50,8 @@ Every ref accepts what the CLI does: an alias, an id, an id prefix or `alias/id`
 | `list_tasks` | `todo?` (bool), `todo_scope?` | text |
 | `view_tasks` | `task_refs[]` | text |
 | `edit_task` | `task_ref`, `title?`, `description?` | mutation |
-| `start_task`, `review_task` | `task_ref` | mutation |
-| `reset_task`, `cancel_task`, `finish_task` | `task_ref`, `force?` | mutation |
+| `start_task` | `task_ref` | mutation |
+| `review_task`, `reset_task`, `cancel_task`, `finish_task` | `task_ref`, `force?` | mutation |
 | `order_tasks` | `task_refs[]` (anchor first) | text: one compact line per task, in order |
 | `move_task` | `task_ref`, `parent?`, `category?` | mutation |
 | `comment_task` | `task_ref`, `body` | mutation |
@@ -63,8 +63,9 @@ its status (`pending`, `in-progress`, `in-review`, `done` or `cancelled`) and, a
 error carrying tasker's own message. Text results list tasks as
 `<sign> <alias>/<id>  <title>`, with ` (...)` after the title of a task that has a
 description. The signs are `.` pending, `~` in-progress, `?` in-review, `x` done and `-`
-cancelled. `finish_task` sets done, as `tasker done` does. Each write call is one commit,
-and the server never syncs.
+cancelled. `finish_task` sets done, as `tasker done` does. Each write call is one commit (a write
+that must repair the board first also makes a separate heal commit), and the server
+never syncs.
 
 ## Coming from mcp-tasker
 

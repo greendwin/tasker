@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -172,8 +173,7 @@ func (s *Server) setStatus(v statusVerb, ref string, force bool) (Mutation, erro
 			if cerr := a.CheckStatuses(ids, v.target, force); cerr != nil {
 				var needsForce *app.NeedsForceError
 				if errors.As(cerr, &needsForce) {
-					text := render.OpenSubtasks(a.Board(), needsForce.Task, needsForce.Open, v.hint, render.Options{})
-					return render.Summary{}, errors.New(strings.TrimRight(text, "\n"))
+					return render.Summary{}, openSubtasksError(needsForce, v.hint)
 				}
 				return render.Summary{}, cerr
 			}
@@ -197,6 +197,18 @@ func (s *Server) setStatus(v statusVerb, ref string, force bool) (Mutation, erro
 		return err
 	})
 	return out, err
+}
+
+// openSubtasksError is the refusal of a close with open subtasks, as one line
+// naming the task, the subtasks and the way out. hint is what to do with the
+// subtasks first.
+func openSubtasksError(e *app.NeedsForceError, hint string) error {
+	refs := make([]string, len(e.Open))
+	for i, o := range e.Open {
+		refs[i] = taskRef(o)
+	}
+	return fmt.Errorf("tasker: task %s has %d open subtasks (%s); %s them first, or pass force: true",
+		taskRef(e.Task), len(e.Open), strings.Join(refs, ", "), hint)
 }
 
 // dedupeTasks is ts without a task already listed, by id.
