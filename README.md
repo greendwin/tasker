@@ -19,6 +19,53 @@ that setting alone unless `tasker upgrade --move` deleted that identity.
 
 What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
+## MCP server
+
+`tasker mcp` serves the board to an agent over MCP on stdio, with the tools of
+[mcp-tasker](https://github.com/greendwin/mcp-tasker). Run it from the project's
+directory. Register it with Claude Code:
+
+```
+claude mcp add tasker -- tasker mcp
+```
+
+or in the project's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "tasker": {
+      "command": "tasker",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Every ref accepts what the CLI does: an alias, an id, an id prefix or `alias/id`.
+
+| Tool | Parameters | Result |
+|---|---|---|
+| `create_task` | `title`, `parent?`, `description?`, `category?` | mutation |
+| `list_tasks` | `todo?` (bool), `todo_scope?` | text |
+| `view_tasks` | `task_refs[]` | text |
+| `edit_task` | `task_ref`, `title?`, `description?` | mutation |
+| `start_task`, `review_task` | `task_ref` | mutation |
+| `reset_task`, `cancel_task`, `finish_task` | `task_ref`, `force?` | mutation |
+| `order_tasks` | `task_refs[]` (anchor first) | text: one compact line per task, in order |
+| `move_task` | `task_ref`, `parent?`, `category?` | mutation |
+| `comment_task` | `task_ref`, `body` | mutation |
+| `label_task` | `task_ref`, `add?[]`, `remove?[]` | mutation |
+
+A mutation is JSON `{id, alias, status, affected?}`: the task's permanent id, its alias,
+its status (`pending`, `in-progress`, `in-review`, `done` or `cancelled`) and, as
+`alias/id`, every other task whose status the call changed. A refused call is a tool
+error carrying tasker's own message. Text results list tasks as
+`<sign> <alias>/<id>  <title>`, with ` (...)` after the title of a task that has a
+description. The signs are `.` pending, `~` in-progress, `?` in-review, `x` done and `-`
+cancelled. `finish_task` sets done, as `tasker done` does. Each write call is one commit,
+and the server never syncs.
+
 ## Coming from mcp-tasker
 
 This tool replaces [mcp-tasker](https://github.com/greendwin/mcp-tasker), and both
@@ -63,26 +110,13 @@ or, on Windows, `tasker-legacy.cmd`:
 
 ### Agents
 
-tasker has no MCP server yet, so an agent configured to run `tasker mcp` has to call
-mcp-tasker instead. If you registered it with mcp-tasker's own instructions, remove
-that entry first, since the name is already taken:
+`tasker mcp` is now tasker's own MCP server, with mcp-tasker's tools (see
+[MCP server](#mcp-server)). If you registered mcp-tasker's server, remove that entry
+first, since the name is already taken, then register this one:
 
 ```
 claude mcp remove tasker
-claude mcp add tasker -- uvx --from mcp-tasker==1.8.1 tasker mcp
-```
-
-or, in `.mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "tasker": {
-      "command": "uvx",
-      "args": ["--from", "mcp-tasker==1.8.1", "tasker", "mcp"]
-    }
-  }
-}
+claude mcp add tasker -- tasker mcp
 ```
 
 ### Importing git-bug tickets

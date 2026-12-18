@@ -37,6 +37,7 @@ func New(a *app.App, version string) *Server {
 	}
 	s.registerRead()
 	s.registerWrite()
+	s.registerOrganize()
 	return s
 }
 
