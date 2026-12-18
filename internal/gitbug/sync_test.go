@@ -14,6 +14,7 @@ import (
 
 	"github.com/git-bug/git-bug/entities/bug"
 	"github.com/git-bug/git-bug/entity"
+	"github.com/git-bug/git-bug/repository"
 
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -61,19 +62,36 @@ func identityOf(t *testing.T, dir string) string {
 	return parts[2]
 }
 
-func wantChanged(t *testing.T, res SyncResult, dir SyncDirection, ids ...string) {
+// wantResult checks a sync result against the tasks it received, sent and
+// merged; Landed must be true exactly when any list is non-empty.
+func wantResult(t *testing.T, res SyncResult, received, sent, merged []string) {
 	t.Helper()
-	slices.Sort(ids)
-	if res.Direction != dir || !slices.Equal(res.Changed, ids) || res.Remote != "origin" {
-		t.Fatalf("Sync = %+v, want direction %v, changed %v, remote origin", res, dir, ids)
+	for _, l := range [][]string{received, sent, merged} {
+		slices.Sort(l)
 	}
+	landed := len(received)+len(sent)+len(merged) > 0
+	if res.Remote != "origin" || !slices.Equal(res.Received, received) || !slices.Equal(res.Sent, sent) ||
+		!slices.Equal(res.Merged, merged) || res.Landed != landed {
+		t.Fatalf("Sync = %+v, want received %v, sent %v, merged %v, landed %v, remote origin",
+			res, received, sent, merged, landed)
+	}
+}
+
+func wantSent(t *testing.T, res SyncResult, ids ...string) {
+	t.Helper()
+	wantResult(t, res, nil, ids, nil)
+}
+
+func wantReceived(t *testing.T, res SyncResult, ids ...string) {
+	t.Helper()
+	wantResult(t, res, ids, nil, nil)
 }
 
 func TestSyncFirstPush(t *testing.T) {
 	remote := newRemote(t)
 	a := newClone(t, remote)
 	id := writeTask(t, a, "A")
-	wantChanged(t, syncOK(t, a), SyncSent, id)
+	wantSent(t, syncOK(t, a), id)
 	board := refOf(t, a, boardRefName)
 	if got := refOf(t, remote, boardRefName); got != board {
 		t.Errorf("remote board = %q, want %q", got, board)
@@ -88,7 +106,7 @@ func TestSyncFreshCloneFastForwards(t *testing.T) {
 	a, b := newClone(t, remote), newClone(t, remote)
 	id := writeTask(t, a, "A")
 	syncOK(t, a)
-	wantChanged(t, syncOK(t, b), SyncReceived, id)
+	wantReceived(t, syncOK(t, b), id)
 	want := refOf(t, remote, boardRefName)
 	if got := refOf(t, b, boardRefName); got != want {
 		t.Errorf("board = %q, want %q", got, want)
@@ -102,7 +120,7 @@ func TestSyncUpToDate(t *testing.T) {
 	a := newClone(t, newRemote(t))
 	writeTask(t, a, "A")
 	syncOK(t, a)
-	wantChanged(t, syncOK(t, a), SyncUpToDate)
+	wantResult(t, syncOK(t, a), nil, nil, nil)
 }
 
 func TestSyncBehindFastForwards(t *testing.T) {
@@ -113,7 +131,7 @@ func TestSyncBehindFastForwards(t *testing.T) {
 	syncOK(t, b)
 	editTask(t, a, id, "A2")
 	syncOK(t, a)
-	wantChanged(t, syncOK(t, b), SyncReceived, id)
+	wantReceived(t, syncOK(t, b), id)
 	want := refOf(t, remote, boardRefName)
 	if got := refOf(t, b, boardRefName); got != want {
 		t.Errorf("board = %q, want %q", got, want)
@@ -130,7 +148,7 @@ func TestSyncAheadPushes(t *testing.T) {
 	syncOK(t, a)
 	syncOK(t, b)
 	id := writeTask(t, b, "B")
-	wantChanged(t, syncOK(t, b), SyncSent, id)
+	wantSent(t, syncOK(t, b), id)
 	board := refOf(t, b, boardRefName)
 	if got := refOf(t, remote, boardRefName); got != board {
 		t.Errorf("remote board = %q, want %q", got, board)
@@ -214,8 +232,8 @@ func TestSyncRetriesWhenTheRemoteMoves(t *testing.T) {
 	if rounds != 2 {
 		t.Errorf("%d rounds ran, want 2", rounds)
 	}
-	if res.Direction != SyncReceived {
-		t.Errorf("direction = %v, want SyncReceived", res.Direction)
+	if !res.Landed || len(res.Sent) != 0 || len(res.Merged) != 0 {
+		t.Errorf("Sync = %+v, want a fast-forward", res)
 	}
 	if got := refOf(t, b, boardRefName); got != c {
 		t.Errorf("B's board = %q, want C %q", got, c)
@@ -292,8 +310,8 @@ func TestSyncLeftoverTrackingRefWithNoRemoteBoardPushes(t *testing.T) {
 	runGit(t, a, "update-ref", originTracking, unrelated)
 
 	res := syncOK(t, a)
-	if res.Direction != SyncSent || !slices.Contains(res.Changed, id) {
-		t.Fatalf("Sync = %+v, want SyncSent with %s", res, id)
+	if !slices.Contains(res.Sent, id) {
+		t.Fatalf("Sync = %+v, want %s sent", res, id)
 	}
 	if got := refOf(t, a, originTracking); got != board {
 		t.Errorf("tracking = %q, want A's board %q", got, board)
@@ -329,7 +347,7 @@ func TestSyncReceivesANewerTask(t *testing.T) {
 	id := writeTask(t, a, "A")
 	testrepo.MakeNewer(t, a, id)
 	runGit(t, a, "push", "origin", boardRefName+":"+boardRefName)
-	wantChanged(t, syncOK(t, b), SyncReceived, id)
+	wantReceived(t, syncOK(t, b), id)
 }
 
 func TestSyncLeavesOtherRefsAlone(t *testing.T) {
@@ -451,8 +469,8 @@ func TestWriteAfterSyncOrdersAfterReceivedEdits(t *testing.T) {
 
 	editTask(t, a, id, "edit in A")
 	syncOK(t, a)
-	if res := syncOK(t, b); res.Direction != SyncReceived {
-		t.Fatalf("B's sync went %v, want received", res.Direction)
+	if res := syncOK(t, b); len(res.Received) == 0 {
+		t.Fatalf("B's sync = %+v, want received", res)
 	}
 	editTask(t, b, id, "edit in B")
 	syncOK(t, b)
@@ -479,7 +497,7 @@ func TestSyncPushesTheCommitItRelated(t *testing.T) {
 		}
 	})
 	res := syncOK(t, a)
-	wantChanged(t, res, SyncSent, first)
+	wantSent(t, res, first)
 	if got := refOf(t, remote, boardRefName); got != related {
 		t.Errorf("remote board = %q, want the related commit %q", got, related)
 	}
@@ -487,7 +505,7 @@ func TestSyncPushesTheCommitItRelated(t *testing.T) {
 		t.Errorf("tracking = %q, want %q", got, related)
 	}
 	duringSyncRound = nil
-	wantChanged(t, syncOK(t, a), SyncSent, second)
+	wantSent(t, syncOK(t, a), second)
 	if got, want := refOf(t, remote, boardRefName), refOf(t, a, boardRefName); got != want {
 		t.Errorf("remote board = %q, want %q", got, want)
 	}
@@ -584,7 +602,7 @@ func TestSyncTwoPushesReportBoth(t *testing.T) {
 		}
 	})
 	res := syncOK(t, a)
-	wantChanged(t, res, SyncSent, y, z)
+	wantSent(t, res, y, z)
 	if got := refOf(t, remote, boardRefName); got != refOf(t, a, boardRefName) {
 		t.Errorf("remote board = %q, want the local board", got)
 	}
@@ -610,7 +628,7 @@ func TestSyncLandedButUnrecorded(t *testing.T) {
 	if !errors.As(err, &p) {
 		t.Fatalf("err = %v, want a *PartialSyncError", err)
 	}
-	wantChanged(t, p.Sent, SyncSent, y)
+	wantSent(t, p.Result, y)
 	msg := err.Error()
 	if !strings.HasPrefix(msg, "tasker: could not record what was sent to origin: git update-ref "+originTracking+": exited 128: ") ||
 		!strings.HasSuffix(msg, "; run tasker sync again") || strings.Count(msg, "tasker:") != 1 {
@@ -639,7 +657,7 @@ func TestSyncCleanupFailureAfterLandingWarns(t *testing.T) {
 		}
 	})
 	res := syncOK(t, a)
-	wantChanged(t, res, SyncSent, y)
+	wantSent(t, res, y)
 	if len(res.Warnings) != 1 || !strings.HasPrefix(res.Warnings[0], "could not remove scratch refs: git update-ref -d refs/tasker/sync/") {
 		t.Errorf("warnings = %q, want one about the scratch refs", res.Warnings)
 	}
@@ -698,7 +716,7 @@ func TestSyncInterruptedAfterPushIsPartial(t *testing.T) {
 	if !errors.As(err, &p) || !errors.Is(err, ErrSyncInterrupted) {
 		t.Fatalf("err = %v, want a PartialSyncError for ErrSyncInterrupted", err)
 	}
-	wantChanged(t, p.Sent, SyncSent, y)
+	wantSent(t, p.Result, y)
 }
 
 // A sync that gives up after its pushes landed still says what they sent.
@@ -723,7 +741,7 @@ func TestSyncKeptChangingAfterPushesIsPartial(t *testing.T) {
 	if !strings.Contains(err.Error(), "kept changing") {
 		t.Errorf("err = %q, want the kept-changing failure", err)
 	}
-	wantChanged(t, p.Sent, SyncSent, sent...)
+	wantSent(t, p.Result, sent...)
 }
 
 func TestSyncSentThenTrackingRaceStillReportsSent(t *testing.T) {
@@ -739,7 +757,7 @@ func TestSyncSentThenTrackingRaceStillReportsSent(t *testing.T) {
 		}
 	})
 	res := syncOK(t, a)
-	wantChanged(t, res, SyncSent, y)
+	wantSent(t, res, y)
 	if got := refOf(t, remote, boardRefName); got != board {
 		t.Errorf("remote board = %q, want %q", got, board)
 	}
@@ -782,4 +800,75 @@ func TestSyncCleansScratchAfterRefusals(t *testing.T) {
 			t.Errorf("scratch refs left after a diverged refusal: %q", got)
 		}
 	})
+}
+
+// onSyncPush sets afterSyncPush for the test; f runs once.
+func onSyncPush(t *testing.T, f func()) {
+	t.Helper()
+	afterSyncPush = func() {
+		afterSyncPush = nil
+		f()
+	}
+	t.Cleanup(func() { afterSyncPush = nil })
+}
+
+// A push that lands, loses its record and then finds the remote moved on
+// fast-forwards in the next round; the result names both (g1/7caa9ae).
+func TestSyncPushThenFastForwardReportsBoth(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "X")
+	syncOK(t, a)
+	syncOK(t, b)
+	y := writeTask(t, a, "Y")
+	var z string
+	onSyncPush(t, func() {
+		runGit(t, a, "update-ref", originTracking, refOf(t, a, boardRefName))
+		syncOK(t, b)
+		z = writeTask(t, b, "Z")
+		syncOK(t, b)
+	})
+	res := syncOK(t, a)
+	wantResult(t, res, []string{z}, []string{y}, nil)
+	if got, want := refOf(t, a, boardRefName), refOf(t, remote, boardRefName); got != want {
+		t.Errorf("A's board = %q, want the remote's %q", got, want)
+	}
+}
+
+// failCloseSyncRepo makes closing the sync's repository fail.
+func failCloseSyncRepo(t *testing.T) {
+	t.Helper()
+	closeSyncRepo = func(r repository.Repo) error {
+		_ = r.Close()
+		return errors.New("close failed")
+	}
+	t.Cleanup(func() { closeSyncRepo = func(r repository.Repo) error { return r.Close() } })
+}
+
+// A close error after a push landed still says what went out (t9/f0d31a3).
+func TestSyncCloseErrorAfterPushIsPartial(t *testing.T) {
+	a := newClone(t, newRemote(t))
+	x := writeTask(t, a, "X")
+	failCloseSyncRepo(t)
+	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}})
+	var p *PartialSyncError
+	if !errors.As(err, &p) {
+		t.Fatalf("err = %v, want a *PartialSyncError", err)
+	}
+	wantSent(t, p.Result, x)
+	if !strings.Contains(err.Error(), "close failed") {
+		t.Errorf("err = %q, want the close failure", err)
+	}
+}
+
+func TestSyncCloseErrorBeforeLandingIsPlain(t *testing.T) {
+	a := newClone(t, newRemote(t))
+	writeTask(t, a, "X")
+	syncOK(t, a)
+	failCloseSyncRepo(t)
+	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}})
+	var p *PartialSyncError
+	if err == nil || errors.As(err, &p) {
+		t.Fatalf("err = %v, want a plain close error", err)
+	}
 }

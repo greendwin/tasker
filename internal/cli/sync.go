@@ -101,7 +101,7 @@ func newSyncCmd(e *env) *cobra.Command {
 				var p *gitbug.PartialSyncError
 				if errors.As(err, &p) {
 					// What went out is said even though the sync then failed.
-					_ = e.reportMoved(p.Sent, e.open)
+					_ = e.reportMoved(p.Result, e.open)
 				}
 				var d *gitbug.DivergedError
 				if errors.As(err, &d) {
@@ -121,7 +121,7 @@ func newSyncCmd(e *env) *cobra.Command {
 					printWarning(e, w)
 				}
 			}()
-			if res.Direction == gitbug.SyncUpToDate {
+			if !res.Landed {
 				fmt.Fprintf(e.stdout, "Up to date with %s.\n", res.Remote)
 			} else if err := e.reportMoved(res, e.open); err != nil {
 				return err
@@ -140,31 +140,47 @@ func newSyncCmd(e *env) *cobra.Command {
 }
 
 // reportMoved says what a sync that moved the board changed, naming tasks from
-// the board open returns. A board that cannot open still gets the line, with
+// the board open returns. A board that cannot open still gets the lines, with
 // the changed ids as short ids, before the open error.
 func (e *env) reportMoved(res gitbug.SyncResult, open func() (*app.App, error)) error {
 	a, err := open()
+	var board *task.Board
+	if err == nil {
+		board = a.Board()
+	}
+	for _, line := range movedLines(res, board) {
+		fmt.Fprintln(e.stdout, line)
+	}
 	if err != nil {
-		fmt.Fprintln(e.stdout, movedLine(res.Direction, res.Remote, len(res.Changed) == 0, nameChanged(nil, res.Changed)))
 		return err
 	}
-	n := nameChanged(a.Board(), res.Changed)
-	fmt.Fprintln(e.stdout, movedLine(res.Direction, res.Remote, len(res.Changed) == 0, n))
 	err = a.Close()
 	e.opened = nil
 	return err
 }
 
-// movedLine is what a sync that moved the board says. When nothingNamed, the
-// change covers no task or category (an identity moved, or Changed came back
-// empty), so the line says only that the board changed.
-func movedLine(dir gitbug.SyncDirection, remote string, nothingNamed bool, n changedNames) string {
-	verb, prep := "Sent", "to"
-	if dir == gitbug.SyncReceived {
-		verb, prep = "Received", "from"
+// movedLines is what a sync that moved the board says: a line for what it
+// sent and one for what it received, or only that the board changed when no
+// task did (an identity moved).
+func movedLines(res gitbug.SyncResult, board *task.Board) []string {
+	var lines []string
+	if len(res.Sent) > 0 {
+		lines = append(lines, movedLine(false, res.Remote, nameChanged(board, res.Sent)))
 	}
-	if nothingNamed {
-		return fmt.Sprintf("%s board changes %s %s.", verb, prep, remote)
+	if len(res.Received) > 0 {
+		lines = append(lines, movedLine(true, res.Remote, nameChanged(board, res.Received)))
+	}
+	if len(lines) == 0 {
+		lines = append(lines, fmt.Sprintf("Sent board changes to %s.", res.Remote))
+	}
+	return lines
+}
+
+// movedLine says what one direction of a sync moved.
+func movedLine(received bool, remote string, n changedNames) string {
+	verb, prep := "Sent", "to"
+	if received {
+		verb, prep = "Received", "from"
 	}
 	return fmt.Sprintf("%s %s %s %s%s.", verb, n.summary(), prep, remote, n.list())
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -14,20 +15,12 @@ import (
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// A change that names no task or category cannot be made through the CLI
-// (every command that writes a task or category changes one), so the line is
-// tested directly.
-func TestMovedLineNothingNamed(t *testing.T) {
-	for _, c := range []struct {
-		dir  gitbug.SyncDirection
-		want string
-	}{
-		{gitbug.SyncSent, "Sent board changes to origin."},
-		{gitbug.SyncReceived, "Received board changes from origin."},
-	} {
-		if got := movedLine(c.dir, "origin", true, nameChanged(nil, nil)); got != c.want {
-			t.Errorf("movedLine = %q, want %q", got, c.want)
-		}
+// A board move that names no task (an identity moved) cannot be made through
+// the CLI, so the lines are tested directly.
+func TestMovedLinesNothingNamed(t *testing.T) {
+	got := movedLines(gitbug.SyncResult{Remote: "origin", Landed: true}, nil)
+	if want := []string{"Sent board changes to origin."}; !slices.Equal(got, want) {
+		t.Errorf("movedLines = %q, want %q", got, want)
 	}
 }
 
@@ -106,8 +99,8 @@ func TestSyncPartialPrintsWhatWentOut(t *testing.T) {
 	dir, id := syncedClone(t)
 	errRecord := errors.New("tasker: could not record what was sent to origin: locked; run tasker sync again")
 	stubSync(t, gitbug.SyncResult{}, &gitbug.PartialSyncError{
-		Sent: gitbug.SyncResult{Remote: "origin", Direction: gitbug.SyncSent, Changed: []string{id}},
-		Err:  errRecord,
+		Result: gitbug.SyncResult{Remote: "origin", Sent: []string{id}, Landed: true},
+		Err:    errRecord,
 	})
 	e, out := testEnv(dir, nil)
 	code := runEnv(e, []string{"sync"}, nil)
@@ -122,7 +115,7 @@ func TestSyncPartialPrintsWhatWentOut(t *testing.T) {
 
 func TestSyncPrintsWarnings(t *testing.T) {
 	dir, _ := syncedClone(t)
-	stubSync(t, gitbug.SyncResult{Remote: "origin", Direction: gitbug.SyncUpToDate,
+	stubSync(t, gitbug.SyncResult{Remote: "origin",
 		Warnings: []string{"could not remove scratch refs: locked"}}, nil)
 	e, out := testEnv(dir, nil)
 	code := runEnv(e, []string{"sync"}, nil)
@@ -167,7 +160,7 @@ func TestSyncInterruptedExitStatus(t *testing.T) {
 // was interrupted.
 func TestSyncFinishedDespiteSignal(t *testing.T) {
 	dir, _ := syncedClone(t)
-	stubSync(t, gitbug.SyncResult{Remote: "origin", Direction: gitbug.SyncUpToDate}, nil)
+	stubSync(t, gitbug.SyncResult{Remote: "origin"}, nil)
 	stubSignals(t, context.Background(), os.Interrupt)
 	e, out := testEnv(dir, nil)
 	code := runEnv(e, []string{"sync"}, nil)
@@ -229,8 +222,8 @@ func TestSyncFailureAfterSignalIsInterrupt(t *testing.T) {
 func TestSyncPartialThenDiverged(t *testing.T) {
 	dir, id := syncedClone(t)
 	stubSync(t, gitbug.SyncResult{}, &gitbug.PartialSyncError{
-		Sent: gitbug.SyncResult{Remote: "origin", Direction: gitbug.SyncSent, Changed: []string{id}},
-		Err:  &gitbug.DivergedError{Remote: "origin", HereOnly: []string{id}},
+		Result: gitbug.SyncResult{Remote: "origin", Sent: []string{id}, Landed: true},
+		Err:    &gitbug.DivergedError{Remote: "origin", HereOnly: []string{id}},
 	})
 	e, out := testEnv(dir, nil)
 	code := runEnv(e, []string{"sync"}, nil)

@@ -34,21 +34,18 @@ type SyncOptions struct {
 	Context context.Context
 }
 
-// SyncDirection is which way a sync moved the board.
-type SyncDirection int
-
-const (
-	SyncUpToDate SyncDirection = iota // both boards were the same
-	SyncReceived                      // the local board fast-forwarded
-	SyncSent                          // the board was pushed
-)
-
-// SyncResult is what a sync did: with which remote, which way, and the tasks
-// whose head differs between the old and the new tip, sorted.
+// SyncResult is what a sync did with which remote. The lists hold task ids,
+// sorted, each id in one list only: Received the tasks this board took from
+// the remote's, Sent the tasks the remote's took from this one, and Merged
+// the tasks both sides had changed.
 type SyncResult struct {
-	Remote    string
-	Direction SyncDirection
-	Changed   []string
+	Remote   string
+	Received []string
+	Sent     []string
+	Merged   []string
+	// Landed is whether a push, a fast-forward or a merge moved a board, even
+	// one that changed no task.
+	Landed bool
 	// Warnings are problems that did not stop the sync, without a "tasker:"
 	// prefix.
 	Warnings []string
@@ -74,11 +71,11 @@ func (e *DivergedError) Error() string {
 // Is lets errors.Is(err, ErrDiverged) recognise a *DivergedError.
 func (e *DivergedError) Is(target error) bool { return target == ErrDiverged }
 
-// PartialSyncError is a sync that failed after git accepted its push: Sent
-// says what went out, and Err why the sync stopped.
+// PartialSyncError is a sync that failed after it moved a board: Result says
+// what landed, and Err why the sync stopped.
 type PartialSyncError struct {
-	Sent SyncResult
-	Err  error
+	Result SyncResult
+	Err    error
 }
 
 func (e *PartialSyncError) Error() string { return e.Err.Error() }
@@ -104,6 +101,13 @@ func (e *syncKeptChangingError) Is(target error) bool { return target == ErrSync
 // fetch and the tracking update, before the move or push. Tests only.
 var duringSyncRound func(round int)
 
+// afterSyncPush, when set, is called after git accepts a push and before the
+// tracking ref records it. Tests only.
+var afterSyncPush func()
+
+// closeSyncRepo closes the sync's repository. Tests replace it.
+var closeSyncRepo = func(r repository.Repo) error { return r.Close() }
+
 // Sync brings the board and remote's into line: it pushes when the remote's
 // is behind, fast-forwards when this one is, and refuses diverged boards.
 func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
@@ -111,9 +115,15 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if err != nil {
 		return SyncResult{}, err
 	}
+	var s *syncer
 	defer func() {
-		if cerr := objs.repo.Close(); cerr != nil && err == nil {
+		if cerr := closeSyncRepo(objs.repo); cerr != nil && err == nil {
 			err = fmt.Errorf("tasker: closing %s: %w", objs.gitDir, cerr)
+		}
+		var p *PartialSyncError
+		if err != nil && s != nil && s.res.Landed && !errors.As(err, &p) {
+			// Whatever stopped the sync, something it did had landed.
+			err = &PartialSyncError{Result: s.res, Err: err}
 		}
 	}()
 	cfg, err := loadConfig(objs.dir)
@@ -128,19 +138,13 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return SyncResult{}, fmt.Errorf("tasker: choosing scratch refs: %w", err)
 	}
-	s := &syncer{objs: objs, remote: remote, io: netIO{Stdin: o.Stdin, Stderr: o.Stderr},
-		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:])}
+	s = &syncer{objs: objs, remote: remote, io: netIO{Stdin: o.Stdin, Stderr: o.Stderr},
+		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}}
 	ctx := o.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	res, err = s.rounds(ctx)
-	var p *PartialSyncError
-	if err != nil && s.sent != nil && !errors.As(err, &p) {
-		// Whatever stopped the sync, git accepted an earlier push of it.
-		err = &PartialSyncError{Sent: s.sentResult(), Err: err}
-	}
-	return res, err
+	return s.rounds(ctx)
 }
 
 // rounds runs the sync's rounds until one finishes, fails or the context
@@ -168,13 +172,39 @@ type syncer struct {
 	io     netIO
 	// scratch is this sync's own scratch namespace, without the refs/ prefix.
 	scratch string
-	// sent is the tasks a push of this sync moved; nil until git accepts one.
-	sent []string
+	// res is what the sync's rounds have done so far.
+	res SyncResult
 }
 
-// sentResult is the result of a sync whose pushes moved s.sent.
-func (s *syncer) sentResult() SyncResult {
-	return SyncResult{Remote: s.remote, Direction: SyncSent, Changed: s.sent}
+// add records what one step of the sync did in s.res. An id already in
+// another list moves to Merged: both sides changed it during the sync.
+func (s *syncer) add(r SyncResult) {
+	s.res.Landed = s.res.Landed || r.Landed
+	s.res.Warnings = append(s.res.Warnings, r.Warnings...)
+	for _, id := range r.Merged {
+		s.res.Received = slices.DeleteFunc(s.res.Received, func(x string) bool { return x == id })
+		s.res.Sent = slices.DeleteFunc(s.res.Sent, func(x string) bool { return x == id })
+		s.res.Merged = append(s.res.Merged, id)
+	}
+	into := func(list *[]string, other []string, ids []string) {
+		for _, id := range ids {
+			switch {
+			case slices.Contains(s.res.Merged, id), slices.Contains(*list, id):
+			case slices.Contains(other, id):
+				s.res.Merged = append(s.res.Merged, id)
+			default:
+				*list = append(*list, id)
+			}
+		}
+	}
+	into(&s.res.Received, s.res.Sent, r.Received)
+	into(&s.res.Sent, s.res.Received, r.Sent)
+	s.res.Received = slices.DeleteFunc(s.res.Received, func(x string) bool { return slices.Contains(s.res.Merged, x) })
+	s.res.Sent = slices.DeleteFunc(s.res.Sent, func(x string) bool { return slices.Contains(s.res.Merged, x) })
+	for _, l := range []*[]string{&s.res.Received, &s.res.Sent, &s.res.Merged} {
+		slices.Sort(*l)
+		*l = slices.Compact(*l)
+	}
 }
 
 func (s *syncer) scratchPrefix() string { return "refs/" + s.scratch + "/" }
@@ -184,17 +214,15 @@ func (s *syncer) trackingName() string  { return "refs/" + s.trackingNS() + "/" 
 // round runs one round; done is false when the boards moved under it and
 // another round should start.
 func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done bool, err error) {
-	if err := s.clearScratch(); err != nil {
-		return SyncResult{}, false, err
-	}
 	defer func() {
 		cerr := s.clearScratch()
 		switch {
 		case cerr == nil || err != nil:
 		case done:
 			// The sync landed; a leftover scratch ref costs only space.
-			res.Warnings = append(res.Warnings,
+			s.res.Warnings = append(s.res.Warnings,
 				"could not remove scratch refs: "+strings.TrimPrefix(cerr.Error(), "tasker: "))
+			res = s.res
 		default:
 			res, done, err = SyncResult{}, false, cerr
 		}
@@ -203,13 +231,12 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 	if err != nil {
 		return SyncResult{}, false, err
 	}
-	scratchNS := s.scratch
 	if _, err := gitNet(ctx, s.objs.gitDir, s.io, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags",
 		"--no-recurse-submodules", "--refmap=", "--end-of-options", s.remote,
-		"+"+boardRefName+"*:refs/"+scratchNS+"/"+boardRefKey+"*"); err != nil {
+		"+"+boardRefName+"*:refs/"+s.scratch+"/"+boardRefKey+"*"); err != nil {
 		return SyncResult{}, false, netFailed(s.remote, err)
 	}
-	remoteTip, err := optionalRef(ctx, s.objs.objects, scratchNS, boardRefKey)
+	remoteTip, err := optionalRef(ctx, s.objs.objects, s.scratch, boardRefKey)
 	if err != nil {
 		return SyncResult{}, false, err
 	}
@@ -233,12 +260,9 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 	}
 	switch rel {
 	case relEqual:
-		if s.sent != nil {
-			return s.sentResult(), true, nil
-		}
-		return SyncResult{Remote: s.remote, Direction: SyncUpToDate, Changed: []string{}}, true, nil
+		return s.res, true, nil
 	case relBehind:
-		return s.fastForward(ctx, scratchNS, local, remoteTip)
+		return s.fastForward(ctx, local, remoteTip)
 	case relAhead:
 		return s.push(ctx, local, remoteTip, tracking)
 	}
@@ -251,8 +275,8 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 
 // fastForward moves the board from local to the fetched remoteTip, refusing a
 // board this build could not open.
-func (s *syncer) fastForward(ctx context.Context, scratchNS string, local, remoteTip repository.Hash) (SyncResult, bool, error) {
-	scratch := newBoardStorage(s.objs.objects, openBoardRefAt(s.objs.objects, s.objs.gitDir, s.objs.dir, scratchNS, boardRefKey))
+func (s *syncer) fastForward(ctx context.Context, local, remoteTip repository.Hash) (SyncResult, bool, error) {
+	scratch := newBoardStorage(s.objs.objects, openBoardRefAt(s.objs.objects, s.objs.gitDir, s.objs.dir, s.scratch, boardRefKey))
 	if _, err := scratch.ListRefs(ctx, "identities"); err != nil {
 		return SyncResult{}, false, fmt.Errorf("tasker: listing the identities of %s's board: %w", s.remote, err)
 	}
@@ -270,7 +294,8 @@ func (s *syncer) fastForward(ctx context.Context, scratchNS string, local, remot
 	if err != nil {
 		return SyncResult{}, false, fmt.Errorf("tasker: moving %s: %w", boardRefName, err)
 	}
-	return SyncResult{Remote: s.remote, Direction: SyncReceived, Changed: changed}, true, nil
+	s.add(SyncResult{Received: changed, Landed: true})
+	return s.res, true, nil
 }
 
 // push sends local to the remote, whose board is remoteTip, and then sets the
@@ -291,25 +316,20 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 		}
 		return SyncResult{}, false, netFailed(s.remote, err)
 	}
-	s.sent = mergeSent(s.sent, changed)
+	s.add(SyncResult{Sent: changed, Landed: true})
+	if afterSyncPush != nil {
+		afterSyncPush()
+	}
 	ok, err := s.setTracking(local, tracking)
 	if err != nil {
-		return SyncResult{}, false, &PartialSyncError{Sent: s.sentResult(), Err: fmt.Errorf(
+		return SyncResult{}, false, &PartialSyncError{Result: s.res, Err: fmt.Errorf(
 			"tasker: could not record what was sent to %s: %s; run tasker sync again",
 			s.remote, strings.TrimPrefix(err.Error(), "tasker: "))}
 	}
 	if !ok {
 		return SyncResult{}, false, nil
 	}
-	return s.sentResult(), true, nil
-}
-
-// mergeSent is the entities in sent or changed, sorted and without duplicates:
-// what every push of one sync moved. It is never nil.
-func mergeSent(sent, changed []string) []string {
-	all := append(slices.Clone(sent), changed...)
-	slices.Sort(all)
-	return append([]string{}, slices.Compact(all)...)
+	return s.res, true, nil
 }
 
 // pushRefusals is the lines of git push --porcelain output that name a
