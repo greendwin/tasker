@@ -213,8 +213,8 @@ lists every task, the sent ones too. When the boards are identical it prints
 `Up to date with origin.`, and when only something other than a task or a
 category moved, `Synced with origin: board changes only.`
 
-When a task cannot be merged (its history on one side is damaged, or written by
-a newer tasker), sync sends nothing. What did merge is kept on this board, and
+When a task cannot be merged (its history on one side is damaged), sync sends
+nothing. What did merge is kept on this board, and
 sync lists the tasks that failed, with git-bug's reason, and exits 1. Fix or
 remove those tasks on one side and sync again; a task this tasker cannot read
 needs a newer tasker on this side. The next sync merges only what is left.

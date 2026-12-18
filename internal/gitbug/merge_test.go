@@ -275,7 +275,7 @@ func TestSyncMergeThenPushRefusedIsPartial(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the pre-receive hook is a shell script")
 	}
-	remote, _, b, _, ta, tb := divergedPair(t)
+	remote, _, b, _, ta, _ := divergedPair(t)
 	refuseAllPushes(t, remote)
 	bTip, rTip := refOf(t, b, boardRefName), refOf(t, remote, boardRefName)
 
@@ -284,7 +284,7 @@ func TestSyncMergeThenPushRefusedIsPartial(t *testing.T) {
 	if !errors.As(err, &p) {
 		t.Fatalf("err = %v, want a PartialSyncError", err)
 	}
-	wantResult(t, p.Result, []string{ta}, []string{tb}, nil)
+	wantResult(t, p.Result, []string{ta}, nil, nil) // the push failed: nothing was sent
 	c := refOf(t, b, boardRefName)
 	if got, want := runGit(t, b, "rev-parse", c+"^1", c+"^2"), bTip+"\n"+rTip; got != want {
 		t.Errorf("B's board parents = %q, want the merge of %q", got, want)

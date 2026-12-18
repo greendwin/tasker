@@ -106,16 +106,20 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 	if err != nil {
 		return SyncResult{}, false, err
 	}
-	moved.Landed, moved.Warnings = true, warnings
+	// What the merge sends is recorded once git accepts the push.
+	sent := moved.Sent
+	moved.Sent, moved.Landed, moved.Warnings = nil, true, warnings
 	s.add(moved)
-	return s.heal(ctx, merged, remoteTip)
+	return s.heal(ctx, merged, remoteTip, sent)
 }
 
 // heal runs SyncOptions.AfterMerge on the merge that just landed, then
 // pushes the board as it is now: the merge, or a heal on top of it. What the
-// merge itself sends is already in Sent or Merged; tasks the hook changed are
-// added as sent. A failing hook is a warning: the merge is pushed unhealed.
-func (s *syncer) heal(ctx context.Context, merged, remoteTip repository.Hash) (SyncResult, bool, error) {
+// merge itself sends is sent; tasks the hook changed are sent too, and one the
+// merge received becomes Merged, as add does with any id in both lists. Both
+// are recorded only once git accepts the push. A failing hook is a warning:
+// the merge is pushed unhealed.
+func (s *syncer) heal(ctx context.Context, merged, remoteTip repository.Hash, sent []string) (SyncResult, bool, error) {
 	if s.afterMerge != nil {
 		if err := s.afterMerge(); err != nil {
 			s.add(SyncResult{Warnings: []string{"could not heal the merged board: " + strings.TrimPrefix(err.Error(), "tasker: ")}})
@@ -126,13 +130,13 @@ func (s *syncer) heal(ctx context.Context, merged, remoteTip repository.Hash) (S
 		return SyncResult{}, false, err
 	}
 	if now == "" || now == merged {
-		return s.send(ctx, merged, remoteTip, SyncResult{})
+		return s.send(ctx, merged, remoteTip, SyncResult{Sent: sent})
 	}
 	healed, err := changedHeads(ctx, s.objs.objects, now, merged)
 	if err != nil {
 		return SyncResult{}, false, err
 	}
-	return s.send(ctx, now, remoteTip, SyncResult{Sent: healed})
+	return s.send(ctx, now, remoteTip, SyncResult{Sent: append(sent, healed...)})
 }
 
 // keepPartial lands a merge some entities failed: what merged, the scratch
