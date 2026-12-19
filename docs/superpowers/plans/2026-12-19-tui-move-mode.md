@@ -28,7 +28,7 @@ Each line has its test in the owning task (Tasks 2, 2, 1, 1, 1).
 
 ---
 
-### Task 1: move mode, gaps and levels, the placeholder, `M` (n5/66dd6a3)
+### Task 1: move mode, gaps and levels, the placeholder, `M`
 
 **Files:**
 - Create: `internal/tui/movemode.go`
@@ -93,7 +93,7 @@ git add internal/tui
 git commit -m "tui: m enters move mode with a placeholder; M keeps the ref prompt (n5/66dd6a3)"
 ```
 
-### Task 2: `enter` makes the move (n5/66dd6a3)
+### Task 2: `enter` makes the move
 
 **Files:**
 - Modify: `internal/tui/movemode.go` (`applyMove`)
@@ -149,7 +149,7 @@ git add internal/tui
 git commit -m "tui: enter in move mode moves the tasks in one command (n5/66dd6a3)"
 ```
 
-### Task 3: reloads in move mode; docs (n5/66dd6a3)
+### Task 3: reloads in move mode; docs
 
 **Files:**
 - Modify: `internal/tui/movemode.go` (`replaceAfterRebuild`), `internal/tui/model.go` (`rebuild` calls it in move mode)
