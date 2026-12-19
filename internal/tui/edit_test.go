@@ -130,7 +130,7 @@ func TestCtrlEWithoutAnEditorKeepsThePrompt(t *testing.T) {
 	if cmd := send(m, "ctrl+e"); cmd != nil {
 		t.Error("ctrl+e ran something without an editor")
 	}
-	if m.mode != modePrompt || string(m.prompt.input) != "Draft" {
+	if m.mode != modePrompt || m.prompt.line.String() != "Draft" {
 		t.Fatalf("mode %v, prompt %+v: the prompt should stay open", m.mode, m.prompt)
 	}
 	if row := statusRow(m); row != "editor failed: cannot find an editor: x" {

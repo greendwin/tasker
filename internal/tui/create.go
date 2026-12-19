@@ -156,7 +156,7 @@ func (m *Model) editTitle() {
 	if t == nil || m.refuseStubs(t) {
 		return
 	}
-	m.ask(prompt{label: "title: ", input: promptText(t.Title), submit: func(title string) tea.Cmd {
+	m.ask(prompt{label: "title: ", line: newLineEdit(t.Title), submit: func(title string) tea.Cmd {
 		if m.lineOf(t.ID) < 0 {
 			return nil // it left the view while the prompt was open
 		}

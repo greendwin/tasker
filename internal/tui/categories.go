@@ -66,7 +66,7 @@ func (m *Model) renameCategory(l render.Line) {
 		return
 	}
 	id := c.ID
-	m.ask(prompt{label: "rename category: ", input: []rune(c.Name), submit: func(name string) tea.Cmd {
+	m.ask(prompt{label: "rename category: ", line: newLineEdit(c.Name), submit: func(name string) tea.Cmd {
 		err := m.command(func() (render.Summary, error) {
 			old := m.categoryName(id)
 			if _, err := m.src.RenameCategory(id, name); err != nil {

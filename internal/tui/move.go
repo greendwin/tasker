@@ -27,7 +27,7 @@ func (m *Model) setCategory() {
 			prefill = c.Name
 		}
 	}
-	m.ask(prompt{label: "category: ", input: []rune(prefill), submit: func(cat string) tea.Cmd {
+	m.ask(prompt{label: "category: ", line: newLineEdit(prefill), submit: func(cat string) tea.Cmd {
 		cat = strings.TrimSpace(cat)
 		if cat == task.UnreadableGroup {
 			m.setStatus(groupNotACategory, true)

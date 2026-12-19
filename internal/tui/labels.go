@@ -78,7 +78,7 @@ func (m *Model) editLabels() {
 	// edit never touches it.
 	shared = slices.DeleteFunc(shared, func(l string) bool { return task.ValidateLabel(l) != nil })
 	slices.Sort(shared)
-	m.ask(prompt{label: "labels: ", input: promptText(strings.Join(shared, " ")), submit: func(text string) tea.Cmd {
+	m.ask(prompt{label: "labels: ", line: newLineEdit(strings.Join(shared, " ")), submit: func(text string) tea.Cmd {
 		want := strings.Fields(text)
 		var remove []string
 		for _, l := range shared {

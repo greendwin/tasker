@@ -179,7 +179,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.key(msg.String())
 	case tea.PasteMsg:
 		if m.mode == modePrompt {
-			m.prompt.input = append(m.prompt.input, promptText(msg.Content)...)
+			m.prompt.line.insert(msg.Content)
 		}
 	}
 	return m, nil

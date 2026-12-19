@@ -51,7 +51,7 @@ func TestNewCategoryKey(t *testing.T) {
 	src.newCategory = b2.CategoryByID[catDocs]
 	m := sized(New(src, Options{}), 80, 20)
 	send(m, "N")
-	if got := plainScreen(m)[19]; got != "new category: " {
+	if got := strings.TrimRight(plainScreen(m)[19], " "); got != "new category:" {
 		t.Fatalf("prompt = %q", got)
 	}
 	send(m, "D", "o", "c", "s", "enter")
@@ -76,7 +76,7 @@ func TestRenameCategoryOnHeader(t *testing.T) {
 	m := sized(New(src, Options{}), 80, 20)
 	cursorTo(t, m, "", catFeatures)
 	send(m, "e")
-	if m.prompt == nil || m.prompt.label != "rename category: " || string(m.prompt.input) != "Features" {
+	if m.prompt == nil || m.prompt.label != "rename category: " || m.prompt.line.String() != "Features" {
 		t.Fatalf("prompt = %+v", m.prompt)
 	}
 	send(m, "backspace", "backspace", "enter")
@@ -147,7 +147,7 @@ func TestHashEmptyUngroups(t *testing.T) {
 	m := sized(New(src, Options{}), 80, 20)
 	cursorTo(t, m, "story-a", "")
 	send(m, "#")
-	if got := string(m.prompt.input); got != "Features" {
+	if got := m.prompt.line.String(); got != "Features" {
 		t.Errorf("prefill = %q", got)
 	}
 	send(m, "ctrl+u", "enter")
