@@ -321,8 +321,8 @@ func keyOf(l render.Line) lineKey { return lineKey{l.TaskID, l.Cat} }
 func (m *Model) rebuild() {
 	prev, had, old := keyOf(m.cursorLine()), len(m.lines) > 0, m.lines
 	b := m.src.Board()
-	m.lines = render.Lines(b, m.all, m.folded, render.Options{Color: m.opts.Color})
-	m.plain = render.Lines(b, m.all, m.folded, render.Options{})
+	m.lines = render.Lines(b, render.Visibility{All: m.all, Folded: m.folded}, render.Options{Color: m.opts.Color})
+	m.plain = render.Lines(b, render.Visibility{All: m.all, Folded: m.folded}, render.Options{})
 	m.pruneMarks()
 
 	switch {

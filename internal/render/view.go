@@ -41,7 +41,8 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 	if t.Unreadable != nil {
 		out.WriteString(stubHeadline(t))
 	} else {
-		out.WriteString(row(t, HeaderRef(t), false, 0, isSubtask(b, t), true, nil, st))
+		head, _ := row(t, HeaderRef(t), false, 0, isSubtask(b, t), true, nil, st)
+		out.WriteString(head)
 	}
 	out.WriteString("\n")
 

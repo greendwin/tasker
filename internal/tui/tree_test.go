@@ -21,7 +21,7 @@ func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
 	if len(got) != 12 {
 		t.Fatalf("screen has %d lines, want 12", len(got))
 	}
-	want := render.Lines(b, false, map[string]bool{}, render.Options{})
+	want := render.Lines(b, render.Visibility{Folded: map[string]bool{}}, render.Options{})
 	row := 0
 	for i, l := range want {
 		if i > 0 && l.TaskID == "" {
