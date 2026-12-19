@@ -78,7 +78,7 @@ func TestReparentChecksAllBeforeMoving(t *testing.T) {
 	cursorTo(t, m, idAD7, "")
 	send(m, "space")
 	cursorTo(t, m, idZZ1, "")
-	send(m, "space", "m")
+	send(m, "space", "M")
 	typeText(m, " cj5 ")
 	send(m, "enter")
 	wantCalls(t, src,
@@ -91,7 +91,7 @@ func TestReparentChecksAllBeforeMoving(t *testing.T) {
 	cursorTo(t, m, idAD7, "")
 	send(m, "space")
 	cursorTo(t, m, idZZ1, "")
-	send(m, "space", "m")
+	send(m, "space", "M")
 	typeText(m, "cj5")
 	send(m, "enter")
 	wantCalls(t, src, "CheckMove "+idAD7+" cj5", "CheckMove "+idZZ1+" cj5")
@@ -107,7 +107,7 @@ func TestReparentToRoot(t *testing.T) {
 	src := source(standardBoard(t))
 	m := sized(New(src, Options{}), 80, 12)
 	cursorTo(t, m, idAF9, "")
-	send(m, "m", "enter")
+	send(m, "M", "enter")
 	wantCalls(t, src, "CheckMove "+idAF9+" ", "Move "+idAF9+` ""`)
 }
 
@@ -118,7 +118,7 @@ func TestReparentFailureMidBatch(t *testing.T) {
 	cursorTo(t, m, idAD7, "")
 	send(m, "space")
 	cursorTo(t, m, idZZ1, "")
-	send(m, "space", "m")
+	send(m, "space", "M")
 	typeText(m, "cj5")
 	send(m, "enter")
 	wantCalls(t, src,
@@ -158,7 +158,7 @@ func TestCursorFollowsAReparent(t *testing.T) {
 	src := source(standardBoard(t), board(t, specs...))
 	m := sized(New(src, Options{}), 80, 14)
 	cursorTo(t, m, idZZ1, "")
-	send(m, "m")
+	send(m, "M")
 	typeText(m, "cj5")
 	send(m, "enter")
 	if got := m.cursorLine().TaskID; got != idZZ1 {
@@ -191,7 +191,7 @@ func TestFollowAMarkedBatchFromElsewhere(t *testing.T) {
 	cursorTo(t, m, idZZ1, "")
 	send(m, "space")
 	cursorTo(t, m, idAD7, "")
-	send(m, "m")
+	send(m, "M")
 	typeText(m, "cj5")
 	send(m, "enter")
 	if got := m.cursorLine().TaskID; got != idZZ1 {

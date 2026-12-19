@@ -9,14 +9,63 @@ import (
 	"github.com/greendwin/tasker/internal/render"
 )
 
-// hints is the left side of the status bar.
-const hints = "space mark  s r d x o status  c C N new  e E edit  # cat  m move  J K order  tab detail  q quit"
+// The key hints of the status bar: what the keys do on a task row, on a
+// category header, on an empty tree, and in the edit and move modes.
+const (
+	taskRowHints  = "s r d x o status  c C new  e E edit  space mark  m move  J K order  a closed  t todo  L labels  n note  # cat  tab detail  A all  q quit"
+	headerHints   = "enter fold  e rename  J K order  a closed  c new story  N new category  A all  q quit"
+	emptyHints    = "c new story  N new category  q quit"
+	editHints     = "  enter save  esc cancel  ctrl+e editor"
+	moveHints     = "  j k place  h l level  enter move  esc cancel  q quit"
+	clearMarkHint = "  esc clear  "
+)
 
-// hintText is the status bar's left side: hints, prefixed with the mark count
+// badge names the mode on the left of the status bar: MOVE, EDIT, or the
+// mark count, and nothing in normal mode without marks. It is in reverse
+// video and coloured with colour on, in brackets without it. width is its
+// display width.
+func (m *Model) badge() (string, int) {
+	var text string
+	style := m.styles().Mark
+	switch {
+	case m.mode == modeMove:
+		text, style = "MOVE", m.styles().Progress
+	case m.mode == modeEdit:
+		text, style = "EDIT", m.styles().Review
+	case len(m.marked) > 0:
+		text = fmt.Sprintf("%d MARKED", len(m.marked))
+	default:
+		return "", 0
+	}
+	if !m.opts.Color {
+		s := "[" + text + "]"
+		return s, ansi.StringWidth(s)
+	}
+	return reverseOn + style(" "+text+" ") + reverseOff, ansi.StringWidth(text) + 2
+}
+
+// hintText is the status bar's left side after the badge: the hints of the
+// mode, or of the cursor row, with the way out of the marks in front of them
 // while marks exist.
 func (m *Model) hintText() string {
-	if n := len(m.marked); n > 0 {
-		return fmt.Sprintf("%d marked  esc clear  ", n) + hints
+	switch m.mode {
+	case modeEdit:
+		return editHints
+	case modeMove:
+		return moveHints
+	}
+	hints := taskRowHints
+	switch {
+	case len(m.lines) == 0:
+		hints = emptyHints
+	case m.cursorLine().TaskID == "":
+		hints = headerHints
+		if notACategoryMsg(m.cursorLine().Cat) != "" {
+			hints = strings.Replace(hints, "e rename  ", "", 1)
+		}
+	}
+	if len(m.marked) > 0 {
+		return clearMarkHint + hints
 	}
 	return hints
 }
@@ -68,6 +117,10 @@ func (m *Model) treeLines(w int) []string {
 			continue
 		}
 		idx := rows[m.top+i]
+		if idx == placeholderRow {
+			out[i] = m.placeholderLine(gutterPlain, w)
+			continue
+		}
 		if idx < 0 {
 			continue // the blank row between groups
 		}
@@ -75,7 +128,13 @@ func (m *Model) treeLines(w int) []string {
 		if m.marked[m.lines[idx].TaskID] {
 			gutter = gutterMarked
 		}
-		if idx == m.cursor {
+		if id := m.lines[idx].TaskID; id != "" && m.moving(id) {
+			out[i] = m.moverLine(idx, gutter, w)
+		} else if m.mode == modeMove {
+			out[i] = ansi.Truncate(gutter+ansi.Truncate(m.lines[idx].Text, rw, "…"), w, "")
+		} else if m.edit != nil && idx == m.editLine() {
+			out[i] = m.inlineRow(idx, gutter, w)
+		} else if idx == m.cursor {
 			row := ansi.Truncate(gutter+ansi.Truncate(m.plain[idx].Text, rw, "…"), w, "")
 			out[i] = reverseOn + pad(row, w) + reverseOff
 		} else {
@@ -102,15 +161,30 @@ func (m *Model) statusBar() string {
 		return m.promptBar()
 	}
 	right, rw := m.statusRight()
-	hints := m.hintText()
 	if rw == 0 {
-		return ansi.Truncate(hints, m.width, "")
+		return m.statusLeft(m.width, "")
 	}
 	if rw >= m.width {
 		return ansi.Truncate(right, m.width, "…")
 	}
-	left := ansi.Truncate(hints, max(m.width-rw-2, 0), "…")
-	return pad(left, m.width-rw) + right
+	return pad(m.statusLeft(max(m.width-rw-2, 0), "…"), m.width-rw) + right
+}
+
+// statusLeft is the badge and the hints cut to w cells: the hints go
+// first, and the badge and the way out of the marks last.
+func (m *Model) statusLeft(w int, tail string) string {
+	badge, bw := m.badge()
+	hints := m.hintText()
+	if bw == 0 {
+		return ansi.Truncate(hints, w, tail)
+	}
+	if bw >= w {
+		return ansi.Truncate(badge, w, "")
+	}
+	if len(m.marked) > 0 && m.mode == modeNormal && bw+len(clearMarkHint) <= w {
+		return badge + clearMarkHint + ansi.Truncate(strings.TrimPrefix(hints, clearMarkHint), w-bw-len(clearMarkHint), tail)
+	}
+	return badge + ansi.Truncate(hints, w-bw, tail)
 }
 
 // pad fills s with spaces to display width w.

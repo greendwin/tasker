@@ -29,13 +29,13 @@ type Options struct {
 
 // List renders the whole tree with closed tasks hidden.
 func List(b *task.Board, o Options) string {
-	return tree(b, visible(b, false), Open, false, false, false, o)
+	return tree(b, visible(b, Visibility{}), Open, false, false, false, o)
 }
 
 // ListAll renders the whole tree with closed tasks included, which is also
 // what makes pending markers visible.
 func ListAll(b *task.Board, o Options) string {
-	return tree(b, visible(b, true), Every, true, false, true, o)
+	return tree(b, visible(b, Visibility{All: true}), Every, true, false, true, o)
 }
 
 // Context renders the surroundings of the tasks a command just changed: each
@@ -63,17 +63,65 @@ type Line struct {
 	Cat string
 	// Text is the line styled per Options.Color, without a newline.
 	Text string
+	// TitleAt is the display column in Text where a task row's title
+	// starts, or a header's name after its disclosure glyph: an overlay
+	// (an edit box, a placeholder) cuts the row there.
+	TitleAt int
+}
+
+// Visibility is what a Lines tree shows beyond the open tasks.
+type Visibility struct {
+	// All shows every task, with pending markers: list --all.
+	All bool
+	// Folded names the categories whose rows are left out. Nil means the
+	// headers carry no disclosure glyph at all.
+	Folded map[string]bool
+	// Shown names the stories (root ids) whose closed tasks are drawn and
+	// counted as if open.
+	Shown map[string]bool
+	// Kept names tasks drawn whatever their status, with their ancestors;
+	// they change no count.
+	Kept map[string]bool
+}
+
+// StoryOf is the id of the root of id's tree, "" for an id not on the board.
+func StoryOf(b *task.Board, id string) string {
+	t, ok := b.Tasks[id]
+	if !ok {
+		return ""
+	}
+	for t.ParentID != "" {
+		p, ok := b.Tasks[t.ParentID]
+		if !ok {
+			break
+		}
+		t = p
+	}
+	return t.ID
 }
 
 // Lines is the tree List or ListAll draws, as one Line per output line and
 // without the blank lines between category groups: the TUI's cursor walks
 // these lines, and a blank one would be a row it could land on. Unlike the
-// CLI's list, Lines also draws a header for every empty category. folded
-// names the categories whose rows are left out; with folded nil the headers
+// CLI's list, Lines also draws a header for every empty category. v.Folded
+// names the categories whose rows are left out; with it nil the headers
 // carry no disclosure glyph, and with it non-nil every header starts with
-// "▾ " or, when folded, "▸ ".
-func Lines(b *task.Board, all bool, folded map[string]bool, o Options) []Line {
-	return lines(b, visible(b, all), FilterFor(all), all, true, folded, o)
+// "▾ " or, when folded, "▸ ". The zero Visibility is List's tree, All is
+// ListAll's.
+func Lines(b *task.Board, v Visibility, o Options) []Line {
+	return lines(b, visible(b, v), v.filter(b), v.All, true, v.Folded, o)
+}
+
+// filter is what a row under v counts beneath it: everything with All,
+// otherwise the open tasks and every task of a shown story.
+func (v Visibility) filter(b *task.Board) Filter {
+	if v.All {
+		return Every
+	}
+	if len(v.Shown) == 0 {
+		return Open
+	}
+	return func(t *task.Task) bool { return Open(t) || v.Shown[StoryOf(b, t.ID)] }
 }
 
 // Filter is the tasks a listing lets through: what expanding a row would
@@ -143,7 +191,7 @@ func lines(b *task.Board, vis map[string]bool, keep Filter, showPending bool, em
 					glyph = "▸ "
 				}
 			}
-			out = append(out, Line{Cat: g.cat, Text: header(g, glyph, folded != nil, folded[g.cat], st)})
+			out = append(out, Line{Cat: g.cat, Text: header(g, glyph, folded != nil, folded[g.cat], st), TitleAt: utf8.RuneCountInString(glyph)})
 			level = 1
 		}
 		if folded[g.cat] {
@@ -161,13 +209,13 @@ func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, 
 	if !vis[t.ID] {
 		return out
 	}
-	text := ""
+	text, at := "", 2*level
 	if t.Unreadable != nil {
 		text = stubRow(t, level, annotations(b, t, vis, keep, o, st), st)
 	} else {
-		text = Row(t, level, isSubtask(b, t), showPending, annotations(b, t, vis, keep, o, st), st)
+		text, at = row(t, Ref(t), true, level, isSubtask(b, t), showPending, annotations(b, t, vis, keep, o, st), st)
 	}
-	out = append(out, Line{TaskID: t.ID, Cat: cat, Text: text})
+	out = append(out, Line{TaskID: t.ID, Cat: cat, Text: text, TitleAt: at})
 	kids := b.Children[t.ID]
 	if t.Unreadable != nil {
 		// The stories filed under a stub hang beneath it, after its
@@ -210,16 +258,17 @@ func showStub(b *task.Board, t *task.Task, vis map[string]bool) {
 	}
 }
 
-// visible decides which tasks are rendered: with all, every task; without
-// it, every open task plus the ancestors that hold an open task on screen.
-func visible(b *task.Board, all bool) map[string]bool {
+// visible decides which tasks are rendered: with v.All, every task; without
+// it, every open task, every task of a shown story and every kept task, plus
+// the ancestors that hold one of those on screen.
+func visible(b *task.Board, v Visibility) map[string]bool {
 	vis := make(map[string]bool, len(b.Tasks))
 	for id, t := range b.Tasks {
-		if all || !t.Status.Closed() {
+		if v.All || !t.Status.Closed() || v.Kept[id] || (len(v.Shown) > 0 && v.Shown[StoryOf(b, id)]) {
 			vis[id] = true
 		}
 	}
-	if all {
+	if v.All {
 		return vis
 	}
 	// Walking Roots rather than the map keeps this independent of map
@@ -395,13 +444,15 @@ func expandCount(b *task.Board, t *task.Task, vis map[string]bool, keep Filter) 
 // separated by one space, already styled by the caller; with none the row
 // has no trailing whitespace.
 func Row(t *task.Task, level int, deep bool, showPending bool, annots []string, s Styles) string {
-	return row(t, Ref(t), true, level, deep, showPending, annots, s)
+	text, _ := row(t, Ref(t), true, level, deep, showPending, annots, s)
+	return text
 }
 
 // row is Row with the ref given: a list row passes Ref, a view's header
 // passes HeaderRef. A view's header passes withLabels false: the view has
-// its own "Labels:" line. Everything else about the line is the same.
-func row(t *task.Task, r string, withLabels bool, level int, deep bool, showPending bool, annots []string, s Styles) string {
+// its own "Labels:" line. Everything else about the line is the same. It
+// also returns the column the title starts at.
+func row(t *task.Task, r string, withLabels bool, level int, deep bool, showPending bool, annots []string, s Styles) (string, int) {
 	refStyle := s.Ref
 	if deep {
 		refStyle = s.RefDeep
@@ -439,6 +490,7 @@ func row(t *task.Task, r string, withLabels bool, level int, deep bool, showPend
 		add(" ", " ")
 	}
 
+	titleAt := utf8.RuneCountInString(plainText.String())
 	title := StripControl(t.Title)
 	add(title, titleStyle(title))
 
@@ -451,7 +503,7 @@ func row(t *task.Task, r string, withLabels bool, level int, deep bool, showPend
 		add(tag, labelTagStyle(t, tag, s)(tag))
 	}
 
-	return annotate(plainText.String(), styled.String(), annots)
+	return annotate(plainText.String(), styled.String(), annots), titleAt
 }
 
 // labelTagStyle styles one tag from labelTags: a cancelled row dims every

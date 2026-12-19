@@ -54,6 +54,9 @@ type fakeSource struct {
 
 	// checkMoveErr makes CheckMove refuse, keyed by the ref as passed.
 	checkMoveErr map[string]error
+	// unchanged makes Move and MoveToCategory report no change and Order
+	// and OrderFront return no tasks; the calls are still logged.
+	unchanged bool
 
 	// commands counts the Command calls; summary is what the last one's fn
 	// returned. commandWarning is the warning Command reports. outside logs
@@ -205,7 +208,7 @@ func (s *fakeSource) MoveToCategory(ref, catRef string) (bool, error) {
 		return false, err
 	}
 	err := s.write(fmt.Sprintf("MoveToCategory %s %q", ref, catRef))
-	return err == nil || errors.Is(err, task.ErrReadBack), err
+	return !s.unchanged && (err == nil || errors.Is(err, task.ErrReadBack)), err
 }
 
 func (s *fakeSource) NewCategory(name string) (*task.Category, error) {
@@ -246,7 +249,7 @@ func (s *fakeSource) Move(ref, parentRef string) (bool, []*task.Task, error) {
 	}
 	err := s.write(fmt.Sprintf("Move %s %q", ref, parentRef))
 	// A move whose only failure is the read-back landed, as the App's does.
-	return err == nil || errors.Is(err, task.ErrReadBack), s.pulled, err
+	return !s.unchanged && (err == nil || errors.Is(err, task.ErrReadBack)), s.pulled, err
 }
 
 func (s *fakeSource) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) {
@@ -399,8 +402,14 @@ func press(k string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyEscape}
 	case "backspace":
 		return tea.KeyPressMsg{Code: tea.KeyBackspace}
-	case "ctrl+c", "ctrl+d", "ctrl+u", "ctrl+e":
-		return tea.KeyPressMsg{Code: rune(k[len(k)-1]), Mod: tea.ModCtrl}
+	case "delete":
+		return tea.KeyPressMsg{Code: tea.KeyDelete}
+	}
+	if l, ok := strings.CutPrefix(k, "ctrl+"); ok && len(l) == 1 {
+		return tea.KeyPressMsg{Code: rune(l[0]), Mod: tea.ModCtrl}
+	}
+	if l, ok := strings.CutPrefix(k, "alt+"); ok && len(l) == 1 {
+		return tea.KeyPressMsg{Code: rune(l[0]), Mod: tea.ModAlt}
 	}
 	r := []rune(k)
 	if len(r) != 1 {

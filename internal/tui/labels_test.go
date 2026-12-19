@@ -83,7 +83,7 @@ func TestLabelPromptPrefilledWithCursorLabels(t *testing.T) {
 	m := labelModel(t, src, &fakeEditor{})
 	cursorTo(t, m, idAC3, "")
 	send(m, "L")
-	if got := string(m.prompt.input); got != "plan spec" {
+	if got := m.prompt.line.String(); got != "plan spec" {
 		t.Fatalf("prefill = %q", got)
 	}
 	send(m, "backspace", "backspace", "backspace", "backspace", "backspace", "backspace", "backspace", "backspace", "backspace")
@@ -104,7 +104,7 @@ func TestLabelPromptKeepsLabelsNotShared(t *testing.T) {
 	send(m, "space")
 	cursorTo(t, m, idAF9, "")
 	send(m, "space", "L")
-	if got := string(m.prompt.input); got != "y" {
+	if got := m.prompt.line.String(); got != "y" {
 		t.Fatalf("prefill = %q", got)
 	}
 	send(m, " ", "z", "enter")
@@ -178,7 +178,7 @@ func TestLabelPromptLeavesUnparsableLabelsAlone(t *testing.T) {
 	m := labelModel(t, src, &fakeEditor{})
 	cursorTo(t, m, idAE2, "")
 	send(m, "L")
-	if got := string(m.prompt.input); got != "x" {
+	if got := m.prompt.line.String(); got != "x" {
 		t.Fatalf("prefill = %q, want x", got)
 	}
 	send(m, " ", "y", "enter")
@@ -199,7 +199,7 @@ func TestPromptPrefillIsFiltered(t *testing.T) {
 	m := labelModel(t, src, &fakeEditor{})
 	cursorTo(t, m, idAD7, "")
 	send(m, "e")
-	if got := string(m.prompt.input); strings.ContainsRune(got, 0x1b) {
+	if got := m.edit.line.String(); strings.ContainsRune(got, 0x1b) {
 		t.Errorf("e prefill = %q holds ESC", got)
 	}
 }

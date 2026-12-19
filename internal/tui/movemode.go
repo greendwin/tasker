@@ -1,0 +1,495 @@
+package tui
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+)
+
+// spotKind is where in the tree a spot puts the movers.
+type spotKind int
+
+const (
+	// spotAttach makes the movers the first children of anchor.
+	spotAttach spotKind = iota
+	// spotAfter makes them siblings directly after anchor.
+	spotAfter
+	// spotFirstStory makes them the first stories of category cat ("" for
+	// no category).
+	spotFirstStory
+)
+
+// spot is one place the movers can go.
+type spot struct {
+	kind   spotKind
+	anchor string // task id; spotAttach and spotAfter
+	cat    string // group key; spotFirstStory
+}
+
+// moveState is move mode: the tasks being moved and where the placeholder is.
+type moveState struct {
+	// movers are the top-most tasks to move, in tree order.
+	movers []string
+	// gap is the placeholder's place: before line gap, len(lines) for the
+	// end of the tree.
+	gap int
+	// level indexes spots(gap): 0 is the deepest.
+	level int
+}
+
+const placeholderRow = -2
+
+// startMove enters move mode with the marked tasks, or the cursor's task.
+// Stubs are refused; on a header with no marks nothing happens.
+func (m *Model) startMove() {
+	targets := m.targets()
+	if len(targets) == 0 || m.refuseStubs(targets...) {
+		return
+	}
+	set := make(map[string]bool, len(targets))
+	for _, t := range targets {
+		set[t.ID] = true
+	}
+	b := m.src.Board()
+	var movers []string
+	for _, t := range targets {
+		if !underAny(b, t.ParentID, set) {
+			movers = append(movers, t.ID)
+		}
+	}
+	m.move = &moveState{movers: movers}
+	gap, ok := m.nearestGap(m.cursor + 1)
+	if !ok {
+		m.move = nil
+		m.setStatus("nowhere to move to", true)
+		return
+	}
+	m.move.gap = gap
+	m.mode = modeMove
+	m.scroll()
+}
+
+// underAny reports whether id or one of its ancestors is in set.
+func underAny(b *task.Board, id string, set map[string]bool) bool {
+	for seen := 0; id != "" && seen <= len(b.Tasks); seen++ {
+		if set[id] {
+			return true
+		}
+		t := b.Tasks[id]
+		if t == nil {
+			return false
+		}
+		id = t.ParentID
+	}
+	return false
+}
+
+// moving reports whether id is a mover or inside a mover's subtree.
+func (m *Model) moving(id string) bool {
+	if m.move == nil {
+		return false
+	}
+	set := make(map[string]bool, len(m.move.movers))
+	for _, mv := range m.move.movers {
+		set[mv] = true
+	}
+	return underAny(m.src.Board(), id, set)
+}
+
+// closeMove leaves move mode; the marks stay.
+func (m *Model) closeMove() {
+	m.mode, m.move = modeNormal, nil
+	m.scroll()
+}
+
+// spots is where the movers can go from gap, deepest first: below a header,
+// its first story; below a task row, the row's first child, then after the
+// row, after its parent, and so on up to its story. Spots inside a mover's
+// subtree, and every spot of the needs-a-newer-tasker group, are left out.
+func (m *Model) spots(gap int) []spot {
+	if gap < 0 || gap > len(m.lines) {
+		return nil
+	}
+	if gap == 0 {
+		if len(m.lines) > 0 && m.isHeader(m.lines[0]) {
+			return nil
+		}
+		return []spot{{kind: spotFirstStory}}
+	}
+	if gap < len(m.lines) {
+		// A gap with a mover's subtask below it is inside that mover.
+		if id := m.lines[gap].TaskID; id != "" && m.moving(id) && !slices.Contains(m.move.movers, id) {
+			return nil
+		}
+	}
+	a := m.lines[gap-1]
+	if a.Cat == task.UnreadableGroup {
+		return nil
+	}
+	if a.TaskID == "" {
+		return []spot{{kind: spotFirstStory, cat: a.Cat}}
+	}
+	b := m.src.Board()
+	t := b.Tasks[a.TaskID]
+	if t == nil || t.Unreadable != nil {
+		return nil
+	}
+	var out []spot
+	if !m.moving(t.ID) {
+		out = append(out, spot{kind: spotAttach, anchor: t.ID})
+	}
+	for x := t; x != nil; x = b.Tasks[x.ParentID] {
+		if !m.moving(x.ID) {
+			out = append(out, spot{kind: spotAfter, anchor: x.ID})
+		}
+		if x.ParentID == "" {
+			break
+		}
+	}
+	return out
+}
+
+// spotLabel is the placeholder's text for s.
+func (m *Model) spotLabel(s spot) string {
+	b := m.src.Board()
+	switch s.kind {
+	case spotAttach, spotAfter:
+		t := b.Tasks[s.anchor]
+		if t == nil {
+			return "── here"
+		}
+		what := "after"
+		if s.kind == spotAttach {
+			what = "first subtask of"
+		}
+		return fmt.Sprintf("── here: %s %s %q", what, render.Ref(t), render.StripControl(t.Title))
+	}
+	if s.cat == "" {
+		return "── here: first story, no category"
+	}
+	name := s.cat
+	if c := b.CategoryByID[s.cat]; c != nil {
+		name = c.Name
+	}
+	return "── here: first story in " + render.StripControl(name)
+}
+
+// spotIndent is the indent, in cells, of the plain row a mover would get
+// at s: the anchor's for after, one step deeper for attach, and story level
+// for a first story.
+func (m *Model) spotIndent(s spot) int {
+	switch s.kind {
+	case spotAttach, spotAfter:
+		i := m.lineOf(s.anchor)
+		if i < 0 {
+			return 0
+		}
+		text := m.plain[i].Text
+		n := len(text) - len(strings.TrimLeft(text, " "))
+		if s.kind == spotAttach {
+			n += 2
+		}
+		return n
+	}
+	if g := m.move.gap; g > 0 && m.isHeader(m.lines[g-1]) {
+		return 2
+	}
+	return 0
+}
+
+// currentSpot is the spot the placeholder stands for, if any.
+func (m *Model) currentSpot() (spot, bool) {
+	s := m.spots(m.move.gap)
+	if len(s) == 0 {
+		return spot{}, false
+	}
+	return s[clamp(m.move.level, 0, len(s)-1)], true
+}
+
+// nearestGap is from when it has spots, else the nearest gap below it that
+// has, else the nearest above.
+func (m *Model) nearestGap(from int) (int, bool) {
+	from = clamp(from, 0, len(m.lines))
+	for g := from; g <= len(m.lines); g++ {
+		if len(m.spots(g)) > 0 {
+			return g, true
+		}
+	}
+	for g := from - 1; g >= 0; g-- {
+		if len(m.spots(g)) > 0 {
+			return g, true
+		}
+	}
+	return 0, false
+}
+
+// stepGap is the next gap with spots from the current one in direction dir
+// (+1 or -1), at least n gaps away; it stops at the last such gap.
+func (m *Model) stepGap(dir, n int) int {
+	cur := m.move.gap
+	best := cur
+	for g := cur + dir; g >= 0 && g <= len(m.lines); g += dir {
+		if len(m.spots(g)) == 0 {
+			continue
+		}
+		best = g
+		if (g-cur)*dir >= n {
+			break
+		}
+	}
+	return best
+}
+
+// moveKey applies one key in move mode. Keys that mean nothing here are
+// ignored.
+func (m *Model) moveKey(k string) tea.Cmd {
+	mv := m.move
+	setGap := func(g int) {
+		if g != mv.gap {
+			mv.gap, mv.level = g, 0
+		}
+		m.scroll()
+	}
+	switch k {
+	case "q", "ctrl+c":
+		return tea.Quit
+	case "esc":
+		m.closeMove()
+	case "enter":
+		m.applyMove()
+	case "down", "j":
+		setGap(m.stepGap(1, 1))
+	case "up", "k":
+		setGap(m.stepGap(-1, 1))
+	case "home", "g":
+		g, _ := m.nearestGap(0)
+		setGap(g)
+	case "end", "G":
+		setGap(m.stepGap(1, len(m.lines)+1))
+	case "pgdown":
+		setGap(m.stepGap(1, max(m.treeHeight(), 1)))
+	case "pgup":
+		setGap(m.stepGap(-1, max(m.treeHeight(), 1)))
+	case "left", "h":
+		mv.level = min(mv.level+1, max(len(m.spots(mv.gap))-1, 0))
+	case "right", "l":
+		mv.level = max(mv.level-1, 0)
+	}
+	return nil
+}
+
+// placeholderLine is the placeholder row, w cells wide, in reverse video.
+func (m *Model) placeholderLine(gutter string, w int) string {
+	s, ok := m.currentSpot()
+	if !ok {
+		return ""
+	}
+	row := gutter + strings.Repeat(" ", m.spotIndent(s)) + m.spotLabel(s)
+	return reverseOn + pad(ansi.Truncate(row, w, "…"), w) + reverseOff
+}
+
+// moverLine is a mover's row (or a row inside a mover): dimmed, tagged
+// "moving" when the row has room for the tag.
+func (m *Model) moverLine(idx int, gutter string, w int) string {
+	const tag = " moving"
+	rw := max(w-ansi.StringWidth(gutter), 0)
+	text := m.plain[idx].Text
+	if ansi.StringWidth(text)+len(tag) <= rw {
+		text += tag
+	} else {
+		text = ansi.Truncate(text, rw, "…")
+	}
+	return ansi.Truncate(gutter+m.styles().Count(text), w, "")
+}
+
+// applyMove moves the movers to the placeholder's spot as one command. Every
+// check runs before the first write, so a refusal writes nothing. On
+// success the mode ends, the marks clear and the cursor goes to the first
+// mover; a failure shows and the mode stays, so another spot can be chosen.
+// A spot that changes nothing ends the mode with "nothing moved" and keeps
+// the marks.
+func (m *Model) applyMove() {
+	s, ok := m.currentSpot()
+	if !ok {
+		return
+	}
+	b := m.src.Board()
+	var movers []*task.Task
+	for _, id := range m.move.movers {
+		if t := b.Tasks[id]; t != nil {
+			movers = append(movers, t)
+		}
+	}
+	if len(movers) == 0 {
+		m.closeMove()
+		return
+	}
+	ids := idsOf(movers)
+
+	// parent is what the movers are checked and moved under; root spots
+	// write a category instead, cat.
+	var parent, cat, orderAfter, target string
+	root := false
+	switch s.kind {
+	case spotAttach:
+		parent = s.anchor
+	case spotAfter:
+		x := b.Tasks[s.anchor]
+		if x == nil {
+			return
+		}
+		orderAfter = x.ID
+		if x.ParentID != "" {
+			parent = x.ParentID
+		} else {
+			root, cat = true, x.CatToWrite()
+		}
+	case spotFirstStory:
+		root, cat = true, s.cat
+	}
+	if root {
+		target = "to no category"
+		if cat != "" {
+			target = "to " + m.categoryName(cat)
+		}
+	} else {
+		target = m.moveTarget(parent)
+	}
+
+	changed := false
+	var landed []*task.Task
+	err := m.command(func() (render.Summary, error) {
+		for _, id := range ids {
+			if err := m.src.CheckMove(id, parent); err != nil {
+				return render.Summary{}, err
+			}
+		}
+		summary := render.Summary{Verb: "move", Named: m.tasksByID(ids), Target: target}
+		var pulledBack []*task.Task
+		err := m.writeEach(movers, func(t *task.Task) error {
+			var moved bool
+			var err error
+			if root {
+				moved, err = m.src.MoveToCategory(t.ID, cat)
+			} else {
+				var pulled []*task.Task
+				moved, pulled, err = m.src.Move(t.ID, parent)
+				landed = append(landed, pulled...)
+				pulledBack = append(pulledBack, pulled...)
+			}
+			if moved {
+				changed = true
+				landed = append(landed, t)
+			}
+			return err
+		})
+		if pulled := dedupe(pulledBack); len(pulled) > 0 {
+			summary.Also = []render.SummaryGroup{{Label: "pulled back", Tasks: pulled}}
+		}
+		if err != nil {
+			return summary, err
+		}
+		var ordered []*task.Task
+		if orderAfter != "" {
+			ordered, err = m.src.Order(orderAfter, ids)
+		} else {
+			ordered, err = m.src.OrderFront(ids)
+		}
+		if len(ordered) > 0 {
+			changed = true
+		}
+		landed = append(landed, ordered...)
+		return summary, err
+	})
+	if err != nil {
+		m.rebuild()
+		m.setError(err)
+		m.reportLanded(err, landed)
+		return
+	}
+	m.closeMove()
+	if !changed {
+		m.rebuild()
+		m.setStatus("nothing moved", false)
+		return
+	}
+	// A moved closed task keeps its row even where its new story hides
+	// closed tasks: a row never disappears as a side effect.
+	for _, id := range ids {
+		m.kept[id] = true
+	}
+	m.finishWrite(nil)
+	m.follow(ids, "")
+}
+
+// moversLeft says why move mode ended on a reload.
+const moversLeft = "nothing moved: the tasks left the view"
+
+// movePlace is where the placeholder was before a rebuild: the row above
+// its gap (when there is one) and the spot it stood for.
+type movePlace struct {
+	above    lineKey
+	hasAbove bool
+	gap      int
+	spot     spot
+}
+
+// placeBeforeRebuild remembers where the placeholder is.
+func (m *Model) placeBeforeRebuild() movePlace {
+	p := movePlace{gap: m.move.gap}
+	if g := m.move.gap; g > 0 && g <= len(m.lines) {
+		p.above, p.hasAbove = keyOf(m.lines[g-1]), true
+	}
+	p.spot, _ = m.currentSpot()
+	return p
+}
+
+// replaceAfterRebuild puts the placeholder back after a rebuild: movers
+// that left the view are dropped, and with none left the mode ends. Below
+// the same row, with the same spot when it is still offered; otherwise at
+// the same gap index, clamped, or the nearest gap with spots.
+func (m *Model) replaceAfterRebuild(p movePlace) {
+	mv := m.move
+	b := m.src.Board()
+	set := make(map[string]bool, len(mv.movers))
+	for _, id := range mv.movers {
+		if m.lineOf(id) >= 0 {
+			set[id] = true
+		}
+	}
+	var movers []string
+	for _, id := range mv.movers {
+		if set[id] && !underAny(b, b.Tasks[id].ParentID, set) {
+			movers = append(movers, id)
+		}
+	}
+	mv.movers = movers
+	if len(movers) == 0 {
+		m.mode, m.move = modeNormal, nil
+		m.setStatus(moversLeft, true)
+		return
+	}
+	if p.hasAbove {
+		if i := m.find(p.above); i >= 0 && len(m.spots(i+1)) > 0 {
+			mv.gap, mv.level = i+1, 0
+			for l, s := range m.spots(i + 1) {
+				if s == p.spot {
+					mv.level = l
+				}
+			}
+			return
+		}
+	}
+	g, ok := m.nearestGap(p.gap)
+	if !ok {
+		m.mode, m.move = modeNormal, nil
+		return
+	}
+	mv.gap, mv.level = g, 0
+}

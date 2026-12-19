@@ -41,10 +41,10 @@ func TestEachWritingActionIsOneCommandWithItsSubject(t *testing.T) {
 		{"reset", markedPair, []string{"o"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: reset " + headerRefOf(t, src, idCJ5) + " " + headerRefOf(t, src, idZZ1)
 		}},
-		{"move under", markedPair, []string{"m", "a", "b", "1", "enter"}, func(t *testing.T, src *fakeSource) string {
+		{"move under", markedPair, []string{"M", "a", "b", "1", "enter"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: move " + headerRefOf(t, src, idCJ5) + " " + headerRefOf(t, src, idZZ1) + " under " + headerRefOf(t, src, idAB1)
 		}},
-		{"move to root", markedPair, []string{"m", "enter"}, func(t *testing.T, src *fakeSource) string {
+		{"move to root", markedPair, []string{"M", "enter"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: move " + headerRefOf(t, src, idCJ5) + " " + headerRefOf(t, src, idZZ1) + " root"
 		}},
 		{"move to category", markedPair, []string{"#", "a", "p", "i", "enter"}, func(t *testing.T, src *fakeSource) string {
@@ -68,8 +68,8 @@ func TestEachWritingActionIsOneCommandWithItsSubject(t *testing.T) {
 		{"cat new", cursorOn(idCJ5), []string{"N", "x", "enter"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: cat new x"
 		}},
-		{"cat rename", cursorOn(idCJ5), []string{"up", "e", "enter"}, func(t *testing.T, src *fakeSource) string {
-			return "tasker: cat rename tooling tooling"
+		{"cat rename", cursorOn(idCJ5), []string{"up", "e", "x", "enter"}, func(t *testing.T, src *fakeSource) string {
+			return "tasker: cat rename tooling tooling" // the fake does not rename
 		}},
 		{"cat order", cursorOn(idCJ5), []string{"up", "K"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: order tooling first"
@@ -159,7 +159,7 @@ func TestMoveSummaryListsPulledBackAncestors(t *testing.T) {
 	src.pulled = []*task.Task{src.Board().Tasks[idAB1]}
 	m := sized(New(src, Options{}), 80, 16)
 	cursorTo(t, m, idZZ1, "")
-	send(m, "m", "a", "e", "2", "enter")
+	send(m, "M", "a", "e", "2", "enter")
 	want := "tasker: move " + headerRefOf(t, src, idZZ1) + " under " + headerRefOf(t, src, idAE2) +
 		"\n\npulled back: " + render.TaskLine(src.Board().Tasks[idAB1]) + "\n"
 	if got := src.summary.Message(); got != want {
@@ -184,7 +184,7 @@ func TestMoveToATypedCategoryNameSaysTo(t *testing.T) {
 	src := newCommandSource(t)
 	m := sized(New(src, Options{}), 80, 16)
 	cursorTo(t, m, idZZ1, "")
-	send(m, "m", "t", "o", "o", "l", "i", "n", "g", "enter")
+	send(m, "M", "t", "o", "o", "l", "i", "n", "g", "enter")
 	want := "tasker: move " + headerRefOf(t, src, idZZ1) + " to tooling"
 	if got := firstLine(src.summary.Message()); got != want {
 		t.Errorf("subject = %q, want %q", got, want)
@@ -265,7 +265,7 @@ func TestMoveReadBackFailureListsWhatLanded(t *testing.T) {
 	src.writeErr = errReadBack
 	m := sized(New(src, Options{}), 120, 16)
 	cursorTo(t, m, idZZ1, "")
-	send(m, "m", "a", "e", "2", "enter")
+	send(m, "M", "a", "e", "2", "enter")
 	wantLanded(t, m, src, idZZ1, idAB1)
 }
 

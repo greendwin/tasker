@@ -26,9 +26,9 @@ func TestHidingClosedLinesKeepsTheCursorNearItsTask(t *testing.T) {
 		taskSpec{id: id("v", 0), alias: "v01", title: "V", ord: "e"},
 	)
 	m := sized(New(source(board(t, specs...)), Options{}), 80, 30)
-	send(m, "a")
+	send(m, "A")
 	cursorTo(t, m, id("y", 2), "")
-	send(m, "a")
+	send(m, "A")
 	if got := m.cursorLine().TaskID; got != id("y", 3) && got != id("y", 0) {
 		t.Errorf("cursor on %q, want y01 or y03 beside the hidden y02", got)
 	}

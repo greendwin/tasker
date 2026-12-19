@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,8 +73,7 @@ func TestCursorFollowsItsTaskAcrossAReload(t *testing.T) {
 
 func TestCursorStaysNearWhenItsTaskDisappears(t *testing.T) {
 	specs := standardSpecs()
-	gone := standardSpecs()
-	gone[2].status = task.StatusDone // ad7
+	gone := slices.Delete(standardSpecs(), 2, 3) // ad7, deleted: a closed task would keep its row
 	src := watched(board(t, specs...), board(t, gone...))
 	m := sized(New(src, Options{}), 80, 14)
 	cursorTo(t, m, idAD7, "")

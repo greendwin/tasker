@@ -92,8 +92,12 @@ type Model struct {
 
 	width, height int
 
-	// all is --all: closed tasks shown, pending markers open.
+	// all is A, --all: closed tasks shown, pending markers open.
 	all bool
+	// shown names the stories whose closed tasks a revealed; kept names the
+	// tasks that had a row while open and keep it once closed. Both are
+	// never nil and last for the session.
+	shown, kept map[string]bool
 	// folded names the categories whose rows are hidden. It is never nil,
 	// which is what gives headers their disclosure glyph.
 	folded map[string]bool
@@ -131,6 +135,11 @@ type Model struct {
 
 	// prompt is the open line prompt, while mode is modePrompt.
 	prompt *prompt
+	// edit is the title or category name being edited in place, while mode
+	// is modeEdit.
+	edit *inlineEdit
+	// move is the move-mode state, while mode is modeMove.
+	move *moveState
 
 	// exec runs a command with the terminal handed over to it. It is
 	// tea.ExecProcess unless a test replaces it.
@@ -139,7 +148,7 @@ type Model struct {
 
 // New builds the model over src, with the cursor on the first task row.
 func New(src Source, o Options) *Model {
-	m := &Model{src: src, opts: o, folded: map[string]bool{}, marked: map[string]bool{}, exec: tea.ExecProcess}
+	m := &Model{src: src, opts: o, folded: map[string]bool{}, shown: map[string]bool{}, kept: map[string]bool{}, marked: map[string]bool{}, exec: tea.ExecProcess}
 	m.rebuild()
 	if o.Warning != "" {
 		m.setStatus(o.Warning, true)
@@ -172,10 +181,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.clearMsg()
 			return m, m.promptKey(msg)
 		}
+		if m.mode == modeEdit {
+			m.clearMsg()
+			return m, m.editKey(msg)
+		}
 		return m, m.key(msg.String())
 	case tea.PasteMsg:
 		if m.mode == modePrompt {
-			m.prompt.input = append(m.prompt.input, promptText(msg.Content)...)
+			m.prompt.line.insert(msg.Content)
+		}
+		if m.mode == modeEdit {
+			m.edit.line.insert(msg.Content)
 		}
 	}
 	return m, nil
@@ -193,6 +209,9 @@ func (m *Model) key(k string) tea.Cmd {
 	m.clearMsg()
 	if m.mode == modeConfirm {
 		return m.confirmKey(k)
+	}
+	if m.mode == modeMove {
+		return m.moveKey(k)
 	}
 	switch k {
 	case "q", "ctrl+c":
@@ -251,11 +270,7 @@ func (m *Model) key(k string) tea.Cmd {
 	case "N":
 		m.newCategory()
 	case "e":
-		if l := m.cursorLine(); m.isHeader(l) {
-			m.renameCategory(l)
-		} else {
-			m.editTitle()
-		}
+		m.startEdit(m.cursorLine())
 	case "E":
 		return m.editTask()
 	case "t":
@@ -267,14 +282,17 @@ func (m *Model) key(k string) tea.Cmd {
 	case "#":
 		m.setCategory()
 	case "m":
+		m.startMove()
+	case "M":
 		m.reparent()
 	case "J":
 		m.reorder(true)
 	case "K":
 		m.reorder(false)
 	case "a":
-		m.all = !m.all
-		m.rebuild()
+		m.toggleShown(m.cursorLine())
+	case "A":
+		m.toggleAll()
 	}
 	return nil
 }
@@ -315,15 +333,25 @@ type lineKey struct{ id, cat string }
 
 func keyOf(l render.Line) lineKey { return lineKey{l.TaskID, l.Cat} }
 
-// rebuild recomputes the lines from the board, all and folded. The cursor
+// rebuild recomputes the lines from the board and the visibility choices. The cursor
 // stays on the line with the same key; if that line is gone, on the same
 // index, clamped. The first build puts it on the first task row.
 func (m *Model) rebuild() {
 	prev, had, old := keyOf(m.cursorLine()), len(m.lines) > 0, m.lines
+	var place movePlace
+	if m.move != nil {
+		place = m.placeBeforeRebuild()
+	}
 	b := m.src.Board()
-	m.lines = render.Lines(b, m.all, m.folded, render.Options{Color: m.opts.Color})
-	m.plain = render.Lines(b, m.all, m.folded, render.Options{})
+	v := render.Visibility{All: m.all, Folded: m.folded, Shown: m.shown, Kept: m.kept}
+	m.lines = render.Lines(b, v, render.Options{Color: m.opts.Color})
+	m.plain = render.Lines(b, v, render.Options{})
+	m.recordKept()
 	m.pruneMarks()
+	m.dropVanishedEdit()
+	if m.move != nil {
+		m.replaceAfterRebuild(place)
+	}
 
 	switch {
 	case !m.built:
@@ -375,12 +403,22 @@ func (m *Model) treeHeight() int { return max(m.height-1, 0) }
 // for the blank row that precedes every header but the first. Blank rows are
 // drawn only; they are not lines, so the cursor never stops on one.
 func (m *Model) displayRows() []int {
-	rows := make([]int, 0, len(m.lines)*2)
+	rows := make([]int, 0, len(m.lines)*2+1)
+	gap := -1
+	if m.move != nil {
+		gap = m.move.gap
+	}
 	for i, l := range m.lines {
+		if i == gap {
+			rows = append(rows, placeholderRow)
+		}
 		if i > 0 && m.isHeader(l) {
 			rows = append(rows, -1)
 		}
 		rows = append(rows, i)
+	}
+	if gap == len(m.lines) {
+		rows = append(rows, placeholderRow)
 	}
 	return rows
 }
@@ -418,10 +456,14 @@ func (m *Model) lineAtRow(r int, down bool) int {
 	return max(rows[r], 0)
 }
 
-// scroll moves top, a display row, so that the cursor is on screen.
+// scroll moves top, a display row, so that the cursor is on screen, or in
+// move mode the placeholder.
 func (m *Model) scroll() {
 	th := m.treeHeight()
 	row := m.displayRow(m.cursor)
+	if m.move != nil {
+		row = m.displayRow(placeholderRow)
+	}
 	if row < m.top {
 		m.top = row
 	}
