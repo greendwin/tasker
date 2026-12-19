@@ -466,3 +466,50 @@ func TestMoveModeReloadWithAnchorGone(t *testing.T) {
 		t.Errorf("mode %v gap %d", m.mode, m.move.gap)
 	}
 }
+
+func TestMovedRevealedClosedTaskKeepsItsRow(t *testing.T) {
+	src := source(standardBoard(t))
+	src.boards = append(src.boards, func() *task.Board {
+		specs := standardSpecs()
+		for i := range specs {
+			if specs[i].id == idAC3 {
+				specs[i].parent, specs[i].ord = idCJ5, "a"
+			}
+		}
+		return board(t, specs...)
+	}())
+	m := sized(New(src, Options{}), 80, 16)
+	cursorTo(t, m, idAB1, "")
+	send(m, "a")
+	cursorTo(t, m, idAC3, "")
+	send(m, "m")
+	aim(t, m, spot{kind: spotAttach, anchor: idCJ5})
+	send(m, "enter")
+	if m.cursorLine().TaskID != idAC3 {
+		t.Errorf("cursor on %q, want ac3", m.cursorLine().TaskID)
+	}
+}
+
+func TestMoveModeReloadReappliesTopMost(t *testing.T) {
+	specs := standardSpecs()
+	for i := range specs {
+		if specs[i].id == idZZ1 {
+			specs[i].parent, specs[i].ord = idCJ5, "a"
+		}
+	}
+	src := watched(standardBoard(t), board(t, specs...))
+	m := startMoving(t, src, idZZ1, idCJ5)
+	m.Update(changedMsg{})
+	if m.mode != modeMove || fmt.Sprint(m.move.movers) != fmt.Sprint([]string{idCJ5}) {
+		t.Errorf("movers %v", m.move)
+	}
+}
+
+func TestMoveModeEndsWithANoticeWhenMoversVanish(t *testing.T) {
+	src := watched(standardBoard(t), deletedElsewhere(t, idZZ1))
+	m := startMoving(t, src, idZZ1)
+	m.Update(changedMsg{})
+	if m.msg != "nothing moved: the tasks left the view" || !m.msgWarn {
+		t.Errorf("msg %q", m.msg)
+	}
+}

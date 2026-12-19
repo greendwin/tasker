@@ -419,9 +419,17 @@ func (m *Model) applyMove() {
 		m.setStatus("nothing moved", false)
 		return
 	}
+	// A moved closed task keeps its row even where its new story hides
+	// closed tasks: a row never disappears as a side effect.
+	for _, id := range ids {
+		m.kept[id] = true
+	}
 	m.finishWrite(nil)
 	m.follow(ids, "")
 }
+
+// moversLeft says why move mode ended on a reload.
+const moversLeft = "nothing moved: the tasks left the view"
 
 // movePlace is where the placeholder was before a rebuild: the row above
 // its gap (when there is one) and the spot it stood for.
@@ -448,15 +456,23 @@ func (m *Model) placeBeforeRebuild() movePlace {
 // the same gap index, clamped, or the nearest gap with spots.
 func (m *Model) replaceAfterRebuild(p movePlace) {
 	mv := m.move
-	var movers []string
+	b := m.src.Board()
+	set := make(map[string]bool, len(mv.movers))
 	for _, id := range mv.movers {
 		if m.lineOf(id) >= 0 {
+			set[id] = true
+		}
+	}
+	var movers []string
+	for _, id := range mv.movers {
+		if set[id] && !underAny(b, b.Tasks[id].ParentID, set) {
 			movers = append(movers, id)
 		}
 	}
 	mv.movers = movers
 	if len(movers) == 0 {
 		m.mode, m.move = modeNormal, nil
+		m.setStatus(moversLeft, true)
 		return
 	}
 	if p.hasAbove {

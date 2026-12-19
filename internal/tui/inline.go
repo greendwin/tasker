@@ -16,6 +16,10 @@ type inlineEdit struct {
 	id, cat string
 	line    lineEdit
 	orig    string
+	// gone is set when the row left the view: the mode stays, swallowing
+	// keys, until enter or esc, so typing meant for the box never acts on
+	// the row that took its place.
+	gone bool
 }
 
 const (
@@ -70,21 +74,33 @@ func (m *Model) editLine() int {
 // dropVanishedEdit closes an edit whose row is gone after a rebuild, and
 // says that nothing was saved.
 func (m *Model) dropVanishedEdit() {
-	if m.edit == nil || m.editLine() >= 0 {
+	if m.edit == nil || m.edit.gone || m.editLine() >= 0 {
 		return
 	}
-	msg := taskLeft
+	m.edit.gone = true
+	m.setStatus(m.goneMsg(), true)
+}
+
+func (m *Model) goneMsg() string {
 	if m.edit.id == "" {
-		msg = categoryLeft
+		return categoryLeft
 	}
-	m.closeEdit()
-	m.setStatus(msg, true)
+	return taskLeft
 }
 
 // editKey applies one key press to the edit box. Every key is consumed, q
 // included.
 func (m *Model) editKey(msg tea.KeyPressMsg) tea.Cmd {
 	e := m.edit
+	if e.gone {
+		switch msg.String() {
+		case "esc", "ctrl+c", "enter":
+			m.closeEdit()
+		default:
+			m.setStatus(m.goneMsg(), true)
+		}
+		return nil
+	}
 	switch k := msg.String(); k {
 	case "esc", "ctrl+c":
 		m.closeEdit()
@@ -125,7 +141,7 @@ func (m *Model) saveEdit() tea.Cmd {
 		return nil
 	}
 	m.closeEdit()
-	if text == e.orig {
+	if text == string(promptText(e.orig)) {
 		return nil
 	}
 	var err error

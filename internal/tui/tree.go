@@ -60,6 +60,9 @@ func (m *Model) hintText() string {
 		hints = emptyHints
 	case m.cursorLine().TaskID == "":
 		hints = headerHints
+		if notACategoryMsg(m.cursorLine().Cat) != "" {
+			hints = strings.Replace(hints, "e rename  ", "", 1)
+		}
 	}
 	if len(m.marked) > 0 {
 		return clearMarkHint + hints

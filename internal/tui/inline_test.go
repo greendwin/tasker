@@ -181,14 +181,20 @@ func TestEditTargetVanishes(t *testing.T) {
 	cursorTo(t, m, idAD7, "")
 	send(m, "e", "x")
 	m.Update(changedMsg{})
-	if m.mode != modeNormal || m.edit != nil {
-		t.Fatalf("mode %v after the task left", m.mode)
-	}
 	if m.msg != "nothing saved: the task left the view" || !m.msgWarn {
 		t.Errorf("msg %q", m.msg)
 	}
+	// Keys still being typed must not act on the row that took its place.
+	send(m, "s", "d", "x", "c", "m", "e")
+	wantCalls(t, src)
+	if m.mode != modeEdit || m.msg != "nothing saved: the task left the view" {
+		t.Errorf("mode %v msg %q while keys were swallowed", m.mode, m.msg)
+	}
 	send(m, "enter")
 	wantCalls(t, src)
+	if m.mode != modeNormal || m.edit != nil {
+		t.Errorf("mode %v after enter", m.mode)
+	}
 }
 
 func TestEditTargetCategoryVanishes(t *testing.T) {
@@ -197,7 +203,7 @@ func TestEditTargetCategoryVanishes(t *testing.T) {
 	cursorTo(t, m, "", "legacy:tooling")
 	send(m, "e", "x")
 	m.Update(changedMsg{})
-	if m.mode != modeNormal || m.msg != "nothing saved: the category left the view" {
+	if m.msg != "nothing saved: the category left the view" {
 		t.Errorf("mode %v msg %q", m.mode, m.msg)
 	}
 }
@@ -256,4 +262,18 @@ func TestEditPaste(t *testing.T) {
 	if got := m.edit.line.String(); !strings.HasPrefix(got, "a b") {
 		t.Errorf("text %q", got)
 	}
+}
+
+func TestEditUnchangedFilteredTitleWritesNothing(t *testing.T) {
+	specs := standardSpecs()
+	for i := range specs {
+		if specs[i].id == idZZ1 {
+			specs[i].title = "Loose\tends"
+		}
+	}
+	src := source(board(t, specs...))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idZZ1, "")
+	send(m, "e", "enter")
+	wantCalls(t, src)
 }

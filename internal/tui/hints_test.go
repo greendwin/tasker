@@ -73,3 +73,11 @@ func TestHintsOnEmptyTree(t *testing.T) {
 		t.Errorf("status bar = %q", got)
 	}
 }
+
+func TestHeaderHintsWithoutRenameOnUncategorized(t *testing.T) {
+	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
+	cursorTo(t, m, "", "")
+	if strings.Contains(statusLine(m), "e rename") {
+		t.Errorf("status %q offers rename on (uncategorized)", statusLine(m))
+	}
+}
