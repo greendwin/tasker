@@ -7,7 +7,7 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
@@ -27,6 +27,8 @@ jobs:
   release:
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,10 +36,17 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # The release page shows this tag's CHANGELOG.md section; a tag with no
+      # section (heading "## <version> — <date>") fails here, publishing nothing.
+      - name: release notes from CHANGELOG.md
+        run: |
+          awk -v h="## ${GITHUB_REF_NAME#v} " 'index($0,h)==1 {f=1; next} f && /^## / {exit} f' \
+            CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
           version: v2.20.6
-          args: release --clean
+          args: release --clean --release-notes ${{ runner.temp }}/notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

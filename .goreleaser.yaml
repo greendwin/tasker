@@ -34,6 +34,7 @@ checksum:
 release:
   prerelease: auto
 
-# Release notes come from CHANGELOG.md, written by prepare-release.
+# GoReleaser's own changelog is off: release.yml passes the tag's
+# CHANGELOG.md section (written by prepare-release) as --release-notes.
 changelog:
   disable: true
