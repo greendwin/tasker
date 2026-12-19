@@ -19,6 +19,11 @@ const (
 	modeNormal mode = iota
 	modeConfirm
 	modePrompt
+	// modeEdit edits a title in place on its row; modeMove places the
+	// movers with a placeholder row. Both keep the normal status bar, with
+	// a badge naming the mode.
+	modeEdit
+	modeMove
 )
 
 // confirm asks question in the status row. A y runs yes; any other key

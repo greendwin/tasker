@@ -12,8 +12,6 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
-const treeHints = "space mark  s r d x o status  c C N new  e E edit  # cat  m move  J K order  tab detail  q quit"
-
 func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
 	b := standardBoard(t)
 	m := sized(New(source(b), Options{}), 120, 12)
@@ -38,8 +36,8 @@ func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
 	if !strings.HasPrefix(want[0].Text, "▾ backend") {
 		t.Errorf("header = %q, want a ▾ glyph", want[0].Text)
 	}
-	if g := strings.TrimRight(got[11], " "); g != treeHints {
-		t.Errorf("status bar = %q, want %q", g, treeHints)
+	if g, w := strings.TrimRight(got[11], " "), ansi.Truncate(taskHintsWant, 120, ""); g != w {
+		t.Errorf("status bar = %q, want %q", g, w)
 	}
 }
 
