@@ -5,16 +5,31 @@ import (
 	"strings"
 )
 
+// version is the release version stamped at link time by release builds
+// (`-ldflags -X github.com/greendwin/tasker/internal/cli.version=<v>`, see
+// .goreleaser.yaml). It is empty in every other build.
+var version string
+
 // buildVersion is the version tasker reports. There is no version constant:
-// Go stamps the module version into the binary from git tags, both for
-// `go install …@vX.Y.Z` and for a local build of a checkout, so the tag is
-// the single place a release's version is written.
+// the git tag is the single place a release's version is written. Release
+// binaries carry it through the link-time stamp; `go install …@vX.Y.Z` and
+// local builds of a checkout get it from the module version Go stamps into
+// the build info.
 func buildVersion() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "dev"
+	stamped := ""
+	if info, ok := debug.ReadBuildInfo(); ok {
+		stamped = info.Main.Version
 	}
-	return displayVersion(info.Main.Version)
+	return pickVersion(version, stamped)
+}
+
+// pickVersion prefers the link-time stamp and falls back to the build info's
+// module version; both go through displayVersion.
+func pickVersion(stamp, buildInfo string) string {
+	if stamp != "" {
+		return displayVersion(stamp)
+	}
+	return displayVersion(buildInfo)
 }
 
 // displayVersion maps the stamped module version to what --version prints:
