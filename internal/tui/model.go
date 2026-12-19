@@ -92,8 +92,12 @@ type Model struct {
 
 	width, height int
 
-	// all is --all: closed tasks shown, pending markers open.
+	// all is A, --all: closed tasks shown, pending markers open.
 	all bool
+	// shown names the stories whose closed tasks a revealed; kept names the
+	// tasks that had a row while open and keep it once closed. Both are
+	// never nil and last for the session.
+	shown, kept map[string]bool
 	// folded names the categories whose rows are hidden. It is never nil,
 	// which is what gives headers their disclosure glyph.
 	folded map[string]bool
@@ -139,7 +143,7 @@ type Model struct {
 
 // New builds the model over src, with the cursor on the first task row.
 func New(src Source, o Options) *Model {
-	m := &Model{src: src, opts: o, folded: map[string]bool{}, marked: map[string]bool{}, exec: tea.ExecProcess}
+	m := &Model{src: src, opts: o, folded: map[string]bool{}, shown: map[string]bool{}, kept: map[string]bool{}, marked: map[string]bool{}, exec: tea.ExecProcess}
 	m.rebuild()
 	if o.Warning != "" {
 		m.setStatus(o.Warning, true)
@@ -273,8 +277,9 @@ func (m *Model) key(k string) tea.Cmd {
 	case "K":
 		m.reorder(false)
 	case "a":
-		m.all = !m.all
-		m.rebuild()
+		m.toggleShown(m.cursorLine())
+	case "A":
+		m.toggleAll()
 	}
 	return nil
 }
@@ -315,14 +320,16 @@ type lineKey struct{ id, cat string }
 
 func keyOf(l render.Line) lineKey { return lineKey{l.TaskID, l.Cat} }
 
-// rebuild recomputes the lines from the board, all and folded. The cursor
+// rebuild recomputes the lines from the board and the visibility choices. The cursor
 // stays on the line with the same key; if that line is gone, on the same
 // index, clamped. The first build puts it on the first task row.
 func (m *Model) rebuild() {
 	prev, had, old := keyOf(m.cursorLine()), len(m.lines) > 0, m.lines
 	b := m.src.Board()
-	m.lines = render.Lines(b, render.Visibility{All: m.all, Folded: m.folded}, render.Options{Color: m.opts.Color})
-	m.plain = render.Lines(b, render.Visibility{All: m.all, Folded: m.folded}, render.Options{})
+	v := render.Visibility{All: m.all, Folded: m.folded, Shown: m.shown, Kept: m.kept}
+	m.lines = render.Lines(b, v, render.Options{Color: m.opts.Color})
+	m.plain = render.Lines(b, v, render.Options{})
+	m.recordKept()
 	m.pruneMarks()
 
 	switch {

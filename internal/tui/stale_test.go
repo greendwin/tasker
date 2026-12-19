@@ -1,21 +1,21 @@
 package tui
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/task"
 )
 
-// closedElsewhere is the standard board with the given tasks done, as after
-// another process closed them: they leave the default view.
-func closedElsewhere(t *testing.T, ids ...string) *task.Board {
+// deletedElsewhere is the standard board without the given tasks, as after
+// another process deleted them: they leave the view. (A closed task keeps
+// its row for the session, so closing no longer takes one out.)
+func deletedElsewhere(t *testing.T, ids ...string) *task.Board {
 	t.Helper()
-	specs := standardSpecs()
-	for i := range specs {
-		for _, id := range ids {
-			if specs[i].id == id {
-				specs[i].status = task.StatusDone
-			}
+	var specs []taskSpec
+	for _, s := range standardSpecs() {
+		if !slices.Contains(ids, s.id) {
+			specs = append(specs, s)
 		}
 	}
 	return board(t, specs...)
@@ -24,7 +24,7 @@ func closedElsewhere(t *testing.T, ids ...string) *task.Board {
 // A task that leaves the view while a prompt is open is not written when the
 // prompt is submitted; the other targets still are.
 func TestPromptSkipsATargetThatLeftTheView(t *testing.T) {
-	src := watched(standardBoard(t), closedElsewhere(t, idCJ5))
+	src := watched(standardBoard(t), deletedElsewhere(t, idCJ5))
 	m := sized(New(src, Options{}), 80, 12)
 	cursorTo(t, m, idCJ5, "")
 	send(m, "space")
@@ -34,7 +34,7 @@ func TestPromptSkipsATargetThatLeftTheView(t *testing.T) {
 	send(m, "x", "enter")
 	wantCalls(t, src, "MoveToCategory "+idZZ1+` "x"`)
 
-	src = watched(standardBoard(t), closedElsewhere(t, idCJ5))
+	src = watched(standardBoard(t), deletedElsewhere(t, idCJ5))
 	m = sized(New(src, Options{}), 80, 12)
 	cursorTo(t, m, idCJ5, "")
 	send(m, "space")
@@ -48,7 +48,7 @@ func TestPromptSkipsATargetThatLeftTheView(t *testing.T) {
 // When every target has left the view, the prompt writes nothing.
 func TestPromptWithEveryTargetGoneWritesNothing(t *testing.T) {
 	for _, key := range []string{"#", "m", "e"} {
-		src := watched(standardBoard(t), closedElsewhere(t, idCJ5))
+		src := watched(standardBoard(t), deletedElsewhere(t, idCJ5))
 		m := sized(New(src, Options{}), 80, 12)
 		cursorTo(t, m, idCJ5, "")
 		send(m, key)
@@ -65,7 +65,7 @@ func TestPromptWithEveryTargetGoneWritesNothing(t *testing.T) {
 
 // The same holds for the confirm that closing open subtasks asks.
 func TestConfirmSkipsATargetThatLeftTheView(t *testing.T) {
-	src := watched(standardBoard(t), closedElsewhere(t, idAB1, idAD7, idAE2, idAF9))
+	src := watched(standardBoard(t), deletedElsewhere(t, idAB1, idAC3, idAD7, idAE2, idAF9))
 	m := sized(New(src, Options{}), 80, 12)
 	cursorTo(t, m, idAB1, "")
 	send(m, "space")

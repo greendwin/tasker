@@ -135,23 +135,23 @@ func TestEnterOnAHeaderFoldsAndUnfolds(t *testing.T) {
 	}
 }
 
-func TestATogglesClosedTasksAndKeepsTheCursorTask(t *testing.T) {
+func TestCapitalATogglesClosedTasksAndKeepsTheCursorTask(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
 	cursorTo(t, m, idAD7, "")
-	send(m, "a")
+	send(m, "A")
 	if m.cursorLine().TaskID != idAD7 {
-		t.Errorf("a: cursor on %q, want ad7", m.cursorLine().TaskID)
+		t.Errorf("A: cursor on %q, want ad7", m.cursorLine().TaskID)
 	}
 	screen := strings.Join(plainScreen(m), "\n")
 	if !strings.Contains(screen, "ac3: [x]") || !strings.Contains(screen, "cj5: [ ]") {
-		t.Errorf("a: closed task or pending marker missing:\n%s", screen)
+		t.Errorf("A: closed task or pending marker missing:\n%s", screen)
 	}
 
 	cursorTo(t, m, idAC3, "")
 	i := m.cursor
-	send(m, "a")
+	send(m, "A")
 	if shows(m, "ac3") {
-		t.Error("a again: ac3 still shown")
+		t.Error("A again: ac3 still shown")
 	}
 	if m.cursor != i {
 		t.Errorf("cursor at %d, want %d (the line that took ac3's place)", m.cursor, i)

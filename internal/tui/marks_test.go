@@ -2,11 +2,11 @@ package tui
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/greendwin/tasker/internal/task"
 )
 
 func targetIDs(m *Model) []string {
@@ -102,23 +102,22 @@ func TestMarksOutsideTheTreeAreDropped(t *testing.T) {
 		t.Error("unfolding brought ad7 back")
 	}
 
-	// ac3 is done, so it shows only with a on; a hides it again.
-	send(m, "a")
+	// ac3 is done, so it shows only with A on; A hides it again.
+	send(m, "A")
 	cursorTo(t, m, idAC3, "")
-	send(m, "space", "a")
+	send(m, "space", "A")
 	if m.marked[idAC3] {
-		t.Error("ac3 still marked after a hid it")
+		t.Error("ac3 still marked after A hid it")
 	}
 
-	// A reload that closes cj5.
-	specs := standardSpecs()
-	specs[5].status = task.StatusDone
+	// A reload that deletes cj5 (a closed one would keep its row).
+	specs := slices.Delete(standardSpecs(), 5, 6)
 	m2 := sized(New(source(standardBoard(t), board(t, specs...)), Options{}), 80, 12)
 	cursorTo(t, m2, idCJ5, "")
 	send(m2, "space")
 	m2.reload()
 	if m2.marked[idCJ5] {
-		t.Error("cj5 still marked after it closed")
+		t.Error("cj5 still marked after it was deleted")
 	}
 }
 
