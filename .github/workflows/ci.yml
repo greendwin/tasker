@@ -1,0 +1,23 @@
+# go vet and go test on every branch push and pull request. Tags are tested
+# by release.yml before anything is published.
+name: ci
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: git identity for tests
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@localhost
+      - run: go vet ./...
+      - run: go test ./...
