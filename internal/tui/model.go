@@ -338,6 +338,10 @@ func keyOf(l render.Line) lineKey { return lineKey{l.TaskID, l.Cat} }
 // index, clamped. The first build puts it on the first task row.
 func (m *Model) rebuild() {
 	prev, had, old := keyOf(m.cursorLine()), len(m.lines) > 0, m.lines
+	var place movePlace
+	if m.move != nil {
+		place = m.placeBeforeRebuild()
+	}
 	b := m.src.Board()
 	v := render.Visibility{All: m.all, Folded: m.folded, Shown: m.shown, Kept: m.kept}
 	m.lines = render.Lines(b, v, render.Options{Color: m.opts.Color})
@@ -345,6 +349,9 @@ func (m *Model) rebuild() {
 	m.recordKept()
 	m.pruneMarks()
 	m.dropVanishedEdit()
+	if m.move != nil {
+		m.replaceAfterRebuild(place)
+	}
 
 	switch {
 	case !m.built:

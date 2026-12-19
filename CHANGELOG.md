@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- TUI: `m` enters move mode: a placeholder row walks between the rows (`j` `k`) and across levels (`h` `l`), and `enter` moves the task, or the marked tasks, there in one commit, under the CLI's rules for parents and categories. `esc` cancels and keeps the marks. The ref prompt moves to `M`.
 - TUI: `e` edits a title in place on its row, and renames a category on its header; `ctrl+e` there opens the editor with the title as typed. The edit box and every prompt share one line editor: `←` `→`, `alt+b` `alt+f`, `home` `ctrl+a` `end`, `backspace` `delete`, `ctrl+w`, `ctrl+k`, `ctrl+u`, and a paste goes in at the cursor.
 - TUI: a task you finish keeps its row until you quit, so it does not vanish under the cursor.
 - TUI: `a` shows or hides the closed tasks of the story under the cursor (on a category header, of all its stories), and `A` shows every closed task, as `a` did before.

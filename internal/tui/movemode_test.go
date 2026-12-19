@@ -419,3 +419,50 @@ func TestMoveNothingMoved(t *testing.T) {
 		t.Errorf("mode %v msg %q marks %v", m.mode, m.msg, m.marked)
 	}
 }
+
+func TestMoveModeReloadKeepsSpot(t *testing.T) {
+	more := append(standardSpecs(), taskSpec{id: "8new000000000000000000000000000000000new", alias: "nw1", title: "Fresh", ord: "0", cat: "backend"})
+	src := watched(standardBoard(t), board(t, more...))
+	m := startMoving(t, src, idZZ1)
+	want := spot{kind: spotAfter, anchor: idAB1}
+	aim(t, m, want)
+	gap := m.move.gap
+	m.Update(changedMsg{})
+	if m.mode != modeMove {
+		t.Fatalf("mode %v after reload", m.mode)
+	}
+	if s, _ := m.currentSpot(); s != want || m.move.gap != gap+1 {
+		t.Errorf("spot %v gap %d, want %v gap %d", s, m.move.gap, want, gap+1)
+	}
+}
+
+func TestMoveModeReloadDropsVanishedMover(t *testing.T) {
+	src := watched(standardBoard(t), deletedElsewhere(t, idCJ5))
+	m := startMoving(t, src, idZZ1, idCJ5)
+	m.Update(changedMsg{})
+	if m.mode != modeMove || fmt.Sprint(m.move.movers) != fmt.Sprint([]string{idZZ1}) {
+		t.Errorf("mode %v movers %v", m.mode, m.move)
+	}
+}
+
+func TestMoveModeReloadEndsWhenNoMovers(t *testing.T) {
+	src := watched(standardBoard(t), deletedElsewhere(t, idZZ1))
+	m := startMoving(t, src, idZZ1)
+	m.Update(changedMsg{})
+	if m.mode != modeNormal || m.move != nil {
+		t.Errorf("mode %v", m.mode)
+	}
+	if placeholder(m) != "" {
+		t.Error("placeholder still drawn")
+	}
+}
+
+func TestMoveModeReloadWithAnchorGone(t *testing.T) {
+	src := watched(standardBoard(t), deletedElsewhere(t, idAF9))
+	m := startMoving(t, src, idZZ1)
+	aim(t, m, spot{kind: spotAttach, anchor: idAF9})
+	m.Update(changedMsg{})
+	if m.mode != modeMove || len(m.spots(m.move.gap)) == 0 {
+		t.Errorf("mode %v gap %d", m.mode, m.move.gap)
+	}
+}

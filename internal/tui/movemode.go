@@ -422,3 +422,58 @@ func (m *Model) applyMove() {
 	m.finishWrite(nil)
 	m.follow(ids, "")
 }
+
+// movePlace is where the placeholder was before a rebuild: the row above
+// its gap (when there is one) and the spot it stood for.
+type movePlace struct {
+	above    lineKey
+	hasAbove bool
+	gap      int
+	spot     spot
+}
+
+// placeBeforeRebuild remembers where the placeholder is.
+func (m *Model) placeBeforeRebuild() movePlace {
+	p := movePlace{gap: m.move.gap}
+	if g := m.move.gap; g > 0 && g <= len(m.lines) {
+		p.above, p.hasAbove = keyOf(m.lines[g-1]), true
+	}
+	p.spot, _ = m.currentSpot()
+	return p
+}
+
+// replaceAfterRebuild puts the placeholder back after a rebuild: movers
+// that left the view are dropped, and with none left the mode ends. Below
+// the same row, with the same spot when it is still offered; otherwise at
+// the same gap index, clamped, or the nearest gap with spots.
+func (m *Model) replaceAfterRebuild(p movePlace) {
+	mv := m.move
+	var movers []string
+	for _, id := range mv.movers {
+		if m.lineOf(id) >= 0 {
+			movers = append(movers, id)
+		}
+	}
+	mv.movers = movers
+	if len(movers) == 0 {
+		m.mode, m.move = modeNormal, nil
+		return
+	}
+	if p.hasAbove {
+		if i := m.find(p.above); i >= 0 && len(m.spots(i+1)) > 0 {
+			mv.gap, mv.level = i+1, 0
+			for l, s := range m.spots(i + 1) {
+				if s == p.spot {
+					mv.level = l
+				}
+			}
+			return
+		}
+	}
+	g, ok := m.nearestGap(p.gap)
+	if !ok {
+		m.mode, m.move = modeNormal, nil
+		return
+	}
+	mv.gap, mv.level = g, 0
+}

@@ -450,9 +450,18 @@ unless those subtasks are marked too.
 | `n` | add a comment (the editor) |
 | `N` | new category |
 | `#` | set the category of the story (empty ungroups it) |
-| `m` | move under a parent (empty makes it a story) |
+| `m` | move mode: place the task, or the marked tasks, with a placeholder row |
+| `M` | move under a parent named by ref (empty makes it a story) |
 | `J` / `K` | move down / up among the siblings you can see; on a category header, swap the category with the next / previous one |
 | `q` `ctrl+c` | quit |
+
+In move mode the tasks being moved are dimmed and a `── here:` row stands
+where they would go: `j` `k` move it from gap to gap, `h` `l` change its level
+(the first subtask of the row above, after that row, after its parent, up to
+story level), `enter` moves them there in one commit and `esc` cancels,
+keeping the marks. Below a category header it means the first story of that
+category; below `(uncategorized)`, no category. A refusal is shown and the mode
+stays, so another place can be picked.
 
 A task you finish keeps its row until you quit. The status bar names the
 mode on its left (`EDIT`, `MOVE`, or the number of marks) and lists the keys
