@@ -1,7 +1,7 @@
 # /setup-tasker and the self-syncing workflow — design
 
 Date: 2026-12-19
-Status: draft
+Status: approved
 Size: project (five slices, one plan each)
 
 ## Intent
