@@ -1,0 +1,39 @@
+# Release builds for a pushed v* tag (.github/workflows/release.yml).
+# Archive and checksum names are a contract: /setup-tasker builds download
+# URLs from them, so change them only together with that skill.
+version: 2
+
+project_name: tasker
+
+builds:
+  - main: ./cmd/tasker
+    binary: tasker
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/greendwin/tasker/internal/cli.version={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - CHANGELOG.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+release:
+  prerelease: auto
+
+# Release notes come from CHANGELOG.md, written by prepare-release.
+changelog:
+  disable: true
