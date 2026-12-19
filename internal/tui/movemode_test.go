@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -273,5 +274,148 @@ func TestCapitalMIsTheRefPrompt(t *testing.T) {
 	send(m, "M")
 	if m.mode != modePrompt || m.prompt.label != "move under (empty for root): " {
 		t.Errorf("mode %v prompt %+v", m.mode, m.prompt)
+	}
+}
+
+// aim puts the placeholder on s, failing when no gap offers it.
+func aim(t *testing.T, m *Model, s spot) {
+	t.Helper()
+	for g := 0; g <= len(m.lines); g++ {
+		for i, x := range m.spots(g) {
+			if x == s {
+				m.move.gap, m.move.level = g, i
+				return
+			}
+		}
+	}
+	t.Fatalf("no gap offers %v", s)
+}
+
+// moving starts move mode on the marked ids, or the cursor id when one is
+// given alone.
+func startMoving(t *testing.T, src *fakeSource, ids ...string) *Model {
+	t.Helper()
+	m := sized(New(src, Options{}), 80, 16)
+	for _, id := range ids {
+		cursorTo(t, m, id, "")
+		if len(ids) > 1 {
+			send(m, "space")
+		}
+	}
+	send(m, "m")
+	if m.mode != modeMove {
+		t.Fatalf("mode %v", m.mode)
+	}
+	return m
+}
+
+func TestMoveAttach(t *testing.T) {
+	src := source(standardBoard(t), standardBoard(t))
+	m := startMoving(t, src, idZZ1)
+	aim(t, m, spot{kind: spotAttach, anchor: idAD7})
+	send(m, "enter")
+	wantCalls(t, src, "CheckMove "+idZZ1+" "+idAD7, "Move "+idZZ1+` "`+idAD7+`"`, "OrderFront ["+idZZ1+"]")
+	if src.commands != 1 || m.mode != modeNormal || m.move != nil {
+		t.Errorf("commands %d mode %v", src.commands, m.mode)
+	}
+	if m.cursorLine().TaskID != idZZ1 {
+		t.Errorf("cursor on %q", m.cursorLine().TaskID)
+	}
+	if src.summary.Verb != "move" || len(src.summary.Named) != 1 || src.summary.Named[0].ID != idZZ1 {
+		t.Errorf("summary %+v", src.summary)
+	}
+}
+
+func TestMoveAfterSubtask(t *testing.T) {
+	src := source(standardBoard(t), standardBoard(t))
+	m := sized(New(src, Options{}), 80, 16)
+	send(m, "A")
+	cursorTo(t, m, idZZ1, "")
+	send(m, "m")
+	aim(t, m, spot{kind: spotAfter, anchor: idAC3})
+	send(m, "enter")
+	wantCalls(t, src, "CheckMove "+idZZ1+" "+idAB1, "Move "+idZZ1+` "`+idAB1+`"`, "Order "+idAC3+" ["+idZZ1+"]")
+}
+
+func TestMoveAfterStoryChangesCategory(t *testing.T) {
+	src := source(standardBoard(t), standardBoard(t))
+	m := startMoving(t, src, idAF9)
+	aim(t, m, spot{kind: spotAfter, anchor: idCJ5})
+	send(m, "enter")
+	wantCalls(t, src, "CheckMove "+idAF9+" ", "MoveToCategory "+idAF9+` "legacy:tooling"`, "Order "+idCJ5+" ["+idAF9+"]")
+	if src.summary.Target != "to tooling" {
+		t.Errorf("target %q", src.summary.Target)
+	}
+}
+
+func TestMoveFirstStoryUngroups(t *testing.T) {
+	src := source(standardBoard(t), standardBoard(t))
+	m := startMoving(t, src, idCJ5)
+	aim(t, m, spot{kind: spotFirstStory, cat: ""})
+	send(m, "enter")
+	wantCalls(t, src, "CheckMove "+idCJ5+" ", "MoveToCategory "+idCJ5+` ""`, "OrderFront ["+idCJ5+"]")
+	if src.summary.Target != "to no category" {
+		t.Errorf("target %q", src.summary.Target)
+	}
+}
+
+func TestMoveSeveralTopMostInTreeOrder(t *testing.T) {
+	src := source(standardBoard(t), standardBoard(t))
+	m := startMoving(t, src, idZZ1, idAF9, idAE2)
+	if fmt.Sprint(m.move.movers) != fmt.Sprint([]string{idAE2, idZZ1}) {
+		t.Fatalf("movers %v", m.move.movers)
+	}
+	aim(t, m, spot{kind: spotAttach, anchor: idCJ5})
+	send(m, "enter")
+	wantCalls(t, src,
+		"CheckMove "+idAE2+" "+idCJ5, "CheckMove "+idZZ1+" "+idCJ5,
+		"Move "+idAE2+` "`+idCJ5+`"`, "Move "+idZZ1+` "`+idCJ5+`"`,
+		"OrderFront ["+idAE2+" "+idZZ1+"]")
+	if n := src.summary.Named; len(n) != 2 || n[0].ID != idAE2 || n[1].ID != idZZ1 {
+		t.Errorf("named %v", n)
+	}
+	if len(m.marked) != 0 {
+		t.Errorf("marks %v", m.marked)
+	}
+}
+
+func TestMoveRefusalWritesNothingAndStays(t *testing.T) {
+	src := source(standardBoard(t), standardBoard(t))
+	src.checkMoveErr = map[string]error{idZZ1: errors.New("tasker: nope")}
+	m := startMoving(t, src, idZZ1)
+	aim(t, m, spot{kind: spotAttach, anchor: idAD7})
+	gap := m.move.gap
+	send(m, "enter")
+	wantCalls(t, src, "CheckMove "+idZZ1+" "+idAD7)
+	if m.mode != modeMove || m.move.gap != gap || !strings.Contains(m.msg, "nope") {
+		t.Errorf("mode %v gap %d msg %q", m.mode, m.move.gap, m.msg)
+	}
+}
+
+func TestMovePullBackIsReported(t *testing.T) {
+	b := standardBoard(t)
+	src := source(b, standardBoard(t))
+	src.pulled = []*task.Task{b.Tasks[idAB1]}
+	m := startMoving(t, src, idZZ1)
+	aim(t, m, spot{kind: spotAttach, anchor: idAD7})
+	send(m, "enter")
+	if a := src.summary.Also; len(a) != 1 || a[0].Label != "pulled back" || a[0].Tasks[0].ID != idAB1 {
+		t.Errorf("also %+v", a)
+	}
+}
+
+func TestMoveNothingMoved(t *testing.T) {
+	src := source(standardBoard(t), standardBoard(t))
+	src.unchanged = true
+	m := sized(New(src, Options{}), 80, 16)
+	cursorTo(t, m, idZZ1, "")
+	send(m, "space", "m")
+	aim(t, m, spot{kind: spotAfter, anchor: idCJ5})
+	send(m, "enter")
+	if len(src.calls) == 0 {
+		t.Error("no calls logged")
+	}
+	if m.mode != modeNormal || m.msg != "nothing moved" || !m.marked[idZZ1] {
+		t.Errorf("mode %v msg %q marks %v", m.mode, m.msg, m.marked)
 	}
 }

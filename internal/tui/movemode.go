@@ -261,6 +261,8 @@ func (m *Model) moveKey(k string) tea.Cmd {
 		return tea.Quit
 	case "esc":
 		m.closeMove()
+	case "enter":
+		m.applyMove()
 	case "down", "j":
 		setGap(m.stepGap(1, 1))
 	case "up", "k":
@@ -304,4 +306,119 @@ func (m *Model) moverLine(idx int, gutter string, w int) string {
 		text = ansi.Truncate(text, rw, "…")
 	}
 	return ansi.Truncate(gutter+m.styles().Count(text), w, "")
+}
+
+// applyMove moves the movers to the placeholder's spot as one command. Every
+// check runs before the first write, so a refusal writes nothing. On
+// success the mode ends, the marks clear and the cursor goes to the first
+// mover; a failure shows and the mode stays, so another spot can be chosen.
+// A spot that changes nothing ends the mode with "nothing moved" and keeps
+// the marks.
+func (m *Model) applyMove() {
+	s, ok := m.currentSpot()
+	if !ok {
+		return
+	}
+	b := m.src.Board()
+	var movers []*task.Task
+	for _, id := range m.move.movers {
+		if t := b.Tasks[id]; t != nil {
+			movers = append(movers, t)
+		}
+	}
+	if len(movers) == 0 {
+		m.closeMove()
+		return
+	}
+	ids := idsOf(movers)
+
+	// parent is what the movers are checked and moved under; root spots
+	// write a category instead, cat.
+	var parent, cat, orderAfter, target string
+	root := false
+	switch s.kind {
+	case spotAttach:
+		parent = s.anchor
+	case spotAfter:
+		x := b.Tasks[s.anchor]
+		if x == nil {
+			return
+		}
+		orderAfter = x.ID
+		if x.ParentID != "" {
+			parent = x.ParentID
+		} else {
+			root, cat = true, x.CatToWrite()
+		}
+	case spotFirstStory:
+		root, cat = true, s.cat
+	}
+	if root {
+		target = "to no category"
+		if cat != "" {
+			target = "to " + m.categoryName(cat)
+		}
+	} else {
+		target = m.moveTarget(parent)
+	}
+
+	changed := false
+	var landed []*task.Task
+	err := m.command(func() (render.Summary, error) {
+		for _, id := range ids {
+			if err := m.src.CheckMove(id, parent); err != nil {
+				return render.Summary{}, err
+			}
+		}
+		summary := render.Summary{Verb: "move", Named: m.tasksByID(ids), Target: target}
+		var pulledBack []*task.Task
+		err := m.writeEach(movers, func(t *task.Task) error {
+			var moved bool
+			var err error
+			if root {
+				moved, err = m.src.MoveToCategory(t.ID, cat)
+			} else {
+				var pulled []*task.Task
+				moved, pulled, err = m.src.Move(t.ID, parent)
+				landed = append(landed, pulled...)
+				pulledBack = append(pulledBack, pulled...)
+			}
+			if moved {
+				changed = true
+				landed = append(landed, t)
+			}
+			return err
+		})
+		if pulled := dedupe(pulledBack); len(pulled) > 0 {
+			summary.Also = []render.SummaryGroup{{Label: "pulled back", Tasks: pulled}}
+		}
+		if err != nil {
+			return summary, err
+		}
+		var ordered []*task.Task
+		if orderAfter != "" {
+			ordered, err = m.src.Order(orderAfter, ids)
+		} else {
+			ordered, err = m.src.OrderFront(ids)
+		}
+		if len(ordered) > 0 {
+			changed = true
+		}
+		landed = append(landed, ordered...)
+		return summary, err
+	})
+	if err != nil {
+		m.rebuild()
+		m.setError(err)
+		m.reportLanded(err, landed)
+		return
+	}
+	m.closeMove()
+	if !changed {
+		m.rebuild()
+		m.setStatus("nothing moved", false)
+		return
+	}
+	m.finishWrite(nil)
+	m.follow(ids, "")
 }
