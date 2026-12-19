@@ -47,7 +47,7 @@ func TestPromptSkipsATargetThatLeftTheView(t *testing.T) {
 
 // When every target has left the view, the prompt writes nothing.
 func TestPromptWithEveryTargetGoneWritesNothing(t *testing.T) {
-	for _, key := range []string{"#", "m", "e"} {
+	for _, key := range []string{"#", "m"} {
 		src := watched(standardBoard(t), deletedElsewhere(t, idCJ5))
 		m := sized(New(src, Options{}), 80, 12)
 		cursorTo(t, m, idCJ5, "")

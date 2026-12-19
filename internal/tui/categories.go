@@ -53,33 +53,15 @@ func notACategoryMsg(cat string) string {
 	return ""
 }
 
-// renameCategory asks for the name of the category the cursor's header
-// stands for, prefilled with the current one. The uncategorized group has no
-// category to rename.
-func (m *Model) renameCategory(l render.Line) {
-	if msg := notACategoryMsg(l.Cat); msg != "" {
-		m.setStatus(msg, true)
-		return
-	}
-	c := m.src.Board().CategoryByID[l.Cat]
-	if c == nil {
-		return
-	}
-	id := c.ID
-	m.ask(prompt{label: "rename category: ", line: newLineEdit(c.Name), submit: func(name string) tea.Cmd {
-		err := m.command(func() (render.Summary, error) {
-			old := m.categoryName(id)
-			if _, err := m.src.RenameCategory(id, name); err != nil {
-				return render.Summary{}, err
-			}
-			return render.Summary{Verb: "cat rename", Words: []string{old, m.categoryName(id)}}, nil
-		})
-		m.rebuild()
-		if err != nil {
-			m.setError(err)
+// writeRename renames category id to name, as one command.
+func (m *Model) writeRename(id, name string) error {
+	return m.command(func() (render.Summary, error) {
+		old := m.categoryName(id)
+		if _, err := m.src.RenameCategory(id, name); err != nil {
+			return render.Summary{}, err
 		}
-		return nil
-	}})
+		return render.Summary{Verb: "cat rename", Words: []string{old, m.categoryName(id)}}, nil
+	})
 }
 
 // reorderCategory moves the cursor's category one shown category down or up,

@@ -144,8 +144,8 @@ func TestEditTitlePrefills(t *testing.T) {
 	m := sized(New(src, Options{}), 80, 14)
 	cursorTo(t, m, idAD7, "")
 	send(m, "e")
-	if row := statusRow(m); row != "title: Implement JWT tokens" {
-		t.Errorf("prompt = %q", row)
+	if m.edit == nil || m.edit.line.String() != "Implement JWT tokens" {
+		t.Errorf("edit = %+v", m.edit)
 	}
 	send(m, "ctrl+u", "J", "W", "T", "enter")
 	wantCalls(t, src, `Edit `+idAD7+` title="JWT"`)
@@ -154,13 +154,13 @@ func TestEditTitlePrefills(t *testing.T) {
 	m = sized(New(src, Options{}), 80, 14)
 	cursorTo(t, m, "", "legacy:tooling")
 	send(m, "e")
-	if row := statusRow(m); row != "rename category: tooling" {
-		t.Errorf("e on a header: prompt = %q", row)
+	if m.edit == nil || m.edit.line.String() != "tooling" {
+		t.Errorf("e on a header: edit = %+v", m.edit)
 	}
 	send(m, "esc")
 	cursorTo(t, m, "", "")
 	send(m, "e")
 	if m.mode != modeNormal {
-		t.Error("e on the uncategorized header opened a prompt")
+		t.Error("e on the uncategorized header opened an edit")
 	}
 }

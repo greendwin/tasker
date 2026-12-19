@@ -72,22 +72,35 @@ func (m *Model) editTask() tea.Cmd {
 	if t == nil || m.refuseStubs(t) {
 		return nil
 	}
+	id := t.ID
 	return m.editExternally(editor.TaskText(t.Title, t.Description), func(text string) {
-		newTitle, hasTitle, newDesc := editor.ParseTaskText(text)
-		var title, desc *string
-		if hasTitle && newTitle != t.Title {
-			title = &newTitle
-		}
-		if newDesc != editor.Clean(t.Description) {
-			desc = &newDesc
-		}
-		if title == nil && desc == nil {
-			return
-		}
-		err := m.writeEdit(t.ID, title, desc)
-		m.rebuild()
-		if err != nil {
-			m.setError(err)
-		}
+		m.saveTaskText(id, text)
 	})
+}
+
+// saveTaskText writes back whichever of title and description the editor
+// text changed, against the task as the board has it now. A text without a
+// "# " line leaves the title as it was.
+func (m *Model) saveTaskText(id, text string) {
+	t := m.src.Board().Tasks[id]
+	if t == nil {
+		m.setStatus(taskLeft, true)
+		return
+	}
+	newTitle, hasTitle, newDesc := editor.ParseTaskText(text)
+	var title, desc *string
+	if hasTitle && newTitle != t.Title {
+		title = &newTitle
+	}
+	if newDesc != editor.Clean(t.Description) {
+		desc = &newDesc
+	}
+	if title == nil && desc == nil {
+		return
+	}
+	err := m.writeEdit(t.ID, title, desc)
+	m.rebuild()
+	if err != nil {
+		m.setError(err)
+	}
 }

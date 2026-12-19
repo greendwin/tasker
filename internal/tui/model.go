@@ -135,6 +135,9 @@ type Model struct {
 
 	// prompt is the open line prompt, while mode is modePrompt.
 	prompt *prompt
+	// edit is the title or category name being edited in place, while mode
+	// is modeEdit.
+	edit *inlineEdit
 
 	// exec runs a command with the terminal handed over to it. It is
 	// tea.ExecProcess unless a test replaces it.
@@ -176,10 +179,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.clearMsg()
 			return m, m.promptKey(msg)
 		}
+		if m.mode == modeEdit {
+			m.clearMsg()
+			return m, m.editKey(msg)
+		}
 		return m, m.key(msg.String())
 	case tea.PasteMsg:
 		if m.mode == modePrompt {
 			m.prompt.line.insert(msg.Content)
+		}
+		if m.mode == modeEdit {
+			m.edit.line.insert(msg.Content)
 		}
 	}
 	return m, nil
@@ -255,11 +265,7 @@ func (m *Model) key(k string) tea.Cmd {
 	case "N":
 		m.newCategory()
 	case "e":
-		if l := m.cursorLine(); m.isHeader(l) {
-			m.renameCategory(l)
-		} else {
-			m.editTitle()
-		}
+		m.startEdit(m.cursorLine())
 	case "E":
 		return m.editTask()
 	case "t":
@@ -331,6 +337,7 @@ func (m *Model) rebuild() {
 	m.plain = render.Lines(b, v, render.Options{})
 	m.recordKept()
 	m.pruneMarks()
+	m.dropVanishedEdit()
 
 	switch {
 	case !m.built:

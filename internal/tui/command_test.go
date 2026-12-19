@@ -68,8 +68,8 @@ func TestEachWritingActionIsOneCommandWithItsSubject(t *testing.T) {
 		{"cat new", cursorOn(idCJ5), []string{"N", "x", "enter"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: cat new x"
 		}},
-		{"cat rename", cursorOn(idCJ5), []string{"up", "e", "enter"}, func(t *testing.T, src *fakeSource) string {
-			return "tasker: cat rename tooling tooling"
+		{"cat rename", cursorOn(idCJ5), []string{"up", "e", "x", "enter"}, func(t *testing.T, src *fakeSource) string {
+			return "tasker: cat rename tooling tooling" // the fake does not rename
 		}},
 		{"cat order", cursorOn(idCJ5), []string{"up", "K"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: order tooling first"

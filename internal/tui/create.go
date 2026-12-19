@@ -149,22 +149,3 @@ func (m *Model) writeEdit(id string, title, description *string) error {
 		return summary, err
 	})
 }
-
-// editTitle asks for the cursor task's title, prefilled, and writes it.
-func (m *Model) editTitle() {
-	t := m.src.Board().Tasks[m.cursorLine().TaskID]
-	if t == nil || m.refuseStubs(t) {
-		return
-	}
-	m.ask(prompt{label: "title: ", line: newLineEdit(t.Title), submit: func(title string) tea.Cmd {
-		if m.lineOf(t.ID) < 0 {
-			return nil // it left the view while the prompt was open
-		}
-		err := m.writeEdit(t.ID, &title, nil)
-		m.rebuild()
-		if err != nil {
-			m.setError(err)
-		}
-		return nil
-	}})
-}

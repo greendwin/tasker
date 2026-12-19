@@ -438,12 +438,13 @@ unless those subtasks are marked too.
 | `←` `h` / `→` `l` | fold or unfold the category under the cursor |
 | `tab` | show or hide the detail panel |
 | `ctrl+u` / `ctrl+d` | scroll the detail panel |
-| `a` | show closed tasks too, like `list --all` |
+| `a` | show or hide the closed tasks of the story under the cursor; on a category header, of every story in it |
+| `A` | show every closed task, like `list --all`, or go back |
 | `space` | mark or unmark the task, then move down a line |
 | `esc` | clear the marks |
 | `s` `r` `d` `x` `o` | start / review / done / cancel / reset |
 | `c` / `C` | new sibling / new child, asking for a title (`ctrl+e` there: the editor) |
-| `e` / `E` | edit the title (a prompt; on a category header, rename the category) / the title and description (the editor) |
+| `e` / `E` | edit the title in place (on a category header, rename the category; `ctrl+e` in the box opens the editor) / the title and description (the editor) |
 | `t` | toggle todo on the task, or on the marked tasks |
 | `L` | edit labels (a prompt; with marks, the labels they all share) |
 | `n` | add a comment (the editor) |
@@ -453,7 +454,15 @@ unless those subtasks are marked too.
 | `J` / `K` | move down / up among the siblings you can see; on a category header, swap the category with the next / previous one |
 | `q` `ctrl+c` | quit |
 
-In a prompt, `enter` accepts, `esc` cancels and `ctrl+u` clears the line.
+A task you finish keeps its row until you quit. The status bar names the
+mode on its left (`EDIT`, `MOVE`, or the number of marks) and lists the keys
+of the row under the cursor.
+
+In a prompt and in the edit box, `enter` accepts and `esc` cancels. The text
+is edited with `←` `→` (a character), `alt+b` `alt+f` (a word), `home`
+`ctrl+a` / `end`, `backspace` / `delete`, `ctrl+w` (the word before the
+cursor), `ctrl+k` (to the end) and `ctrl+u` (the whole line); a paste goes in
+at the cursor.
 
 The detail panel is what `tasker view` prints for the task under the cursor.
 It sits beside the tree, or replaces it in a window narrower than 60 columns.

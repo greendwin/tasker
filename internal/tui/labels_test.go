@@ -199,7 +199,7 @@ func TestPromptPrefillIsFiltered(t *testing.T) {
 	m := labelModel(t, src, &fakeEditor{})
 	cursorTo(t, m, idAD7, "")
 	send(m, "e")
-	if got := m.prompt.line.String(); strings.ContainsRune(got, 0x1b) {
+	if got := m.edit.line.String(); strings.ContainsRune(got, 0x1b) {
 		t.Errorf("e prefill = %q holds ESC", got)
 	}
 }

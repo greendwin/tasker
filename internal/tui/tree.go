@@ -121,7 +121,9 @@ func (m *Model) treeLines(w int) []string {
 		if m.marked[m.lines[idx].TaskID] {
 			gutter = gutterMarked
 		}
-		if idx == m.cursor {
+		if m.edit != nil && idx == m.editLine() {
+			out[i] = m.inlineRow(idx, gutter, w)
+		} else if idx == m.cursor {
 			row := ansi.Truncate(gutter+ansi.Truncate(m.plain[idx].Text, rw, "…"), w, "")
 			out[i] = reverseOn + pad(row, w) + reverseOff
 		} else {

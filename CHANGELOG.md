@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- TUI: `e` edits a title in place on its row, and renames a category on its header; `ctrl+e` there opens the editor with the title as typed. The edit box and every prompt share one line editor: `←` `→`, `alt+b` `alt+f`, `home` `ctrl+a` `end`, `backspace` `delete`, `ctrl+w`, `ctrl+k`, `ctrl+u`, and a paste goes in at the cursor.
+- TUI: a task you finish keeps its row until you quit, so it does not vanish under the cursor.
+- TUI: `a` shows or hides the closed tasks of the story under the cursor (on a category header, of all its stories), and `A` shows every closed task, as `a` did before.
+- TUI: the status bar names the mode (`EDIT`, `MOVE`, or the number of marks) and shows the keys of the row under the cursor.
 - `tasker sync` merges diverged boards, heals the merge and sends it; a task that cannot be merged stops the push: what merged is kept, the tasks that failed are listed with git-bug's reason, and sync exits 1.
 - `tasker sync` prints one summary of what was received, merged and sent, with a line per received or merged task (at most 10), and `-v` for every task.
 - `tasker mcp` serves the board to an agent over MCP on stdio, with mcp-tasker's tools: `create_task`, `list_tasks`, `view_tasks`, `edit_task`, `start_task`, `review_task`, `reset_task`, `cancel_task`, `finish_task`, `order_tasks`, `move_task`, `comment_task` and `label_task`. Results are compact text or `{id, alias, status, affected?}`; refusals are tool errors with tasker's own message. Each write is one commit and nothing syncs. The README no longer sends agents to mcp-tasker's server.

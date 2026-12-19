@@ -76,8 +76,8 @@ func TestRenameCategoryOnHeader(t *testing.T) {
 	m := sized(New(src, Options{}), 80, 20)
 	cursorTo(t, m, "", catFeatures)
 	send(m, "e")
-	if m.prompt == nil || m.prompt.label != "rename category: " || m.prompt.line.String() != "Features" {
-		t.Fatalf("prompt = %+v", m.prompt)
+	if m.edit == nil || m.edit.cat != catFeatures || m.edit.line.String() != "Features" {
+		t.Fatalf("edit = %+v", m.edit)
 	}
 	send(m, "backspace", "backspace", "enter")
 	wantCalls(t, src, `RenameCategory `+catFeatures+` "Featur"`)
@@ -88,8 +88,8 @@ func TestEditOnStoryStillEditsTitle(t *testing.T) {
 	m := sized(New(src, Options{}), 80, 20)
 	cursorTo(t, m, "story-a", "")
 	send(m, "e")
-	if m.prompt == nil || m.prompt.label != "title: " {
-		t.Fatalf("prompt = %+v", m.prompt)
+	if m.edit == nil || m.edit.id != "story-a" {
+		t.Fatalf("edit = %+v", m.edit)
 	}
 }
 
