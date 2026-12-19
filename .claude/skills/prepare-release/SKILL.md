@@ -7,7 +7,7 @@ description: Prepare a new tasker release - pick the next version from commits s
 
 A **tier-2** release skill: edit files, run checks, commit the release, tag it — all local. Never `git push`. The user reviews the commit and the tag, and pushes them themselves.
 
-**The tag is the version.** tasker has no version constant. `tasker --version` prints whatever Go stamps into the binary from git tags (`internal/cli/version.go`). "Bumping the version" therefore means writing a `CHANGELOG.md` section, committing it, and tagging that commit. There is no version string to edit anywhere.
+**The tag is the version.** tasker has no version constant. Release binaries get the tag through GoReleaser's `-ldflags -X github.com/greendwin/tasker/internal/cli.version` stamp (`.goreleaser.yaml`); local builds and `go install` read it from the module version Go stamps into the binary from git tags (`internal/cli/version.go`). "Bumping the version" therefore means writing a `CHANGELOG.md` section, committing it, and tagging that commit. There is no version string to edit anywhere.
 
 Optional argument: `major`, `minor`, `patch`, or an explicit `X.Y.Z`. It sets the version directly. Without one, the skill works out the bump from the commits.
 
@@ -152,7 +152,7 @@ If the commit fails (a hook rejects it, nothing staged): stop and print the erro
 git tag -a vX.Y.Z -m "tasker X.Y.Z"
 ```
 
-Annotated, like every earlier tag. Never `-f`: if `vX.Y.Z` exists by now, stop and report it.
+Annotated, like every earlier tag. Never `-f`: if `vX.Y.Z` exists by now, stop and report it. A pre-release tag (`vX.Y.Z-rc.N`) publishes as a GitHub pre-release once pushed, never as the latest release.
 
 **c. Verify.** `git describe --exact-match HEAD` must print `vX.Y.Z`. Then build into a scratch directory outside the repo (`go build -o <scratch>/tasker ./cmd/tasker`) and run `<scratch>/tasker --version`: it should print `tasker X.Y.Z`. A `+dirty` suffix means files outside the release were dirty in the tree — report it, it does not undo the release. Any other version (a pseudo-version, `dev`): report it and stop before step 9's push commands.
 
@@ -192,6 +192,9 @@ Review, then push (run yourself):
   git show vX.Y.Z
   git push
   git push origin vX.Y.Z
+  # pushing the tag runs .github/workflows/release.yml, which publishes the GitHub Release
+
+After the push: check the Actions run, then the release page for the six archives and checksums.txt.
 
 To undo instead (nothing has left this machine):
   git tag -d vX.Y.Z
