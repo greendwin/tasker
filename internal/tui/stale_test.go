@@ -39,7 +39,7 @@ func TestPromptSkipsATargetThatLeftTheView(t *testing.T) {
 	cursorTo(t, m, idCJ5, "")
 	send(m, "space")
 	cursorTo(t, m, idZZ1, "")
-	send(m, "space", "m")
+	send(m, "space", "M")
 	m.Update(changedMsg{})
 	send(m, "enter")
 	wantCalls(t, src, "CheckMove "+idZZ1+" ", "Move "+idZZ1+` ""`)
@@ -47,7 +47,7 @@ func TestPromptSkipsATargetThatLeftTheView(t *testing.T) {
 
 // When every target has left the view, the prompt writes nothing.
 func TestPromptWithEveryTargetGoneWritesNothing(t *testing.T) {
-	for _, key := range []string{"#", "m"} {
+	for _, key := range []string{"#", "M"} {
 		src := watched(standardBoard(t), deletedElsewhere(t, idCJ5))
 		m := sized(New(src, Options{}), 80, 12)
 		cursorTo(t, m, idCJ5, "")

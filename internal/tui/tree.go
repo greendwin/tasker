@@ -114,6 +114,10 @@ func (m *Model) treeLines(w int) []string {
 			continue
 		}
 		idx := rows[m.top+i]
+		if idx == placeholderRow {
+			out[i] = m.placeholderLine(gutterPlain, w)
+			continue
+		}
 		if idx < 0 {
 			continue // the blank row between groups
 		}
@@ -121,7 +125,11 @@ func (m *Model) treeLines(w int) []string {
 		if m.marked[m.lines[idx].TaskID] {
 			gutter = gutterMarked
 		}
-		if m.edit != nil && idx == m.editLine() {
+		if id := m.lines[idx].TaskID; id != "" && m.moving(id) {
+			out[i] = m.moverLine(idx, gutter, w)
+		} else if m.mode == modeMove {
+			out[i] = ansi.Truncate(gutter+ansi.Truncate(m.lines[idx].Text, rw, "…"), w, "")
+		} else if m.edit != nil && idx == m.editLine() {
 			out[i] = m.inlineRow(idx, gutter, w)
 		} else if idx == m.cursor {
 			row := ansi.Truncate(gutter+ansi.Truncate(m.plain[idx].Text, rw, "…"), w, "")

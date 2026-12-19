@@ -138,6 +138,8 @@ type Model struct {
 	// edit is the title or category name being edited in place, while mode
 	// is modeEdit.
 	edit *inlineEdit
+	// move is the move-mode state, while mode is modeMove.
+	move *moveState
 
 	// exec runs a command with the terminal handed over to it. It is
 	// tea.ExecProcess unless a test replaces it.
@@ -208,6 +210,9 @@ func (m *Model) key(k string) tea.Cmd {
 	if m.mode == modeConfirm {
 		return m.confirmKey(k)
 	}
+	if m.mode == modeMove {
+		return m.moveKey(k)
+	}
 	switch k {
 	case "q", "ctrl+c":
 		return tea.Quit
@@ -277,6 +282,8 @@ func (m *Model) key(k string) tea.Cmd {
 	case "#":
 		m.setCategory()
 	case "m":
+		m.startMove()
+	case "M":
 		m.reparent()
 	case "J":
 		m.reorder(true)
@@ -389,12 +396,22 @@ func (m *Model) treeHeight() int { return max(m.height-1, 0) }
 // for the blank row that precedes every header but the first. Blank rows are
 // drawn only; they are not lines, so the cursor never stops on one.
 func (m *Model) displayRows() []int {
-	rows := make([]int, 0, len(m.lines)*2)
+	rows := make([]int, 0, len(m.lines)*2+1)
+	gap := -1
+	if m.move != nil {
+		gap = m.move.gap
+	}
 	for i, l := range m.lines {
+		if i == gap {
+			rows = append(rows, placeholderRow)
+		}
 		if i > 0 && m.isHeader(l) {
 			rows = append(rows, -1)
 		}
 		rows = append(rows, i)
+	}
+	if gap == len(m.lines) {
+		rows = append(rows, placeholderRow)
 	}
 	return rows
 }
@@ -432,10 +449,14 @@ func (m *Model) lineAtRow(r int, down bool) int {
 	return max(rows[r], 0)
 }
 
-// scroll moves top, a display row, so that the cursor is on screen.
+// scroll moves top, a display row, so that the cursor is on screen, or in
+// move mode the placeholder.
 func (m *Model) scroll() {
 	th := m.treeHeight()
 	row := m.displayRow(m.cursor)
+	if m.move != nil {
+		row = m.displayRow(placeholderRow)
+	}
 	if row < m.top {
 		m.top = row
 	}

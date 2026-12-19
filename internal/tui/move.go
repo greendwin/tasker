@@ -68,7 +68,7 @@ func (m *Model) setCategory() {
 	}})
 }
 
-// reparent asks for a parent ref and moves every target under it; an empty
+// reparent (M) asks for a parent ref and moves every target under it; an empty
 // answer makes the targets roots. The text is passed on as typed, apart from
 // surrounding whitespace, so the source resolves it as the CLI does. Every
 // target is checked before the first is moved, so a refusal writes nothing.
