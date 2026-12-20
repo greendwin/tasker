@@ -33,6 +33,8 @@ checksum:
 
 release:
   prerelease: auto
+  # A re-run after a partial upload replaces the assets already there.
+  replace_existing_artifacts: true
 
 # GoReleaser's own changelog is off: release.yml passes the tag's
 # CHANGELOG.md section (written by prepare-release) as --release-notes.

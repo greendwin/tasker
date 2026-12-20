@@ -195,6 +195,7 @@ Review, then push (run yourself):
   # pushing the tag runs .github/workflows/release.yml, which publishes the GitHub Release
 
 After the push: check the Actions run, then the release page for the six archives and checksums.txt.
+If the release run fails after uploading some assets, re-run its failed jobs: the assets already uploaded are replaced.
 
 To undo instead (nothing has left this machine):
   git tag -d vX.Y.Z
