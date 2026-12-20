@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/superpowers"
+	"github.com/greendwin/tasker/internal/task"
 	"github.com/spf13/cobra"
 )
 
@@ -17,7 +20,7 @@ func newUpgradeCmd(e *env) *cobra.Command {
 	var copyRefs, moveRefs bool
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Import git-bug tickets onto the board",
+		Short: "Import git-bug tickets and superpowers files onto the board",
 		Long: "Import this repository's git-bug tickets (refs/bugs) and identities\n" +
 			"(refs/identities) onto the board, refs/tasker/data, with their history and\n" +
 			"authors. Each ticket becomes a story.\n\n" +
@@ -25,7 +28,11 @@ func newUpgradeCmd(e *env) *cobra.Command {
 			"the tickets fetched from remotes first, then deletes refs/bugs,\n" +
 			"refs/identities and their remote-tracking refs, after keeping a backup\n" +
 			"bundle of them in <gitdir>/tasker/. With neither, upgrade asks.\n\n" +
-			"Run it again at any time: tickets already on the board are skipped.",
+			"Then, as a second step that asks nothing, unfinished superpowers specs and\n" +
+			"plans (docs/superpowers/specs and plans, not their done/ folders) that no\n" +
+			"task cites by file name become stories and plan tasks, and open tasks citing\n" +
+			"a file get the spec or plan label. No file is changed.\n\n" +
+			"Run it again at any time: tickets and files already on the board are skipped.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runUpgrade(e, cmd.InOrStdin(), copyRefs, moveRefs)
@@ -52,7 +59,7 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 		}
 		fmt.Fprintln(e.stdout, "No git-bug tickets to import.")
 		printOutdated(e, res)
-		return nil
+		return runSuperpowers(e)
 	}
 
 	mode := gitbug.ImportCopy
@@ -71,7 +78,7 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 			mode = gitbug.ImportMove
 		default:
 			fmt.Fprintln(e.stdout, "Nothing imported.")
-			return nil
+			return runSuperpowers(e)
 		}
 	}
 
@@ -93,7 +100,115 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 		// printImport listed the changed tickets already.
 		err = fmt.Errorf("%w.\n%s", gitbug.ErrImportChanged, gitbug.ImportChangedAdvice)
 	}
-	return errors.Join(err, healErr)
+	if err = errors.Join(err, healErr); err != nil {
+		return err
+	}
+	return runSuperpowers(e)
+}
+
+// runSuperpowers is upgrade's second step: it imports the repository's
+// unfinished superpowers specs and plans no task cites, labels the open
+// tasks citing files, in one "tasker: upgrade superpowers" commit, and
+// reports what it did. Nothing written, no commit.
+func runSuperpowers(e *env) (err error) {
+	root, err := app.RepoRoot(e.dir)
+	if err != nil {
+		return err
+	}
+	// Upgrade is where the tickets get imported, so it never hints at them.
+	e.noTicketHint = true
+	if docs, err := superpowers.Read(root); err != nil || !docs.Found {
+		if err == nil {
+			// Without superpowers docs nothing is written: the board is
+			// not even opened.
+			fmt.Fprintln(e.stdout, "No superpowers specs or plans.")
+		}
+		return err
+	}
+	a, err := e.open()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := a.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	var res app.SuperpowersResult
+	err = e.command(a, func() (render.Summary, error) {
+		var err error
+		if res, err = a.ImportSuperpowers(root); err != nil {
+			return render.Summary{}, err
+		}
+		created := append(append([]*task.Task{}, res.Stories...), res.Plans...)
+		if len(created)+len(res.Labelled) == 0 {
+			return render.Summary{}, nil
+		}
+		var also []render.SummaryGroup
+		if len(created) > 0 {
+			also = append(also, render.SummaryGroup{Label: "created", Tasks: created})
+		}
+		if len(res.Labelled) > 0 {
+			also = append(also, render.SummaryGroup{Label: "labelled", Tasks: res.Labelled})
+		}
+		return render.Summary{Verb: "upgrade", Words: []string{"superpowers"}, Also: also}, nil
+	})
+	if err != nil {
+		return err
+	}
+	printSuperpowers(e, a.Board(), res)
+	return nil
+}
+
+// printSuperpowers is the report of the superpowers step, each line only
+// when it applies.
+func printSuperpowers(e *env, b *task.Board, res app.SuperpowersResult) {
+	if !res.Found {
+		fmt.Fprintln(e.stdout, "No superpowers specs or plans.")
+		return
+	}
+	made := len(res.Stories) + len(res.Plans)
+	switch {
+	case made == 0 && len(res.Labelled) == 0:
+		fmt.Fprintf(e.stdout, "Superpowers: nothing to import (%s already on the board).\n", count(res.Cited, "file"))
+		return
+	case made == 0:
+		fmt.Fprintf(e.stdout, "Superpowers: labelled %s.\n", count(len(res.Labelled), "task"))
+	default:
+		line := "Superpowers: created " + count(len(res.Stories), "story", "stories") + " and " + count(len(res.Plans), "plan task")
+		if len(res.Labelled) > 0 {
+			line += ", labelled " + count(len(res.Labelled), "task")
+		}
+		fmt.Fprintln(e.stdout, line+".")
+	}
+	for _, t := range res.Stories {
+		fmt.Fprintf(e.stdout, "  new story %s %s\n", render.Ref(t), render.StripControl(t.Title))
+	}
+	for _, t := range res.Plans {
+		parent := t.ParentID
+		if p := b.Tasks[t.ParentID]; p != nil {
+			parent = render.Ref(p)
+		}
+		fmt.Fprintf(e.stdout, "  new plan task %s %s under %s\n", render.Ref(t), render.StripControl(t.Title), parent)
+	}
+	for _, t := range res.Labelled {
+		var tags []string
+		for _, l := range []string{"spec", "plan"} {
+			if slices.Contains(t.Labels, l) {
+				tags = append(tags, "#"+l)
+			}
+		}
+		fmt.Fprintf(e.stdout, "  labelled %s %s\n", render.Ref(t), strings.Join(tags, " "))
+	}
+	if len(res.FromDone) > 0 {
+		fmt.Fprintf(e.stdout, "Plans whose spec is in done/: %s\n", strings.Join(res.FromDone, ", "))
+	}
+	if len(res.NoSpec) > 0 {
+		fmt.Fprintf(e.stdout, "Plans with no spec file: %s\n", strings.Join(res.NoSpec, ", "))
+	}
+	if len(res.Stories) > 0 {
+		fmt.Fprintln(e.stdout, "File the new stories in a category: tasker move <ref> --cat <category>")
+	}
 }
 
 // copyOrMovePrompt asks copy or move for what the repository holds. Tickets

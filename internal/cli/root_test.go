@@ -129,7 +129,7 @@ func TestThisRepositorysState(t *testing.T) {
 	if !strings.Contains(out, "A task") {
 		t.Errorf("list does not show the task:\n%s", out)
 	}
-	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\n" {
+	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("upgrade = %q", out)
 	}
 }

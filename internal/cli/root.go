@@ -36,6 +36,9 @@ type env struct {
 	// tuiRan is set once the TUI has started: its status bar already showed
 	// the unreadable tasks, so they are not warned about again.
 	tuiRan bool
+	// noTicketHint leaves out the hint at git-bug tickets not on the board:
+	// upgrade, which imports them, sets it.
+	noTicketHint bool
 }
 
 // open is app.Open(e.dir), or appOpen when set, handed to onOpen when one is
@@ -74,6 +77,9 @@ func (e *env) warnUnreadable() {
 	}
 	for _, w := range render.UnreadableWarnings(e.opened.Board()) {
 		printWarning(e, w)
+	}
+	if e.noTicketHint {
+		return
 	}
 	if h := hintText(e.opened.UnimportedTickets()); h != "" {
 		printWarning(e, h)

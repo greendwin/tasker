@@ -136,7 +136,7 @@ claude mcp add tasker -- tasker mcp
 Remove it in the scope you added it to (`--scope user` or `--scope project`);
 `tasker mcp install` prints the add for each scope.
 
-### Importing git-bug tickets
+### tasker upgrade
 
 `tasker upgrade` imports a repository's git-bug tickets, under `refs/bugs/`,
 onto the board, the single ref `refs/tasker/data`, with every identity under
@@ -167,6 +167,21 @@ git-bug since an earlier import is kept as the board has it, and is listed; a
 move then deletes nothing, so those edits are not lost. In a repository with
 nothing to import it prints `No git-bug tickets to import.` Refs in git-bug's
 outdated 40-hex id format are left as they are, and every run names them.
+
+Then it imports superpowers specs and plans: the files in
+`docs/superpowers/specs/` and `docs/superpowers/plans/` (not their `done/`
+folders) that no task cites. A task cites a file when a `Spec:` or `Plan:` line
+of its description names it; only the file name counts, so a path or a `§`
+section after it makes no difference, and a closed task cites too. An uncited
+spec becomes a root story titled from its `# ` heading (minus ` — design`), with
+the label `spec` and the description `Spec: <file>`. An uncited plan becomes a
+task `plan: <slug>` with the label `plan` and the description `Plan: <file>`,
+under the story that holds its spec: the story citing it, or one made for it
+(from the spec in `done/` if that is where it is, or from the plan's heading
+when it names no spec). Open tasks that cite a file gain `spec` (stories) or
+`plan`. New stories get no category, and the report says how to file them. No
+file is changed, and a second run changes nothing. This is the second step of
+every `tasker upgrade`, it asks nothing, and its writes are one board commit.
 
 Importing a `.tasker/` tree is not built yet. Until it is, nothing of it is
 converted, and `.tasker/` stays exactly as it is.
@@ -416,7 +431,7 @@ subtasks)` says how many subtasks expanding the row would show.
 | `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional); `done`, `review` and `cancel` refuse a task with open subtasks unless `--force` carries them along |
 | `tasker sync [--remote <name>] [-v]` | send, receive and merge the board with one remote (see [Sharing the board](#sharing-the-board)) |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
-| `tasker upgrade [--copy\|--move]` | import this repository's git-bug tickets onto the board (see [Importing git-bug tickets](#importing-git-bug-tickets)) |
+| `tasker upgrade [--copy\|--move]` | import git-bug tickets and superpowers specs and plans onto the board (see [tasker upgrade](#tasker-upgrade)) |
 
 `done`, `review` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
 and `NO_COLOR` in the environment turns colour off whatever the terminal is.

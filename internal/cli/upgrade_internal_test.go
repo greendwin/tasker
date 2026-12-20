@@ -74,7 +74,7 @@ func TestUpgradeAsksOnATerminal(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d\n%s", code, errOut)
 		}
-		if out != upgradePrompt+"Imported 1 ticket and 1 identity.\n" {
+		if out != upgradePrompt+"Imported 1 ticket and 1 identity.\nNo superpowers specs or plans.\n" {
 			t.Errorf("out = %q", out)
 		}
 		if after := GitBugRefs(t, dir); after != before {
@@ -88,7 +88,7 @@ func TestUpgradeAsksOnATerminal(t *testing.T) {
 			gitbugtest.Ticket(t, dir, "A", "")
 			before := GitBugRefs(t, dir)
 			out, errOut, code := runWithStdin(dir, in, "upgrade")
-			if code != 0 || out != upgradePrompt+"Nothing imported.\n" || errOut != "" {
+			if code != 0 || out != upgradePrompt+"Nothing imported.\nNo superpowers specs or plans.\n" || errOut != "" {
 				t.Errorf("exit %d, out %q, stderr %q", code, out, errOut)
 			}
 			if after := GitBugRefs(t, dir); after != before {
@@ -131,7 +131,7 @@ func TestUpgradePromptCountsIdentities(t *testing.T) {
 		id := gitbugtest.Ticket(t, dir, "A", "")
 		gitIn(t, dir, "", "update-ref", "-d", "refs/bugs/"+id)
 		out, _, _ := runWithStdin(dir, "q\n", "upgrade")
-		want := "Copy 1 identity onto the board and keep refs/bugs, or move it (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\n"
+		want := "Copy 1 identity onto the board and keep refs/bugs, or move it (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\nNo superpowers specs or plans.\n"
 		if out != want {
 			t.Errorf("out = %q, want %q", out, want)
 		}
@@ -141,7 +141,7 @@ func TestUpgradePromptCountsIdentities(t *testing.T) {
 		gitbugtest.Ticket(t, dir, "A", "")
 		gitbugtest.Ticket(t, dir, "B", "")
 		out, _, _ := runWithStdin(dir, "q\n", "upgrade")
-		want := "Copy 2 git-bug tickets and 1 identity onto the board and keep refs/bugs, or move them (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\n"
+		want := "Copy 2 git-bug tickets and 1 identity onto the board and keep refs/bugs, or move them (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\nNo superpowers specs or plans.\n"
 		if out != want {
 			t.Errorf("out = %q, want %q", out, want)
 		}
@@ -183,7 +183,7 @@ func TestUpgradePromptForTicketsOnlyFetchedFromARemote(t *testing.T) {
 	}
 
 	out, _, _ := runWithStdin(dir, "q\n", "upgrade")
-	want := "1 git-bug ticket only fetched from a remote: copy imports nothing; move merges it, imports it and deletes refs/bugs afterwards. Copy or move? [c/m/q] Nothing imported.\n"
+	want := "1 git-bug ticket only fetched from a remote: copy imports nothing; move merges it, imports it and deletes refs/bugs afterwards. Copy or move? [c/m/q] Nothing imported.\nNo superpowers specs or plans.\n"
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
 	}
@@ -227,7 +227,7 @@ func TestUpgradePromptNamesFetchedTicketsBesideIdentities(t *testing.T) {
 
 	out, _, _ := runWithStdin(dir, "q\n", "upgrade")
 	want := "1 git-bug ticket only fetched from a remote: move merges and imports it; copy leaves it out.\n" +
-		"Copy 1 identity onto the board and keep refs/bugs, or move it (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\n"
+		"Copy 1 identity onto the board and keep refs/bugs, or move it (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\nNo superpowers specs or plans.\n"
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
 	}
@@ -304,5 +304,28 @@ func TestUpgradePromptForIdentitiesOnlyUnderATrackingRef(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("out = %q, want it to contain %q", out, want)
 		}
+	}
+}
+
+// Declining the git-bug import still runs the superpowers step.
+func TestUpgradeSuperpowersRunsAfterADeclinedGitBugPrompt(t *testing.T) {
+	stdinAsTerminal(t, true)
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "A", "")
+	p := filepath.Join(dir, "docs", "superpowers", "specs", "s.md")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("# S\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, errOut, code := runWithStdin(dir, "n\n", "upgrade")
+
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, errOut)
+	}
+	if !strings.HasPrefix(out, upgradePrompt+"Nothing imported.\nSuperpowers: created 1 story and 0 plan tasks.\n") {
+		t.Errorf("out = %q", out)
 	}
 }
