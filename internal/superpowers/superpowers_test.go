@@ -157,3 +157,20 @@ func TestHeadingSkipsFencedCodeBlocks(t *testing.T) {
 		}
 	}
 }
+
+// Citable is whether a Spec:/Plan: line can carry a file name: no whitespace
+// and nothing unprintable (z0/c1969d8, n2/df3b1b9).
+func TestCitable(t *testing.T) {
+	for name, want := range map[string]bool{
+		"2026-12-20-a-design.md": true,
+		"my spec.md":             false,
+		"tab\there.md":           false,
+		"zero​width.md":          false,
+		"nbsp x.md":              false,
+		"ünïcode.md":             true,
+	} {
+		if got := Citable(name); got != want {
+			t.Errorf("Citable(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

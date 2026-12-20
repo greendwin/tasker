@@ -334,3 +334,28 @@ func TestImportSuperpowersPlanOfASpecCitedOnlyByAClosedStory(t *testing.T) {
 		t.Errorf("story = %+v", s)
 	}
 }
+
+// A file whose name a citation cannot carry is skipped and listed, on every
+// run, and nothing is written for it (z0/c1969d8, n2/df3b1b9).
+func TestImportSuperpowersSkipsUncitableFileNames(t *testing.T) {
+	dir := testrepo.New(t)
+	writeDoc(t, dir, "specs/my spec.md", "# Mine\n")
+	writeDoc(t, dir, "plans/2026-12-20-p​.md", "# P\n")
+	writeDoc(t, dir, "plans/2026-12-20-q.md", "# Q\n\n**Spec:** done.md\n")
+	writeDoc(t, dir, "specs/done/d one.md", "# D\n")
+
+	res := importSuperpowers(t, dir)
+
+	want := []string{"2026-12-20-p​.md", "my spec.md"}
+	if !slices.Equal(res.Skipped, want) {
+		t.Errorf("Skipped = %q, want %q", res.Skipped, want)
+	}
+	if len(res.Stories) != 1 || len(res.Plans) != 1 {
+		t.Fatalf("Stories %v, Plans %v; want only q imported", res.Stories, res.Plans)
+	}
+	tip := boardTip(t, dir)
+	again := importSuperpowers(t, dir)
+	if !slices.Equal(again.Skipped, want) || boardTip(t, dir) != tip {
+		t.Errorf("second run: Skipped %q, board moved %v", again.Skipped, boardTip(t, dir) != tip)
+	}
+}

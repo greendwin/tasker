@@ -20,6 +20,7 @@ type SuperpowersResult struct {
 	FromDone []string     // plan file names whose story was made from a done/ spec
 	NoSpec   []string     // plan file names with no usable spec; their story came from the plan heading
 	Cited    int          // unfinished specs and plans already cited, left alone
+	Skipped  []string     // unfinished file names a citation cannot carry, sorted
 }
 
 // ImportSuperpowers imports root's unfinished, uncited superpowers specs
@@ -32,7 +33,9 @@ type SuperpowersResult struct {
 // that holds its spec, which is created when no open task cites the spec. Then
 // every open task with a Spec: line that is a root or has subtasks gets the
 // spec label, and every open task with a Plan: line the plan label. Stubs
-// are never read or written; no file is changed.
+// are never read or written; no file is changed. A file whose name a
+// citation cannot carry (whitespace, anything unprintable) is skipped and
+// listed in Skipped.
 func (a *App) ImportSuperpowers(root string) (SuperpowersResult, error) {
 	docs, err := superpowers.Read(root)
 	if err != nil || !docs.Found {
@@ -65,8 +68,15 @@ func (a *App) ImportSuperpowers(root string) (SuperpowersResult, error) {
 		return c.Task.ID, nil
 	}
 
+	for _, d := range append(slices.Clone(docs.Specs), docs.Plans...) {
+		if !d.Done && !superpowers.Citable(d.Name) {
+			res.Skipped = append(res.Skipped, d.Name)
+		}
+	}
+	slices.Sort(res.Skipped)
+
 	for _, d := range docs.Specs {
-		if d.Done {
+		if d.Done || !superpowers.Citable(d.Name) {
 			continue
 		}
 		if citedSpecs[d.Name] {
@@ -79,7 +89,7 @@ func (a *App) ImportSuperpowers(root string) (SuperpowersResult, error) {
 	}
 
 	for _, d := range docs.Plans {
-		if d.Done {
+		if d.Done || !superpowers.Citable(d.Name) {
 			continue
 		}
 		if citedPlans[d.Name] {
@@ -91,7 +101,7 @@ func (a *App) ImportSuperpowers(root string) (SuperpowersResult, error) {
 			home = a.specHome(d.Spec)
 		}
 		if home == "" {
-			if spec, ok := findDoc(docs.Specs, d.Spec); ok {
+			if spec, ok := findDoc(docs.Specs, d.Spec); ok && superpowers.Citable(spec.Name) {
 				// No open task holds the spec: it is in done/, or
 				// only closed tasks cite it.
 				if home, err = newStory(spec); err != nil {

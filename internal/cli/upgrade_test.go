@@ -315,3 +315,15 @@ func TestUpgradeSuperpowersOnlyLabels(t *testing.T) {
 		t.Errorf("out = %q, want %q", out, want)
 	}
 }
+
+func TestUpgradeReportsSkippedFileNames(t *testing.T) {
+	dir := testrepo.New(t)
+	writeSuperpowers(t, dir, "specs/my spec.md", "# Mine\n")
+
+	out := mustRun(t, dir, "upgrade")
+
+	want := "No git-bug tickets to import.\nSuperpowers: nothing to import.\nSkipped (tasker cannot cite these file names): \"my spec.md\"\n"
+	if out != want {
+		t.Errorf("out = %q, want %q", out, want)
+	}
+}

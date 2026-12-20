@@ -179,8 +179,9 @@ task `plan: <slug>` with the label `plan` and the description `Plan: <file>`,
 under the story that holds its spec: an open story citing it, or one made for
 it from the spec (a finished story is never reopened), or from the plan's
 heading when it names no spec. Open tasks that cite a file gain `spec` (stories) or
-`plan`. New stories get no category, and the report says how to file them. No
-file is changed, and a second run changes nothing. This is the second step of
+`plan`. A file whose name has a space or an invisible character cannot be
+cited, so it is skipped and the report lists it. New stories get no category,
+and the report says how to file them. No file is changed, and a second run changes nothing. This is the second step of
 every `tasker upgrade`, it asks nothing, and its writes are one board commit.
 
 Importing a `.tasker/` tree is not built yet. Until it is, nothing of it is

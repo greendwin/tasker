@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -169,9 +170,10 @@ func printSuperpowers(e *env, b *task.Board, res app.SuperpowersResult) {
 	}
 	made := len(res.Stories) + len(res.Plans)
 	switch {
+	case made == 0 && len(res.Labelled) == 0 && res.Cited == 0:
+		fmt.Fprintln(e.stdout, "Superpowers: nothing to import.")
 	case made == 0 && len(res.Labelled) == 0:
 		fmt.Fprintf(e.stdout, "Superpowers: nothing to import (%s already on the board).\n", count(res.Cited, "file"))
-		return
 	case made == 0:
 		fmt.Fprintf(e.stdout, "Superpowers: labelled %s.\n", count(len(res.Labelled), "task"))
 	default:
@@ -205,6 +207,14 @@ func printSuperpowers(e *env, b *task.Board, res app.SuperpowersResult) {
 	}
 	if len(res.NoSpec) > 0 {
 		fmt.Fprintf(e.stdout, "Plans with no spec file: %s\n", strings.Join(res.NoSpec, ", "))
+	}
+	if len(res.Skipped) > 0 {
+		// Quoted, so a space or an invisible character in a name shows.
+		quoted := make([]string, len(res.Skipped))
+		for i, name := range res.Skipped {
+			quoted[i] = strconv.Quote(name)
+		}
+		fmt.Fprintf(e.stdout, "Skipped (tasker cannot cite these file names): %s\n", strings.Join(quoted, ", "))
 	}
 	if len(res.Stories) > 0 {
 		fmt.Fprintln(e.stdout, "File the new stories in a category: tasker move <ref> --cat <category>")

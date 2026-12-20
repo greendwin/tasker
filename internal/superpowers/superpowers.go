@@ -197,6 +197,18 @@ func appendNew(list []string, s string) []string {
 	return append(list, s)
 }
 
+// Citable reports whether a Spec: or Plan: line can carry name: it has no
+// whitespace and every rune is printable. tasker upgrade skips other files,
+// since a task could neither cite them nor take their name in its title.
+func Citable(name string) bool {
+	for _, r := range name {
+		if unicode.IsSpace(r) || !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return name != ""
+}
+
 var datePrefix = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-`)
 
 // Slug is name without a leading "YYYY-MM-DD-" and the ".md" suffix.
