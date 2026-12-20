@@ -48,6 +48,8 @@ If either fails, show the specific problem (the dirty files or the branch name) 
 - **Not committed yet** (`git diff --quiet HEAD -- CHANGELOG.md` exits non-zero): the dirty `CHANGELOG.md`/`README.md` are expected, so skip Check A for those two files. Announce: "Detected in-progress release X.Y.Z, resuming from checks." Run step 2 and step 3 again to rebuild the commit list for the summary, keep X.Y.Z as the version (skip step 4), then jump to step 7.
 - **Already committed but not tagged** (`CHANGELOG.md` matches HEAD): don't re-run steps 2–7. If HEAD's subject is the release commit subject from step 8, announce "Release X.Y.Z is committed but not tagged, tagging it", then create the tag (step 8b) and finish with step 9. If HEAD is some other commit, stop: "Release X.Y.Z was committed at an earlier commit; tag it by hand — the tag must point at the release commit."
 
+In both cases the resumed release counts as a promotion for step 9 when a tag `vX.Y.Z-<pre>` exists for its version: the rename in step 6 left nothing in `CHANGELOG.md` that shows it, but the tag is still there. The promoted pre-release is the highest such tag, compared as in step 6's promotion rule. A resumed pre-release (`X.Y.Z-rc.N`) is a promotion when a lower `vX.Y.Z-rc.*` tag exists.
+
 The user can force a fresh run by reverting `CHANGELOG.md`.
 
 ## 2. Detect the baseline tag
@@ -215,7 +217,7 @@ To undo instead (nothing has left this machine):
 
 The commands go on separate lines, never joined with `&&` (Windows PowerShell 5.1 rejects it). Only that one tag is pushed, never `--tags`.
 
-If step 6 promoted a pre-release, add "Promoted from A.B.C-<pre>: <N> commits since vA.B.C-<pre>." under the version line.
+If step 6 promoted a pre-release (on a resumed run: re-run detection found its tag), add "Promoted from A.B.C-<pre>: <N> commits since vA.B.C-<pre>." under the version line.
 
 If the user passed an explicit version that differs from what the commits suggest, add "User-specified X.Y.Z (commits suggest <bump>)."
 
