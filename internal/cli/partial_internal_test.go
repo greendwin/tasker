@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
@@ -604,4 +605,69 @@ func TestPullBackReadBackFailurePrintsPulledBackHeadlines(t *testing.T) {
 		}
 		pulledBack(t, out, story, " added")
 	})
+}
+
+// A --force close carries a subtask along; when the read-back fails its
+// headline says it was finished, not pulled back (i1).
+func TestStatusReadBackFailureHeadlinesAForcedTaskWithTheVerb(t *testing.T) {
+	dir := testrepo.New(t)
+	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
+		x := mustCreate(t, a, "Root", "")
+		s := mustCreate(t, a, "Middle", x.ID)
+		return []*task.Task{x, s, mustCreate(t, a, "Leaf", s.ID)}
+	})
+	x, s, y := ts[0], ts[1], ts[2]
+	e, out := testEnv(dir, failReload)
+
+	err := runStatus(e, verbNamed(t, "done"), []string{x.ID, y.ID}, true, false)
+	if !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want ErrReadBack", err)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(s)+" finished") {
+		t.Errorf("no finished headline for the forced task:\n%s", out)
+	}
+	if strings.Contains(out.String(), render.Ref(s)+" pulled back") {
+		t.Errorf("the forced task is headlined pulled back:\n%s", out)
+	}
+}
+
+// Two roots sharing a key leave Placement no room: it re-keys a sibling that
+// was not named. When the read-back fails that sibling gets no headline (i1).
+func TestOrderReadBackFailureLeavesReKeyedSiblingsOut(t *testing.T) {
+	dir := testrepo.New(t)
+	p := createWithOrd(t, dir, "P", "m")
+	q := createWithOrd(t, dir, "Q", "m")
+	if q < p {
+		p, q = q, p
+	}
+	w := seedApp(t, dir, func(a *app.App) *task.Task { return mustCreate(t, a, "W", "") })
+	e, out := testEnv(dir, failReload)
+
+	err := runOrder(e, []string{p, w.ID}, false)
+	if !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want ErrReadBack", err)
+	}
+	if strings.Contains(out.String(), "pulled back") {
+		t.Errorf("a re-keyed sibling is headlined pulled back:\n%s", out)
+	}
+}
+
+// createWithOrd creates a root task with the given t:ord: key, bypassing
+// tasker's own key choice.
+func createWithOrd(t *testing.T, dir, title, ord string) string {
+	t.Helper()
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatalf("gitbug.Open: %v", err)
+	}
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+	id, err := r.Create(title, "", []string{task.OrdPrefix + ord})
+	if err != nil {
+		t.Fatalf("Create(%q): %v", title, err)
+	}
+	return id
 }
