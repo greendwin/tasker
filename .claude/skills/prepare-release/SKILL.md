@@ -62,6 +62,8 @@ The baseline's version (without the `v`) is the **current version**.
 
 **Stop:** the list is empty. "Nothing to release since `<baseline>`."
 
+**Promoting a pre-release.** When step 6's promotion rule applies (a tagged `vX.Y.Z-<pre>` whose section is the newest in `CHANGELOG.md`), the section already covers the commits up to that tag, so the new bullets come only from `git log --no-merges --format="%H %s" vX.Y.Z-<pre>..HEAD`. That range may be empty — the pre-release becomes the release as is — and the "nothing to release" stop above checks only the baseline range, never this one. The summary in step 9 still lists every commit since the stable baseline.
+
 Keep the list. For vague subjects (`chore:`, `ref:`, `refactor:`, or no prefix), read the body or `git show --stat <hash>` to learn what actually changed.
 
 ## 4. Decide version
@@ -119,7 +121,10 @@ If no commit touches these, report "README: no drift detected for this release."
 
 No approval gate. Write immediately:
 
-1. If `CHANGELOG.md` has a `## Unreleased` section, it is this release's notes so far: rename its heading to `## X.Y.Z — YYYY-MM-DD` and add the drafted bullets that it does not already cover. Otherwise insert the new section directly under `# Changelog`, above the previous release.
+1. Write the CHANGELOG section by the first of these rules that applies. One section per version: a release never leaves a section for its own pre-release behind.
+   - **Promotion.** The newest versioned section is a pre-release of the version being released — `## A.B.C-<pre> — <date>`, where this release is `A.B.C` itself or a later pre-release of the same `A.B.C` (`0.6.0-rc.2` after `0.6.0-rc.1`) — and tag `vA.B.C-<pre>` exists: rename that heading to `## <version> — <today>` and add bullets only for the commits `vA.B.C-<pre>..HEAD` (step 3) that it does not already cover. If a `## Unreleased` section sits above it, move its bullets into the renamed section and remove the `## Unreleased` heading.
+   - **Unreleased.** `CHANGELOG.md` has a `## Unreleased` section: it is this release's notes so far. Rename its heading to `## X.Y.Z — YYYY-MM-DD` and add the drafted bullets that it does not already cover.
+   - **New section.** Otherwise insert the new section directly under `# Changelog`, above the previous release.
 2. Apply the README edits, if any.
 
 ## 7. Checks
@@ -203,6 +208,8 @@ To undo instead (nothing has left this machine):
 ```
 
 The commands go on separate lines, never joined with `&&` (Windows PowerShell 5.1 rejects it). Only that one tag is pushed, never `--tags`.
+
+If step 6 promoted a pre-release, add "Promoted from A.B.C-<pre>: <N> commits since vA.B.C-<pre>." under the version line.
 
 If the user passed an explicit version that differs from what the commits suggest, add "User-specified X.Y.Z (commits suggest <bump>)."
 
