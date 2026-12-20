@@ -216,3 +216,15 @@ func TestDownloadNamesMatchGoreleaser(t *testing.T) {
 		}
 	}
 }
+
+// This repository teaches what it ships: its CLAUDE.md block is the skill's
+// block, byte for byte (Slice 5).
+func TestThisRepositoryCarriesTheBlock(t *testing.T) {
+	got, ok := blockOf(read(t, "../CLAUDE.md"))
+	if !ok {
+		t.Fatal("CLAUDE.md has no single tasker block")
+	}
+	if want := strings.TrimSuffix(read(t, "setup-tasker/tasker-block.md"), "\n"); got != want {
+		t.Error("CLAUDE.md's tasker block differs from skills/setup-tasker/tasker-block.md: copy it over, change wording only there")
+	}
+}
