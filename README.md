@@ -11,6 +11,10 @@ account.
 go install github.com/greendwin/tasker/cmd/tasker@latest
 ```
 
+Or download a binary for Linux, macOS or Windows (amd64 or arm64) from the
+[releases page](https://github.com/greendwin/tasker/releases), and check it
+against the release's `checksums.txt`.
+
 tasker is a single binary and takes no configuration. It reads `user.name` and
 `user.email` out of git config the first time it writes, and remembers the
 identity it made from them in `git config tasker.identity`. In a git-bug

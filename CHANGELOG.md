@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0-rc.1 — 2026-12-20
 
 - TUI: `m` enters move mode: a placeholder row walks between the rows (`j` `k`) and across levels (`h` `l`), and `enter` moves the task, or the marked tasks, there in one commit, under the CLI's rules for parents and categories. `esc` cancels and keeps the marks. The ref prompt moves to `M`.
 - TUI: `e` edits a title in place on its row, and renames a category on its header; `ctrl+e` there opens the editor with the title as typed. The edit box and every prompt share one line editor: `←` `→`, `alt+b` `alt+f`, `home` `ctrl+a` `end`, `backspace` `delete`, `ctrl+w`, `ctrl+k`, `ctrl+u`, and a paste goes in at the cursor.
@@ -21,6 +21,8 @@
 - **Breaking:** the board is the only storage: tasker reads and writes `refs/tasker/data` alone, and `tasker.storage` is ignored. A repository still on tasker's old storage runs tasker 0.5's `tasker upgrade` first, or imports its tasks with this `tasker upgrade` (hierarchy and categories come across; its remotes' "already pushed" state does not). Until a repository has a board, every command says how many git-bug tickets under `refs/bugs` are not on it.
 - `tasker upgrade` imports git-bug tickets onto the board instead of moving the old storage: it asks whether to copy them (keeping `refs/bugs`) or move them (deleting `refs/bugs` after a backup bundle), or takes `--copy` / `--move`. Reruns skip tickets already imported; a ticket changed in git-bug since an earlier import is kept as the board has it and blocks a move. The 0.5 upgrade's staging ref, resume and parity check are gone; a leftover `refs/tasker/upgrade` is deleted, or refused when it is the only copy of the tasks.
 - tasker keeps its identity in `git config tasker.identity`: in a git-bug repository the first write reuses the identity `git-bug.identity` names and leaves that setting alone. A `git-bug.identity` naming an identity only the board holds, which breaks git-bug, moves to `tasker.identity` on the next write and is unset; that is a value tasker 0.5 set, or git-bug's own after `upgrade --move` deleted `refs/identities`. Restoring the move's backup bundle then needs `git bug user adopt <id>`.
+- Release binaries: pushing a version tag publishes archives for Linux, macOS and Windows on amd64 and arm64, with `checksums.txt`, on the GitHub releases page; a pre-release tag publishes a GitHub pre-release. `tasker --version` on these binaries prints the tag.
+- Tickets `tasker upgrade` imports are addressable by alias at once, and any open task without an alias gets one on the next write.
 - Teammates on tasker 0.4, or on 0.5 without `tasker.storage=board`, keep writing `refs/bugs` and do not see the board: upgrade everyone.
 
 ## 0.5.0 — 2026-12-14
