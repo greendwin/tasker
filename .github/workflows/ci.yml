@@ -1,18 +1,31 @@
-# go vet and go test on every branch push and pull request. Tags are tested
-# by release.yml before anything is published.
+# go vet and go test on every branch push and fork pull request, on Linux,
+# Windows and macOS. release.yml calls this workflow to test a tag before
+# anything is published.
 name: ci
 
 on:
   push:
     branches: ['**']
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Same-repo PRs are already tested by their branch push; only fork PRs run.
+    # Called from release.yml, event_name is the caller's (push), so tags run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

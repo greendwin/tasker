@@ -39,7 +39,15 @@ func NewBare(t *testing.T) string {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 
-	dir := t.TempDir()
+	// The real path, as git prints it: on macOS t.TempDir() is under the
+	// /var -> /private/var symlink, and on Windows it can hold an 8.3 short
+	// name (C:\Users\RUNNER~1). EvalSymlinks expanding short names is Go's
+	// behaviour, not its documented contract; TestNewReturnsThePathGitPrints
+	// fails first if that changes.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	git(t, dir, "init", "--quiet")
 	return dir
 }

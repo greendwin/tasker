@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -480,9 +479,6 @@ func refuseAllPushes(t *testing.T, remote string) {
 }
 
 func TestSyncPushRefusedByHookKeepsGitsReason(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the pre-receive hook is a shell script")
-	}
 	remote := newRemote(t)
 	refuseAllPushes(t, remote)
 	a := newClone(t, remote)
@@ -709,9 +705,6 @@ func TestSyncSentThenTrackingRaceStillReportsSent(t *testing.T) {
 
 func TestSyncCleansScratchAfterRefusals(t *testing.T) {
 	t.Run("hook refusal", func(t *testing.T) {
-		if runtime.GOOS == "windows" {
-			t.Skip("the pre-receive hook is a shell script")
-		}
 		remote := newRemote(t)
 		a := newClone(t, remote)
 		writeTask(t, a, "A")

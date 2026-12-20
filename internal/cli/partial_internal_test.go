@@ -23,7 +23,11 @@ func seedApp[T any](t *testing.T, dir string, seed func(a *app.App) T) T {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Close()
+	defer func() {
+		if err := a.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
 	return seed(a)
 }
 
