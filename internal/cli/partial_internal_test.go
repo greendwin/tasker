@@ -694,3 +694,28 @@ func TestStatusReadBackFailureHeadlinesARaisedAncestorAsStarted(t *testing.T) {
 		t.Errorf("a raised story is headlined pulled back:\n%s", out)
 	}
 }
+
+// reset --force carries a closed subtask down; when the read-back fails its
+// headline says it was reset, not pulled back: only ancestors are pulled back
+// (final review).
+func TestResetForceReadBackFailureHeadlinesASubtaskAsReset(t *testing.T) {
+	dir := testrepo.New(t)
+	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
+		r := mustCreate(t, a, "Root", "")
+		l := mustCreate(t, a, "Leaf", r.ID)
+		if _, err := a.SetStatuses([]string{r.ID, l.ID}, task.StatusDone, false); err != nil {
+			t.Fatal(err)
+		}
+		return []*task.Task{r, l}
+	})
+	r, l := ts[0], ts[1]
+	e, out := testEnv(dir, failReload)
+
+	err := runStatus(e, verbNamed(t, "reset"), []string{r.ID}, true, false)
+	if !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want ErrReadBack", err)
+	}
+	if strings.Contains(out.String(), render.Ref(l)+" pulled back") {
+		t.Errorf("the carried subtask is headlined pulled back:\n%s", out)
+	}
+}

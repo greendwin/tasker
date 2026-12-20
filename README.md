@@ -176,9 +176,9 @@ section after it makes no difference, and a closed task cites too. An uncited
 spec becomes a root story titled from its `# ` heading (minus ` — design`), with
 the label `spec` and the description `Spec: <file>`. An uncited plan becomes a
 task `plan: <slug>` with the label `plan` and the description `Plan: <file>`,
-under the story that holds its spec: the story citing it, or one made for it
-(from the spec in `done/` if that is where it is, or from the plan's heading
-when it names no spec). Open tasks that cite a file gain `spec` (stories) or
+under the story that holds its spec: an open story citing it, or one made for
+it from the spec (a finished story is never reopened), or from the plan's
+heading when it names no spec. Open tasks that cite a file gain `spec` (stories) or
 `plan`. New stories get no category, and the report says how to file them. No
 file is changed, and a second run changes nothing. This is the second step of
 every `tasker upgrade`, it asks nothing, and its writes are one board commit.

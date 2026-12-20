@@ -22,6 +22,10 @@ func TestCitations(t *testing.T) {
 		{"Spec: a.md §1\nSpec: a.md §2\nPlan: p.md", []string{"a.md"}, []string{"p.md"}},
 		{"Spec: notes", nil, nil},
 		{"  Spec: x.md", []string{"x.md"}, nil},
+		{"**Spec:** `2026-01-02-beta-design.md`", []string{"2026-01-02-beta-design.md"}, nil},
+		{"**Spec:** [2026-01-03-gamma-design.md](../specs/2026-01-03-gamma-design.md)", []string{"2026-01-03-gamma-design.md"}, nil},
+		{"Plan: `docs/superpowers/plans/p.md` §Task 1", nil, []string{"p.md"}},
+		{"Spec: <docs/superpowers/specs/s.md>", []string{"s.md"}, nil},
 	}
 	for _, c := range cases {
 		specs, plans := Citations(c.desc)
@@ -115,6 +119,24 @@ func TestTitles(t *testing.T) {
 	for _, c := range plan {
 		if got := PlanStoryTitle(Doc{Name: c.name, Heading: c.heading}); got != c.want {
 			t.Errorf("PlanStoryTitle(%q, %q) = %q, want %q", c.heading, c.name, got, c.want)
+		}
+	}
+}
+
+// A heading becomes a task title, which must be printable: every rune that
+// is not printable becomes a space, runs of spaces become one, and a leading
+// byte-order mark is dropped (final review).
+func TestHeadingIsPrintable(t *testing.T) {
+	cases := map[string]string{
+		"# Eps\u00a0Design\n":  "Eps Design",
+		"# A\u200dB\u00adC\n":  "A B C",
+		"\ufeff# Bommed\n":     "Bommed",
+		"# \u00a0\u200b\n":     "",
+		"# Tab\there  and\r\n": "Tab here and",
+	}
+	for text, want := range cases {
+		if got := heading(text); got != want {
+			t.Errorf("heading(%q) = %q, want %q", text, got, want)
 		}
 	}
 }

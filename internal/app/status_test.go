@@ -472,3 +472,24 @@ func idsOf(ts []*task.Task) []string {
 	}
 	return out
 }
+
+// Starting a task already in progress still raises the pending tasks above
+// it: no story is left pending above work in progress (final review).
+func TestStartOnAStartedTaskRaisesPendingAncestors(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, _ := seedTree(t, dir)
+	setStatus(t, dir, first, task.StatusInProgress, false)
+	setStatuses(t, dir, []string{story, parent}, task.StatusPending, false)
+
+	got := setStatus(t, dir, first, task.StatusInProgress, false)
+
+	if want := []string{parent, story}; !slices.Equal(got, want) {
+		t.Fatalf("SetStatus changed %v, want %v", got, want)
+	}
+	b := boardOf(t, dir)
+	for _, id := range []string{story, parent} {
+		if b.Tasks[id].Status != task.StatusInProgress {
+			t.Errorf("%s = %v, want in-progress", b.Tasks[id].Title, b.Tasks[id].Status)
+		}
+	}
+}

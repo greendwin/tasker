@@ -124,7 +124,7 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 	}
 	back = append(back, a.pullBacks(lowered, after)...)
 	if s == task.StatusInProgress {
-		ahead = append(ahead, a.raises(targets, after, status)...)
+		ahead = append(ahead, a.raises(named, targets, after, status)...)
 	}
 
 	if s.Rank() > 0 {
@@ -151,16 +151,25 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 	return append(back, ahead...), nil
 }
 
-// raises is the changes start makes to the pending ancestors of its targets:
-// each becomes in-progress, so no work in progress sits under a pending task.
+// raises is the changes start makes to the pending ancestors of its targets
+// and of the named tasks (one already in progress is no target, yet a pending
+// story above it is raised all the same): each becomes in-progress, so no work
+// in progress sits under a pending task.
 // It walks each PullChain, so it never reaches past a stub, and keeps walking
 // past an open ancestor, since a pending story can sit above it. after is
 // updated as it goes, so an ancestor two targets share is raised once and a
 // named one is not raised at all.
-func (a *App) raises(targets []change, after map[string]task.Status, status func(*task.Task) task.Status) []change {
-	var out []change
+func (a *App) raises(named []*task.Task, targets []change, after map[string]task.Status, status func(*task.Task) task.Status) []change {
+	ids := make([]string, 0, len(named)+len(targets))
+	for _, t := range named {
+		ids = append(ids, t.ID)
+	}
 	for _, c := range targets {
-		for _, anc := range a.board.PullChain(c.task.ID) {
+		ids = append(ids, c.task.ID)
+	}
+	var out []change
+	for _, id := range ids {
+		for _, anc := range a.board.PullChain(id) {
 			if status(anc) != task.StatusPending {
 				continue
 			}

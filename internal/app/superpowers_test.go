@@ -307,3 +307,30 @@ func TestRepoRootIsTheWorkTreeTop(t *testing.T) {
 		t.Errorf("RepoRoot = %q, want %q", got, dir)
 	}
 }
+
+// A plan whose spec is cited only by a closed story gets a story of its own
+// made from the spec: the import never reopens finished work (final review).
+func TestImportSuperpowersPlanOfASpecCitedOnlyByAClosedStory(t *testing.T) {
+	dir := testrepo.New(t)
+	seedSpecAndPlan(t, dir)
+	var closed string
+	withApp(t, dir, func(a *app.App) {
+		closed = createDesc(t, a, "Old", "", "Spec: "+specA)
+		if _, err := a.SetStatuses([]string{closed}, task.StatusDone, false); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	res := importSuperpowers(t, dir)
+
+	b := boardOf(t, dir)
+	if got := b.Tasks[closed].Status; got != task.StatusDone {
+		t.Errorf("the closed story = %v, want it left done", got)
+	}
+	if len(res.Stories) != 1 || len(res.Plans) != 1 || res.Plans[0].ParentID != res.Stories[0].ID {
+		t.Fatalf("Stories %v, Plans %+v; want a new story holding the plan", res.Stories, res.Plans)
+	}
+	if s := b.Tasks[res.Stories[0].ID]; s.Title != "A" || s.Description != "Spec: "+specA {
+		t.Errorf("story = %+v", s)
+	}
+}

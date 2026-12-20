@@ -92,17 +92,20 @@ func readKind(dir string, plans bool) (docs []Doc, found bool, err error) {
 	return docs, found, nil
 }
 
-// heading is the text of the first "# " line, with control characters
-// replaced by spaces and the ends trimmed.
+// heading is the text of the first "# " line, made a valid task title:
+// every rune that is not printable (control characters, no-break and
+// zero-width spaces, soft hyphens) becomes a space, runs of spaces become
+// one, and the ends are trimmed. A leading byte-order mark is dropped.
 func heading(text string) string {
+	text = strings.TrimPrefix(text, "\ufeff")
 	for line := range strings.SplitSeq(text, "\n") {
 		if rest, ok := strings.CutPrefix(line, "# "); ok {
-			return strings.TrimSpace(strings.Map(func(r rune) rune {
-				if unicode.IsControl(r) {
+			return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+				if !unicode.IsPrint(r) {
 					return ' '
 				}
 				return r
-			}, rest))
+			}, rest)), " ")
 		}
 	}
 	return ""
@@ -142,13 +145,15 @@ func Citations(description string) (specs, plans []string) {
 }
 
 // citedName is the base name of the first path ending ".md" in s, or "".
+// The name stops at a directory separator or at the Markdown around it
+// (backticks, a link's brackets, angle brackets, quotes, emphasis).
 func citedName(s string) string {
 	i := strings.Index(s, ".md")
 	if i < 0 {
 		return ""
 	}
 	path := strings.TrimSpace(s[:i+len(".md")])
-	if j := strings.LastIndexAny(path, `/\`); j >= 0 {
+	if j := strings.LastIndexAny(path, "/\\`[(<\"'*"); j >= 0 {
 		path = path[j+1:]
 	}
 	if path == ".md" || strings.ContainsAny(path, " \t") {

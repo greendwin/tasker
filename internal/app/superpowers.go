@@ -29,7 +29,7 @@ type SuperpowersResult struct {
 // A file is cited when any readable task, open or closed, has a Spec: or
 // Plan: line naming a path with its base name. An uncited spec becomes a
 // root story; an uncited plan becomes a "plan: <slug>" task under the story
-// that holds its spec, which is created when no task cites the spec. Then
+// that holds its spec, which is created when no open task cites the spec. Then
 // every open task with a Spec: line that is a root or has subtasks gets the
 // spec label, and every open task with a Plan: line the plan label. Stubs
 // are never read or written; no file is changed.
@@ -91,11 +91,15 @@ func (a *App) ImportSuperpowers(root string) (SuperpowersResult, error) {
 			home = a.specHome(d.Spec)
 		}
 		if home == "" {
-			if spec, ok := findDoc(docs.Specs, d.Spec); ok && spec.Done {
+			if spec, ok := findDoc(docs.Specs, d.Spec); ok {
+				// No open task holds the spec: it is in done/, or
+				// only closed tasks cite it.
 				if home, err = newStory(spec); err != nil {
 					return res, err
 				}
-				res.FromDone = append(res.FromDone, d.Name)
+				if spec.Done {
+					res.FromDone = append(res.FromDone, d.Name)
+				}
 			} else {
 				c, err := a.Create(superpowers.PlanStoryTitle(d), "", "", "")
 				if err != nil {
@@ -159,23 +163,22 @@ func (a *App) readableTasks() []*task.Task {
 }
 
 // specHome is the id of the task a plan of spec goes under: an open
-// story-shaped task (a root, or one with subtasks) citing it, else any
-// story-shaped one, else the topmost readable ancestor of a task citing it;
-// "" when no task cites it.
+// story-shaped task (a root, or one with subtasks) citing it, else the
+// topmost readable ancestor of an open task citing it; "" when no open task
+// cites it. Closed tasks are never homes: a plan task under one would pull
+// it back to in-progress.
 func (a *App) specHome(spec string) string {
-	var open, any, top string
+	var story, top string
 	for _, t := range a.readableTasks() {
+		if t.Status.Closed() {
+			continue
+		}
 		specs, _ := superpowers.Citations(t.Description)
 		if !slices.Contains(specs, spec) {
 			continue
 		}
-		if t.ParentID == "" || len(a.board.Children[t.ID]) > 0 {
-			if open == "" && !t.Status.Closed() {
-				open = t.ID
-			}
-			if any == "" {
-				any = t.ID
-			}
+		if story == "" && (t.ParentID == "" || len(a.board.Children[t.ID]) > 0) {
+			story = t.ID
 		}
 		if top == "" {
 			top = t.ID
@@ -184,12 +187,10 @@ func (a *App) specHome(spec string) string {
 			}
 		}
 	}
-	for _, id := range []string{open, any, top} {
-		if id != "" {
-			return id
-		}
+	if story != "" {
+		return story
 	}
-	return ""
+	return top
 }
 
 func findDoc(docs []superpowers.Doc, name string) (superpowers.Doc, bool) {
