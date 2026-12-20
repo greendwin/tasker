@@ -14,6 +14,9 @@ builds:
     goarch: [amd64, arm64]
     flags:
       - -trimpath
+    # Reproducible archives: a re-run builds byte-identical files, so a run
+    # that replaces a failed run's assets cannot mix with checksums.txt.
+    mod_timestamp: "{{ .CommitTimestamp }}"
     ldflags:
       - -s -w -X github.com/greendwin/tasker/internal/cli.version={{ .Version }}
 
@@ -24,8 +27,12 @@ archives:
         formats: [zip]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
-      - README.md
-      - CHANGELOG.md
+      - src: README.md
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: CHANGELOG.md
+        info:
+          mtime: "{{ .CommitDate }}"
 
 checksum:
   name_template: checksums.txt

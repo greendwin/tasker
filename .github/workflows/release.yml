@@ -5,7 +5,8 @@ name: release
 
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+    # Exactly vX.Y.Z, or vX.Y.Z-<pre>: not v1.2.3.4 or v1.2.3foo.
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']
 
 permissions:
   contents: read
