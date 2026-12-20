@@ -366,7 +366,6 @@ func landedOf(moved, written []*task.Task, err error) []*task.Task {
 	return out
 }
 
-// notIn is ts without the tasks whose ids are in ids.
 // notChildrenOf is ts without the tasks directly under parentID. After an
 // order, those are siblings Placement only re-keyed; the ancestors it pulled
 // back are the destination parent and the tasks above it, never its children.
@@ -380,6 +379,7 @@ func notChildrenOf(ts []*task.Task, parentID string) []*task.Task {
 	return out
 }
 
+// notIn is ts without the tasks whose ids are in ids.
 func notIn(ts []*task.Task, ids []string) []*task.Task {
 	skip := setOf(ids)
 	var out []*task.Task
