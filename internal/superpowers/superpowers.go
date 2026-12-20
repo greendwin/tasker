@@ -92,13 +92,26 @@ func readKind(dir string, plans bool) (docs []Doc, found bool, err error) {
 	return docs, found, nil
 }
 
-// heading is the text of the first "# " line, made a valid task title:
+// heading is the text of the first "# " line outside fenced code blocks, made a valid task title:
 // every rune that is not printable (control characters, no-break and
 // zero-width spaces, soft hyphens) becomes a space, runs of spaces become
 // one, and the ends are trimmed. A leading byte-order mark is dropped.
 func heading(text string) string {
 	text = strings.TrimPrefix(text, "\ufeff")
+	fence := ""
 	for line := range strings.SplitSeq(text, "\n") {
+		if f := fenceOf(line); f != "" && (fence == "" || f == fence) {
+			// An opening fence, or the one that closes the open block.
+			if fence == "" {
+				fence = f
+			} else {
+				fence = ""
+			}
+			continue
+		}
+		if fence != "" {
+			continue
+		}
 		if rest, ok := strings.CutPrefix(line, "# "); ok {
 			return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
 				if !unicode.IsPrint(r) {
@@ -106,6 +119,21 @@ func heading(text string) string {
 				}
 				return r
 			}, rest)), " ")
+		}
+	}
+	return ""
+}
+
+// fenceOf is the fence a line opens or closes a code block with, "```" or
+// "~~~", after at most three spaces; "" when it is not a fence.
+func fenceOf(line string) string {
+	trimmed := strings.TrimLeft(line, " ")
+	if len(line)-len(trimmed) > 3 {
+		return ""
+	}
+	for _, f := range []string{"```", "~~~"} {
+		if strings.HasPrefix(trimmed, f) {
+			return f
 		}
 	}
 	return ""

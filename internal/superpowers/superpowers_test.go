@@ -140,3 +140,20 @@ func TestHeadingIsPrintable(t *testing.T) {
 		}
 	}
 }
+
+// A "# " line inside a fenced code block is a shell comment, not the heading
+// (f0/8e571e4).
+func TestHeadingSkipsFencedCodeBlocks(t *testing.T) {
+	cases := map[string]string{
+		"Intro.\n\n```sh\n# install deps\n```\n\n# Real\n": "Real",
+		"~~~\n# not this\n~~~\n# Real\n":                   "Real",
+		"   ```\n# inside\n   ```\n# Real\n":               "Real",
+		"```\n# a\n~~~\n# still inside\n```\n# Real\n":     "Real",
+		"```sh\n# only in code\n```\n":                     "",
+	}
+	for text, want := range cases {
+		if got := heading(text); got != want {
+			t.Errorf("heading(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
