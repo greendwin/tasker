@@ -20,10 +20,13 @@ description or a plan file to change a path.
 ## Steps
 
 **1. Map.** For the plan just executed (argument, or the one this session ran): read its
-`**Spec:**` line; find the plan task and its story with `list --all` + `view`. Missing
+`**Spec:**` line and the repo's CLAUDE.md (or AGENTS.md, wherever its tasker block is);
+find the plan task and its story with `list --all` + `view`. Missing
 one? Create it per the repo's CLAUDE.md conventions, citing the file by name, and say so.
 
-**2. Verify.** `git log --oneline <plan's own commit>..HEAD`. For each `### Task` and each
+**2. Verify.** `git log --oneline <plan's own commit>..HEAD`, where the plan's own commit is
+prepare-plan's `docs: link <plan name> tasks to the board`
+(`git log --format=%h -1 --grep '<plan name>'`), else the commit that added the plan file. For each `### Task` and each
 task it names, find its commits (a ticket may have several). A plan task that only
 touches the tracker (e.g. "close the tickets") needs no commit - skip it.
 
@@ -39,7 +42,7 @@ accepted as they are; `review` only what execution missed:
   sections (later slices, plans not yet written) stays in progress, even when every
   subtask it has today is in review. A story with no subtasks at all is a leaf and gets
   `review` like a ticket.
-A qualifying story goes in the same call as the rest: `review <tickets> <plan> <story>`.
+A qualifying story goes in the same call as the rest, last: `review <tickets> <plan> <story>`.
 Never `done`, never `--force` (it would pull unrelated open subtasks into review).
 
 **4. File follow-ups** - only after step 3's `review` call, so the story's review was
@@ -77,8 +80,8 @@ Nothing else moves.
 **7. Report**, in this order:
 - Moved files (old → new), each with one line on why it counts as fully implemented.
 - Files left in place and what is still open in each.
-- Tasks set to review (`alias/id`), each with its commit sha, and tickets that were
-  already in review.
+- Tasks set to review (`alias/id`), each ticket with its commit sha(s), and tickets that
+  were already in review.
 - Follow-ups filed (`alias/id` (under story `alias/id`), title), plus any parent story
   whose status changed (reopened, moved out of review) and any root story with why
   no story fit.

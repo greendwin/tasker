@@ -24,6 +24,7 @@ command accepts `alias/id` and resolves it by the id.
 
 **Citations.** Tasks cite files by name only, so moving a file into `done/` changes no
 task; match a citation by its file name. `Spec:` and `Plan:` lines are always a
-description's last lines: when you add to a description, keep them last.
+description's last lines, `Spec:` first: when you add to a description, keep them last.
+Write descriptions with real newlines, not `\n`.
 
 **Labels.** The story gets `spec`; the plan task and every linked ticket get `plan`.

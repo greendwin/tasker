@@ -21,7 +21,7 @@ stories, plan tasks and tickets, and how tasks are named and cite files.
 ## Steps
 
 **1. Read.** The plan (argument, or the one this session wrote), its `**Spec:**` line, the
-spec, the repo's CLAUDE.md. Find the story: `list --all`, then `view` the story whose
+spec, the repo's CLAUDE.md (or AGENTS.md, wherever its tasker block is). Find the story: `list --all`, then `view` the story whose
 description cites the spec, and `view` each of its subtasks. No story → create one per
 CLAUDE.md, citing the spec, and say so.
 
@@ -29,7 +29,8 @@ CLAUDE.md, citing the spec, and say so.
 sections its `Spec:` line cites, and the description stays a short summary (never copy
 spec text in to "cover" it). Walk the spec's sections top to bottom. Every section that
 describes *work* - goals, design decisions, slices, testing, open questions, "left to the
-builder" - is either cited by some task's `Spec:` line, or named by the spec as belonging
+builder" - is either cited by some subtask's `Spec:` line (the story's own `Spec:` line
+doesn't count), or named by the spec as belonging
 to another story (non-goals, later stories) - name that story. Otherwise it is a **gap**.
 Facts, rejected approaches, anti-goals and wording are not work.
 
@@ -41,14 +42,18 @@ Fix a gap the smallest way:
   (`§S3, §Testing`);
 - a cited section is broader than the subtask (it also holds other subtasks' work) →
   narrow the citation to the subsections it really covers;
-- no subtask fits → `add <story> "<title>" --desc "<one-line summary>\n\nSpec: <name>.md §<section>"`.
+- no subtask fits → `add <story> "<title>" --desc "<one-line summary>` + blank line +
+  `Spec: <name>.md §<section>"`. Cut new subtasks along the plan's tasks, so that step 3
+  links each to the plan task that builds it.
 
 **3. Link the plan.** Decide the plan task (see the model). Then, for each `### Task N`:
 which subtask does it implement? Several subtasks → put their `alias/id` in the heading
 `### Task N: <title> (k2/1a2b3c4, i9/5d6e7f8)` and end each one's description with
 `Plan: <name>.md §Task N` - every number listed, no ranges (`§Task 1, 2, 5`). A plan task
 that implements no subtask (docs, final checks) stays without `alias/id`s. A subtask the
-plan implements but the board lacks → create it, then link it.
+plan implements but the board lacks → create it, then link it; a new task can carry its
+`Plan:` line in `add --desc` already. A missing plan task →
+`add <story> "plan: <slug>" --desc "Plan: <name>.md"`.
 
 **4. Labels.** The story gets `spec`; each linked subtask and the plan task get `plan`
 (`label <alias/id>... --add plan`).

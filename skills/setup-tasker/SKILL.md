@@ -20,7 +20,10 @@ of each command.
 
 ## 1. The tasker binary
 
-**Find it.** `command -v tasker` (`where.exe tasker` on Windows).
+**Find it.** `command -v tasker` (`where.exe tasker` on Windows); `which -a tasker` lists
+every one on PATH. A second `tasker` behind the first is reported under needs-you, with
+its `--version` and whether it is mcp-tasker: a program started with another PATH order
+would run it.
 
 **mcp-tasker?** The old Python mcp-tasker is also called `tasker`; tell them apart with
 `tasker tui --help`: it exits non-zero for mcp-tasker. When it is mcp-tasker, pick its
@@ -29,20 +32,26 @@ uninstall command - `uv tool uninstall mcp-tasker` if `uv tool list` lists it, e
 it, and run it on a yes. **If the user declines, stop here** and report: tasker cannot be
 installed next to it. Nothing else is changed.
 
-**Version.** `tasker --version` prints `tasker <version>`. `tasker dev` (a build from a
-checkout) counts as current: skip the install. Otherwise read the latest release: the tag
+**Version.** `tasker --version` prints `tasker <version>`. A build from a checkout counts
+as current, so skip the install: `tasker dev` (`go run`), or a Go pseudo-version ending in
+`<14-digit time>-<12-hex commit>` after a `-` or a `.`, perhaps with `+dirty` (`go build`,
+as in `tasker 0.6.0-rc.1.0.20261220222813-b135a7545768`). This rule wins over the version
+checks below. Otherwise read the latest release: the tag
 at the end of the `Location` header of `https://github.com/greendwin/tasker/releases/latest`
 
 - `curl -sI https://github.com/greendwin/tasker/releases/latest | grep -i '^location:'`
 - Windows: `(Invoke-WebRequest -Method Head -MaximumRedirection 0 -SkipHttpErrorCheck https://github.com/greendwin/tasker/releases/latest).Headers.Location`
 
 Install when tasker is missing, was mcp-tasker, is below 0.6.0, or is older than the
-latest release.
+latest release. If the latest release can't be read (offline, no `Location` header), a
+tasker at 0.6.0 or later stays: say so under needs-you. **If the user declines an
+install:** with no tasker, or one below 0.6.0, stop here and report; otherwise go on with
+the one there.
 
 **Install.** With `go` on PATH:
 `go install github.com/greendwin/tasker/cmd/tasker@latest`.
 
-Without Go, download a release archive. `<version>` is the latest tag without its `v`;
+Without Go (or when the latest release can't be read, only `go install` works), download a release archive. `<version>` is the latest tag without its `v`;
 `<os>` is `linux`, `darwin` or `windows`; `<arch>` is `amd64` (from `x86_64`/`AMD64`) or
 `arm64` (from `aarch64`/`arm64`). From
 `https://github.com/greendwin/tasker/releases/download/v<version>/` fetch
@@ -83,16 +92,26 @@ Look for each, and say what `tasker upgrade` does with it:
 - **`.tasker/`:** mcp-tasker's files. Not imported yet: say so, and point to the
   README's "Coming from mcp-tasker" section for reading them.
 
+On a re-run (`git rev-parse -q --verify refs/tasker/data` prints a hash), don't ask
+again: use `--copy`, which skips tickets already on the board, and mention `--move` as the way to
+retire git-bug. upgrade may ask to file new stories in a category: list that under
+needs-you with its command, never pick a category yourself.
+
 If there are git-bug tickets or superpowers files, run `tasker upgrade --copy` or
 `tasker upgrade --move` (just `tasker upgrade` without git-bug tickets) and show its
 report. It only adds what is not on the board yet, so a re-run is safe.
 
 ## 3. The MCP server
 
-`claude mcp get tasker`. Registered with the command `tasker mcp` → in place.
+`claude` not on PATH (another agent reads this repository): skip this step and put
+`tasker mcp install`'s output under needs-you.
+
+`claude mcp get tasker`. Registered with the command `tasker mcp` (or a path to a tasker
+binary, then `mcp`) → in place.
 Otherwise (not registered, or registered to something else such as mcp-tasker's server):
 run `tasker mcp install`, which prints one `claude mcp add` command per scope, show
-them, and run the one the user picks. When replacing an old registration, first run
+them, and run the one the user picks - the project scope writes `.mcp.json` in the
+repository, still only on a yes. On a no, the commands go under needs-you. When replacing an old registration, first run
 `claude mcp remove tasker -s <its scope>` (the scope `claude mcp get` printed).
 
 ## 4. The CLAUDE.md block
@@ -101,22 +120,29 @@ The block is [tasker-block.md](tasker-block.md), inserted **word for word**: nev
 reword it, never merge it with the file's own rules.
 
 **Target file:** `CLAUDE.md` at the repository root; else `AGENTS.md` when only that
-exists; else a new `CLAUDE.md`.
+exists; else a new `CLAUDE.md`. A `CLAUDE.md` that is a symlink to `AGENTS.md`, or holds
+only an `@AGENTS.md` import, means `AGENTS.md`.
 
-In the target, find the lines `<!-- tasker:begin -->` and `<!-- tasker:end -->`:
+In the target, find the marker lines - whole lines, exactly `<!-- tasker:begin -->` and
+`<!-- tasker:end -->`:
 
 - **One of each, begin first:** replace everything from the begin line through the end
-  line with the block. Already identical → change nothing and say "in place".
-- **Neither:** append the block at the end of the file, after a blank line.
+  line with the block. Already identical → change nothing and say "in place". When it
+  differs (an older block, or edits made inside the markers), show the diff and name the
+  replaced lines under changed: edits belong above the block.
+- **Neither:** append the block at the end of the file, after a blank line (end the
+  last line first if it has no newline). A new file holds the block alone.
 - **Anything else** (only one marker, two blocks, end before begin): write nothing;
   report it and ask the user to fix the markers.
 
-Every byte outside the markers stays as it was. A repository rule that contradicts the
-block belongs above the block, in the file's own words: the block defers to it ("unless
+Apart from that blank line, every byte outside the markers stays as it was. Write the
+block with the file's own line endings (CRLF in a CRLF file). Don't move or rewrite the
+file's own rules: where they differ from the block, the block defers to them ("unless
 this file's own rules say otherwise").
 
 ## 5. Report
 
-One line each: found, changed, needs-you. End with what the user still has to do, for
-example the PATH line from step 1, restarting Claude Code so the MCP server loads, or
-committing CLAUDE.md.
+Sum the steps up in three lines - found, changed, needs-you - then list everything
+the steps put under needs-you, for example the PATH line from step 1, restarting Claude
+Code so the MCP server loads, committing the file the block went into, or sharing the board
+(`tasker sync`).
