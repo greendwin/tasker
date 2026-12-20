@@ -42,7 +42,7 @@ func read(t *testing.T, rel string) string {
 // gives a description.
 func TestSkillFrontmatter(t *testing.T) {
 	dirs := skillDirs(t)
-	for _, want := range []string{"prepare-plan", "finalize-plan"} {
+	for _, want := range []string{"prepare-plan", "finalize-plan", "setup-tasker"} {
 		if !slices.Contains(dirs, want) {
 			t.Errorf("no skills/%s folder (have %v)", want, dirs)
 		}
@@ -116,6 +116,103 @@ func TestModelCopiesMatch(t *testing.T) {
 	for _, dir := range []string{"prepare-plan", "finalize-plan"} {
 		if !strings.Contains(read(t, dir+"/SKILL.md"), "](model.md)") {
 			t.Errorf("%s/SKILL.md does not link model.md", dir)
+		}
+	}
+}
+
+const (
+	blockBegin = "<!-- tasker:begin -->"
+	blockEnd   = "<!-- tasker:end -->"
+)
+
+// blockOf is text's tasker block, from the begin marker line through the end
+// marker line, both included. It reports false unless each marker line
+// appears exactly once, begin first.
+func blockOf(text string) (string, bool) {
+	lines := strings.Split(text, "\n")
+	begin, end := -1, -1
+	for i, l := range lines {
+		switch strings.TrimRight(l, "\r") {
+		case blockBegin:
+			if begin >= 0 {
+				return "", false
+			}
+			begin = i
+		case blockEnd:
+			if end >= 0 {
+				return "", false
+			}
+			end = i
+		}
+	}
+	if begin < 0 || end < begin {
+		return "", false
+	}
+	return strings.Join(lines[begin:end+1], "\n"), true
+}
+
+func TestBlockOf(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, want string
+		ok               bool
+	}{
+		{"no markers", "intro\n", "", false},
+		{"end before begin", blockEnd + "\nx\n" + blockBegin + "\n", "", false},
+		{"two begins", blockBegin + "\n" + blockBegin + "\nx\n" + blockEnd + "\n", "", false},
+		{"two ends", blockBegin + "\nx\n" + blockEnd + "\n" + blockEnd + "\n", "", false},
+		{"begin only", "intro\n" + blockBegin + "\nx\n", "", false},
+		{"one block", "intro\n" + blockBegin + "\nx\n" + blockEnd + "\nafter\n",
+			blockBegin + "\nx\n" + blockEnd, true},
+	} {
+		got, ok := blockOf(tc.text)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("%s: blockOf = %q, %v; want %q, %v", tc.name, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+// The block file is exactly one block: begin on its first line, end on its
+// last, and the three triggers in between.
+func TestTaskerBlockFile(t *testing.T) {
+	text := read(t, "setup-tasker/tasker-block.md")
+	if got, ok := blockOf(text); !ok || got != strings.TrimSuffix(text, "\n") {
+		t.Errorf("tasker-block.md is not exactly one block (ok=%v)", ok)
+	}
+	for _, want := range []string{"/prepare-plan", "tasker review", "/finalize-plan",
+		"superpowers:writing-plans", "superpowers:finishing-a-development-branch", "alias/id"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("tasker-block.md does not mention %q", want)
+		}
+	}
+	// Every session reads it: keep it short.
+	if n := strings.Count(text, "\n"); n > 30 {
+		t.Errorf("tasker-block.md has %d lines, want at most 30", n)
+	}
+}
+
+// setup-tasker builds download URLs from GoReleaser's names; they change only
+// together.
+func TestDownloadNamesMatchGoreleaser(t *testing.T) {
+	cfg := read(t, "../.goreleaser.yaml")
+	for _, want := range []string{
+		"project_name: tasker",
+		`name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"`,
+		"name_template: checksums.txt",
+		"formats: [tar.gz]",
+		"formats: [zip]",
+	} {
+		if !strings.Contains(cfg, want) {
+			t.Errorf(".goreleaser.yaml no longer has %q: update setup-tasker/SKILL.md with it", want)
+		}
+	}
+	skill := read(t, "setup-tasker/SKILL.md")
+	for _, want := range []string{
+		"tasker_<version>_<os>_<arch>.tar.gz",
+		"checksums.txt",
+		"https://github.com/greendwin/tasker/releases/download/v<version>/",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("setup-tasker/SKILL.md does not name %q", want)
 		}
 	}
 }

@@ -10,7 +10,7 @@ Make tasker something anyone can drop into a repository with two commands, and r
 Python mcp-tasker everywhere:
 
 ```
-npx skills install greendwin/tasker
+npx skills add greendwin/tasker
 /setup-tasker            # in the agent's CLI
 ```
 
@@ -26,7 +26,7 @@ the board only learns about a spec or plan when someone remembers `/prepare-plan
 
 ## Goals
 
-- `npx skills install greendwin/tasker` installs `setup-tasker`, `prepare-plan` and
+- `npx skills add greendwin/tasker` installs `setup-tasker`, `prepare-plan` and
   `finalize-plan` from this repository.
 - `/setup-tasker` brings any repository to a working state, and re-running it changes
   nothing and reports what is in place.
@@ -71,7 +71,7 @@ the board only learns about a spec or plan when someone remembers `/prepare-plan
 2. **Two simplified skills the agent runs on its own** — prepare-plan and finalize-plan ship
    in this repo, trimmed; CLAUDE.md holds three trigger lines. Board current during the work,
    CLAUDE.md stays short, long procedures load only when needed, everything ships with
-   `npx skills install`. **Picked.**
+   `npx skills add`. **Picked.**
 3. Claude Code hooks on plan-file commits. Most automatic, but a hook cannot decide which
    story or ticket, so it would call the agent anyway, and it ties the workflow to Claude Code.
 
@@ -152,7 +152,7 @@ the report lists each step's result.
 
 ### Slice 4 — Skills shipped from this repository
 
-Location: `skills/<name>/SKILL.md` at the repository root (the layout `npx skills install`
+Location: `skills/<name>/SKILL.md` at the repository root (the layout `npx skills add`
 reads). This repository's own `.claude/skills/prepare-release` stays where it is. The copies
 in `~/.claude/skills` are retired once the shipped ones are installed.
 
@@ -224,7 +224,7 @@ Shared by both skills:
   (g1/7cdc779) is overturned by the per-commit review trigger and removed.
 - The hand-made `~/.claude/skills/prepare-plan` and `finalize-plan` are replaced by the shipped
   ones on this machine by hand; `/setup-tasker` never touches skills it did not install.
-- README: an "Install" section for release binaries, the `npx skills install` +
+- README: an "Install" section for release binaries, the `npx skills add` +
   `/setup-tasker` path, and "Coming from mcp-tasker" rewritten around `tasker upgrade`
   instead of `tasker-legacy` wrappers.
 
