@@ -428,3 +428,23 @@ func TestFreshCloneWithNewerTaskListsAndWrites(t *testing.T) {
 		mustCreate(t, a, "Y", "")
 	})
 }
+
+// The raise stops at a stub: start L under K under stub P raises K and leaves
+// P's folder byte for byte.
+func TestStartRaiseStopsAtAStub(t *testing.T) {
+	dir, p, k, l := stubFixture(t)
+	before := testrepo.BoardFolder(t, dir, p)
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.SetStatuses([]string{l}, task.StatusInProgress, false); err != nil {
+			t.Fatalf("SetStatuses: %v", err)
+		}
+	})
+
+	if got := boardOf(t, dir).Tasks[k].Status; got != task.StatusInProgress {
+		t.Errorf("K = %v, want it raised to in-progress", got)
+	}
+	if got := testrepo.BoardFolder(t, dir, p); got != before {
+		t.Errorf("the stub's folder changed")
+	}
+}

@@ -243,7 +243,32 @@ Shared by both skills:
 ## Left to the builder
 
 - GoReleaser config details, and whether CI also builds on pull requests from forks.
-- How tasker marks itself apart from mcp-tasker (Slice 2).
 - How the skill learns the latest release version (GitHub API or the `latest` redirect).
 - Exact CLAUDE.md block wording, within the content listed above.
-- Where in the `tasker upgrade` report the new steps' tables go.
+
+### Decided for Slices 2 and 3 (2026-12-20)
+
+- **Telling tasker from mcp-tasker:** `--version` stays `tasker <version>`. `/setup-tasker`
+  runs `tasker tui --help`: every Go tasker since 0.2 exits 0, mcp-tasker exits 1 ("No such
+  command"). A CLI test keeps it working outside a repository. A version marker would not
+  help with the Go taskers already installed.
+- **Start's rule:** only `start` raises pending ancestors (walking `PullChain`, so never past
+  a stub), as one step of `planStatuses`. `review`, `done`, placement and Heal are unchanged.
+  It builds on i1/cd69e41: a headline after a failed read-back names what the write did.
+- **Citation match:** a spec or plan is cited when any task, open or closed, has a `Spec:` or
+  `Plan:` line naming a path with the same base name. Directories and `§…` are ignored, so
+  older full-path descriptions count.
+- **Titles:** a story is titled from the spec heading minus a trailing ` — design`, and a plan
+  task is `plan: <file slug without the date>`.
+- **Plans without a usable spec:** a spec in `done/` still gives the plan a story made from
+  it. With no spec file, the story is titled from the plan heading minus ` Implementation
+  Plan`, with no `Spec:` line and no label.
+- **Labels:** an open task with a `Spec:` line gets `spec` when it is a root task or has
+  subtasks. An open task with a `Plan:` line gets `plan`. This runs only when
+  `docs/superpowers/` exists.
+- **The upgrade step:** it runs after the git-bug step, asks nothing, runs even with no git-bug
+  tickets, and is one board commit. Its report is a `Superpowers:` section listing what it
+  created and labelled, plus the new stories that still need a category.
+- **Code:** a reader package, `internal/superpowers`, with no board access. The writes are in
+  `app.ImportSuperpowers`.
+- **The .tasker/ import** (r7/e6f8123) is a later wave.

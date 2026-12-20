@@ -271,9 +271,11 @@ func statusRun(e *env, a *app.App, v verb, refs []string, force, rev bool) (rend
 }
 
 // printAlsoWritten prints a headline for each written task that was not
-// named: the ancestors a lowered task pulled back, and the subtasks --force
-// carried along. It stands in for the tree when the board could not be read
-// back, so b is the board as it was before the write.
+// named, saying what the write did to it: "pulled back" for an ancestor of a
+// named task whose status was lowered, the verb's own action otherwise (a
+// subtask --force carried along, up or down; an ancestor start raised). It
+// stands in for the tree when the board could not be read back, so b is the
+// board as it was before the write.
 func printAlsoWritten(e *env, b *task.Board, v verb, written []*task.Task, named []string, o render.Options) {
 	skip := setOf(named)
 	above := map[string]bool{}
@@ -286,9 +288,12 @@ func printAlsoWritten(e *env, b *task.Board, v verb, written []*task.Task, named
 		if skip[t.ID] {
 			continue
 		}
-		action := "pulled back"
-		if prior := b.Tasks[t.ID]; !above[t.ID] && prior != nil {
+		action := v.changed
+		if prior := b.Tasks[t.ID]; prior != nil {
 			action = v.action(prior.Status)
+			if above[t.ID] && t.Status.Rank() < prior.Status.Rank() {
+				action = "pulled back"
+			}
 		}
 		fmt.Fprint(e.stdout, render.Headline(t, action, o))
 	}

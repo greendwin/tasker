@@ -120,7 +120,7 @@ func orderRun(e *env, a *app.App, args []string, front bool) (render.Summary, er
 		if len(landed) > 0 {
 			fmt.Fprintf(e.stdout, "Grouping after %s: %s\n", render.Ref(anchor), strings.Join(refsOf(landed), ", "))
 		}
-		printPulledBack(e, notIn(written, ids), o)
+		printPulledBack(e, notChildrenOf(notIn(written, ids), anchor.ParentID), o)
 		return render.Summary{Verb: "order", Named: landed, Target: "after " + render.HeaderRef(anchor)}, werr
 	}
 	if werr != nil {
@@ -316,7 +316,7 @@ func runOrderFront(e *env, a *app.App, args []string, o render.Options) (render.
 		if len(landed) > 0 {
 			fmt.Fprintf(e.stdout, "Moved to the front: %s\n", strings.Join(refsOf(landed), ", "))
 		}
-		printPulledBack(e, notIn(written, ids), o)
+		printPulledBack(e, notChildrenOf(notIn(written, ids), lead.ParentID), o)
 		return render.Summary{Verb: "order", Named: landed, Target: "first"}, werr
 	}
 	if werr != nil {
@@ -362,6 +362,19 @@ func landedOf(moved, written []*task.Task, err error) []*task.Task {
 	}
 	if len(out) > 0 && !writeFailedToo(err) {
 		return moved
+	}
+	return out
+}
+
+// notChildrenOf is ts without the tasks directly under parentID. After an
+// order, those are siblings Placement only re-keyed; the ancestors it pulled
+// back are the destination parent and the tasks above it, never its children.
+func notChildrenOf(ts []*task.Task, parentID string) []*task.Task {
+	var out []*task.Task
+	for _, t := range ts {
+		if t.ParentID != parentID {
+			out = append(out, t)
+		}
 	}
 	return out
 }

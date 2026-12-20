@@ -314,3 +314,27 @@ func TestConcurrentCreatesSerialised(t *testing.T) {
 		t.Errorf("commits %d -> %d, want %d new", commitsBefore, got, n)
 	}
 }
+
+// v3 reaches MCP: start_task on a subtask starts its pending parent and
+// reports it as affected, in one commit.
+func TestStartReportsRaisedAncestors(t *testing.T) {
+	dir := testrepo.New(t)
+	var p, k *task.Task
+	seed(t, dir, func(a *app.App) {
+		p = mk(t, a, "parent", "", "", "")
+		k = mk(t, a, "kid", p.ID, "", "")
+	})
+	cs := connect(t, dir)
+	before := commits(t, dir)
+	out, isErr := callText(t, cs, "start_task", map[string]any{"task_ref": k.Alias})
+	m, _ := decode(t, out, isErr)
+	if len(m.Affected) != 1 || m.Affected[0] != ref(p) {
+		t.Errorf("affected = %v, want [%s]", m.Affected, ref(p))
+	}
+	if got := board(t, dir).Tasks[p.ID].Status; got != task.StatusInProgress {
+		t.Errorf("parent = %v, want in-progress", got)
+	}
+	if n := atoi(commits(t, dir)) - atoi(before); n != 1 {
+		t.Errorf("%d commits, want 1", n)
+	}
+}

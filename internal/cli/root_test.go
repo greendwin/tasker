@@ -129,7 +129,21 @@ func TestThisRepositorysState(t *testing.T) {
 	if !strings.Contains(out, "A task") {
 		t.Errorf("list does not show the task:\n%s", out)
 	}
-	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\n" {
+	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("upgrade = %q", out)
+	}
+}
+
+// e4: /setup-tasker tells tasker from mcp-tasker (which also prints
+// "tasker <version>") by `tasker tui --help`: tasker exits 0 anywhere,
+// mcp-tasker has no tui command. Keep this passing outside a repository.
+func TestTUIHelpExitsZeroOutsideARepository(t *testing.T) {
+	dir := t.TempDir() // not a git repository
+	var out, errOut bytes.Buffer
+	if code := cli.Run([]string{"tui", "--help"}, &out, &errOut, dir); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "tui") {
+		t.Errorf("no help text:\n%s", out.String())
 	}
 }

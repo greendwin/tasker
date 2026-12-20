@@ -157,3 +157,36 @@ func boardLog(t *testing.T, dir string) []string {
 	}
 	return nil
 }
+
+// v3 reaches the TUI: starting a subtask through the source starts its
+// pending story too.
+func TestTUISourceStartRaisesPendingAncestors(t *testing.T) {
+	dir := testrepo.New(t)
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := a.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+	s := tuiSource{a}
+	story := mustCreate(t, a, "Story", "")
+	child := mustCreate(t, a, "Child", story.ID)
+
+	written, err := s.SetStatuses([]string{child.ID}, task.StatusInProgress, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, w := range written {
+		found = found || w.ID == story.ID
+	}
+	if !found {
+		t.Errorf("written = %v, want the story among them", written)
+	}
+	if got := s.Board().Tasks[story.ID].Status; got != task.StatusInProgress {
+		t.Errorf("story = %v, want in-progress", got)
+	}
+}

@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -14,11 +15,11 @@ import (
 
 func TestUpgradeNothingToImport(t *testing.T) {
 	dir := testrepo.New(t)
-	if out := mustRun(t, dir, "upgrade", "--copy"); out != "No git-bug tickets to import.\n" {
+	if out := mustRun(t, dir, "upgrade", "--copy"); out != "No git-bug tickets to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("out = %q", out)
 	}
 	// Nothing to import asks nothing, flag or not.
-	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\n" {
+	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("out without a flag = %q", out)
 	}
 }
@@ -33,7 +34,7 @@ func TestUpgradeCopyEndToEnd(t *testing.T) {
 	gitbugtest.Close(t, dir, closed)
 	before := cli.GitBugRefs(t, dir)
 
-	if out := mustRun(t, dir, "upgrade", "--copy"); out != "Imported 2 tickets and 1 identity.\n" {
+	if out := mustRun(t, dir, "upgrade", "--copy"); out != "Imported 2 tickets and 1 identity.\nNo superpowers specs or plans.\n" {
 		t.Errorf("out = %q", out)
 	}
 	if after := cli.GitBugRefs(t, dir); after != before {
@@ -61,7 +62,8 @@ func TestUpgradeMoveEndToEnd(t *testing.T) {
 		t.Fatalf("backups = %v, %v; want one", backups, err)
 	}
 	want := "Imported 1 ticket and 1 identity.\n" +
-		"Deleted refs/bugs and refs/identities; backup in " + backups[0] + ".\n"
+		"Deleted refs/bugs and refs/identities; backup in " + backups[0] + ".\n" +
+		"No superpowers specs or plans.\n"
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
 	}
@@ -92,7 +94,7 @@ func TestUpgradeFromALinkedWorktree(t *testing.T) {
 	wt := filepath.Join(t.TempDir(), "wt")
 	git(t, dir, "worktree", "add", "--quiet", wt)
 
-	if out := mustRun(t, wt, "upgrade", "--copy"); out != "Imported 1 ticket and 1 identity.\n" {
+	if out := mustRun(t, wt, "upgrade", "--copy"); out != "Imported 1 ticket and 1 identity.\nNo superpowers specs or plans.\n" {
 		t.Errorf("out = %q", out)
 	}
 	if list := mustRun(t, dir, "list", "--color", "never"); !strings.Contains(list, "From the worktree") {
@@ -135,7 +137,7 @@ func TestUpgradePrintsOutdatedRefs(t *testing.T) {
 	git(t, dir, "update-ref", outdated, "refs/bugs/"+id)
 	line := "Left as they are (git-bug's outdated id format): " + outdated + "\n"
 
-	if got := mustRun(t, dir, "upgrade", "--copy"); got != "Imported 1 ticket and 1 identity.\n"+line {
+	if got := mustRun(t, dir, "upgrade", "--copy"); got != "Imported 1 ticket and 1 identity.\n"+line+"No superpowers specs or plans.\n" {
 		t.Errorf("summary = %q", got)
 	}
 
@@ -148,7 +150,7 @@ func TestUpgradePrintsOutdatedRefs(t *testing.T) {
 			git(t, nothing, "update-ref", "-d", ident)
 		}
 	}
-	if got := mustRun(t, nothing, "upgrade"); got != "No git-bug tickets to import.\n"+line {
+	if got := mustRun(t, nothing, "upgrade"); got != "No git-bug tickets to import.\n"+line+"No superpowers specs or plans.\n" {
 		t.Errorf("nothing to import = %q", got)
 	}
 }
@@ -205,5 +207,123 @@ func TestUpgradeTwiceKeepsAliases(t *testing.T) {
 	mustRun(t, dir, "upgrade", "--copy")
 	if after := mustRun(t, dir, "list", "--color", "never"); after != before {
 		t.Errorf("list after a second upgrade:\n%s\nwant\n%s", after, before)
+	}
+}
+
+func writeSuperpowers(t *testing.T, dir, rel, text string) {
+	t.Helper()
+	p := filepath.Join(dir, "docs", "superpowers", filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seedSuperpowers(t *testing.T, dir string) {
+	t.Helper()
+	writeSuperpowers(t, dir, "specs/2026-12-20-a-design.md", "# A — design\n")
+	writeSuperpowers(t, dir, "plans/2026-12-20-a.md", "# A Implementation Plan\n\n**Spec:** docs/superpowers/specs/2026-12-20-a-design.md\n")
+}
+
+var newStoryLine = regexp.MustCompile(`(?m)^  new story (\S+) A$`)
+
+// The superpowers step runs with no git-bug tickets and reports what it made.
+func TestUpgradeImportsSuperpowersFiles(t *testing.T) {
+	dir := testrepo.New(t)
+	seedSuperpowers(t, dir)
+
+	out := mustRun(t, dir, "upgrade")
+
+	for _, want := range []string{
+		"No git-bug tickets to import.\n",
+		"Superpowers: created 1 story and 1 plan task.\n",
+		"File the new stories in a category: tasker move <ref> --cat <category>\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("out has no %q:\n%s", want, out)
+		}
+	}
+	m := newStoryLine.FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("no new story line:\n%s", out)
+	}
+	if !regexp.MustCompile(`(?m)^  new plan task \S+ plan: a under ` + regexp.QuoteMeta(m[1]) + `$`).MatchString(out) {
+		t.Errorf("no new plan task line under %s:\n%s", m[1], out)
+	}
+	if s := boardSubjects(t, dir); len(s) == 0 || s[0] != "tasker: upgrade superpowers" {
+		t.Errorf("board subjects = %v", s)
+	}
+}
+
+func TestUpgradeSuperpowersSecondRunSaysAlreadyOnTheBoard(t *testing.T) {
+	dir := testrepo.New(t)
+	seedSuperpowers(t, dir)
+	mustRun(t, dir, "upgrade")
+	before := boardSubjects(t, dir)
+
+	out := mustRun(t, dir, "upgrade")
+
+	want := "No git-bug tickets to import.\nSuperpowers: nothing to import (2 files already on the board).\n"
+	if out != want {
+		t.Errorf("out = %q, want %q", out, want)
+	}
+	if after := boardSubjects(t, dir); len(after) != len(before) {
+		t.Errorf("a second run committed: %v", after[:len(after)-len(before)])
+	}
+}
+
+func TestUpgradeWithoutSuperpowersSaysSo(t *testing.T) {
+	dir := testrepo.New(t)
+	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\nNo superpowers specs or plans.\n" {
+		t.Errorf("out = %q", out)
+	}
+}
+
+func TestUpgradeReportsLabelledAndUnlinkedPlans(t *testing.T) {
+	dir := testrepo.New(t)
+	writeSuperpowers(t, dir, "specs/s.md", "# S\n")
+	writeSuperpowers(t, dir, "specs/done/d.md", "# D\n")
+	writeSuperpowers(t, dir, "plans/p1.md", "# P1\n\n**Spec:** d.md\n")
+	writeSuperpowers(t, dir, "plans/p2.md", "# P2\n")
+	ref := refOf(t, mustRun(t, dir, "new", "Story", "--desc", "Spec: s.md"), "created")
+
+	out := mustRun(t, dir, "upgrade")
+
+	for _, want := range []string{
+		"Superpowers: created 2 stories and 2 plan tasks, labelled 1 task.\n",
+		"  labelled " + ref + " #spec\n",
+		"Plans whose spec is in done/: p1.md\n",
+		"Plans with no spec file: p2.md\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("out has no %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestUpgradeSuperpowersOnlyLabels(t *testing.T) {
+	dir := testrepo.New(t)
+	writeSuperpowers(t, dir, "specs/s.md", "# S\n")
+	ref := refOf(t, mustRun(t, dir, "new", "Story", "--desc", "Spec: s.md"), "created")
+
+	out := mustRun(t, dir, "upgrade")
+
+	want := "No git-bug tickets to import.\nSuperpowers: labelled 1 task.\n  labelled " + ref + " #spec\n"
+	if out != want {
+		t.Errorf("out = %q, want %q", out, want)
+	}
+}
+
+func TestUpgradeReportsSkippedFileNames(t *testing.T) {
+	dir := testrepo.New(t)
+	writeSuperpowers(t, dir, "specs/my spec.md", "# Mine\n")
+
+	out := mustRun(t, dir, "upgrade")
+
+	want := "No git-bug tickets to import.\nSuperpowers: nothing to import.\nSkipped (tasker cannot cite these file names): \"my spec.md\"\n"
+	if out != want {
+		t.Errorf("out = %q, want %q", out, want)
 	}
 }
