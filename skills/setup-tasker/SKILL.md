@@ -40,7 +40,8 @@ checks below. Otherwise read the latest release: the tag
 at the end of the `Location` header of `https://github.com/greendwin/tasker/releases/latest`
 
 - `curl -sI https://github.com/greendwin/tasker/releases/latest | grep -i '^location:'`
-- Windows: `(Invoke-WebRequest -Method Head -MaximumRedirection 0 -SkipHttpErrorCheck https://github.com/greendwin/tasker/releases/latest).Headers.Location`
+- Windows: `curl.exe -sI https://github.com/greendwin/tasker/releases/latest | Select-String '^location:'`
+  (`curl.exe` ships with Windows 10 and later; Windows PowerShell 5.1 has no `-SkipHttpErrorCheck`)
 
 Install when tasker is missing, was mcp-tasker, is below 0.6.0, or is older than the
 latest release. If the latest release can't be read (offline, no `Location` header), a

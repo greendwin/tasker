@@ -28,14 +28,15 @@ func skillDirs(t *testing.T) []string {
 	return dirs
 }
 
-// read is the file at rel, relative to skills/.
+// read is the file at rel, relative to skills/, with CRLF line endings (a
+// Windows checkout) turned into LF.
 func read(t *testing.T, rel string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.FromSlash(rel))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	return strings.ReplaceAll(string(b), "\r\n", "\n")
 }
 
 // Every skill folder has a SKILL.md whose frontmatter names the folder and
@@ -226,5 +227,17 @@ func TestThisRepositoryCarriesTheBlock(t *testing.T) {
 	}
 	if want := strings.TrimSuffix(read(t, "setup-tasker/tasker-block.md"), "\n"); got != want {
 		t.Error("CLAUDE.md's tasker block differs from skills/setup-tasker/tasker-block.md: copy it over, change wording only there")
+	}
+}
+
+// A Windows checkout (core.autocrlf) gives the skills CRLF line endings;
+// read hands every test LF text all the same.
+func TestReadNormalizesLineEndings(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("crlf.md", []byte("---\r\nname: x\r\n---\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, "crlf.md"); got != "---\nname: x\n---\n" {
+		t.Errorf("read = %q, want LF line endings", got)
 	}
 }
