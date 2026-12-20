@@ -44,7 +44,11 @@ func newTask(t *testing.T, dir, title string) (ref, id string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Close()
+	defer func() {
+		if err := a.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
 	for _, tk := range a.Board().Tasks {
 		if tk.Alias == alias {
 			return alias + "/" + tk.ID[:7], tk.ID

@@ -19,7 +19,11 @@ func TestDeleteReportsSubtasksRemovedBeforeAFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Close()
+	defer func() {
+		if err := a.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
 	s, err := a.Create("Story", "", "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +61,11 @@ func TestDeleteReportsTheSubtaskRemovedBeforeAMidwayFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Close()
+	defer func() {
+		if err := a.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
 	s, err := a.Create("Story", "", "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +122,11 @@ func TestMoveDeleteFailedStoryIsDrawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Close()
+	defer func() {
+		if err := a.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
 	create := func(title, parent string) string {
 		c, err := a.Create(title, parent, "", "")
 		if err != nil {

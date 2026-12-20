@@ -191,7 +191,11 @@ func TestFailedReloadIsRetried(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Close()
+	defer func() {
+		if err := a.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
 	x := mk(t, a, "story", "", "", "")
 	s := New(a, "test")
 	// Drain whatever the setup write signalled.

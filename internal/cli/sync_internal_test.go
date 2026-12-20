@@ -54,7 +54,11 @@ func summaryBoard(t *testing.T) (dir string, ids, refs []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Close()
+	defer func() {
+		if err := a.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
 	byRef := map[string]string{}
 	for _, id := range ids {
 		ref := render.HeaderRef(a.Board().Tasks[id])
@@ -76,7 +80,11 @@ func TestSyncSummaryLines(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer a.Close()
+		defer func() {
+			if err := a.Close(); err != nil {
+				t.Fatalf("Close: %v", err)
+			}
+		}()
 		return a.Board().Tasks[ids[i]].Title
 	}
 	item := func(verb string, i int) string {
