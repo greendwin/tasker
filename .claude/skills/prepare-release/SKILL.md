@@ -1,6 +1,6 @@
 ---
 name: prepare-release
-description: Prepare a new tasker release - pick the next version from commits since the last tag, write its CHANGELOG.md section, sync README drift, run go vet and go test, commit the release and create its tag locally. Never pushes. Use when the user says "prepare a release", "cut a release", "bump the version", or invokes /prepare-release.
+description: Prepare a new tasker release or, with --rc, a release candidate (vX.Y.Z-rc.N) - pick the next version from commits since the last tag, write its CHANGELOG.md section, sync README drift, run go vet and go test, commit the release and create its tag locally. Never pushes. Use when the user says "prepare a release", "cut a release", "bump the version", or invokes /prepare-release.
 ---
 
 # prepare-release
@@ -10,6 +10,8 @@ A **tier-2** release skill: edit files, run checks, commit the release, tag it �
 **The tag is the version.** tasker has no version constant. Release binaries get the tag through GoReleaser's `-ldflags -X github.com/greendwin/tasker/internal/cli.version` stamp (`.goreleaser.yaml`); local builds and `go install` read it from the module version Go stamps into the binary from git tags (`internal/cli/version.go`). "Bumping the version" therefore means writing a `CHANGELOG.md` section, committing it, and tagging that commit. There is no version string to edit anywhere.
 
 Optional argument: `major`, `minor`, `patch`, or an explicit `X.Y.Z`. It sets the version directly. Without one, the skill works out the bump from the commits.
+
+Optional flag `--rc`, alone or with the argument (`/prepare-release --rc`, `/prepare-release minor --rc`): cut a release candidate of that version instead of the version itself. The skill picks the `-rc.N` suffix (step 4).
 
 ---
 
@@ -87,6 +89,10 @@ tasker is pre-1.0, so the semver rules are applied the 0.x way:
 - `git rev-parse -q --verify refs/tags/vX.Y.Z` succeeds: stop. "vX.Y.Z already exists."
 - **Major 2 or above: stop** unless `go.mod`'s module path already ends in `/vN` for that major. Go ignores a `v2+` tag on a module path with no `/vN` suffix, so `--version` would print a pseudo-version. "A vN release needs the module path changed to …/vN first; that is a separate change."
 - Pre-release (`X.Y.Z-rc.N`): allowed. It gets a CHANGELOG section like any other.
+
+**Release candidate (`--rc`).** First decide `X.Y.Z` as above, from the argument or the commits; the validation above applies to `X.Y.Z` itself, so `vX.Y.Z` must not exist yet. Then list `git tag --list "vX.Y.Z-rc.*"`, keep the names whose part after `-rc.` is all digits, and take the highest `N` compared as a number (`rc.10` is higher than `rc.9`). The version is `X.Y.Z-rc.<N+1>`, or `X.Y.Z-rc.1` when there is none. `--rc` with an explicit pre-release argument (`0.6.0-rc.2 --rc`): stop. "`--rc` picks the rc number itself; pass `0.6.0` or drop `--rc`."
+
+A later rc of the same `X.Y.Z` takes over the previous rc's CHANGELOG section (step 6, promotion), and releasing `X.Y.Z` without `--rc` promotes the last rc the same way.
 
 ## 5. Draft the CHANGELOG section + check README drift
 
@@ -225,6 +231,7 @@ Do **not** run the push or undo commands. Print them and stop.
 | No stable `vX.Y.Z` tag | Stop, "needs an existing release" |
 | Zero commits since baseline | Stop, "nothing to release" |
 | Explicit version ≤ current, or tag exists | Stop, report invalid version |
+| `--rc` with an explicit pre-release version | Stop, "`--rc` picks the rc number itself" |
 | Major ≥ 2 without a `/vN` module path | Stop, "change the module path first" |
 | Checks fail, not skill-caused | Stop, "fix pre-existing and re-run" |
 | Checks still fail after one retry | Stop, report what remains |
