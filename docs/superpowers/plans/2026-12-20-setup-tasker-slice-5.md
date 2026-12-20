@@ -29,7 +29,7 @@
 
 ---
 
-### Task 1: This CLAUDE.md carries the block (p9/a28e4c7)
+### Task 1: This CLAUDE.md carries the block
 
 **Files:**
 - Modify: `skills/skills_test.go`
@@ -76,7 +76,7 @@ git add CLAUDE.md skills/skills_test.go
 git commit -m "claude.md: carry the shipped tasker block; drop g1/7cdc779's rule (p9/a28e4c7)"
 ```
 
-### Task 2: README: install, /setup-tasker, coming from mcp-tasker (p9/a28e4c7)
+### Task 2: README: install, /setup-tasker, coming from mcp-tasker
 
 **Files:**
 - Modify: `README.md` (`## Installing`, `## Coming from mcp-tasker` and its `### Repositories that still have .tasker/`)
@@ -104,7 +104,7 @@ git add README.md
 git commit -m "readme: release installs, npx skills add + /setup-tasker, mcp-tasker via setup (p9/a28e4c7)"
 ```
 
-### Task 3: This machine uses the shipped skills (p9/a28e4c7)
+### Task 3: This machine uses the shipped skills
 
 Outside the repository, so there's no commit, and it needs the user's yes (decision 8).
 
