@@ -32,7 +32,7 @@
 
 ---
 
-### Task 1: `internal/superpowers` reads specs, plans and citations (e6/47dc511)
+### Task 1: `internal/superpowers` reads specs, plans and citations
 
 **Files:**
 - Create: `internal/superpowers/superpowers.go`
@@ -130,7 +130,7 @@ git add internal/superpowers
 git commit -m "superpowers: read specs, plans and their citations (e6/47dc511)"
 ```
 
-### Task 2: `app.ImportSuperpowers` creates and labels (e6/47dc511)
+### Task 2: `app.ImportSuperpowers` creates and labels
 
 **Files:**
 - Create: `internal/app/superpowers.go`
@@ -218,7 +218,7 @@ git add internal/app/superpowers.go internal/app/superpowers_test.go
 git commit -m "app: import uncited superpowers specs and plans, label citing tasks (e6/47dc511)"
 ```
 
-### Task 3: `tasker upgrade` runs the superpowers step and reports it (e6/47dc511)
+### Task 3: `tasker upgrade` runs the superpowers step and reports it
 
 **Files:**
 - Modify: `internal/cli/upgrade.go` (`runUpgrade`, `newUpgradeCmd`'s `Short`/`Long`)
