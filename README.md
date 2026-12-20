@@ -7,13 +7,47 @@ account.
 
 ## Installing
 
+With Go:
+
 ```
 go install github.com/greendwin/tasker/cmd/tasker@latest
 ```
 
-Or download a binary for Linux, macOS or Windows (amd64 or arm64) from the
-[releases page](https://github.com/greendwin/tasker/releases), and check it
-against the release's `checksums.txt`.
+Without Go, download a release binary from the
+[releases page](https://github.com/greendwin/tasker/releases): the archive
+`tasker_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) for `linux`, `darwin` or
+`windows` on `amd64` or `arm64`, and the release's `checksums.txt`. Check the archive
+before you unpack it:
+
+```
+sha256sum -c --ignore-missing checksums.txt          # Linux
+shasum -a 256 -c --ignore-missing checksums.txt      # macOS
+(Get-FileHash tasker_<version>_windows_amd64.zip).Hash   # Windows: compare with its line in checksums.txt
+```
+
+Put `tasker` in `~/.local/bin`, or `tasker.exe` in `%LOCALAPPDATA%\Programs\tasker`, and
+make sure that folder is on your `PATH`. No `sudo` is needed.
+
+### Setting up a repository
+
+```
+npx skills add greendwin/tasker
+```
+
+installs three agent skills: `setup-tasker`, `prepare-plan` and `finalize-plan`. Then run
+`/setup-tasker` in Claude Code, in the repository. It installs or updates tasker, runs
+`tasker upgrade`, registers the MCP server, and writes a `<!-- tasker:begin -->` block
+into CLAUDE.md that tells agents how this repository uses the board. It asks before
+anything it changes outside the repository, and re-running it changes nothing. It needs
+tasker 0.6.0 or later.
+
+`/prepare-plan` makes the board match a superpowers spec and its implementation plan
+before the plan runs: the story, a subtask per piece of work, links from the plan's task
+headings, and the planned tasks in progress. `/finalize-plan` hands executed work over
+for review: it sets the tickets, the plan task and a finished story to review, files
+follow-ups, and moves finished files into `done/`. The CLAUDE.md block tells agents to
+run the first after writing a plan and the second before finishing a branch, and to
+`tasker review` each ticket as its commit lands.
 
 tasker is a single binary and takes no configuration. It reads `user.name` and
 `user.email` out of git config the first time it writes, and remembers the
@@ -84,8 +118,14 @@ never syncs.
 
 This tool replaces [mcp-tasker](https://github.com/greendwin/mcp-tasker), and both
 install a command named `tasker`. Whichever comes first on your `PATH` hides the
-other, so keep only this one. Uninstall mcp-tasker with the one of these that
-matches how you installed it:
+other, so keep only this one.
+
+`/setup-tasker` (see [Setting up a repository](#setting-up-a-repository)) does the move:
+it spots mcp-tasker, offers to uninstall it, installs tasker, replaces mcp-tasker's MCP
+registration, and runs [`tasker upgrade`](#tasker-upgrade), which brings over git-bug
+tickets and superpowers specs and plans no task cites yet.
+
+By hand: uninstall mcp-tasker with the one of these that matches how you installed it:
 
 ```
 uv tool uninstall mcp-tasker
@@ -100,7 +140,8 @@ open may remember the old one until you run `hash -r` or open a new one.
 
 ### Repositories that still have `.tasker/`
 
-tasker does not read mcp-tasker's `.tasker/` files. Run mcp-tasker on demand instead,
+`tasker upgrade` will import mcp-tasker's `.tasker/` files; until it does, tasker does
+not read them. Run mcp-tasker on demand instead,
 with `uvx`, which comes with [uv](https://docs.astral.sh/uv/) and installs nothing
 globally:
 
