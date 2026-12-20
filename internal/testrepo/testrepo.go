@@ -41,7 +41,9 @@ func NewBare(t *testing.T) string {
 
 	// The real path, as git prints it: on macOS t.TempDir() is under the
 	// /var -> /private/var symlink, and on Windows it can hold an 8.3 short
-	// name (C:\Users\RUNNER~1).
+	// name (C:\Users\RUNNER~1). EvalSymlinks expanding short names is Go's
+	// behaviour, not its documented contract; TestNewReturnsThePathGitPrints
+	// fails first if that changes.
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
