@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -272,9 +271,6 @@ func TestSyncMergeNeedsUserEmail(t *testing.T) {
 }
 
 func TestSyncMergeThenPushRefusedIsPartial(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the pre-receive hook is a shell script")
-	}
 	remote, _, b, _, ta, _ := divergedPair(t)
 	refuseAllPushes(t, remote)
 	bTip, rTip := refOf(t, b, boardRefName), refOf(t, remote, boardRefName)
