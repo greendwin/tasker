@@ -20,6 +20,7 @@ func TestTUISourceWritesThroughApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer a.Close()
 	s := tuiSource{a}
 	var _ tui.Source = s
 
@@ -54,6 +55,7 @@ func TestTUIClosesAParentMarkedWithItsSubtasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer a.Close()
 	s := tuiSource{a}
 	parent, _, _, err := s.Create("parent", "", "", "")
 	if err != nil {
@@ -89,6 +91,7 @@ func TestTUIMoveBatchIsOneBoardCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer a.Close()
 	s := tuiSource{a}
 	story, _, _, err := s.Create("Story", "", "", "")
 	if err != nil {
