@@ -61,7 +61,9 @@ func (a *App) CheckStatuses(refs []string, s task.Status, force bool) error {
 // counts once.
 //
 // Nothing moves a parent ahead unless it is named or carried by --force under
-// a named task: finishing the last subtask leaves its parent where it is.
+// a named task: finishing the last subtask leaves its parent where it is. The
+// one exception is start, which also starts every pending ancestor of what it
+// starts, so no work in progress sits under a pending task.
 //
 // It returns every task written, in write order, read off the board as it
 // stands afterwards; a command with nothing to change writes nothing and
@@ -98,8 +100,8 @@ func (a *App) SetStatuses(refs []string, s task.Status, force bool) ([]*task.Tas
 // to be written, or the refusal that stops it before any write.
 //
 // The order of the steps is the decision: the targets (the named tasks and
-// what --force carries), then the ancestors the lowered targets pull back,
-// and only then the judge, so that it sees the board as the whole command
+// what --force carries), then the ancestors the lowered targets pull back and,
+// for start, the pending ancestors it raises, and only then the judge, so that it sees the board as the whole command
 // leaves it — a descendant that is also a target counts at s.
 func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, error) {
 	named, err := a.resolveAll(refs)
@@ -121,6 +123,9 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 		}
 	}
 	back = append(back, a.pullBacks(lowered, after)...)
+	if s == task.StatusInProgress {
+		ahead = append(ahead, a.raises(targets, after, status)...)
+	}
 
 	if s.Rank() > 0 {
 		for _, t := range named {
@@ -144,6 +149,26 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 		return a.board.Depth(y.task.ID) - a.board.Depth(x.task.ID)
 	})
 	return append(back, ahead...), nil
+}
+
+// raises is the changes start makes to the pending ancestors of its targets:
+// each becomes in-progress, so no work in progress sits under a pending task.
+// It walks each PullChain, so it never reaches past a stub, and keeps walking
+// past an open ancestor, since a pending story can sit above it. after is
+// updated as it goes, so an ancestor two targets share is raised once and a
+// named one is not raised at all.
+func (a *App) raises(targets []change, after map[string]task.Status, status func(*task.Task) task.Status) []change {
+	var out []change
+	for _, c := range targets {
+		for _, anc := range a.board.PullChain(c.task.ID) {
+			if status(anc) != task.StatusPending {
+				continue
+			}
+			after[anc.ID] = task.StatusInProgress
+			out = append(out, change{task: anc, to: task.StatusInProgress})
+		}
+	}
+	return out
 }
 
 // shallowFirst sorts cs in place by depth, shallowest first, keeping the

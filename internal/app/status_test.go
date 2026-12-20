@@ -139,10 +139,10 @@ func TestReopeningAChildReopensAncestorsAsInProgress(t *testing.T) {
 }
 
 // Reopening stops at the first ancestor that is already open: it is not ahead
-// of the work resuming beneath it, so neither it nor the chain above it is
-// touched. A story still pending over other work does not become in-progress
-// because one branch beneath it resumed.
-func TestReopeningStopsAtTheFirstAncestorThatIsAlreadyOpen(t *testing.T) {
+// of the work resuming beneath it, so pull-back leaves it alone. A story still
+// pending above that work is raised by start's own rule (v3): nothing open is
+// left under a pending task.
+func TestReopeningStopsAtTheFirstOpenAncestorAndRaisesAPendingStory(t *testing.T) {
 	dir := testrepo.New(t)
 
 	var story, branch, sub, other string
@@ -156,16 +156,107 @@ func TestReopeningStopsAtTheFirstAncestorThatIsAlreadyOpen(t *testing.T) {
 	setStatus(t, dir, branch, task.StatusDone, true)
 
 	got := setStatus(t, dir, sub, task.StatusInProgress, false)
-	if want := []string{branch, sub}; !slices.Equal(got, want) {
-		t.Fatalf("SetStatus changed %v, want %v: the open story is where it stops", got, want)
+	if want := []string{branch, sub, story}; !slices.Equal(got, want) {
+		t.Fatalf("SetStatus changed %v, want %v", got, want)
 	}
 
 	b := boardOf(t, dir)
-	if got := b.Tasks[story].Status; got != task.StatusPending {
-		t.Errorf("story = %v, want it left pending", got)
+	if got := b.Tasks[story].Status; got != task.StatusInProgress {
+		t.Errorf("story = %v, want it raised to in-progress", got)
 	}
 	if got := b.Tasks[other].Status; got != task.StatusPending {
 		t.Errorf("the untouched task = %v, want it left pending", got)
+	}
+}
+
+// v3: start raises every pending ancestor up to the root, deepest first,
+// after the task itself; the sibling is untouched.
+func TestStartRaisesPendingAncestors(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, second := seedTree(t, dir)
+
+	got := setStatus(t, dir, first, task.StatusInProgress, false)
+	if want := []string{first, parent, story}; !slices.Equal(got, want) {
+		t.Fatalf("SetStatus changed %v, want %v", got, want)
+	}
+	b := boardOf(t, dir)
+	for _, id := range []string{first, parent, story} {
+		if got := b.Tasks[id].Status; got != task.StatusInProgress {
+			t.Errorf("%s = %v, want in-progress", b.Tasks[id].Title, got)
+		}
+	}
+	if got := b.Tasks[second].Status; got != task.StatusPending {
+		t.Errorf("the sibling = %v, want it left pending", got)
+	}
+}
+
+// Two started tasks sharing ancestors write each ancestor once, in one commit.
+func TestStartingSiblingsRaisesTheirAncestorsOnce(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, second := seedTree(t, dir)
+
+	got := setStatuses(t, dir, []string{first, second}, task.StatusInProgress, false)
+	if want := []string{first, second, parent, story}; !slices.Equal(got, want) {
+		t.Fatalf("SetStatuses changed %v, want %v", got, want)
+	}
+	if got := testrepo.WriteCount(t, dir, story); got != 2 {
+		t.Errorf("the story took %d commits, want 2: the creation and one start", got)
+	}
+}
+
+// A mixed chain: the done parent is pulled back and the pending story above it
+// is raised, by the one command.
+func TestStartUnderADoneParentBelowAPendingStory(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, second := seedTree(t, dir)
+	setStatus(t, dir, parent, task.StatusDone, true)
+
+	setStatus(t, dir, first, task.StatusInProgress, false)
+
+	b := boardOf(t, dir)
+	for _, id := range []string{story, parent, first} {
+		if got := b.Tasks[id].Status; got != task.StatusInProgress {
+			t.Errorf("%s = %v, want in-progress", b.Tasks[id].Title, got)
+		}
+	}
+	if got := b.Tasks[second].Status; got != task.StatusDone {
+		t.Errorf("the sibling = %v, want it left done", got)
+	}
+}
+
+// A named ancestor counts as named, not raised: it is written once.
+func TestStartNamingAPendingAncestorWritesItOnce(t *testing.T) {
+	dir := testrepo.New(t)
+	story, parent, first, _ := seedTree(t, dir)
+
+	got := setStatuses(t, dir, []string{story, first}, task.StatusInProgress, false)
+	slices.Sort(got)
+	want := []string{story, parent, first}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("SetStatuses changed %v, want each of %v once", got, want)
+	}
+	if got := testrepo.WriteCount(t, dir, story); got != 2 {
+		t.Errorf("the story took %d commits, want 2: the creation and one start", got)
+	}
+}
+
+// review, done and cancel do not raise a pending ancestor.
+func TestOnlyStartRaisesPendingAncestors(t *testing.T) {
+	for _, s := range []task.Status{task.StatusInReview, task.StatusDone, task.StatusCancelled} {
+		t.Run(s.String(), func(t *testing.T) {
+			dir := testrepo.New(t)
+			story, parent, first, _ := seedTree(t, dir)
+
+			setStatus(t, dir, first, s, false)
+
+			b := boardOf(t, dir)
+			for _, id := range []string{story, parent} {
+				if got := b.Tasks[id].Status; got != task.StatusPending {
+					t.Errorf("%s = %v, want it left pending", b.Tasks[id].Title, got)
+				}
+			}
+		})
 	}
 }
 

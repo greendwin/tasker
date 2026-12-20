@@ -287,7 +287,9 @@ Labels show after the title as `#label`, at most three, then `+N`.
 `tasker list --all` shows both.
 
 tasker never closes a parent or moves it into review for you: close it, or
-review it, yourself. A task is never further along than its work, so closing or
+review it, yourself. Starting a task starts every pending task above it too, so
+a story is never left pending above work in progress; `review`, `done` and the
+other commands leave pending parents as they are. A task is never further along than its work, so closing or
 reviewing a task with open work beneath it is refused unless `--force` is given,
 which carries that work along. Work picked back up beneath a closed or reviewed
 parent pulls it back, only as far as needed: to review when the work went to
