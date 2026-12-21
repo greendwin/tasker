@@ -218,6 +218,22 @@ func TestDownloadNamesMatchGoreleaser(t *testing.T) {
 	}
 }
 
+// setup-tasker's log-views step hides the board from `--all` with the one
+// glob that works: a bare `--exclude=refs/tasker` matches no ref and hides
+// nothing (checked on git 2.33), and `refs/tasker/*` also covers the
+// tracking ref refs/tasker/remotes/<remote>/data.
+func TestLogViewsExcludeTheBoard(t *testing.T) {
+	skill := read(t, "setup-tasker/SKILL.md")
+	for _, want := range []string{"## 5. Log views", "--exclude=refs/tasker/*", "alias.lga"} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("setup-tasker/SKILL.md does not name %q", want)
+		}
+	}
+	if bare := regexp.MustCompile(`--exclude=refs/tasker\b[^/]`); bare.MatchString(skill) {
+		t.Errorf("setup-tasker/SKILL.md has a bare --exclude=refs/tasker, which hides nothing: use refs/tasker/*")
+	}
+}
+
 // This repository teaches what it ships: its CLAUDE.md block is the skill's
 // block, byte for byte (Slice 5).
 func TestThisRepositoryCarriesTheBlock(t *testing.T) {
