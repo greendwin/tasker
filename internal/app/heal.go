@@ -42,6 +42,23 @@ import (
 // the *App handle — stale board and all — is being discarded right along
 // with it, never read again.
 func (a *App) Heal() ([]task.Repair, error) {
+	return a.heal(false)
+}
+
+// healFolded is Heal for a command whose own writes caused every repair:
+// the repairs go into the command's commit instead of keeping it from being
+// squashed. ImportTasker uses it after its writes. Command already healed
+// the board in its own commit before fn ran, so every repair this heal
+// writes (aliases for the new open tasks, a pull-back of a parent ahead of
+// its work) is a consequence of the import's own writes and belongs in its
+// commit.
+func (a *App) healFolded() ([]task.Repair, error) {
+	return a.heal(true)
+}
+
+// heal is Heal and healFolded: foldIntoCommand leaves the open command scope
+// squashable even when the heal writes something.
+func (a *App) heal(foldIntoCommand bool) ([]task.Repair, error) {
 	repairs := a.board.Repairs
 	conversions := a.board.Conversions
 	if len(repairs) == 0 && len(conversions) == 0 {
@@ -62,8 +79,8 @@ func (a *App) Heal() ([]task.Repair, error) {
 	repairs = netRepairs(repairs, a.snaps)
 	// A heal inside a command is a write the user did not ask for: it must
 	// not vanish into the command's commit. One that writes nothing leaves
-	// the command squashable.
-	if a.scope == scopeCommand && (len(conversions) > 0 || len(repairs) > 0) {
+	// the command squashable, and so does a heal folded into the command.
+	if !foldIntoCommand && a.scope == scopeCommand && (len(conversions) > 0 || len(repairs) > 0) {
 		a.repo.Unsquashable()
 	}
 	// netRepairs left one repair per task, so repairs is the write order.

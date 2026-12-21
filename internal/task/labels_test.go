@@ -157,6 +157,21 @@ func TestABareReservedLabelNeverDisplacesARealValue(t *testing.T) {
 	}
 }
 
+// TestParseLabelsFrom covers t:from:, the old .tasker/ id an imported task
+// carries: it parses to From, and a repeated one drops the first like any
+// other reserved field.
+func TestParseLabelsFrom(t *testing.T) {
+	m := ParseLabels([]string{"t:from:s01"})
+	if m.From != "s01" || len(m.Labels) != 0 {
+		t.Errorf("From = %q, Labels = %v; want s01 and no plain labels", m.From, m.Labels)
+	}
+
+	m = ParseLabels([]string{"t:from:s01", "t:from:s02"})
+	if m.From != "s02" || !reflect.DeepEqual(m.Dropped, []string{"t:from:s01"}) {
+		t.Errorf("From = %q, Dropped = %v; want s02, [t:from:s01]", m.From, m.Dropped)
+	}
+}
+
 func TestParseLabelsIgnoresUnknownReserved(t *testing.T) {
 	m := ParseLabels([]string{"t:future:thing", "ok"})
 	if len(m.Labels) != 1 || m.Labels[0] != "ok" {
