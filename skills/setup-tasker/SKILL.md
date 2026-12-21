@@ -1,13 +1,14 @@
 ---
 name: setup-tasker
-description: Use when setting tasker up in a repository, or right after `npx skills add greendwin/tasker` - installs or updates the tasker binary (replacing mcp-tasker), imports old git-bug and superpowers data with tasker upgrade, registers the MCP server, and writes the tasker block into CLAUDE.md. Safe to re-run.
+description: Use when setting tasker up in a repository, or right after `npx skills add greendwin/tasker` - installs or updates the tasker binary (replacing mcp-tasker), imports old git-bug and superpowers data with tasker upgrade, registers the MCP server, writes the tasker block into CLAUDE.md, and offers to keep the board out of git log --all aliases. Safe to re-run.
 ---
 
 # Setup tasker
 
 Bring this repository and this machine to a working tasker: a current binary, old data
-on the board, the MCP server registered, and the tasker block in CLAUDE.md. Re-running
-it on a repository that is already set up changes nothing.
+on the board, the MCP server registered, the tasker block in CLAUDE.md, and log aliases
+that leave the board out. Re-running it on a repository that is already set up changes
+nothing.
 
 **Ask first.** Anything that changes the machine outside this repository - installing,
 uninstalling, registering the MCP server - is shown as the exact command first and runs
@@ -162,9 +163,49 @@ this file's own rules say otherwise").
 skills you can run (a plugin or your agent's own skills folder may provide them).
 Missing → under needs-you: `npx skills add greendwin/tasker` installs them.
 
-## 5. Report
+## 5. Log views
+
+`git log --all` walks every ref, the board's too, so a log alias with `--all` shows each
+board write as a commit. No git setting stops that: the alias needs
+`--exclude=refs/tasker/*` right before its `--all`. `--exclude` applies only to the next
+`--all`, and `refs/tasker/*` also covers the tracking refs
+`refs/tasker/remotes/<remote>/data`.
+
+**Find them.** `git config --show-scope --show-origin --get-regexp '^alias\.'` lists every
+alias with the file it is in. A name listed more than once is in effect only as the last
+one: look at that one and leave the others alone. An alias is a **log view** when it runs
+`log`, `rev-list`, `shortlog` or `whatchanged`, or is a `!` alias that runs `git log`,
+`gitk` or `tig`. A log view with `--all` as a whole word is **in place** when it already
+names `refs/tasker`, and **to fix** otherwise. An alias whose whole text is another
+alias's name (`ll = lg1`) is reported as fixed through that one. `--all` anywhere else
+(`fetch --all`, `push --all`, `branch --all`) never shows the board: ignore it.
+
+**Fix.** The new value is the old one with `--exclude=refs/tasker/*` put right before every
+`--all`; in a `!` alias write it `'--exclude=refs/tasker/*'`, so the shell does not expand
+it. Write it back to the file the alias came from:
+`git config --file <file> alias.<name> '<new value>'`, quoted for the shell you run it in -
+the value may hold quotes of its own (`'\''` inside single quotes in a POSIX shell, `''`
+in PowerShell). Show all the commands in one list: one yes runs them, and the user may name
+aliases to leave out. An alias in the system config (scope `system`) needs admin rights:
+its command goes under needs-you instead.
+
+After each write, `git config --file <file> --get alias.<name>` must print the new value
+exactly. When it doesn't, write the old value back the same way and report both.
+
+**No log view at all** (no alias in any scope is one, with `--all` or without): when
+`git config --get alias.lga` prints nothing, offer to run
+`git config --global alias.lga "log --graph --oneline --decorate --exclude=refs/tasker/* --all"`,
+and run it on a yes.
+
+Nothing is remembered: a declined fix, or a declined `lga`, is offered again on the next
+run. Under needs-you, say once what this step can't reach: `gitk --all` or `tig --all`
+typed by hand, aliases in shell profiles, and graph views in other tools (lazygit, VS
+Code's Git Graph) still show the board; there, exclude `refs/tasker/*`.
+
+## 6. Report
 
 Sum the steps up in three lines - found, changed, needs-you - then list everything
-the steps put under needs-you, for example the PATH line from step 1, restarting Claude
+the steps put under needs-you, for example the PATH line from step 1, alias commands
+from step 5, restarting Claude
 Code so the MCP server loads, committing the file the block went into, or sharing the board
 (`tasker sync`).
