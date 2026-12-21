@@ -415,6 +415,26 @@ func TestUpgradeImportsDotTasker(t *testing.T) {
 	}
 }
 
+// A parent recorded done over an open subtask is pulled back, and the report
+// names it.
+func TestUpgradeDotTaskerNamesPulledBackTasks(t *testing.T) {
+	dir := testrepo.New(t)
+	path := filepath.Join(dir, ".tasker", "s05-x.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	text := "---\nid: s05\nstatus: done\n---\n\n# X\n\n## Subtasks\n\n- [ ] s05t01: open\n"
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out := mustRun(t, dir, "upgrade", "--copy")
+
+	if !regexp.MustCompile(`(?m)^  [a-z]{1,2}[0-9] X: recorded ahead of its subtasks, now in-progress$`).MatchString(out) {
+		t.Errorf("no pull-back line:\n%s", out)
+	}
+}
+
 func TestUpgradeDotTaskerRerun(t *testing.T) {
 	dir := testrepo.New(t)
 	copyFixtureTasker(t, dir)

@@ -180,6 +180,9 @@ func printDotTasker(e *env, res app.TaskerResult) {
 	for _, r := range res.Rows {
 		fmt.Fprintf(e.stdout, "  %s%s \u2192 %s %s\n", strings.Repeat("  ", r.Depth), r.OldID, render.Ref(r.Task), render.StripControl(r.Task.Title))
 	}
+	for _, t := range res.PulledBack {
+		fmt.Fprintf(e.stdout, "  %s %s: recorded ahead of its subtasks, now %s\n", render.Ref(t), render.StripControl(t.Title), t.Status)
+	}
 	if len(res.Stories) > 0 {
 		fmt.Fprintln(e.stdout, "File the new stories in a category: tasker move <ref> --cat <category>")
 	}

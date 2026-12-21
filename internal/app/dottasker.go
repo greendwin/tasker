@@ -1,7 +1,9 @@
 package app
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/greendwin/tasker/internal/dottasker"
 	"github.com/greendwin/tasker/internal/task"
@@ -22,6 +24,11 @@ type TaskerResult struct {
 	Rows    []TaskerRow  // every task carrying t:from:, in board tree order
 	Open    int          // rows whose task is open
 	Stories []*task.Task // open imported roots with no category; nil when Already
+
+	// PulledBack is the imported tasks the heal moved back because they
+	// were recorded ahead of their subtasks, as they stand after the heal,
+	// in board tree order; nil when Already.
+	PulledBack []*task.Task
 }
 
 // ImportTasker imports root's mcp-tasker .tasker/ tree onto the board. Call
@@ -60,10 +67,10 @@ func (a *App) ImportTasker(root string) (TaskerResult, error) {
 	for _, r := range tree.Roots {
 		r.Walk(func(t *dottasker.Task, _ int) {
 			if _, err := checkTitle(t.Title); err != nil {
-				problems = append(problems, fmt.Sprintf("%s: %s: %v", t.Path, t.ID, err))
+				problems = append(problems, fmt.Sprintf("%s: %s: %s", t.Path, t.ID, problemText(err)))
 			}
 			if _, err := checkDescription(t.Description); err != nil {
-				problems = append(problems, fmt.Sprintf("%s: %s: %v", t.Path, t.ID, err))
+				problems = append(problems, fmt.Sprintf("%s: %s: %s", t.Path, t.ID, problemText(err)))
 			}
 		})
 	}
@@ -89,11 +96,24 @@ func (a *App) ImportTasker(root string) (TaskerResult, error) {
 	if err := a.reloadAfterWrite(); err != nil {
 		return TaskerResult{}, err
 	}
+	// The board already reads a parent ahead of its work as pulled back, so
+	// the recorded status comes from the tree, not from the board.
+	recorded := map[string]task.Status{}
+	for _, r := range tree.Roots {
+		r.Walk(func(t *dottasker.Task, _ int) {
+			recorded[t.ID] = importedStatus(t)
+		})
+	}
 	if _, err := a.healFolded(); err != nil {
 		return TaskerResult{}, err
 	}
 
 	res := a.taskerRows()
+	for _, r := range res.Rows {
+		if was, ok := recorded[r.OldID]; ok && was != r.Task.Status {
+			res.PulledBack = append(res.PulledBack, r.Task)
+		}
+	}
 	for _, r := range a.board.Roots {
 		if r.From != "" && !r.Status.Closed() && r.CatID == "" {
 			res.Stories = append(res.Stories, r)
@@ -106,10 +126,7 @@ func (a *App) ImportTasker(root string) (TaskerResult, error) {
 // children, each with its new id as their parent. An open task .todo lists
 // gets the todo label in the same write.
 func (a *App) importTaskerTask(t *dottasker.Task, parentID, ord string, todo map[string]bool) error {
-	status := t.Status
-	if t.Archived && !status.Closed() {
-		status = task.StatusCancelled
-	}
+	status := importedStatus(t)
 	closed, statusLabel := task.StatusLabel(status)
 
 	labels := []string{task.OrdPrefix + ord}
@@ -164,4 +181,30 @@ func (a *App) taskerRows() TaskerResult {
 		}
 	}
 	return res
+}
+
+// problemText words a title or description error for an import problem line:
+// the CLI errors carry the "tasker: " prefix and name the --desc flag, which
+// mean nothing for a line of a .tasker/ file.
+func problemText(err error) string {
+	switch {
+	case errors.Is(err, ErrEmptyTitle):
+		return "title cannot be empty"
+	case errors.Is(err, ErrMultilineTitle):
+		return "title must be a single line"
+	case errors.Is(err, ErrUnsafeTitle):
+		return "title must be printable text"
+	case errors.Is(err, ErrUnsafeDescription):
+		return "description must be printable text"
+	}
+	return strings.TrimPrefix(err.Error(), "tasker: ")
+}
+
+// importedStatus is the status a task is written with: as recorded, except
+// that a task still open under archive/ lands cancelled.
+func importedStatus(t *dottasker.Task) task.Status {
+	if t.Archived && !t.Status.Closed() {
+		return task.StatusCancelled
+	}
+	return t.Status
 }

@@ -223,6 +223,9 @@ func TestImportTaskerPullsBackParentAheadOfWork(t *testing.T) {
 	if closed, _ := statusLabelsOf(t, dir, story.ID); closed {
 		t.Errorf("s05 is still closed in storage")
 	}
+	if len(res.PulledBack) != 1 || res.PulledBack[0].ID != story.ID || res.PulledBack[0].Status != task.StatusInProgress {
+		t.Errorf("PulledBack = %v, want s05 in progress", res.PulledBack)
+	}
 	if n := commitsOrNone(t, dir) - before; n != 1 {
 		t.Errorf("%d board commits, want 1", n)
 	}
@@ -286,8 +289,8 @@ func TestImportTaskerRefusesBadTitleBeforeWriting(t *testing.T) {
 	if !errors.As(err, &pe) {
 		t.Fatalf("err = %v, want a *dottasker.ProblemsError", err)
 	}
-	if len(pe.Problems) != 1 || !strings.HasPrefix(pe.Problems[0], ".tasker/s01-a.md: s01: ") {
-		t.Errorf("problems = %q, want one naming .tasker/s01-a.md", pe.Problems)
+	if want := []string{".tasker/s01-a.md: s01: title must be printable text"}; !slices.Equal(pe.Problems, want) {
+		t.Errorf("problems = %q, want %q", pe.Problems, want)
 	}
 	if n := commitsOrNone(t, dir); n != before {
 		t.Errorf("board commits %d → %d, want unchanged", before, n)
