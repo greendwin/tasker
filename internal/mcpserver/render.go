@@ -51,10 +51,11 @@ func compactTitle(title string) string {
 }
 
 // Line is the compact line of t: "<sign> <alias>/<id>  <title>", with " (...)"
-// after a title when the task has a description.
+// after a title when the task has a description that view_tasks would show:
+// one of only control characters shows nothing, so it gets no marker.
 func Line(t *task.Task) string {
 	line := sign(t.Status) + " " + taskRef(t) + "  " + compactTitle(t.Title)
-	if strings.TrimSpace(t.Description) != "" {
+	if strings.TrimSpace(render.StripControlMultiline(t.Description)) != "" {
 		line += " (...)"
 	}
 	return line

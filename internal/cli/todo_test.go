@@ -123,3 +123,38 @@ func TestListTodoEmpty(t *testing.T) {
 		t.Errorf("out = %q", out)
 	}
 }
+
+// "all" is reserved for every scope: neither todo nor untodo takes it.
+func TestTodoScopeAllRefused(t *testing.T) {
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	for _, verb := range []string{"todo", "untodo"} {
+		_, stderr, code := run(t, dir, verb, a, "--scope", "all")
+		if code != 1 || !strings.Contains(stderr, `the scope "all" is reserved`) {
+			t.Errorf("%s: exit %d, stderr %q", verb, code, stderr)
+		}
+	}
+}
+
+func TestListHelpShowsTodoAll(t *testing.T) {
+	dir := testrepo.New(t)
+	out := mustRun(t, dir, "list", "--help")
+	if !strings.Contains(out, "--todo scope[=all]") || !strings.Contains(out, "--todo --all") {
+		t.Errorf("help:\n%s", out)
+	}
+}
+
+// --todo=all is a bare --todo: every scope.
+func TestListTodoAllIsEveryScope(t *testing.T) {
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "Plain"), "created")
+	b := refOf(t, mustRun(t, dir, "new", "Scoped"), "created")
+	mustRun(t, dir, "todo", a)
+	mustRun(t, dir, "todo", b, "--scope", "ui")
+	for _, args := range [][]string{{"list", "--todo"}, {"list", "--todo=all"}} {
+		out := mustRun(t, dir, args...)
+		if !strings.Contains(out, "Plain") || !strings.Contains(out, "Scoped") {
+			t.Errorf("%v:\n%s", args, out)
+		}
+	}
+}

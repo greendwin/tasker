@@ -456,7 +456,7 @@ func wantMergeFailed(t *testing.T, err error, bad string) *MergeFailedError {
 	if strings.HasPrefix(m.Failed[0].Reason, "tasker:") {
 		t.Errorf("Reason = %q, want git-bug's text", m.Failed[0].Reason)
 	}
-	if got, want := m.Error(), "tasker: 1 tasks from origin could not be merged, so nothing was sent"; got != want {
+	if got, want := m.Error(), "tasker: 1 task from origin could not be merged, so nothing was sent"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 	if m.Remote != "origin" {
@@ -639,4 +639,23 @@ func TestSyncMergeAfterMergeErrorWarns(t *testing.T) {
 		t.Errorf("Warnings = %q, want the heal failure", res.Warnings)
 	}
 	wantResult(t, res, []string{ta}, []string{tb}, nil)
+}
+
+// The summary counts each kind with its own noun and the singular for one.
+func TestMergeFailedSummary(t *testing.T) {
+	for _, c := range []struct {
+		failed []MergeFailure
+		want   string
+	}{
+		{[]MergeFailure{{ID: "a", Namespace: "bugs"}, {ID: "b", Namespace: "bugs"}}, "2 tasks from origin could not be merged"},
+		{[]MergeFailure{{ID: "i", Namespace: "identities"}}, "1 identity from origin could not be merged"},
+		{[]MergeFailure{{ID: "a", Namespace: "bugs"}, {ID: "i", Namespace: "identities"}, {ID: "j", Namespace: "identities"}}, "1 task and 2 identities from origin could not be merged"},
+		{[]MergeFailure{{ID: "a", Namespace: "bugs"}, {Namespace: "bugs"}}, "1 task from origin could not be merged and the merge itself failed"},
+		{[]MergeFailure{{Namespace: "bugs"}}, "the merge from origin failed"},
+	} {
+		e := &MergeFailedError{Remote: "origin", Failed: c.failed}
+		if got := e.Summary(); got != c.want {
+			t.Errorf("Summary(%v) = %q, want %q", c.failed, got, c.want)
+		}
+	}
 }

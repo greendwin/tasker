@@ -77,6 +77,13 @@ func TestLineMarksDescription(t *testing.T) {
 	if got := Line(a.Board().Tasks[x.ID]); !strings.HasSuffix(got, "  has desc (...)") {
 		t.Errorf("Line = %q", got)
 	}
+	// Only control characters (written by another client): view_tasks shows
+	// nothing, so no marker.
+	y := *a.Board().Tasks[x.ID]
+	y.Description = ""
+	if got := Line(&y); strings.HasSuffix(got, "(...)") {
+		t.Errorf("Line = %q, want no marker", got)
+	}
 }
 
 func TestListGroupsByCategory(t *testing.T) {

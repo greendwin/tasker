@@ -19,6 +19,24 @@ var ErrEmptyCommand = errors.New("tasker: the editor command is empty")
 // never closes, which would otherwise swallow the rest of the command silently.
 var ErrUnterminatedQuote = errors.New("tasker: the editor command has an unterminated quote")
 
+// ErrEditorNotFound is returned when the editor git names is not a program
+// that can be found, so nothing could run.
+var ErrEditorNotFound = errors.New("editor not found")
+
+// NotFoundError names the editor that was looked for and how to set
+// another.
+type NotFoundError struct{ Name string }
+
+func (e *NotFoundError) Error() string {
+	return fmt.Sprintf("tasker: editor %q not found; set one with git config --global core.editor \"<command>\" or the EDITOR variable", e.Name)
+}
+
+func (e *NotFoundError) Is(target error) bool { return target == ErrEditorNotFound }
+
+// lookPath finds a program the way exec.Command will; a variable so tests can
+// accept editors that are not installed.
+var lookPath = exec.LookPath
+
 // Split turns an editor setting into argv without a shell. Whitespace separates
 // words, single or double quotes group them, and a backslash is an ordinary
 // character so that Windows paths such as C:\Program Files\... survive intact.
@@ -65,7 +83,8 @@ func Split(s string) ([]string, error) {
 
 // Command resolves the editor with `git var GIT_EDITOR` run in dir, so that
 // GIT_EDITOR, core.editor, VISUAL, EDITOR and git's default apply in git's own
-// order, and returns it split into argv.
+// order, and returns it split into argv. An editor that cannot be found is
+// ErrEditorNotFound, so the user hears it before any edit starts.
 func Command(dir string) ([]string, error) {
 	cmd := exec.Command("git", "var", "GIT_EDITOR")
 	cmd.Dir = dir
@@ -79,7 +98,14 @@ func Command(dir string) ([]string, error) {
 		}
 		return nil, fmt.Errorf("tasker: cannot find an editor: %s", msg)
 	}
-	return Split(strings.TrimSpace(string(out)))
+	argv, err := Split(strings.TrimSpace(string(out)))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := lookPath(argv[0]); err != nil {
+		return nil, &NotFoundError{Name: argv[0]}
+	}
+	return argv, nil
 }
 
 // Clean normalises text an editor saved so it can be compared and validated:

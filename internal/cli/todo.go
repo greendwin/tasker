@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/spf13/cobra"
@@ -39,6 +40,10 @@ func newUntodoCmd(e *env) *cobra.Command {
 }
 
 // runTodo marks (set) or clears the todo label on the tasks the refs name.
+// errTodoAllReserved refuses --scope all: list --todo=all means every scope,
+// so no task is marked todo/all.
+var errTodoAllReserved = errors.New(`tasker: the scope "all" is reserved: list --todo=all means every scope`)
+
 func runTodo(e *env, refs []string, scope string, set bool) (err error) {
 	a, err := e.open()
 	if err != nil {
@@ -50,6 +55,9 @@ func runTodo(e *env, refs []string, scope string, set bool) (err error) {
 		}
 	}()
 
+	if scope == task.TodoAll {
+		return errTodoAllReserved
+	}
 	label := task.TodoScope(scope)
 	if err := a.CheckLabels([]string{label}, nil); err != nil {
 		return err

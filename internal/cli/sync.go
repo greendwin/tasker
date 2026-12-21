@@ -253,12 +253,13 @@ func mergeFailedError(m *gitbug.MergeFailedError, board *task.Board) error {
 		width = max(width, len(names[i]))
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "tasker: %s from %s could not be merged, so nothing was sent:\n", count(len(m.Failed), "task"), m.Remote)
+	fmt.Fprintf(&b, "tasker: %s, so nothing was sent:\n", m.Summary())
 	for i, f := range m.Failed {
 		fmt.Fprintf(&b, "  %-*s  %s\n", width, names[i], f.Reason)
 	}
-	b.WriteString("What merged is kept here. Fix or remove those tasks on one side and sync again;\n")
-	b.WriteString("a task this tasker cannot read needs a newer tasker on this side.")
+	b.WriteString("What merged is kept here. A task damaged on " + m.Remote + " is fixed there, one damaged\n")
+	b.WriteString("here is fixed here: fix or remove it on that side and sync again. A task this\n")
+	b.WriteString("tasker cannot read needs a newer tasker on this side.")
 	return errors.New(b.String())
 }
 

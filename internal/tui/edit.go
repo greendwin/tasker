@@ -41,8 +41,13 @@ func (m *Model) editExternally(text string, done func(text string)) tea.Cmd {
 }
 
 // editorFailed is err as the status bar reports an editor that did not run or
-// failed: "editor failed: " and the cause, without its own "tasker: ".
+// failed: "editor failed: " and the cause, without its own "tasker: ". An
+// editor that is not found keeps the CLI's own message, which already says
+// what to do.
 func editorFailed(err error) error {
+	if errors.Is(err, editor.ErrEditorNotFound) {
+		return err
+	}
 	return fmt.Errorf("editor failed: %s", strings.TrimPrefix(err.Error(), "tasker: "))
 }
 

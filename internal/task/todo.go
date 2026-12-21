@@ -6,6 +6,10 @@ import "strings"
 // is "todo/<scope>", so one board can hold several to-do lists.
 const TodoLabel = "todo"
 
+// TodoAll is the scope word that means every scope: --todo with no value is
+// --todo=all. It is reserved, so no task is marked todo/all.
+const TodoAll = "all"
+
 // TodoScope is the label for a scope: "todo" for none, else "todo/<scope>".
 func TodoScope(scope string) string {
 	if scope == "" {
