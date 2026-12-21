@@ -267,8 +267,8 @@ func TestUpgradeChangedImportThenFailedHealKeepsOnePrefixPerError(t *testing.T) 
 	want := "tasker: these changed in git-bug since an earlier import, so nothing was deleted.\n" +
 		"The import landed; refs/bugs was kept. Deleting these refs by hand drops git-bug's newer edits.\n" +
 		"tasker: "
-	if !strings.HasPrefix(errText, want) || strings.Count(errText, "\n") != 3 || !strings.Contains(errText, "can't update refs/tasker/data") {
-		t.Errorf("stderr = %q, want %q, then the heal error on one line", errText, want)
+	if !strings.HasPrefix(errText, want) || strings.Count(errText, "\n") != 4 || !strings.Contains(errText, "can't update refs/tasker/data") || !strings.HasSuffix(errText, "run tasker upgrade again once this is fixed, to save the new tasks' aliases.\n") {
+		t.Errorf("stderr = %q, want %q, then the heal error on one line and the rerun advice", errText, want)
 	}
 }
 

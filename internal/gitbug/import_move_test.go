@@ -6,9 +6,12 @@ package gitbug
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	gbidentity "github.com/git-bug/git-bug/entities/identity"
 	"github.com/git-bug/git-bug/entity"
@@ -524,5 +527,39 @@ func TestMoveMergesUnindexedEntities(t *testing.T) {
 	s, ok := importedSnapshots(t, dir)[id]
 	if !ok || len(s.Comments) != 1 || s.Comments[0].Body != "the remote edit" {
 		t.Errorf("board ticket = %+v (found %v), want the remote edit", s, ok)
+	}
+}
+
+// A successful move sweeps the backup temporaries an interrupted run left,
+// whatever their age, but not one changed after it started; an earlier
+// bundle is named in the result.
+func TestImportMoveSweepsLeftoversAndNamesEarlierBackups(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "A", "")
+	folder := filepath.Join(dir, ".git", "tasker")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	left := []string{filepath.Join(folder, "backup-x.tmp"), filepath.Join(folder, "backup-x.tmp.lock")}
+	for _, f := range left {
+		writeAged(t, f, time.Minute)
+	}
+	later := filepath.Join(folder, "backup-y.tmp")
+	writeAged(t, later, -time.Hour)
+	earlier := filepath.Join(folder, "backup-20260101-000000.bundle")
+	writeAged(t, earlier, time.Minute)
+
+	res := importMove(t, dir)
+
+	for _, f := range left {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", f, err)
+		}
+	}
+	if _, err := os.Stat(later); err != nil {
+		t.Errorf("%s, changed after the run started, is gone: %v", later, err)
+	}
+	if !slices.Equal(res.EarlierBackups, []string{earlier}) {
+		t.Errorf("EarlierBackups = %v, want [%s]", res.EarlierBackups, earlier)
 	}
 }

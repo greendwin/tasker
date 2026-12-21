@@ -9,7 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/git-bug/git-bug/repository"
 )
@@ -39,6 +41,9 @@ type ImportResult struct {
 	TrackingOnly int
 	// Backup is the bundle a move wrote.
 	Backup string
+	// EarlierBackups is the other backup-*.bundle files beside Backup,
+	// written by earlier moves (an interrupted one leaves a whole bundle).
+	EarlierBackups []string
 	// Deleted reports that a move deleted the old refs.
 	Deleted bool
 	// StagingRemoved reports that a 0.5 refs/tasker/upgrade was deleted.
@@ -90,6 +95,7 @@ var importStep = func(step string) error { return nil }
 // *ImportChangedError.
 func Import(dir string, mode ImportMode) (ImportResult, error) {
 	ctx := context.Background()
+	start := time.Now()
 	src, err := openObjects(dir, boardNamespace)
 	if err != nil {
 		return ImportResult{}, err
@@ -164,6 +170,16 @@ func Import(dir string, mode ImportMode) (ImportResult, error) {
 		return res, err
 	}
 	res.Deleted = true
+	// The move is finished: the temporaries an interrupted run left before
+	// this one started are swept now, since no later backup would. One
+	// changed since may be another run's, still writing.
+	folder := filepath.Dir(res.Backup)
+	if err := removeTemporaries(folder, start); err != nil {
+		return res, err
+	}
+	if res.EarlierBackups, err = backupsIn(folder, res.Backup); err != nil {
+		return res, err
+	}
 	return res, nil
 }
 

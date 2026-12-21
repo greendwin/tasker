@@ -510,11 +510,74 @@ func TestUpgradeReferenceBoard(t *testing.T) {
 
 	out := mustRun(t, dir, "upgrade", "--copy")
 
-	first, _, _ := strings.Cut(strings.SplitN(out[strings.Index(out, ".tasker: "):], "\n", 2)[0], " (")
+	at := strings.Index(out, ".tasker: ")
+	if at < 0 {
+		t.Fatalf("no .tasker: line in:\n%s", out)
+	}
+	first, _, _ := strings.Cut(strings.SplitN(out[at:], "\n", 2)[0], " (")
 	if wantLine := fmt.Sprintf(".tasker: imported %d tasks", want); !strings.HasPrefix(first, wantLine) {
 		t.Errorf("import line %q, want it to start %q", first, wantLine)
 	}
 	if again := mustRun(t, dir, "upgrade", "--copy"); !strings.Contains(again, ".tasker: already imported") {
 		t.Errorf("second run:\n%s", again)
+	}
+}
+
+// An import that lands while the heal cannot write (no identity) says how to
+// finish it, and the rerun, which imports nothing, does write the heal.
+func TestUpgradeRerunHealsAfterAFailedHeal(t *testing.T) {
+	dir := testrepo.NewBare(t)
+	setIdentity := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"config"}, args...)...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git config %v: %v\n%s", args, err, out)
+		}
+	}
+	setIdentity("user.name", "Test")
+	setIdentity("user.email", "test@example.com")
+	gitbugtest.Ticket(t, dir, "Open ticket", "")
+	// A clone with the tickets but no setup: no identity for tasker's writes.
+	setIdentity("--unset", "user.name")
+	setIdentity("--unset", "user.email")
+	setIdentity("--unset-all", "git-bug.identity")
+
+	_, errOut, code := run(t, dir, "upgrade", "--copy")
+	if code == 0 || !strings.Contains(errOut, "The import landed; run tasker upgrade again") {
+		t.Fatalf("exit %d, stderr:\n%s", code, errOut)
+	}
+
+	setIdentity("user.name", "Test")
+	setIdentity("user.email", "test@example.com")
+	mustRun(t, dir, "upgrade", "--copy")
+	cmd := exec.Command("git", "log", "-1", "--format=%s", "refs/tasker/data")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git log: %v", err)
+	}
+	if subject := strings.TrimSpace(string(out)); subject != "tasker: heal" {
+		t.Errorf("last board commit = %q, want %q", subject, "tasker: heal")
+	}
+}
+
+// A move that finds an earlier bundle (a rerun after an interrupted move)
+// names it next to the new one.
+func TestUpgradeMoveNamesEarlierBackups(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "A", "")
+	folder := filepath.Join(dir, ".git", "tasker")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	earlier := filepath.Join(folder, "backup-20260101-000000.bundle")
+	if err := os.WriteFile(earlier, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out := mustRun(t, dir, "upgrade", "--move")
+	if want := "Earlier backups beside it: " + earlier + "\n"; !strings.Contains(out, want) {
+		t.Errorf("out = %q, want a line %q", out, want)
 	}
 }

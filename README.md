@@ -184,7 +184,8 @@ It asks whether to copy or move:
 - **move** (`--move`) first merges each remote's fetched tickets into the local
   ones, as `git bug pull` would, imports, writes a bundle of the git-bug refs to
   `<gitdir>/tasker/backup-<date>.bundle`, and then deletes `refs/bugs`,
-  `refs/identities` and their remote-tracking refs.
+  `refs/identities` and their remote-tracking refs. A finished move removes the
+  half-written backup files an interrupted one left, and names any earlier bundle.
 
 Off a terminal it does not ask: run it with `--copy` or `--move`. It refuses
 signed history, with nothing imported or deleted.
@@ -196,7 +197,9 @@ Run it again at any time: tickets already on the board are skipped by id, so a
 ticket you deleted from the board after a copy comes back. A ticket changed in
 git-bug since an earlier import is kept as the board has it, and is listed; a
 move then deletes nothing, so those edits are not lost. In a repository with
-nothing to import it prints `No git-bug tickets to import.` Refs in git-bug's
+nothing to import it prints `No git-bug tickets to import.` Every run ends by saving
+the aliases of the imported open tickets; when that fails (no git identity, an
+interrupt), the import has landed and running `tasker upgrade` again saves them. Refs in git-bug's
 outdated 40-hex id format are left as they are, and every run names them.
 
 Then it imports superpowers specs and plans: the files in
@@ -209,11 +212,12 @@ the label `spec` and the description `Spec: <file>`. An uncited plan becomes a
 task `plan: <slug>` with the label `plan` and the description `Plan: <file>`,
 under the story that holds its spec: an open story citing it, or one made for
 it from the spec (a finished story is never reopened), or from the plan's
-heading when it names no spec. Open tasks that cite a file gain `spec` (stories) or
-`plan`. A file whose name has a space or an invisible character cannot be
+heading when it names no spec. Open tasks that cite a file gain `spec` (stories)
+or `plan`. A file whose name has a space or an invisible character cannot be
 cited, so it is skipped and the report lists it. New stories get no category,
-and the report says how to file them. No file is changed, and a second run changes nothing. This is the third step of
-every `tasker upgrade`, it asks nothing, and its writes are one board commit.
+and the report says how to file them. No file is changed, and a second run
+changes nothing. This is the third step of every `tasker upgrade`, it asks
+nothing, and its writes are one board commit.
 
 Between the git-bug and superpowers steps, `tasker upgrade` imports mcp-tasker's `.tasker/`
 tree, when there is one: one task per old task, with its title, description, status, parent
