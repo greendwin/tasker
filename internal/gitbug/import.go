@@ -172,16 +172,20 @@ func Import(dir string, mode ImportMode) (ImportResult, error) {
 	res.Deleted = true
 	// The move is finished: the temporaries an interrupted run left before
 	// this one started are swept now, since no later backup would. One
-	// changed since may be another run's, still writing.
+	// changed since may be another run's, still writing; the margin keeps
+	// one whose coarse mtime reads a little early. Both steps are
+	// housekeeping: a failure must not report the finished move as failed,
+	// so it leaves the leftovers, or the list empty, for the next move.
 	folder := filepath.Dir(res.Backup)
-	if err := removeTemporaries(folder, start); err != nil {
-		return res, err
-	}
-	if res.EarlierBackups, err = backupsIn(folder, res.Backup); err != nil {
-		return res, err
-	}
+	_ = removeTemporaries(folder, start.Add(-sweepMargin))
+	res.EarlierBackups, _ = backupsIn(folder, res.Backup)
 	return res, nil
 }
+
+// sweepMargin is how much earlier than its start a move's sweep stops: a
+// filesystem with coarse mtimes (FAT keeps 2 s) may date a file written just
+// after the start before it.
+const sweepMargin = 3 * time.Second
 
 // ErrStagingOnly is a refs/tasker/upgrade that may hold the only copy of the
 // tasks: there is no board and no git-bug ticket to import instead.

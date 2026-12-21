@@ -89,6 +89,10 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 			mode = gitbug.ImportMove
 		default:
 			fmt.Fprintln(e.stdout, "Nothing imported.")
+			// An earlier run's import may still lack its heal.
+			if err := healAfterImport(e); err != nil {
+				return err
+			}
 			return runLaterSteps(e)
 		}
 	}

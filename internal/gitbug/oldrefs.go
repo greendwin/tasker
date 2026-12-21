@@ -340,6 +340,11 @@ func backupsIn(folder, skip string) ([]string, error) {
 		if ok, _ := filepath.Match("backup-*.bundle", e.Name()); !ok || e.IsDir() {
 			continue
 		}
+		// An empty one is a name reserved by a run stopped before its
+		// bundle was written over it: no backup.
+		if info, err := e.Info(); err != nil || info.Size() == 0 {
+			continue
+		}
 		if f := filepath.Join(folder, e.Name()); f != skip {
 			found = append(found, f)
 		}

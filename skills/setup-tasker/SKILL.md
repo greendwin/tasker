@@ -158,8 +158,9 @@ this file's own rules say otherwise").
 **The skills it names.** The block tells agents to run `/prepare-plan` and
 `/finalize-plan`. Check they are installed: a `prepare-plan/SKILL.md` and a
 `finalize-plan/SKILL.md` under `.claude/skills/` in the repository or under
-`~/.claude/skills/` (`%USERPROFILE%\.claude\skills\` on Windows). Missing → under
-needs-you: `npx skills add greendwin/tasker` installs them.
+`~/.claude/skills/` (`%USERPROFILE%\.claude\skills\` on Windows), or among the
+skills you can run (a plugin or your agent's own skills folder may provide them).
+Missing → under needs-you: `npx skills add greendwin/tasker` installs them.
 
 ## 5. Report
 

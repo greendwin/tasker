@@ -39,11 +39,11 @@ func newUntodoCmd(e *env) *cobra.Command {
 	return cmd
 }
 
-// runTodo marks (set) or clears the todo label on the tasks the refs name.
 // errTodoAllReserved refuses --scope all: list --todo=all means every scope,
 // so no task is marked todo/all.
 var errTodoAllReserved = errors.New(`tasker: the scope "all" is reserved: list --todo=all means every scope`)
 
+// runTodo marks (set) or clears the todo label on the tasks the refs name.
 func runTodo(e *env, refs []string, scope string, set bool) (err error) {
 	a, err := e.open()
 	if err != nil {

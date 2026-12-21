@@ -115,7 +115,8 @@ func (e *lineEdit) view(w int) string {
 	if width(cells[e.pos]) > w {
 		return ""
 	}
-	marks := w >= 3
+	// Marks need room for themselves and the widest cursor cell: 1 + 2 + 1.
+	marks := w >= 4
 	// window is the runes [off, end) that fit from off, and whether either
 	// edge is cut.
 	window := func(off int) (end int, left, right bool) {
@@ -150,7 +151,7 @@ func (e *lineEdit) view(w int) string {
 		}
 		e.off--
 	}
-	for !shows(e.off) {
+	for e.off < e.pos && !shows(e.off) {
 		e.off++
 	}
 	end, left, right := window(e.off)

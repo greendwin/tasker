@@ -167,3 +167,19 @@ func TestLineEditViewScrollsOnlyWhenTheCursorLeaves(t *testing.T) {
 		t.Errorf("after ctrl+k: %q", got)
 	}
 }
+
+// A wide rune under the cursor with text cut on both sides still draws, at
+// every width, and never wider than asked.
+func TestLineEditViewWideRuneNarrowWidths(t *testing.T) {
+	for w := 1; w <= 6; w++ {
+		e := newLineEdit("abcd世efgh")
+		e.pos = 4
+		got := e.view(w)
+		if ansi.StringWidth(got) > w {
+			t.Errorf("w %d: width %d (%q)", w, ansi.StringWidth(got), got)
+		}
+		if w >= 2 && !strings.Contains(got, reverseOn+"世") {
+			t.Errorf("w %d: no cursor cell in %q", w, got)
+		}
+	}
+}

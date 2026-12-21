@@ -563,3 +563,31 @@ func TestImportMoveSweepsLeftoversAndNamesEarlierBackups(t *testing.T) {
 		t.Errorf("EarlierBackups = %v, want [%s]", res.EarlierBackups, earlier)
 	}
 }
+
+// The sweep and the listing are housekeeping after a finished move: a
+// leftover that cannot be removed does not fail the move, and an empty
+// reserved bundle, from a run stopped before writing it, is no backup.
+func TestImportMoveSweepFailureStillSucceeds(t *testing.T) {
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "A", "")
+	folder := filepath.Join(dir, ".git", "tasker")
+	stuck := filepath.Join(folder, "backup-w.tmp")
+	if err := os.MkdirAll(stuck, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeAged(t, filepath.Join(stuck, "inside"), time.Minute)
+	then := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(stuck, then, then); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(folder, "backup-20260101-000000.bundle")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res := importMove(t, dir)
+
+	if !res.Deleted || len(res.EarlierBackups) != 0 {
+		t.Errorf("Deleted %v, EarlierBackups %v; want deleted and none", res.Deleted, res.EarlierBackups)
+	}
+}
