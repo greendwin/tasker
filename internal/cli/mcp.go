@@ -50,12 +50,12 @@ func runMcp(e *env) (err error) {
 	case err != nil:
 		return err
 	default:
+		srv = mcpserver.New(a, buildVersion()).WithReopen(e.openWatching)
 		defer func() {
-			if cerr := a.Close(); err == nil {
+			if cerr := srv.Close(); err == nil {
 				err = cerr
 			}
 		}()
-		srv = mcpserver.New(a, buildVersion())
 	}
 	// A signal ends the server through ctx; a write in progress is held by
 	// interrupt.Hold, and Server.Run returns only once it has finished.

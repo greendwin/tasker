@@ -284,3 +284,96 @@ func TestWithoutBoardRefusesEveryTool(t *testing.T) {
 		}
 	}
 }
+
+// A write another process makes between two calls is seen by the second,
+// though no change signal came: the server compares the board tip on every
+// call. The server's app here does not watch at all, so only the tip can tell.
+func TestCallSeesAWriteMadeJustBefore(t *testing.T) {
+	dir := testrepo.New(t)
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := mk(t, a, "story", "", "", "")
+	reopened := 0
+	s := New(a, "test").WithReopen(func() (*app.App, error) {
+		reopened++
+		return app.Open(dir)
+	})
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	}()
+
+	status := func() task.Status {
+		t.Helper()
+		var got task.Status
+		if err := s.do(func(a *app.App) error { got = a.Board().Tasks[x.ID].Status; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := status(); got != task.StatusPending {
+		t.Fatalf("status = %v, want pending", got)
+	}
+	other, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.SetStatuses([]string{x.ID}, task.StatusInProgress, false); err != nil {
+		t.Fatal(err)
+	}
+	_ = other.Close()
+	if got := status(); got != task.StatusInProgress {
+		t.Errorf("status = %v after another process started it, want in-progress", got)
+	}
+
+	// The server's own write records the new tip: the next call loads nothing.
+	before := reopened
+	if err := s.do(func(a *app.App) error {
+		_, err := a.SetStatuses([]string{x.ID}, task.StatusInReview, false)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(); got != task.StatusInReview || reopened != before {
+		t.Errorf("status = %v, reopened %d times after the server's own write; want in-review and none", got, reopened-before)
+	}
+}
+
+// todo_scope implies todo, and all is every scope, as list --todo=all is.
+func TestListTasksTodoScopeImpliesTodo(t *testing.T) {
+	dir := testrepo.New(t)
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := mk(t, a, "plain", "", "", "")
+	ui := mk(t, a, "scoped", "", "", "")
+	mk(t, a, "unmarked", "", "", "")
+	for id, label := range map[string]string{plain.ID: task.TodoScope(""), ui.ID: task.TodoScope("ui")} {
+		if _, err := a.SetLabels(id, []string{label}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = a.Close()
+	cs := connect(t, dir)
+	out, isErr := callText(t, cs, "list_tasks", map[string]any{"todo_scope": "ui"})
+	if isErr || !strings.Contains(out, "scoped") || strings.Contains(out, "plain") || strings.Contains(out, "unmarked") {
+		t.Errorf("todo_scope ui = %q (isError %v)", out, isErr)
+	}
+	out, isErr = callText(t, cs, "list_tasks", map[string]any{"todo_scope": "all"})
+	if isErr || !strings.Contains(out, "scoped") || !strings.Contains(out, "plain") || strings.Contains(out, "unmarked") {
+		t.Errorf("todo_scope all = %q (isError %v)", out, isErr)
+	}
+}
+
+func TestViewTasksNeedsARef(t *testing.T) {
+	cs := connect(t, testrepo.New(t))
+	for _, args := range []map[string]any{{"task_refs": []string{}}} {
+		if out, isErr := callText(t, cs, "view_tasks", args); !isErr || !strings.Contains(out, "at least one task") {
+			t.Errorf("view_tasks %v = %q (isError %v)", args, out, isErr)
+		}
+	}
+}
