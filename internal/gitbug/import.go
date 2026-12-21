@@ -9,7 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/git-bug/git-bug/repository"
 )
@@ -39,6 +41,9 @@ type ImportResult struct {
 	TrackingOnly int
 	// Backup is the bundle a move wrote.
 	Backup string
+	// EarlierBackups is the other backup-*.bundle files beside Backup,
+	// written by earlier moves (an interrupted one leaves a whole bundle).
+	EarlierBackups []string
 	// Deleted reports that a move deleted the old refs.
 	Deleted bool
 	// StagingRemoved reports that a 0.5 refs/tasker/upgrade was deleted.
@@ -90,6 +95,7 @@ var importStep = func(step string) error { return nil }
 // *ImportChangedError.
 func Import(dir string, mode ImportMode) (ImportResult, error) {
 	ctx := context.Background()
+	start := time.Now()
 	src, err := openObjects(dir, boardNamespace)
 	if err != nil {
 		return ImportResult{}, err
@@ -164,8 +170,22 @@ func Import(dir string, mode ImportMode) (ImportResult, error) {
 		return res, err
 	}
 	res.Deleted = true
+	// The move is finished: the temporaries an interrupted run left before
+	// this one started are swept now, since no later backup would. One
+	// changed since may be another run's, still writing; the margin keeps
+	// one whose coarse mtime reads a little early. Both steps are
+	// housekeeping: a failure must not report the finished move as failed,
+	// so it leaves the leftovers, or the list empty, for the next move.
+	folder := filepath.Dir(res.Backup)
+	_ = removeTemporaries(folder, start.Add(-sweepMargin))
+	res.EarlierBackups, _ = backupsIn(folder, res.Backup)
 	return res, nil
 }
+
+// sweepMargin is how much earlier than its start a move's sweep stops: a
+// filesystem with coarse mtimes (FAT keeps 2 s) may date a file written just
+// after the start before it.
+const sweepMargin = 3 * time.Second
 
 // ErrStagingOnly is a refs/tasker/upgrade that may hold the only copy of the
 // tasks: there is no board and no git-bug ticket to import instead.

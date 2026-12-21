@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/greendwin/tasker/internal/editor"
 )
 
 // fakeEditor replaces the model's exec: it records the file the editor was
@@ -186,5 +188,20 @@ func TestCreateInEditorWithEmptyTitleCreatesNothing(t *testing.T) {
 	wantCalls(t, src)
 	if row := statusRow(m); !strings.HasSuffix(row, "nothing created: the title was empty") {
 		t.Errorf("status = %q", row)
+	}
+}
+
+// An editor that is not found shows the CLI's message, naming the editor and
+// how to set one, not "editor failed".
+func TestCtrlEEditorNotFoundSaysHowToSetOne(t *testing.T) {
+	src := afterCreate(t, newSpec(idAB1, ""))
+	m := sized(New(src, Options{EditorErr: &editor.NotFoundError{Name: "vi"}}), 200, 14)
+	cursorTo(t, m, idAD7, "")
+	send(m, "c")
+	typeText(m, "Draft")
+	send(m, "ctrl+e")
+	want := `editor "vi" not found; set one with git config --global core.editor "<command>" or the EDITOR variable`
+	if row := statusRow(m); row != want {
+		t.Errorf("status = %q, want %q", row, want)
 	}
 }

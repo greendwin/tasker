@@ -310,3 +310,24 @@ func TestImportTaskerNoDir(t *testing.T) {
 		t.Errorf("board commits %d → %d, want unchanged", before, n)
 	}
 }
+
+// A task recorded done above open work and listed in .todo is open after the
+// import's heal, so it gets todo like any other open listed task.
+func TestImportTaskerTodoOnPulledBackParent(t *testing.T) {
+	dir := testrepo.New(t)
+	writeTasker(t, dir, "s05-x.md",
+		"---\nid: s05\nstatus: done\n---\n\n# X\n\n## Subtasks\n\n- [ ] s05t01: open\n")
+	writeTasker(t, dir, ".todo", "s05\n")
+	before := commitsOrNone(t, dir)
+
+	res := importTasker(t, dir)
+
+	b := boardOf(t, dir)
+	story := b.Tasks[res.Rows[0].Task.ID]
+	if story.Status.Closed() || !slices.Contains(story.Labels, task.TodoLabel) {
+		t.Errorf("s05 = %v, labels %v; want open with todo", story.Status, story.Labels)
+	}
+	if n := commitsOrNone(t, dir) - before; n != 1 {
+		t.Errorf("%d board commits, want 1", n)
+	}
+}

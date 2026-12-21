@@ -20,10 +20,13 @@ const emptyBoard = "No tasks to show."
 // --todo: each picks what is shown, and they would disagree.
 var errListSelectors = errors.New("tasker: give only one of <ref>..., --rev and --todo")
 
-// todoAll is what --todo holds when given without a value: every todo task.
-// It is printable, because pflag shows it in the help, and is no valid scope:
-// a scope has no whitespace.
-const todoAll = " "
+// scopeFlag is --todo's value: a string whose type pflag shows as "scope", so
+// the help reads `--todo scope[=all]`.
+type scopeFlag struct{ s *string }
+
+func (f scopeFlag) String() string     { return *f.s }
+func (f scopeFlag) Set(v string) error { *f.s = v; return nil }
+func (f scopeFlag) Type() string       { return "scope" }
 
 func newListCmd(e *env) *cobra.Command {
 	var all, rev bool
@@ -36,8 +39,9 @@ func newListCmd(e *env) *cobra.Command {
 			"Closed tasks are hidden unless --all is given. With <ref>... only those\n" +
 			"tasks are shown, with their subtasks and the tasks above them. With --rev\n" +
 			"only the tasks awaiting review are shown, with the tasks above them. With --todo\n" +
-			"only the tasks marked todo are shown, with the tasks above them; --todo=<scope>\n" +
-			"shows those marked todo/<scope>.",
+			"only the tasks marked todo, in any scope, are shown, with the tasks above them;\n" +
+			"--todo=<scope> shows those marked todo/<scope>. --todo --all also shows the\n" +
+			"closed tasks still marked todo.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			todoSet := cmd.Flags().Changed("todo")
@@ -48,14 +52,14 @@ func newListCmd(e *env) *cobra.Command {
 				}
 			}
 			if n > 1 {
-				if todoSet && todo == todoAll && len(args) == 1 && !rev {
+				if todoSet && todo == task.TodoAll && len(args) == 1 && !rev {
 					return fmt.Errorf("%w\ndid you mean --todo=%s?", errListSelectors, args[0])
 				}
 				return errListSelectors
 			}
 			if todoSet {
 				scope := todo
-				if scope == todoAll {
+				if scope == task.TodoAll {
 					scope = ""
 				} else if err := task.ValidateLabel(task.TodoScope(scope)); err != nil {
 					return err
@@ -68,8 +72,8 @@ func newListCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&all, "all", false, "include closed tasks, and mark pending ones")
 	cmd.Flags().BoolVar(&rev, "rev", false, "show only the tasks awaiting review")
 
-	cmd.Flags().StringVar(&todo, "todo", "", "show only the tasks marked todo, or todo/<scope>")
-	cmd.Flags().Lookup("todo").NoOptDefVal = todoAll
+	cmd.Flags().Var(scopeFlag{&todo}, "todo", "show only the tasks marked todo, or todo/<scope>")
+	cmd.Flags().Lookup("todo").NoOptDefVal = task.TodoAll
 
 	return cmd
 }

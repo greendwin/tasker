@@ -113,6 +113,18 @@ func (r *Repo) Close() error {
 	return r.cache.Close()
 }
 
+// BoardTip is the commit refs/tasker/data points at, read from git and not
+// from the cache: "" when there is no board. A reader that kept the board
+// open compares it with the tip it last loaded to learn that another process
+// wrote, without waiting for the cache to follow.
+func (r *Repo) BoardTip() (string, error) {
+	if r.board == nil {
+		return "", nil
+	}
+	commit, _, err := r.board.ref.tip(context.Background())
+	return string(commit), err
+}
+
 // Snapshots returns the current state of every task in the repository that
 // this build can read, ordered by id. The order carries no meaning beyond being
 // stable: git-bug enumerates its cache in map order, and callers that want a

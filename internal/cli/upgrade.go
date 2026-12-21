@@ -66,6 +66,10 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 		}
 		fmt.Fprintln(e.stdout, "No git-bug tickets to import.")
 		printOutdated(e, res)
+		// A rerun after an import whose heal never ran still heals.
+		if err := healAfterImport(e); err != nil {
+			return err
+		}
 		return runLaterSteps(e)
 	}
 
@@ -85,6 +89,10 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 			mode = gitbug.ImportMove
 		default:
 			fmt.Fprintln(e.stdout, "Nothing imported.")
+			// An earlier run's import may still lack its heal.
+			if err := healAfterImport(e); err != nil {
+				return err
+			}
 			return runLaterSteps(e)
 		}
 	}
@@ -96,13 +104,14 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 		if res.Tickets+res.Identities > 0 {
 			printImported(e, res)
 		}
+		if res.Tickets > 0 {
+			// The tickets are on the board: their aliases still get saved.
+			err = errors.Join(err, healAfterImport(e))
+		}
 		return err
 	}
 	printImport(e, res)
-	var healErr error
-	if res.Tickets > 0 {
-		healErr = saveAliases(e)
-	}
+	healErr := healAfterImport(e)
 	if err != nil {
 		// printImport listed the changed tickets already.
 		err = fmt.Errorf("%w.\n%s", gitbug.ErrImportChanged, gitbug.ImportChangedAdvice)
@@ -336,6 +345,15 @@ func importSubject(tickets, identities int) string {
 	return count(tickets, "git-bug ticket") + " and " + count(identities, "identity", "identities")
 }
 
+// healAfterImport is saveAliases for upgrade, which ends every run with a
+// heal: a failure says that the import landed and a rerun finishes it.
+func healAfterImport(e *env) error {
+	if err := saveAliases(e); err != nil {
+		return fmt.Errorf("%w\nThe import landed; run tasker upgrade again once this is fixed, to save the new tasks' aliases.", err)
+	}
+	return nil
+}
+
 // saveAliases opens the board and lets the command's heal write the aliases
 // the imported open tickets lack, in one "tasker: heal" commit, so they are
 // addressable at once rather than at the next command. The command itself
@@ -371,6 +389,9 @@ func printImport(e *env, res gitbug.ImportResult) {
 	}
 	if res.Deleted {
 		fmt.Fprintf(e.stdout, "Deleted refs/bugs and refs/identities; backup in %s.\n", res.Backup)
+		if len(res.EarlierBackups) > 0 {
+			fmt.Fprintf(e.stdout, "Earlier backups beside it: %s\n", strings.Join(res.EarlierBackups, ", "))
+		}
 	}
 	printOutdated(e, res)
 }

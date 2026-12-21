@@ -255,7 +255,7 @@ func backupOldRefs(gitDir string, refs []string) (path string, err error) {
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", fmt.Errorf("tasker: creating %s: %w", folder, err)
 	}
-	if err := removeStaleTemporaries(folder); err != nil {
+	if err := removeTemporaries(folder, time.Now().Add(-staleBackupAge)); err != nil {
 		return "", err
 	}
 	stamp := time.Now().UTC().Format("20060102-150405")
@@ -292,12 +292,16 @@ func backupOldRefs(gitDir string, refs []string) (path string, err error) {
 	return path, nil
 }
 
-// removeStaleTemporaries removes from folder the backup-*.tmp and
-// backup-*.tmp.lock files last changed more than staleBackupAge ago.
-func removeStaleTemporaries(folder string) error {
+// removeTemporaries removes from folder the backup-*.tmp and
+// backup-*.tmp.lock files last changed before cutoff. A missing folder holds
+// none.
+func removeTemporaries(folder string, cutoff time.Time) error {
 	// Matched by name, not globbed over the whole path: the git dir may hold
 	// [, * or ?, which Glob would read as pattern characters.
 	entries, err := os.ReadDir(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("tasker: listing %s: %w", folder, err)
 	}
@@ -314,7 +318,7 @@ func removeStaleTemporaries(folder string) error {
 		if err != nil {
 			return fmt.Errorf("tasker: reading %s: %w", filepath.Join(folder, e.Name()), err)
 		}
-		if time.Since(info.ModTime()) <= staleBackupAge {
+		if !info.ModTime().Before(cutoff) {
 			continue
 		}
 		f := filepath.Join(folder, e.Name())
@@ -323,6 +327,29 @@ func removeStaleTemporaries(folder string) error {
 		}
 	}
 	return nil
+}
+
+// backupsIn is the backup-*.bundle files in folder, sorted, except skip.
+func backupsIn(folder, skip string) ([]string, error) {
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: listing %s: %w", folder, err)
+	}
+	var found []string
+	for _, e := range entries {
+		if ok, _ := filepath.Match("backup-*.bundle", e.Name()); !ok || e.IsDir() {
+			continue
+		}
+		// An empty one is a name reserved by a run stopped before its
+		// bundle was written over it: no backup.
+		if info, err := e.Info(); err != nil || info.Size() == 0 {
+			continue
+		}
+		if f := filepath.Join(folder, e.Name()); f != skip {
+			found = append(found, f)
+		}
+	}
+	return found, nil
 }
 
 // reserveBackup creates an empty file backup-<stamp>.bundle in folder, or

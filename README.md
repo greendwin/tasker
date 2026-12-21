@@ -133,10 +133,12 @@ pipx uninstall mcp-tasker
 pip uninstall mcp-tasker
 ```
 
-Then put Go's bin directory on `PATH`: `$(go env GOPATH)/bin`, which is
-`%USERPROFILE%\go\bin` on Windows, or `GOBIN` if you have set it. `command -v tasker`
-(`where.exe tasker` on Windows) tells you which `tasker` runs; a shell that was already
-open may remember the old one until you run `hash -r` or open a new one.
+Then install tasker as above and put its folder on `PATH`: `~/.local/bin`
+(`%LOCALAPPDATA%\Programs\tasker` on Windows) for a release archive; for `go install`,
+Go's bin directory, `$(go env GOPATH)/bin` (`%USERPROFILE%\go\bin` on Windows), or `GOBIN`
+if you have set it. `command -v tasker` (`where.exe tasker` on Windows) tells you which
+`tasker` runs; a shell that was already open may remember the old one until you run
+`hash -r` or open a new one.
 
 ### Repositories that still have `.tasker/`
 
@@ -182,7 +184,8 @@ It asks whether to copy or move:
 - **move** (`--move`) first merges each remote's fetched tickets into the local
   ones, as `git bug pull` would, imports, writes a bundle of the git-bug refs to
   `<gitdir>/tasker/backup-<date>.bundle`, and then deletes `refs/bugs`,
-  `refs/identities` and their remote-tracking refs.
+  `refs/identities` and their remote-tracking refs. A finished move removes the
+  half-written backup files an interrupted one left, and names any earlier bundle.
 
 Off a terminal it does not ask: run it with `--copy` or `--move`. It refuses
 signed history, with nothing imported or deleted.
@@ -194,7 +197,9 @@ Run it again at any time: tickets already on the board are skipped by id, so a
 ticket you deleted from the board after a copy comes back. A ticket changed in
 git-bug since an earlier import is kept as the board has it, and is listed; a
 move then deletes nothing, so those edits are not lost. In a repository with
-nothing to import it prints `No git-bug tickets to import.` Refs in git-bug's
+nothing to import it prints `No git-bug tickets to import.` Every run ends by saving
+the aliases of the imported open tickets; when that fails (no git identity, an
+interrupt), the import has landed and running `tasker upgrade` again saves them. Refs in git-bug's
 outdated 40-hex id format are left as they are, and every run names them.
 
 Then it imports superpowers specs and plans: the files in
@@ -207,11 +212,12 @@ the label `spec` and the description `Spec: <file>`. An uncited plan becomes a
 task `plan: <slug>` with the label `plan` and the description `Plan: <file>`,
 under the story that holds its spec: an open story citing it, or one made for
 it from the spec (a finished story is never reopened), or from the plan's
-heading when it names no spec. Open tasks that cite a file gain `spec` (stories) or
-`plan`. A file whose name has a space or an invisible character cannot be
+heading when it names no spec. Open tasks that cite a file gain `spec` (stories)
+or `plan`. A file whose name has a space or an invisible character cannot be
 cited, so it is skipped and the report lists it. New stories get no category,
-and the report says how to file them. No file is changed, and a second run changes nothing. This is the third step of
-every `tasker upgrade`, it asks nothing, and its writes are one board commit.
+and the report says how to file them. No file is changed, and a second run
+changes nothing. This is the third step of every `tasker upgrade`, it asks
+nothing, and its writes are one board commit.
 
 Between the git-bug and superpowers steps, `tasker upgrade` imports mcp-tasker's `.tasker/`
 tree, when there is one: one task per old task, with its title, description, status, parent
@@ -453,14 +459,14 @@ subtasks)` says how many subtasks expanding the row would show.
 
 | command | what it does |
 | --- | --- |
-| `tasker list [<ref>...] [--all] [--rev] [--todo[=<scope>]]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them; `--todo` only the tasks marked todo (`--todo=<scope>`: only `todo/<scope>`), with the tasks above them; give only one of the three |
+| `tasker list [<ref>...] [--all] [--rev] [--todo[=<scope>\|all]]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them; `--todo` (or `--todo=all`) only the tasks marked todo in any scope (`--todo=<scope>`: only `todo/<scope>`), with the tasks above them, and with `--all` the closed ones still marked; give only one of the three |
 | `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
 | `tasker new <title> [--cat <cat>] [-d/--desc <text>] [-e]` | create a story, in an existing category; `-e` then opens it in git's editor |
 | `tasker add <parent> <title> [-d/--desc <text>] [-e]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it; `-e` then opens it in git's editor |
 | `tasker edit <ref> [-t/--title <text>] [-d/--desc <text>]` | change a title or a description; `--desc ""` clears it, and with neither flag the task opens in git's editor as `# title`, a blank line, then the description (deleting the `# ` line keeps the title) |
 | `tasker label <ref>... [--add <l,...>] [--remove <l,...>]` | add or remove labels; an added label is not empty, has no whitespace, comma or control character and does not start with `t:`; removal accepts any label except `t:` ones |
 | `tasker comment <ref> [-m <text> \| -m -]` | add a comment; without `-m` git's editor opens, `-m -` reads stdin |
-| `tasker todo \| untodo <ref>... [--scope <s>]` | mark tasks `todo`, or `todo/<s>`; `untodo` removes every todo label, or only `todo/<s>` |
+| `tasker todo \| untodo <ref>... [--scope <s>]` | mark tasks `todo`, or `todo/<s>`; `untodo` removes every todo label, or only `todo/<s>`; the scope `all` is reserved |
 | `tasker cat new <name>` | create a category, ordered last |
 | `tasker cat rename <cat> <name>` | rename a category |
 | `tasker cat rm <cat>` | delete a category; refused while any story uses it |

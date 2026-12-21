@@ -69,6 +69,10 @@ const mutationText = " The result is JSON `{id, alias, status, affected?}`: the 
 	"its status, and, as alias/id, every other task whose status the call changed."
 
 // registerWrite adds the tools that create, edit and set the status of tasks.
+//
+// Every tool drops the gc warning a.Command returns, on purpose: the server
+// speaks MCP on stdout, so it never prints there, and a warning about git's
+// housekeeping is no part of a tool's result.
 func (s *Server) registerWrite() {
 	mcp.AddTool(s.srv, &mcp.Tool{
 		Name: "create_task",
@@ -207,8 +211,12 @@ func openSubtasksError(e *app.NeedsForceError, hint string) error {
 	for i, o := range e.Open {
 		refs[i] = taskRef(o)
 	}
-	return fmt.Errorf("tasker: task %s has %d open subtasks (%s); %s them first, or pass force: true",
-		taskRef(e.Task), len(e.Open), strings.Join(refs, ", "), hint)
+	noun := "open subtasks"
+	if len(e.Open) == 1 {
+		noun = "open subtask"
+	}
+	return fmt.Errorf("tasker: task %s has %d %s (%s); %s them first, or pass force: true",
+		taskRef(e.Task), len(e.Open), noun, strings.Join(refs, ", "), hint)
 }
 
 // dedupeTasks is ts without a task already listed, by id.
@@ -364,6 +372,9 @@ func (s *Server) registerOrganize() {
 					}
 					text = strings.Join(lines, "\n")
 				}
+				// Nothing written (the tasks were already in that order): an
+				// empty Summary, which a.Command accepts as a command that
+				// made no commit.
 				if written == nil {
 					return render.Summary{}, werr
 				}

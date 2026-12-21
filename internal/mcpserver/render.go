@@ -51,10 +51,14 @@ func compactTitle(title string) string {
 }
 
 // Line is the compact line of t: "<sign> <alias>/<id>  <title>", with " (...)"
-// after a title when the task has a description.
+// after a title when the task has a description that view_tasks would show:
+// one of only control characters shows nothing, so it gets no marker.
 func Line(t *task.Task) string {
+	if t.Unreadable != nil {
+		return "! " + taskRef(t) + "  (" + t.Unreadable.Text() + ")"
+	}
 	line := sign(t.Status) + " " + taskRef(t) + "  " + compactTitle(t.Title)
-	if strings.TrimSpace(t.Description) != "" {
+	if strings.TrimSpace(render.StripControlMultiline(t.Description)) != "" {
 		line += " (...)"
 	}
 	return line
@@ -107,13 +111,24 @@ func joinGroups(gs []group, lines func(*task.Task) []string) string {
 }
 
 // listText is the open root stories under their category headings, or
-// "No tasks".
+// "No tasks", then the unreadable warnings.
 func listText(b *task.Board) string {
 	gs := groups(b, func(t *task.Task) bool { return !t.Status.Closed() })
 	if len(gs) == 0 {
-		return "No tasks"
+		return withWarnings(b, "No tasks")
 	}
-	return joinGroups(gs, func(t *task.Task) []string { return []string{Line(t)} })
+	return withWarnings(b, joinGroups(gs, func(t *task.Task) []string { return []string{Line(t)} }))
+}
+
+// withWarnings is text followed by the warnings the CLI prints for the tasks
+// the board could not read, one "warning: " line each, so an agent knows
+// they exist though no list shows them.
+func withWarnings(b *task.Board, text string) string {
+	ws := render.UnreadableWarnings(b)
+	if len(ws) == 0 {
+		return text
+	}
+	return text + "\n\nwarning: " + strings.Join(ws, "\nwarning: ")
 }
 
 // todoText is the open tasks marked todo (todo/<scope> for a scope), each
@@ -123,7 +138,7 @@ func todoText(b *task.Board, scope string) string {
 	set := render.TodoSet(b, scope, false)
 	gs := groups(b, func(t *task.Task) bool { return set[t.ID] })
 	if len(gs) == 0 {
-		return "No todo tasks"
+		return withWarnings(b, "No todo tasks")
 	}
 	var tree func(t *task.Task, depth int) []string
 	tree = func(t *task.Task, depth int) []string {
@@ -135,7 +150,7 @@ func todoText(b *task.Board, scope string) string {
 		}
 		return out
 	}
-	return joinGroups(gs, func(t *task.Task) []string { return tree(t, 0) })
+	return withWarnings(b, joinGroups(gs, func(t *task.Task) []string { return tree(t, 0) }))
 }
 
 // resolve is b.Resolve with the wording every front end uses.
@@ -145,6 +160,16 @@ func resolve(b *task.Board, ref string) (*task.Task, error) {
 		return nil, task.RefError(ref, err)
 	}
 	return t, nil
+}
+
+// unreadableBlock is the block of a task that cannot be read:
+// "# <id>: <what>", with git-bug's reason for a damaged one.
+func unreadableBlock(t *task.Task) string {
+	line := "# " + t.ID + ": " + t.Unreadable.Text()
+	if r := oneLine(render.StripControl(t.Unreadable.Reason)); r != "" && !t.Unreadable.Newer {
+		line += ": " + r
+	}
+	return line
 }
 
 // oneLine is s on one line: its whitespace runs, newlines included, become
@@ -191,13 +216,18 @@ func viewBlock(b *task.Board, t *task.Task) string {
 }
 
 // viewText is a block per ref, apart by a rule. A ref that names no task is a
-// one-line stub with the reason.
+// one-line block with the reason, and so is a task that cannot be read: its
+// id and why, in the words tasker view uses.
 func viewText(b *task.Board, refs []string) string {
 	blocks := make([]string, len(refs))
 	for i, ref := range refs {
-		t, err := resolve(b, ref)
+		t, err := b.Lookup(ref)
 		if err != nil {
-			blocks[i] = "# " + render.StripControl(ref) + ": " + render.StripControl(oneLine(err.Error()))
+			blocks[i] = "# " + render.StripControl(ref) + ": " + render.StripControl(oneLine(task.RefError(ref, err).Error()))
+			continue
+		}
+		if t.Unreadable != nil {
+			blocks[i] = unreadableBlock(t)
 			continue
 		}
 		blocks[i] = viewBlock(b, t)

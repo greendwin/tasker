@@ -77,6 +77,13 @@ func TestLineMarksDescription(t *testing.T) {
 	if got := Line(a.Board().Tasks[x.ID]); !strings.HasSuffix(got, "  has desc (...)") {
 		t.Errorf("Line = %q", got)
 	}
+	// Only control characters (written by another client): view_tasks shows
+	// nothing, so no marker.
+	y := *a.Board().Tasks[x.ID]
+	y.Description = ""
+	if got := Line(&y); strings.HasSuffix(got, "(...)") {
+		t.Errorf("Line = %q, want no marker", got)
+	}
 }
 
 func TestListGroupsByCategory(t *testing.T) {
@@ -205,5 +212,60 @@ func TestRenderStripsControl(t *testing.T) {
 		if strings.ContainsRune(out, 0x1b) {
 			t.Errorf("%s output holds ESC: %q", name, out)
 		}
+	}
+}
+
+const (
+	stubNewer   = "a1b2c3d4e5f60000000000000000000000000001"
+	stubDamaged = "c1b2c3d4e5f60000000000000000000000000003"
+	idKid       = "8k1kkkk0000000000000000000000000000000k1"
+	idStory     = "9f1ffff0000000000000000000000000000000f1"
+)
+
+// stubBoard: story f1 with a newer-tasker stub as its subtask, kid k1 under
+// that stub, and a damaged stub.
+func stubBoard() *task.Board {
+	return task.NewBoardWith([]task.Snapshot{
+		{ID: idStory, Title: "Story", Labels: []string{task.AliasPrefix + "f1", task.OrdPrefix + "a"}},
+		{ID: idKid, Title: "Kid", Labels: []string{task.AliasPrefix + "k1", task.OrdPrefix + "a", task.ParentPrefix + stubNewer}},
+	}, []task.Unreadable{
+		{ID: stubNewer, Newer: true},
+		{ID: stubDamaged, Reason: "bad op"},
+	})
+}
+
+// A task that cannot be read is a one-line block in view_tasks, as tasker
+// view words it, not a refusal; and a subtask line names it instead of an
+// empty title.
+func TestViewUnreadableTask(t *testing.T) {
+	b := stubBoard()
+	got := viewText(b, []string{stubNewer, stubDamaged[:7]})
+	want := "# " + stubNewer + ": needs a newer tasker\n\n---\n\n# " + stubDamaged + ": cannot be read: bad op"
+	if got != want {
+		t.Errorf("view:\n%s\nwant:\n%s", got, want)
+	}
+	kid := viewText(b, []string{"k1"})
+	if !strings.Contains(kid, "# k1/"+idKid[:7]+": Kid") {
+		t.Errorf("kid view:\n%s", kid)
+	}
+	for _, s := range b.Stubs() {
+		if line := Line(s); !strings.HasPrefix(line, "! ") || !strings.Contains(line, s.Unreadable.Text()) {
+			t.Errorf("stub line = %q", line)
+		}
+	}
+}
+
+// list_tasks and its todo form end with the CLI's warnings for the tasks the
+// board could not read.
+func TestListEndsWithUnreadableWarnings(t *testing.T) {
+	b := stubBoard()
+	tail := "\n\nwarning: 1 task needs a newer tasker\nwarning: task " + stubDamaged[:7] + " cannot be read: bad op"
+	for name, got := range map[string]string{"list": listText(b), "todo": todoText(b, "")} {
+		if !strings.HasSuffix(got, tail) {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
+	if got := listText(task.NewBoard(nil)); got != "No tasks" {
+		t.Errorf("empty board list = %q", got)
 	}
 }

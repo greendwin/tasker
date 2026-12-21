@@ -21,7 +21,7 @@ import (
 // Task is one task of the old tree, with its children in import order.
 type Task struct {
 	ID          string      // old id, e.g. "s01t02"
-	Title       string      //
+	Title       string      // as written after "# ", not yet checked
 	Description string      // body without the title and "## Subtasks"; "" when none
 	Status      task.Status // as recorded (front matter, or the checkbox of an inline task)
 	Archived    bool        // the task's story lives under archive/
@@ -283,7 +283,11 @@ func (r *reader) loadLinked(dir, rel, relFile string, s subtask, parentID string
 	}
 	isDir := strings.HasSuffix(s.target, "/")
 	if isDir != info.IsDir() {
-		r.problem(relFile, "subtask %s links %s, which is not a %s", s.id, s.target, map[bool]string{true: "directory", false: "file"}[isDir])
+		kind := "file"
+		if isDir {
+			kind = "directory"
+		}
+		r.problem(relFile, "subtask %s links %s, which is not a %s", s.id, s.target, kind)
 		return nil
 	}
 

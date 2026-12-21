@@ -152,13 +152,14 @@ func TestSyncMergeFailedMessage(t *testing.T) {
 		t.Errorf("stdout = %q, want the summary first", out)
 	}
 	w := max(len(refs[0]), len("identity 1234567"))
-	want := "tasker: 4 tasks from origin could not be merged, so nothing was sent:\n" +
+	want := "tasker: 2 tasks and 1 identity from origin could not be merged and the merge itself failed, so nothing was sent:\n" +
 		fmt.Sprintf("  %-*s  remote bug is not readable\n", w, refs[0]) +
 		fmt.Sprintf("  %-*s  bad op\n", w, "def5678") +
 		fmt.Sprintf("  %-*s  bad identity\n", w, "identity 1234567") +
 		fmt.Sprintf("  %-*s  listing failed\n", w, "(merge)") +
-		"What merged is kept here. Fix or remove those tasks on one side and sync again;\n" +
-		"a task this tasker cannot read needs a newer tasker on this side.\n"
+		"What merged is kept here. A task damaged on origin is fixed there, one damaged\n" +
+		"here is fixed here: fix or remove it on that side and sync again. A task this\n" +
+		"tasker cannot read needs a newer tasker on this side.\n"
 	if errOut := e.stderr.(*bytes.Buffer).String(); code != 1 || errOut != want {
 		t.Errorf("exit %d, stderr:\n%s\nwant:\n%s", code, errOut, want)
 	}

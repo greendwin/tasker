@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/greendwin/tasker/internal/dottasker"
@@ -82,12 +83,13 @@ func (a *App) ImportTasker(root string) (TaskerResult, error) {
 	for _, id := range tree.Todo {
 		todo[id] = true
 	}
-	last := ""
-	for _, r := range a.board.Roots {
-		last = max(last, r.Ord)
-	}
-	for _, r := range tree.Roots {
-		last = task.KeyAfter(last)
+	var last string
+	for i, r := range tree.Roots {
+		if i == 0 {
+			last = ordAfter(a.board, nil)
+		} else {
+			last = task.KeyAfter(last)
+		}
 		if err := a.importTaskerTask(r, "", last, todo); err != nil {
 			return TaskerResult{}, err
 		}
@@ -106,6 +108,22 @@ func (a *App) ImportTasker(root string) (TaskerResult, error) {
 	}
 	if _, err := a.healFolded(); err != nil {
 		return TaskerResult{}, err
+	}
+	// todo was written only on tasks recorded open; one the heal pulled back
+	// is open now, so it gets todo too.
+	wrote := false
+	for _, t := range a.readableTasks() {
+		if t.From != "" && todo[t.From] && !t.Status.Closed() && !slices.Contains(t.Labels, task.TodoLabel) {
+			if err := a.repo.SetLabels(t.ID, []string{task.TodoLabel}, nil); err != nil {
+				return TaskerResult{}, err
+			}
+			wrote = true
+		}
+	}
+	if wrote {
+		if err := a.reloadAfterWrite(); err != nil {
+			return TaskerResult{}, err
+		}
 	}
 
 	res := a.taskerRows()

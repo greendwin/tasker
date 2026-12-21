@@ -81,7 +81,48 @@ type MergeFailedError struct {
 }
 
 func (e *MergeFailedError) Error() string {
-	return fmt.Sprintf("tasker: %d tasks from %s could not be merged, so nothing was sent", len(e.Failed), e.Remote)
+	return "tasker: " + e.Summary() + ", so nothing was sent"
+}
+
+// Summary says what failed, counted by kind with the singular for one:
+// "2 tasks and 1 identity from origin could not be merged", with "and the
+// merge itself failed" when an error named no entity, or "the merge from
+// origin failed" when none did.
+func (e *MergeFailedError) Summary() string {
+	var tasks, identities, unnamed int
+	for _, f := range e.Failed {
+		switch {
+		case f.ID == "":
+			unnamed++
+		case f.Namespace == "identities":
+			identities++
+		default:
+			tasks++
+		}
+	}
+	var kinds []string
+	if tasks > 0 {
+		kinds = append(kinds, counted(tasks, "task", "tasks"))
+	}
+	if identities > 0 {
+		kinds = append(kinds, counted(identities, "identity", "identities"))
+	}
+	if len(kinds) == 0 {
+		return fmt.Sprintf("the merge from %s failed", e.Remote)
+	}
+	s := fmt.Sprintf("%s from %s could not be merged", strings.Join(kinds, " and "), e.Remote)
+	if unnamed > 0 {
+		s += " and the merge itself failed"
+	}
+	return s
+}
+
+// counted is n with the singular or the plural noun.
+func counted(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
 
 func (e *MergeFailedError) Is(target error) bool { return target == ErrMergeFailed }

@@ -95,6 +95,9 @@ func OpenWatching(dir string) (*App, error) {
 // nil on an App from Open.
 func (a *App) Changed() <-chan struct{} { return a.repo.Changed() }
 
+// BoardTip is the commit the board ref points at now, "" with no board.
+func (a *App) BoardTip() (string, error) { return a.repo.BoardTip() }
+
 // Close releases the repository.
 func (a *App) Close() error {
 	return a.repo.Close()

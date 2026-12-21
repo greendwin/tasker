@@ -59,6 +59,8 @@ func TestCommandFollowsGitsOrder(t *testing.T) {
 		os.Unsetenv(k)
 	}
 	t.Setenv("EDITOR", "ed-from-env")
+	defer func(old func(string) (string, error)) { lookPath = old }(lookPath)
+	lookPath = func(name string) (string, error) { return name, nil }
 
 	got, err := Command(dir)
 	if err != nil {
@@ -169,5 +171,22 @@ func TestAnIndentedHashLineIsNotATitle(t *testing.T) {
 		if title, has, _ := ParseTaskText(in); !has || title != want {
 			t.Errorf("ParseTaskText(%q) = %q, %t; want %q", in, title, has, want)
 		}
+	}
+}
+
+// An editor git names but that cannot be found is refused with the name and
+// how to set another, not exec's own error.
+func TestCommandEditorNotFound(t *testing.T) {
+	dir := testrepo.New(t)
+	for _, k := range []string{"GIT_EDITOR", "VISUAL"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	t.Setenv("EDITOR", "no-such-editor-xyz --wait")
+
+	_, err := Command(dir)
+	want := `tasker: editor "no-such-editor-xyz" not found; set one with git config --global core.editor "<command>" or the EDITOR variable`
+	if err == nil || err.Error() != want || !errors.Is(err, ErrEditorNotFound) {
+		t.Fatalf("err = %v, want %q", err, want)
 	}
 }
