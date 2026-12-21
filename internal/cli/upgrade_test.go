@@ -1,25 +1,31 @@
 package cli_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/cli"
+	"github.com/greendwin/tasker/internal/dottasker"
 	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
 func TestUpgradeNothingToImport(t *testing.T) {
 	dir := testrepo.New(t)
-	if out := mustRun(t, dir, "upgrade", "--copy"); out != "No git-bug tickets to import.\nNo superpowers specs or plans.\n" {
+	if out := mustRun(t, dir, "upgrade", "--copy"); out != "No git-bug tickets to import.\nNo .tasker/ to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("out = %q", out)
 	}
 	// Nothing to import asks nothing, flag or not.
-	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\nNo superpowers specs or plans.\n" {
+	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\nNo .tasker/ to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("out without a flag = %q", out)
 	}
 }
@@ -34,7 +40,7 @@ func TestUpgradeCopyEndToEnd(t *testing.T) {
 	gitbugtest.Close(t, dir, closed)
 	before := cli.GitBugRefs(t, dir)
 
-	if out := mustRun(t, dir, "upgrade", "--copy"); out != "Imported 2 tickets and 1 identity.\nNo superpowers specs or plans.\n" {
+	if out := mustRun(t, dir, "upgrade", "--copy"); out != "Imported 2 tickets and 1 identity.\nNo .tasker/ to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("out = %q", out)
 	}
 	if after := cli.GitBugRefs(t, dir); after != before {
@@ -63,7 +69,7 @@ func TestUpgradeMoveEndToEnd(t *testing.T) {
 	}
 	want := "Imported 1 ticket and 1 identity.\n" +
 		"Deleted refs/bugs and refs/identities; backup in " + backups[0] + ".\n" +
-		"No superpowers specs or plans.\n"
+		"No .tasker/ to import.\nNo superpowers specs or plans.\n"
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
 	}
@@ -94,7 +100,7 @@ func TestUpgradeFromALinkedWorktree(t *testing.T) {
 	wt := filepath.Join(t.TempDir(), "wt")
 	git(t, dir, "worktree", "add", "--quiet", wt)
 
-	if out := mustRun(t, wt, "upgrade", "--copy"); out != "Imported 1 ticket and 1 identity.\nNo superpowers specs or plans.\n" {
+	if out := mustRun(t, wt, "upgrade", "--copy"); out != "Imported 1 ticket and 1 identity.\nNo .tasker/ to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("out = %q", out)
 	}
 	if list := mustRun(t, dir, "list", "--color", "never"); !strings.Contains(list, "From the worktree") {
@@ -137,7 +143,7 @@ func TestUpgradePrintsOutdatedRefs(t *testing.T) {
 	git(t, dir, "update-ref", outdated, "refs/bugs/"+id)
 	line := "Left as they are (git-bug's outdated id format): " + outdated + "\n"
 
-	if got := mustRun(t, dir, "upgrade", "--copy"); got != "Imported 1 ticket and 1 identity.\n"+line+"No superpowers specs or plans.\n" {
+	if got := mustRun(t, dir, "upgrade", "--copy"); got != "Imported 1 ticket and 1 identity.\n"+line+"No .tasker/ to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("summary = %q", got)
 	}
 
@@ -150,7 +156,7 @@ func TestUpgradePrintsOutdatedRefs(t *testing.T) {
 			git(t, nothing, "update-ref", "-d", ident)
 		}
 	}
-	if got := mustRun(t, nothing, "upgrade"); got != "No git-bug tickets to import.\n"+line+"No superpowers specs or plans.\n" {
+	if got := mustRun(t, nothing, "upgrade"); got != "No git-bug tickets to import.\n"+line+"No .tasker/ to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("nothing to import = %q", got)
 	}
 }
@@ -265,7 +271,7 @@ func TestUpgradeSuperpowersSecondRunSaysAlreadyOnTheBoard(t *testing.T) {
 
 	out := mustRun(t, dir, "upgrade")
 
-	want := "No git-bug tickets to import.\nSuperpowers: nothing to import (2 files already on the board).\n"
+	want := "No git-bug tickets to import.\nNo .tasker/ to import.\nSuperpowers: nothing to import (2 files already on the board).\n"
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
 	}
@@ -276,7 +282,7 @@ func TestUpgradeSuperpowersSecondRunSaysAlreadyOnTheBoard(t *testing.T) {
 
 func TestUpgradeWithoutSuperpowersSaysSo(t *testing.T) {
 	dir := testrepo.New(t)
-	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\nNo superpowers specs or plans.\n" {
+	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\nNo .tasker/ to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("out = %q", out)
 	}
 }
@@ -310,7 +316,7 @@ func TestUpgradeSuperpowersOnlyLabels(t *testing.T) {
 
 	out := mustRun(t, dir, "upgrade")
 
-	want := "No git-bug tickets to import.\nSuperpowers: labelled 1 task.\n  labelled " + ref + " #spec\n"
+	want := "No git-bug tickets to import.\nNo .tasker/ to import.\nSuperpowers: labelled 1 task.\n  labelled " + ref + " #spec\n"
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
 	}
@@ -322,8 +328,169 @@ func TestUpgradeReportsSkippedFileNames(t *testing.T) {
 
 	out := mustRun(t, dir, "upgrade")
 
-	want := "No git-bug tickets to import.\nSuperpowers: nothing to import.\nSkipped (tasker cannot cite these file names): \"my spec.md\"\n"
+	want := "No git-bug tickets to import.\nNo .tasker/ to import.\nSuperpowers: nothing to import.\nSkipped (tasker cannot cite these file names): \"my spec.md\"\n"
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
+	}
+}
+
+// copyFixtureTasker copies dottasker's fixture board into dir.
+func copyFixtureTasker(t *testing.T, dir string) {
+	t.Helper()
+	copyTaskerTree(t, filepath.Join("..", "dottasker", "testdata", "board", ".tasker"), filepath.Join(dir, ".tasker"))
+}
+
+// copyTaskerTree copies the tree src to dst, byte for byte.
+func copyTaskerTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(to, 0o755)
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(to, data, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// hashTree is a digest of every path and file content under root.
+func hashTree(t *testing.T, root string) string {
+	t.Helper()
+	h := sha256.New()
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		fmt.Fprintf(h, "%s\x00", filepath.ToSlash(rel))
+		if !d.IsDir() {
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			h.Write(data)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func TestUpgradeImportsDotTasker(t *testing.T) {
+	dir := testrepo.New(t)
+	copyFixtureTasker(t, dir)
+	before := hashTree(t, filepath.Join(dir, ".tasker"))
+
+	out := mustRun(t, dir, "upgrade", "--copy")
+
+	if !strings.Contains(out, ".tasker: imported 13 tasks (8 open).\n") {
+		t.Errorf("no import line:\n%s", out)
+	}
+	for _, row := range []string{
+		`^    s02t01 → [0-9a-f]{7} Child$`,
+		`^  s01 → [a-z]{1,2}[0-9] Basic story$`,
+		`^File the new stories in a category: tasker move <ref> --cat <category>$`,
+	} {
+		if !regexp.MustCompile(`(?m)` + row).MatchString(out) {
+			t.Errorf("no line matching %s:\n%s", row, out)
+		}
+	}
+	if after := hashTree(t, filepath.Join(dir, ".tasker")); after != before {
+		t.Errorf(".tasker/ changed by the import")
+	}
+}
+
+func TestUpgradeDotTaskerRerun(t *testing.T) {
+	dir := testrepo.New(t)
+	copyFixtureTasker(t, dir)
+	first := mustRun(t, dir, "upgrade", "--copy")
+	subjects := boardSubjects(t, dir)
+
+	second := mustRun(t, dir, "upgrade", "--copy")
+
+	if !strings.Contains(second, ".tasker: already imported (13 tasks), nothing changed.\n") {
+		t.Errorf("second run:\n%s", second)
+	}
+	rows := func(s string) []string {
+		var r []string
+		for _, l := range strings.Split(s, "\n") {
+			if strings.Contains(l, " → ") {
+				r = append(r, l)
+			}
+		}
+		return r
+	}
+	if a, b := rows(first), rows(second); len(a) != 13 || !slices.Equal(a, b) {
+		t.Errorf("rows differ between runs:\n%v\n%v", a, b)
+	}
+	if after := boardSubjects(t, dir); len(after) != len(subjects) {
+		t.Errorf("a rerun committed: %v", after[:len(after)-len(subjects)])
+	}
+}
+
+func TestUpgradeDotTaskerProblems(t *testing.T) {
+	dir := testrepo.New(t)
+	copyFixtureTasker(t, dir)
+	bad := filepath.Join(dir, ".tasker", "s01-basic.md")
+	if err := os.WriteFile(bad, []byte("no title heading here\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, errOut, code := run(t, dir, "upgrade", "--copy")
+
+	if code == 0 {
+		t.Errorf("exit 0, want an error")
+	}
+	if !strings.Contains(errOut, "s01-basic.md") {
+		t.Errorf("stderr does not name the file:\n%s", errOut)
+	}
+	if strings.Contains(out, ".tasker: imported") || strings.Contains(out, ".tasker: already") {
+		t.Errorf("success line on a malformed tree:\n%s", out)
+	}
+}
+
+// The real mcp-tasker board imports without problems, one task per old id.
+func TestUpgradeReferenceBoard(t *testing.T) {
+	root := os.Getenv("TASKER_REFERENCE_BOARD")
+	if root == "" {
+		root = filepath.Join("..", "..", "references", "mcp-tasker")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".tasker")); err != nil {
+		t.Skipf("no reference board at %s", root)
+	}
+	tree, err := dottasker.Read(root)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	want := 0
+	for _, r := range tree.Roots {
+		r.Walk(func(*dottasker.Task, int) { want++ })
+	}
+	dir := testrepo.New(t)
+	copyTaskerTree(t, filepath.Join(root, ".tasker"), filepath.Join(dir, ".tasker"))
+
+	out := mustRun(t, dir, "upgrade", "--copy")
+
+	first, _, _ := strings.Cut(strings.SplitN(out[strings.Index(out, ".tasker: "):], "\n", 2)[0], " (")
+	if wantLine := fmt.Sprintf(".tasker: imported %d tasks", want); !strings.HasPrefix(first, wantLine) {
+		t.Errorf("import line %q, want it to start %q", first, wantLine)
+	}
+	if again := mustRun(t, dir, "upgrade", "--copy"); !strings.Contains(again, ".tasker: already imported") {
+		t.Errorf("second run:\n%s", again)
 	}
 }

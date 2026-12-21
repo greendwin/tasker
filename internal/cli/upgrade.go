@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,7 +23,7 @@ func newUpgradeCmd(e *env) *cobra.Command {
 	var copyRefs, moveRefs bool
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Import git-bug tickets and superpowers files onto the board",
+		Short: "Import git-bug tickets, .tasker/ and superpowers files onto the board",
 		Long: "Import this repository's git-bug tickets (refs/bugs) and identities\n" +
 			"(refs/identities) onto the board, refs/tasker/data, with their history and\n" +
 			"authors. Each ticket becomes a story.\n\n" +
@@ -29,7 +31,11 @@ func newUpgradeCmd(e *env) *cobra.Command {
 			"the tickets fetched from remotes first, then deletes refs/bugs,\n" +
 			"refs/identities and their remote-tracking refs, after keeping a backup\n" +
 			"bundle of them in <gitdir>/tasker/. With neither, upgrade asks.\n\n" +
-			"Then, as a second step that asks nothing, unfinished superpowers specs and\n" +
+			"Then mcp-tasker's .tasker/ tree, when there is one, is imported once: one task per\n" +
+			"old task, with its title, description, status, parent and order; open tasks get\n" +
+			"aliases, and a table maps each old id to its task. .tasker/ is left as it is; a\n" +
+			"later run imports nothing and prints the table again.\n\n" +
+			"Then, as a step that asks nothing, unfinished superpowers specs and\n" +
 			"plans (docs/superpowers/specs and plans, not their done/ folders) that no\n" +
 			"task cites by file name become stories and plan tasks, and open tasks citing\n" +
 			"a file get the spec or plan label. No file is changed.\n\n" +
@@ -60,7 +66,7 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 		}
 		fmt.Fprintln(e.stdout, "No git-bug tickets to import.")
 		printOutdated(e, res)
-		return runSuperpowers(e)
+		return runLaterSteps(e)
 	}
 
 	mode := gitbug.ImportCopy
@@ -79,7 +85,7 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 			mode = gitbug.ImportMove
 		default:
 			fmt.Fprintln(e.stdout, "Nothing imported.")
-			return runSuperpowers(e)
+			return runLaterSteps(e)
 		}
 	}
 
@@ -104,10 +110,82 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 	if err = errors.Join(err, healErr); err != nil {
 		return err
 	}
+	return runLaterSteps(e)
+}
+
+// runLaterSteps runs the steps that follow the git-bug one, which ask
+// nothing: the .tasker/ import, then the superpowers import. It stops at the
+// first error, so a malformed .tasker/ keeps the superpowers step from running.
+func runLaterSteps(e *env) error {
+	if err := runDotTasker(e); err != nil {
+		return err
+	}
 	return runSuperpowers(e)
 }
 
-// runSuperpowers is upgrade's second step: it imports the repository's
+// runDotTasker is upgrade's .tasker/ step: it imports mcp-tasker's tree onto
+// the board in one "tasker: upgrade .tasker" commit and prints the old-id
+// table. With no .tasker/ the board is not even opened; on a rerun nothing is
+// written, no commit, and the table still prints.
+func runDotTasker(e *env) (err error) {
+	root, err := app.RepoRoot(e.dir)
+	if err != nil {
+		return err
+	}
+	// Upgrade is where the tickets get imported, so it never hints at them.
+	e.noTicketHint = true
+	if info, serr := os.Stat(filepath.Join(root, ".tasker")); serr != nil || !info.IsDir() {
+		fmt.Fprintln(e.stdout, "No .tasker/ to import.")
+		return nil
+	}
+	a, err := e.open()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := a.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	var res app.TaskerResult
+	err = e.command(a, func() (render.Summary, error) {
+		var err error
+		if res, err = a.ImportTasker(root); err != nil {
+			return render.Summary{}, err
+		}
+		if !res.Found || res.Already {
+			return render.Summary{}, nil
+		}
+		return render.Summary{Verb: "upgrade", Words: []string{".tasker"}}, nil
+	})
+	if err != nil {
+		return err
+	}
+	printDotTasker(e, res)
+	return nil
+}
+
+// printDotTasker is the report of the .tasker/ step: the count line, one
+// line per old task with the task it became, and the hint to file new stories.
+func printDotTasker(e *env, res app.TaskerResult) {
+	if !res.Found {
+		fmt.Fprintln(e.stdout, "No .tasker/ to import.")
+		return
+	}
+	if res.Already {
+		fmt.Fprintf(e.stdout, ".tasker: already imported (%s), nothing changed.\n", count(len(res.Rows), "task"))
+	} else {
+		fmt.Fprintf(e.stdout, ".tasker: imported %s (%d open).\n", count(len(res.Rows), "task"), res.Open)
+	}
+	for _, r := range res.Rows {
+		fmt.Fprintf(e.stdout, "  %s%s \u2192 %s %s\n", strings.Repeat("  ", r.Depth), r.OldID, render.Ref(r.Task), render.StripControl(r.Task.Title))
+	}
+	if len(res.Stories) > 0 {
+		fmt.Fprintln(e.stdout, "File the new stories in a category: tasker move <ref> --cat <category>")
+	}
+}
+
+// runSuperpowers is upgrade's last step: it imports the repository's
 // unfinished superpowers specs and plans no task cites, labels the open
 // tasks citing files, in one "tasker: upgrade superpowers" commit, and
 // reports what it did. Nothing written, no commit.
