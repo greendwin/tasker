@@ -140,28 +140,16 @@ open may remember the old one until you run `hash -r` or open a new one.
 
 ### Repositories that still have `.tasker/`
 
-`tasker upgrade` will import mcp-tasker's `.tasker/` files; until it does, tasker does
-not read them. Run mcp-tasker on demand instead,
-with `uvx`, which comes with [uv](https://docs.astral.sh/uv/) and installs nothing
-globally:
+`tasker upgrade` imports mcp-tasker's `.tasker/` files onto the board, once: each old
+task becomes a task with its title, description (minus the `## Subtasks` list), status,
+parent and order, and a hidden `t:from:<old id>` label. Open tasks get aliases; closed
+tasks get none and show as a short id. Stories under `archive/` arrive closed. Ids in
+`.todo` get the `todo` label while open.
 
-```
-uvx --from mcp-tasker==1.8.1 tasker list
-```
-
-If you use it often, save a wrapper as `~/.local/bin/tasker-legacy`, or anywhere else
-on your `PATH`, and make it executable with `chmod +x`:
-
-```
-#!/bin/sh
-exec uvx --from mcp-tasker==1.8.1 tasker "$@"
-```
-
-or, on Windows, `tasker-legacy.cmd`:
-
-```
-@uvx --from mcp-tasker==1.8.1 tasker %*
-```
+It prints a table of each old id and the task it became. Keep a copy: old ids such as
+`s01t02` are not refs, `tasker view s01t02` does not find anything, and the table is how
+you map them to the ids in old commits. `.tasker/` is left as it is. Once you have
+checked the result, delete it in a commit of its own.
 
 ### Agents
 
@@ -222,11 +210,19 @@ it from the spec (a finished story is never reopened), or from the plan's
 heading when it names no spec. Open tasks that cite a file gain `spec` (stories) or
 `plan`. A file whose name has a space or an invisible character cannot be
 cited, so it is skipped and the report lists it. New stories get no category,
-and the report says how to file them. No file is changed, and a second run changes nothing. This is the second step of
+and the report says how to file them. No file is changed, and a second run changes nothing. This is the third step of
 every `tasker upgrade`, it asks nothing, and its writes are one board commit.
 
-Importing a `.tasker/` tree is not built yet. Until it is, nothing of it is
-converted, and `.tasker/` stays exactly as it is.
+Between the git-bug and superpowers steps, `tasker upgrade` imports mcp-tasker's `.tasker/` tree, when there is one:
+one task per old task, with its title, description, status, parent and order, and a
+`t:from:<old id>` label. Open tasks get aliases and closed ones none; stories under
+`archive/` arrive closed, and a story recorded done above open subtasks arrives in
+progress, since a task is never ahead of its children. Ids listed in `.todo` get the
+`todo` label when open. It ends with a table of old id to task and, since imported
+stories get no category, the command to file them. A malformed tree writes nothing and
+every problem is listed with its file path. `.tasker/` is not changed, and a rerun
+writes nothing and prints the table again. Its writes are one board commit,
+`tasker: upgrade .tasker`.
 
 ## Where the tasks live
 
