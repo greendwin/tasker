@@ -133,10 +133,12 @@ pipx uninstall mcp-tasker
 pip uninstall mcp-tasker
 ```
 
-Then put Go's bin directory on `PATH`: `$(go env GOPATH)/bin`, which is
-`%USERPROFILE%\go\bin` on Windows, or `GOBIN` if you have set it. `command -v tasker`
-(`where.exe tasker` on Windows) tells you which `tasker` runs; a shell that was already
-open may remember the old one until you run `hash -r` or open a new one.
+Then install tasker as above and put its folder on `PATH`: `~/.local/bin`
+(`%LOCALAPPDATA%\Programs\tasker` on Windows) for a release archive; for `go install`,
+Go's bin directory, `$(go env GOPATH)/bin` (`%USERPROFILE%\go\bin` on Windows), or `GOBIN`
+if you have set it. `command -v tasker` (`where.exe tasker` on Windows) tells you which
+`tasker` runs; a shell that was already open may remember the old one until you run
+`hash -r` or open a new one.
 
 ### Repositories that still have `.tasker/`
 

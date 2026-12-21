@@ -20,17 +20,21 @@ of each command.
 
 ## 1. The tasker binary
 
-**Find it.** `command -v tasker` (`where.exe tasker` on Windows); `which -a tasker` lists
-every one on PATH. A second `tasker` behind the first is reported under needs-you, with
-its `--version` and whether it is mcp-tasker: a program started with another PATH order
-would run it.
+**Find it.** `command -v tasker` finds the one that runs; `which -a tasker` lists every
+one on PATH, first the one that runs. On Windows, `where.exe tasker` does both: its first
+line runs. A second `tasker` behind the first is reported under needs-you, with its
+`--version` and whether it is mcp-tasker: a program started with another PATH order would
+run it.
 
 **mcp-tasker?** The old Python mcp-tasker is also called `tasker`; tell them apart with
 `tasker tui --help`: it exits non-zero for mcp-tasker. When it is mcp-tasker, pick its
 uninstall command - `uv tool uninstall mcp-tasker` if `uv tool list` lists it, else
 `pipx uninstall mcp-tasker` if `pipx list` does, else `pip uninstall mcp-tasker` - show
-it, and run it on a yes. **If the user declines, stop here** and report: tasker cannot be
-installed next to it. Nothing else is changed.
+it, and run it on a yes. The same commands work in PowerShell. **If the user declines,
+stop here** and report: tasker cannot be installed next to it. Nothing else is changed.
+**If the uninstall fails** (a system or Homebrew Python refuses it, or it needs `sudo`),
+stop here too and report the command and its error under needs-you: the user removes
+mcp-tasker, then runs `/setup-tasker` again.
 
 **Version.** `tasker --version` prints `tasker <version>`. A build from a checkout counts
 as current, so skip the install: `tasker dev` (`go run`), or a Go pseudo-version ending in
@@ -68,16 +72,22 @@ and `checksums.txt` into a new temporary folder. Check the archive before extrac
 Then extract `tasker` into `~/.local/bin` (create it if missing), or `tasker.exe` into
 `%LOCALAPPDATA%\Programs\tasker`.
 
-**On PATH?** Run `command -v tasker` again (a new `where.exe tasker` on Windows) and
-check it is the binary just installed (`tasker --version`). If the folder is not on PATH,
-print the line for the user's shell, and edit nothing:
+**On PATH?** The install folder is `~/.local/bin` (`%LOCALAPPDATA%\Programs\tasker`)
+for an archive; for `go install` it is `go env GOBIN` when that prints a folder, else
+`$(go env GOPATH)/bin`. Run `which -a tasker` again (a new `where.exe tasker` on Windows):
 
-- bash/zsh: `export PATH="$HOME/.local/bin:$PATH"` (add it to `~/.bashrc` or `~/.zshrc`)
-- fish: `fish_add_path ~/.local/bin`
-- `go install`: the same, with `$(go env GOPATH)/bin`
-- Windows: `[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + "$env:LOCALAPPDATA\Programs\tasker", 'User')`, then open a new terminal
+- **The first one is the binary just installed** (`tasker --version` shows the new
+  version): done.
+- **The folder is not on PATH:** print the line for the user's shell, and edit nothing:
+  - bash/zsh: `export PATH="$HOME/.local/bin:$PATH"` (add it to `~/.bashrc` or `~/.zshrc`)
+  - fish: `fish_add_path ~/.local/bin`
+  - `go install`: the same, with its folder
+  - Windows: `[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + "$env:LOCALAPPDATA\Programs\tasker", 'User')`, then open a new terminal
+- **An older `tasker` comes first** (the folder is on PATH, but behind another one):
+  report both paths and versions under needs-you, and suggest removing the older binary
+  or putting the new folder first. Edit nothing.
 
-Until tasker is on PATH, run the later steps with its full path.
+Until the new tasker is first on PATH, run the later steps with its full path.
 
 ## 2. Old data
 
@@ -121,9 +131,12 @@ repository, still only on a yes. On a no, the commands go under needs-you. When 
 The block is [tasker-block.md](tasker-block.md), inserted **word for word**: never
 reword it, never merge it with the file's own rules.
 
-**Target file:** `CLAUDE.md` at the repository root; else `AGENTS.md` when only that
-exists; else a new `CLAUDE.md`. A `CLAUDE.md` that is a symlink to `AGENTS.md`, or holds
-only an `@AGENTS.md` import, means `AGENTS.md`.
+**Target file:** first look for the marker lines below in both `CLAUDE.md` and
+`AGENTS.md` at the repository root. A file that already holds a block is the target,
+even when the other file exists too; blocks in both files: write nothing, report it and
+ask the user to keep one. With no block anywhere: `CLAUDE.md`; else `AGENTS.md` when
+only that exists; else a new `CLAUDE.md`. A `CLAUDE.md` that is a symlink to
+`AGENTS.md`, or holds only an `@AGENTS.md` import, means `AGENTS.md`.
 
 In the target, find the marker lines - whole lines, exactly `<!-- tasker:begin -->` and
 `<!-- tasker:end -->`:
@@ -141,6 +154,12 @@ Apart from that blank line, every byte outside the markers stays as it was. Writ
 block with the file's own line endings (CRLF in a CRLF file). Don't move or rewrite the
 file's own rules: where they differ from the block, the block defers to them ("unless
 this file's own rules say otherwise").
+
+**The skills it names.** The block tells agents to run `/prepare-plan` and
+`/finalize-plan`. Check they are installed: a `prepare-plan/SKILL.md` and a
+`finalize-plan/SKILL.md` under `.claude/skills/` in the repository or under
+`~/.claude/skills/` (`%USERPROFILE%\.claude\skills\` on Windows). Missing → under
+needs-you: `npx skills add greendwin/tasker` installs them.
 
 ## 5. Report
 

@@ -26,13 +26,13 @@ one? Create it per the repo's CLAUDE.md conventions, citing the file by name, an
 
 **2. Verify.** `git log --oneline <plan's own commit>..HEAD`, where the plan's own commit is
 prepare-plan's `docs: link <plan name> tasks to the board`
-(`git log --format=%h -1 --grep '<plan name>'`), else the commit that added the plan file. For each `### Task` and each
+(`git log --format=%h -1 --grep 'docs: link <plan name>'`), else the commit that added the plan file. For each `### Task` and each
 task it names, find its commits (a ticket may have several). A plan task that only
 touches the tracker (e.g. "close the tickets") needs no commit - skip it.
 
 **3. Set review.** Tickets already in review (moved there as their commits landed) are
 accepted as they are; `review` only what execution missed:
-- every ticket with a commit that is not in review yet (a ticket with subtasks: review
+- every ticket with a commit that is not in review or done yet (a ticket with subtasks: review
   those subtasks);
 - every code task in the plan has a commit → `review` the plan task;
   otherwise → leave it in progress and note what is missing;
