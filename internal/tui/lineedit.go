@@ -8,10 +8,16 @@ import (
 
 // lineEdit is one line of editable text with a cursor: the bottom prompts
 // and the in-place title edit share it. pos is a rune index, 0..len(text).
+// off is the first rune view drew: the window moves only when the cursor
+// leaves it.
 type lineEdit struct {
 	text []rune
 	pos  int
+	off  int
 }
+
+// cutMark stands in for the text cut off at an edge of the window.
+const cutMark = "…"
 
 // newLineEdit starts an edit of s, made fit for one line, with the cursor at
 // the end.
@@ -96,31 +102,71 @@ func (e *lineEdit) wordEnd() int {
 
 // view draws the text in at most w cells: a window of it that holds the
 // cursor, which is drawn in reverse video over its rune, or over a space at
-// the end of the text.
-func (e lineEdit) view(w int) string {
-	cells := append(append([]rune(nil), e.text...), ' ')
+// the end of the text. The window stays where the last view left it while
+// the cursor is inside, and moves just enough to show the cursor when it is
+// not. An edge where text is cut shows cutMark, when w leaves room for it.
+func (e *lineEdit) view(w int) string {
+	// The space after the text is a cell only while the cursor is on it.
+	cells := e.text
+	if e.pos == len(e.text) {
+		cells = append(append([]rune(nil), e.text...), ' ')
+	}
 	width := func(r rune) int { return ansi.StringWidth(string(r)) }
-	// Start as far left as still shows the cursor cell.
-	start, used := e.pos, width(cells[e.pos])
-	if used > w {
+	if width(cells[e.pos]) > w {
 		return ""
 	}
-	for start > 0 && used+width(cells[start-1]) <= w {
-		start--
-		used += width(cells[start])
+	marks := w >= 3
+	// window is the runes [off, end) that fit from off, and whether either
+	// edge is cut.
+	window := func(off int) (end int, left, right bool) {
+		left = marks && off > 0
+		used := 0
+		if left {
+			used = 1
+		}
+		end = off
+		for end < len(cells) && used+width(cells[end]) <= w {
+			used += width(cells[end])
+			end++
+		}
+		if marks && end < len(cells) {
+			right = true
+			for end > off && used+1 > w {
+				end--
+				used -= width(cells[end])
+			}
+		}
+		return end, left, right
 	}
-	end := e.pos + 1
-	for end < len(cells)-1 && used+width(cells[end]) <= w {
-		used += width(cells[end])
-		end++
+	shows := func(off int) bool {
+		end, _, _ := window(off)
+		return off <= e.pos && e.pos < end
 	}
+	e.off = min(e.off, e.pos)
+	// Text that shrank leaves room on the right: the window moves back over it.
+	for e.off > 0 {
+		if end, _, right := window(e.off - 1); right || end < e.pos+1 {
+			break
+		}
+		e.off--
+	}
+	for !shows(e.off) {
+		e.off++
+	}
+	end, left, right := window(e.off)
 	var out strings.Builder
-	for i := start; i < end; i++ {
+	if left {
+		out.WriteString(cutMark)
+	}
+	for i := e.off; i < end; i++ {
 		if i == e.pos {
 			out.WriteString(reverseOn + string(cells[i]) + reverseOff)
 		} else {
 			out.WriteRune(cells[i])
 		}
+	}
+	if right {
+		out.WriteString(cutMark)
 	}
 	return out.String()
 }

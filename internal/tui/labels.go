@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -18,22 +19,31 @@ type labelChange struct {
 }
 
 // writeLabels sets every change in one command with the summary verb, then
-// finishes as every batch write does (finishWrite).
+// finishes as every batch write does (finishWrite). When the board cannot be
+// read back, the status bar lists the tasks whose labels landed.
 func (m *Model) writeLabels(verb string, changes []labelChange) {
 	ids := make([]string, len(changes))
 	for i, c := range changes {
 		ids[i] = c.id
 	}
+	var landed []*task.Task
 	err := m.command(func() (render.Summary, error) {
-		summary := render.Summary{Verb: verb, Named: m.tasksByID(ids)}
+		named := m.tasksByID(ids)
+		summary := render.Summary{Verb: verb, Named: named}
 		for _, c := range changes {
-			if _, err := m.src.SetLabels(c.id, c.add, c.remove); err != nil {
+			_, err := m.src.SetLabels(c.id, c.add, c.remove)
+			if err == nil || errors.Is(err, task.ErrReadBack) {
+				landed = append(landed, m.tasksByID([]string{c.id})...)
+			}
+			if err != nil {
 				return summary, err
 			}
 		}
 		return summary, nil
 	})
-	m.finishWrite(err)
+	if !m.finishWrite(err) {
+		m.reportLanded(err, landed)
+	}
 }
 
 // toggleTodo marks the targets todo, or clears their todo labels. When any
@@ -91,7 +101,12 @@ func (m *Model) editLabels() {
 			return nil
 		}
 		var changes []labelChange
-		for _, t := range m.visible(targets) {
+		still := m.visible(targets)
+		if len(still) == 0 {
+			m.setStatus("nothing written: the tasks left the view", true)
+			return nil
+		}
+		for _, t := range still {
 			var add []string
 			for _, l := range want {
 				if !slices.Contains(t.Labels, l) && !slices.Contains(add, l) {
@@ -102,9 +117,11 @@ func (m *Model) editLabels() {
 				changes = append(changes, labelChange{id: t.ID, add: add, remove: remove})
 			}
 		}
-		if len(changes) > 0 {
-			m.writeLabels("label", changes)
+		if len(changes) == 0 {
+			m.setStatus("nothing written: no label changed", false)
+			return nil
 		}
+		m.writeLabels("label", changes)
 		return nil
 	}})
 }

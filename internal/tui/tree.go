@@ -16,6 +16,7 @@ const (
 	headerHints   = "enter fold  e rename  J K order  a closed  c new story  N new category  A all  q quit"
 	emptyHints    = "c new story  N new category  q quit"
 	editHints     = "  enter save  esc cancel  ctrl+e editor"
+	goneEditHints = "  enter esc close"
 	moveHints     = "  j k place  h l level  enter move  esc cancel  q quit"
 	clearMarkHint = "  esc clear  "
 )
@@ -50,6 +51,10 @@ func (m *Model) badge() (string, int) {
 func (m *Model) hintText() string {
 	switch m.mode {
 	case modeEdit:
+		if m.edit != nil && m.edit.gone {
+			// The row left the view: enter only closes the box now.
+			return goneEditHints
+		}
 		return editHints
 	case modeMove:
 		return moveHints

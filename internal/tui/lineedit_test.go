@@ -67,11 +67,11 @@ func TestLineEditViewKeepsCursorVisible(t *testing.T) {
 	s := strings.Repeat("abcdefghij", 4)
 	e := newLineEdit(s)
 	e.pos = 0
-	if got := ansi.Strip(e.view(10)); got != s[:10] {
+	if got := ansi.Strip(e.view(10)); got != s[:9]+"…" {
 		t.Errorf("cursor at 0: %q", got)
 	}
 	e.pos = len(s)
-	if got := ansi.Strip(e.view(10)); got != s[len(s)-9:]+" " {
+	if got := ansi.Strip(e.view(10)); got != "…"+s[len(s)-8:]+" " {
 		t.Errorf("cursor at end: %q", got)
 	}
 	for p := 0; p <= len(s); p++ {
@@ -115,4 +115,55 @@ func TestPromptPasteAtCursor(t *testing.T) {
 	m.Update(tea.PasteMsg{Content: "bc"})
 	send(m, "enter")
 	wantCalls(t, src, `Create "abcd" parent="" cat="legacy:backend" desc=""`)
+}
+
+// In a long title the window scrolls only when the cursor leaves it, so text
+// on both sides of a mid-title cursor stays in view, with a mark at each cut
+// edge.
+func TestLineEditViewScrollsOnlyWhenTheCursorLeaves(t *testing.T) {
+	s := strings.Repeat("abcdefghij", 6)
+	e := newLineEdit(s)
+	e.view(20)
+	for e.pos > 30 {
+		e.key("left")
+		e.view(20)
+	}
+	got := ansi.Strip(e.view(20))
+	if !strings.HasPrefix(got, "…") || !strings.HasSuffix(got, "…") || ansi.StringWidth(got) != 20 {
+		t.Fatalf("cursor at 30: %q", got)
+	}
+	if want := "…" + s[30:48] + "…"; got != want {
+		t.Errorf("cursor at 30 = %q, want %q: the text after the cursor in view", got, want)
+	}
+	// Moving within the window does not scroll it, so text shows on both
+	// sides of the cursor.
+	off := e.off
+	e.key("right")
+	e.key("right")
+	view := e.view(20)
+	if e.off != off {
+		t.Errorf("off moved %d -> %d while the cursor stayed in view", off, e.off)
+	}
+	if at := strings.Index(view, reverseOn); at <= len("…") || !strings.HasSuffix(ansi.Strip(view), s[33:48]+"…") {
+		t.Errorf("cursor at 32: %q", ansi.Strip(view))
+	}
+	// Home shows the start with no left mark; a short text shows no mark.
+	e.key("home")
+	if got := ansi.Strip(e.view(20)); !strings.HasPrefix(got, s[:19]) {
+		t.Errorf("home: %q", got)
+	}
+	short := newLineEdit("abc")
+	if got := ansi.Strip(short.view(20)); got != "abc " {
+		t.Errorf("short: %q", got)
+	}
+	// Text cut away by ctrl+k pulls the window back.
+	e.key("end")
+	e.view(20)
+	for range 25 {
+		e.key("left")
+	}
+	e.key("ctrl+k")
+	if got := ansi.Strip(e.view(20)); !strings.HasSuffix(got, s[len(s)-25-18:len(s)-25]+" ") {
+		t.Errorf("after ctrl+k: %q", got)
+	}
 }

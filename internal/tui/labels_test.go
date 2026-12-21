@@ -203,3 +203,28 @@ func TestPromptPrefillIsFiltered(t *testing.T) {
 		t.Errorf("e prefill = %q holds ESC", got)
 	}
 }
+
+// L that changes no label writes nothing and says so.
+func TestLabelPromptNothingToWrite(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idAC3, "")
+	send(m, "L", "enter")
+	wantCalls(t, src)
+	if m.msg != "nothing written: no label changed" || m.msgWarn {
+		t.Errorf("status = %q (warn %v)", m.msg, m.msgWarn)
+	}
+}
+
+// A label write whose board cannot be read back lists what landed, as every
+// other batch write does.
+func TestLabelReadBackFailureListsWhatLanded(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	src.writeErr = errReadBack
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idAE2, "")
+	send(m, "space")
+	cursorTo(t, m, idAF9, "")
+	send(m, "space", "L", " ", "z", "enter")
+	wantLanded(t, m, src, idAE2)
+}
