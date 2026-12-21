@@ -104,6 +104,7 @@ func NewBoardWith(snaps []Snapshot, unreadable []Unreadable) *Board {
 			Ord:         m.Ord,
 			Cat:         m.Cat,
 			Labels:      m.Labels,
+			From:        m.From,
 			Comments:    s.Comments,
 			CreatedAt:   s.CreatedAt,
 		}

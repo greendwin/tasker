@@ -14,6 +14,9 @@ const (
 	CatPrefix    = "t:cat:"
 	AliasPrefix  = "t:alias:"
 	KindPrefix   = "t:kind:"
+	// FromPrefix marks a task imported from mcp-tasker's .tasker/ tree; its
+	// value is the old id. tasker upgrade reads it to tell a rerun.
+	FromPrefix = "t:from:"
 )
 
 // KindCategory is the t:kind: value that marks a bug as a category.
@@ -34,6 +37,7 @@ type Meta struct {
 	Cat    string
 	Alias  string
 	Kind   string
+	From   string
 	Labels []string
 	// Dropped are the whole reserved labels that lost when a field was set
 	// more than once, in the order they appeared. They are whole labels, not
@@ -115,6 +119,8 @@ func ParseLabels(raw []string) Meta {
 			set(&m.Alias, AliasPrefix, strings.TrimPrefix(label, AliasPrefix))
 		case strings.HasPrefix(label, KindPrefix):
 			set(&m.Kind, KindPrefix, strings.TrimPrefix(label, KindPrefix))
+		case strings.HasPrefix(label, FromPrefix):
+			set(&m.From, FromPrefix, strings.TrimPrefix(label, FromPrefix))
 		case IsReserved(label):
 			// Unknown reserved label: hidden, not surfaced as a plain label.
 		default:

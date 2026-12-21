@@ -456,6 +456,55 @@ looking at the result. Re-running `upgrade` on an already-imported repository re
 what it would do and changes nothing — an importer that can double-import a tracker is a
 trap.
 
+### Decided (2026-12-21)
+
+- **No init step.** Board-only storage has no `init` command and no refspec to configure,
+  so the `init`/refspec lines above no longer apply; `upgrade` only imports.
+- **Code:** a reader package, `internal/dottasker`, parses the tree with no board access.
+  `app.ImportTasker` writes every old task straight to the repository with its final
+  parent, order key and status labels, parents first, closing the closed ones, in one
+  board commit. It does not go through `Create`'s rules (pull-back, force): statuses are
+  written as recorded. The heal folded into the same commit then gives the open tasks
+  their aliases, as after the git-bug import, and pulls back any parent ahead of its
+  children (done, cancelled or in-review above less advanced work); the report names each
+  one.
+- **Glyphs:** private-use glyphs (unicode Co) are accepted in titles and descriptions
+  product-wide, since git-bug accepts them and real boards carry powerline glyphs.
+- **Rerun:** every imported task carries the hidden label `t:from:<old id>`. When any task
+  on the board has one, the step imports nothing and prints the table again from those
+  labels. All or nothing per board — mcp-tasker renumbers ids on `move`, so a per-task
+  match would double-import moved tasks.
+- **Aliases:** only open tasks get one (from heal). Closed and archived tasks are named in
+  the table by short id.
+- **Step order:** after the git-bug step, before the superpowers step (so `Spec:` lines of
+  imported tasks count as citations). It asks nothing and makes one commit,
+  `tasker: upgrade .tasker`. Without `.tasker/` it prints one line and opens no board.
+- **Content:** title from the `# ` heading, or the bullet text of an inline task.
+  Description is everything after the title but the `## Subtasks` section, other sections
+  kept verbatim, CRLF read as LF. Status from the front matter of a file task, from the
+  checkbox of an inline one (`**review**` → in-review, `~~…~~` → cancelled); the front
+  matter wins over the parent's bullet. Slug and form are dropped.
+- **Order:** mcp-tasker's display order. Siblings with an `order:` front-matter value come
+  first, ascending; then the parent's `## Subtasks` list order; child files the list does
+  not name come last, by id. Roots by `order:`, then id. Imported roots go after the
+  board's existing roots.
+- **Archive:** archived tasks keep their closed status; anything still open under
+  `archive/` imports as cancelled. Imported stories get no category; the report lists the
+  open ones with the `tasker move <ref> --cat <category>` hint.
+- **Bad input:** the whole tree is parsed first. Any problem (no front matter, a malformed
+  or duplicate id, a title or description tasker refuses, a `## Subtasks` link to a missing
+  file) stops the step before any write, listing every problem with its path.
+- **Side files:** open tasks named in `.tasker/.todo` get the `todo` label; `.recent` and
+  `.closed` are ignored. Only `.tasker/` at the repository root is read, not a legacy
+  `tasker/` or the user-level folder.
+- **Report:** a `.tasker:` section, `imported N tasks (M open).`, then the table indented
+  by depth with titles (`s12t13 → b7 Assign shortcuts for active todo`), then the category
+  hint. A rerun prints `already imported (N tasks), nothing changed.` and the same table.
+- **Dates:** imported tasks are created now, by the configured identity; old dates are not
+  recovered from git history.
+- **Old ids as references** (`tasker view s01t02` through `t:from:`) are a follow-up, not
+  part of the import.
+
 ## Suggested slicing
 
 Vertical slices, each ending somewhere usable:
