@@ -96,6 +96,26 @@ func TestCreateRefusesAnUnusableTitle(t *testing.T) {
 	}
 }
 
+// Private-use glyphs (Nerd Font, powerline) are printable in practice and
+// git-bug accepts them, so a title may carry one.
+func TestCreateAcceptsPrivateUseGlyphInATitle(t *testing.T) {
+	dir := testrepo.New(t)
+
+	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatalf("OpenWithRand: %v", err)
+	}
+	defer closeApp(t, a)
+
+	created, err := a.Create("on \ue0a0 main", "", "", "")
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if created.Task.Title != "on \ue0a0 main" {
+		t.Errorf("Title = %q", created.Task.Title)
+	}
+}
+
 // A description is written across lines on purpose, so newlines and tabs are
 // what it is made of; every other control character is refused in tasker's
 // own words, before the write, the way a title's is.
@@ -109,6 +129,7 @@ func TestCreateJudgesTheDescriptionBeforeItWrites(t *testing.T) {
 		"windows endings": {"JWT, RS256.\r\nKeys from the vault.", nil},
 		"escape sequence": {"JWT, \x1b[31mRS256", app.ErrUnsafeDescription},
 		"bell":            {"JWT, RS256.\a", app.ErrUnsafeDescription},
+		"private-use":     {"~/tasker on \ue0a0 main", nil},
 	}
 
 	for name, c := range cases {

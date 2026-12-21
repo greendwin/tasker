@@ -482,6 +482,10 @@ func TestUpgradeReferenceBoard(t *testing.T) {
 		r.Walk(func(*dottasker.Task, int) { want++ })
 	}
 	dir := testrepo.New(t)
+	// The import leaves more than git's 6700 loose objects, which makes git
+	// start a detached `gc --auto` that is still writing to .git when the
+	// test's TempDir cleanup runs.
+	git(t, dir, "config", "gc.auto", "0")
 	copyTaskerTree(t, filepath.Join(root, ".tasker"), filepath.Join(dir, ".tasker"))
 
 	out := mustRun(t, dir, "upgrade", "--copy")
