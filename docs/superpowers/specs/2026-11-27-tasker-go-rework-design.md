@@ -463,9 +463,13 @@ trap.
 - **Code:** a reader package, `internal/dottasker`, parses the tree with no board access.
   `app.ImportTasker` writes every old task straight to the repository with its final
   parent, order key and status labels, parents first, closing the closed ones, in one
-  board commit. It does not go through `Create`'s rules (pull-back, force), so statuses
-  land exactly as recorded. Heal then gives the open tasks their aliases, as after the
-  git-bug import.
+  board commit. It does not go through `Create`'s rules (pull-back, force): statuses are
+  written as recorded. The heal folded into the same commit then gives the open tasks
+  their aliases, as after the git-bug import, and pulls back any parent ahead of its
+  children (done, cancelled or in-review above less advanced work); the report names each
+  one.
+- **Glyphs:** private-use glyphs (unicode Co) are accepted in titles and descriptions
+  product-wide, since git-bug accepts them and real boards carry powerline glyphs.
 - **Rerun:** every imported task carries the hidden label `t:from:<old id>`. When any task
   on the board has one, the step imports nothing and prints the table again from those
   labels. All or nothing per board — mcp-tasker renumbers ids on `move`, so a per-task

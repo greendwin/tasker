@@ -28,7 +28,7 @@ including its "Decided (2026-12-21)" subsection; the old format is
 
 ## Review Focus
 
-1. A board with an open story whose old file says `done` above a `pending` subtask: statuses must land exactly as recorded, with no pull-back. (Task 2 test `TestImportTaskerKeepsStatusesAsRecorded`.)
+1. A board with an open story whose old file says `done` above a `pending` subtask: statuses are written as recorded, then the folded heal pulls the story back to in progress and the report names it. (Task 2 test `TestImportTaskerPullsBackParentAheadOfWork`.)
 2. A Windows checkout: CRLF files must parse the same as LF. (Task 1 test `TestReadCRLF`.)
 3. A rerun after the user edited `.tasker/` (added a task, moved one): nothing is written, and the table still prints. (Task 2 test `TestImportTaskerRerunChangesNothing`.)
 4. A board that already has stories: imported roots go after them, and existing tasks are untouched. (Task 2 test `TestImportTaskerAppendsAfterExistingRoots`.)
@@ -150,7 +150,7 @@ Behaviour:
 
 - [ ] **Step 1: Write the failing tests** in `internal/app/dottasker_test.go`. Add a helper `importTasker(t, dir) app.TaskerResult` that runs `ImportTasker` inside one `Command` with `render.Summary{Verb: "upgrade", Words: []string{".tasker"}}` when something was written, like `importSuperpowers`. Add a helper that copies `internal/dottasker/testdata/board` into a `testrepo.New` dir.
   - `TestImportTaskerFixture`: 13 rows, in the order Task 1's flattened list gives. `Open` is 8 (s02, s02t02, s02t0201, s02t03, s01, s01t01, s01t02, s10), and s03t01, open under archive, is cancelled. Every open row has an alias and every closed row has none. Parents and depths match the tree. `boardCommits` grows by exactly 1 (heal included in the command commit; no separate heal commit since the board started healthy). s01t01 carries `todo`. Commit message of the tip is `tasker: upgrade .tasker`.
-  - `TestImportTaskerKeepsStatusesAsRecorded`: in a temp `.tasker/` (not the shared fixture), `s05-x.md` has `status: done` and inline `- [ ] s05t01: open`. After import the board shows s05 done above s05t01 pending, with no pull-back.
+  - `TestImportTaskerPullsBackParentAheadOfWork`: in a temp `.tasker/` (not the shared fixture), `s05-x.md` has `status: done` and inline `- [ ] s05t01: open`. After import the board shows s05 in progress above s05t01 pending (the folded heal pulled it back, inside the one commit), and the result's `PulledBack` holds s05.
   - `TestImportTaskerRerunChangesNothing`: import, add `s11-new.md` to `.tasker/`, import again. The result has `Already` true, the same 13 rows, `boardCommits` unchanged, and no task titled from s11.
   - `TestImportTaskerAppendsAfterExistingRoots`: create story "Existing" first. After import, `Board().Roots[0]` is still "Existing", followed by the imported roots in fixture order.
   - `TestImportTaskerRefusesBadTitleBeforeWriting`: a `.tasker/s01-a.md` whose title holds `\x1b`. The error is a `*dottasker.ProblemsError` naming `.tasker/s01-a.md`. `boardCommits` is unchanged, or the ref is absent.

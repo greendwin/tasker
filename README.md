@@ -213,15 +213,16 @@ cited, so it is skipped and the report lists it. New stories get no category,
 and the report says how to file them. No file is changed, and a second run changes nothing. This is the third step of
 every `tasker upgrade`, it asks nothing, and its writes are one board commit.
 
-Between the git-bug and superpowers steps, `tasker upgrade` imports mcp-tasker's `.tasker/` tree, when there is one:
-one task per old task, with its title, description, status, parent and order, and a
-`t:from:<old id>` label. Open tasks get aliases and closed ones none; stories under
-`archive/` arrive closed, and a story recorded done above open subtasks arrives in
-progress, since a task is never ahead of its children. Ids listed in `.todo` get the
-`todo` label when open. It ends with a table of old id to task and, since imported
-stories get no category, the command to file them. A malformed tree writes nothing and
-every problem is listed with its file path. `.tasker/` is not changed, and a rerun
-writes nothing and prints the table again. Its writes are one board commit,
+Between the git-bug and superpowers steps, `tasker upgrade` imports mcp-tasker's `.tasker/`
+tree, when there is one: one task per old task, with its title, description, status, parent
+and order, and a `t:from:<old id>` label. Open tasks get aliases and closed ones none;
+stories under `archive/` arrive closed. A task recorded ahead of its subtasks (done,
+cancelled or in-review above less advanced work) is pulled back to in-progress or
+in-review, since a task is never ahead of its children, and upgrade says which. Ids listed
+in `.todo` get the `todo` label when open. It ends with a table of old id to task and,
+since imported stories get no category, the command to file them. A malformed tree writes
+nothing and every problem is listed with its file path. `.tasker/` is not changed, and a
+rerun writes nothing and prints the table again. Its writes are one board commit,
 `tasker: upgrade .tasker`.
 
 ## Where the tasks live
