@@ -137,6 +137,17 @@ func TestMcpInstallPathCheck(t *testing.T) {
 		"); the client will start the one on PATH\n")
 	check("missing", "", exec.ErrNotFound, "tasker: warning: tasker is not on PATH; install it with:\n"+
 		"    go install github.com/greendwin/tasker/cmd/tasker@latest\n")
+	hard := filepath.Join(t.TempDir(), "tasker")
+	if os.Link(self, hard) == nil {
+		check("hard link", hard, nil, "")
+	}
+
+	stubTasker(t, other, nil, self)
+	selfExecutable = func() (string, error) { return "", errors.New("boom") }
+	out, errOut, code := runInstall(t, t.TempDir())
+	if want := "tasker: warning: cannot tell whether tasker on PATH (" + other + ") is this binary: boom\n"; code != 0 || out != installScreen || errOut != want {
+		t.Errorf("unknown self: exit %d, stderr %q, want %q", code, errOut, want)
+	}
 }
 
 // install never opens the board, so it works outside any repository.

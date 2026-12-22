@@ -218,6 +218,35 @@ func TestDownloadNamesMatchGoreleaser(t *testing.T) {
 	}
 }
 
+// setup-tasker's log-views step hides the board from `--all` with the one
+// glob that works: a bare `--exclude=refs/tasker` matches no ref and hides
+// nothing (checked on git 2.33), and `refs/tasker/*` also covers the
+// tracking ref refs/tasker/remotes/<remote>/data.
+func TestLogViewsExcludeTheBoard(t *testing.T) {
+	skill := read(t, "setup-tasker/SKILL.md")
+	for _, want := range []string{"## 5. Log views", "--exclude=refs/tasker/*", "alias.lga"} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("setup-tasker/SKILL.md does not name %q", want)
+		}
+	}
+	if bare := regexp.MustCompile(`--exclude=refs/tasker\b[^/]`); bare.MatchString(skill) {
+		t.Errorf("setup-tasker/SKILL.md has a bare --exclude=refs/tasker, which hides nothing: use refs/tasker/*")
+	}
+}
+
+// where.exe also searches the current folder, ahead of PATH (checked on
+// Windows 11): run at a checkout that holds a built tasker.exe, a plain
+// `where.exe tasker` names that file first. `$PATH:tasker` searches PATH alone.
+func TestFindTaskerSearchesPathOnly(t *testing.T) {
+	skill := read(t, "setup-tasker/SKILL.md")
+	if !strings.Contains(skill, "where.exe '$PATH:tasker'") {
+		t.Errorf("setup-tasker/SKILL.md does not name where.exe '$PATH:tasker'")
+	}
+	if strings.Contains(skill, "`where.exe tasker`") {
+		t.Errorf("setup-tasker/SKILL.md has a plain `where.exe tasker`, which also lists the current folder")
+	}
+}
+
 // This repository teaches what it ships: its CLAUDE.md block is the skill's
 // block, byte for byte (Slice 5).
 func TestThisRepositoryCarriesTheBlock(t *testing.T) {

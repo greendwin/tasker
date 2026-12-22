@@ -239,6 +239,11 @@ committed and versioned with the code, and `tasker sync` shares it with a remote
 (see [Sharing the board](#sharing-the-board)). tasker finds the repository the
 way git does, so it works from a subdirectory and from a linked worktree.
 
+Each tasker write is a commit on that ref, so `git log --all` (and `gitk --all`,
+`tig --all`) lists them next to your history. To leave them out, put
+`--exclude=refs/tasker/*` right before `--all`: `git log '--exclude=refs/tasker/*' --all`.
+`/setup-tasker` offers to do that to your git aliases.
+
 Everything tasker needs beyond a title and a description it stores in labels
 under the prefix `t:`:
 

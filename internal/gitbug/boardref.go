@@ -132,13 +132,36 @@ func (b *boardRef) commitParents(ctx context.Context, tree repository.Hash, pare
 // move points the board ref at next if it still points at old ("" means it
 // must not exist). It fails with repository.ErrRefChanged otherwise. Ctrl+C
 // is held while the ref moves, so it never leaves the ref's lock file behind.
+// A rename Windows refuses while another process reads the ref is tried
+// again for up to renameRetryWindow: UpdateRef removes its lock on failure
+// and compares old afresh under a new one, so a retry is safe.
 func (b *boardRef) move(ctx context.Context, old, next repository.Hash) error {
 	defer interrupt.Hold()()
 	if duringMove != nil {
 		duringMove()
 	}
-	return b.git.UpdateRef(ctx, b.ns, b.key, old, next)
+	deadline := time.Now().Add(renameRetryWindow)
+	for {
+		err := b.git.UpdateRef(ctx, b.ns, b.key, old, next)
+		if !renameRefused(err) || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(renameRetryPause):
+		}
+	}
 }
+
+const (
+	// renameRetryWindow bounds how long move waits out a refused rename; a
+	// reader holds the ref for microseconds, so running out means it stays
+	// refused (a read-only ref, say).
+	renameRetryWindow = time.Second
+	// renameRetryPause is the wait between tries of a refused rename.
+	renameRetryPause = 5 * time.Millisecond
+)
 
 // duringMove, when set, is called by every move while the move is held. Tests only.
 var duringMove func()

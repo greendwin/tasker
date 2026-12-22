@@ -114,15 +114,25 @@ func pathWarning() (text, fix string) {
 		return fmt.Sprintf("cannot look tasker up on PATH: %s", err), ""
 	}
 	self, err := selfExecutable()
-	if err != nil || sameFile(onPath, self) {
+	if err != nil {
+		return fmt.Sprintf("cannot tell whether tasker on PATH (%s) is this binary: %s", onPath, err), ""
+	}
+	if sameFile(onPath, self) {
 		return "", ""
 	}
 	return fmt.Sprintf("tasker on PATH is %s, not this binary (%s); the client will start the one on PATH", onPath, self), ""
 }
 
-// sameFile reports whether a and b name one file once symlinks are resolved. A
-// path that cannot be resolved counts as different.
+// sameFile reports whether a and b name one file: by file identity, which
+// also sees through symlinks, hard links and Windows 8.3 short names. When
+// either cannot be stat'ed it compares the paths once symlinks are resolved;
+// a path that cannot be resolved counts as different.
 func sameFile(a, b string) bool {
+	if fa, err := os.Stat(a); err == nil {
+		if fb, err := os.Stat(b); err == nil {
+			return os.SameFile(fa, fb)
+		}
+	}
 	ra, err := filepath.EvalSymlinks(a)
 	if err != nil {
 		return false

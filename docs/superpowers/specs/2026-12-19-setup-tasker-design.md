@@ -213,7 +213,11 @@ Shared by both skills:
 
    With no CLAUDE.md but an AGENTS.md, the block goes there; with neither, CLAUDE.md is
    created.
-5. **Report**: what was found, what changed, what the user still has to do.
+5. **Log views** (added 2026-12-22, b9/4fc84cf). `git log --all` walks the board too. Find the
+   git aliases that run a log with `--all`, and on a yes put `--exclude=refs/tasker/*` before
+   each `--all`, in the file the alias came from. With no log alias at all, offer a global
+   `lga`. The details are in the skill's own step.
+6. **Report**: what was found, what changed, what the user still has to do.
 
 ### Slice 5 — This repository adopts it
 

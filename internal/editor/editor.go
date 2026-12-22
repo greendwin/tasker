@@ -83,8 +83,10 @@ func Split(s string) ([]string, error) {
 
 // Command resolves the editor with `git var GIT_EDITOR` run in dir, so that
 // GIT_EDITOR, core.editor, VISUAL, EDITOR and git's default apply in git's own
-// order, and returns it split into argv. An editor that cannot be found is
-// ErrEditorNotFound, so the user hears it before any edit starts.
+// order, and returns it split into argv. The program must be one tasker can
+// start: git's default vi that is not runnable becomes the vim Git for
+// Windows ships (its vi is a sh script); any other program that cannot be
+// found is ErrEditorNotFound, so the user hears it before any edit starts.
 func Command(dir string) ([]string, error) {
 	cmd := exec.Command("git", "var", "GIT_EDITOR")
 	cmd.Dir = dir
@@ -102,10 +104,16 @@ func Command(dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := lookPath(argv[0]); err != nil {
-		return nil, &NotFoundError{Name: argv[0]}
+	if _, err := lookPath(argv[0]); err == nil {
+		return argv, nil
 	}
-	return argv, nil
+	if argv[0] == "vi" {
+		if vim, ok := gitVim(dir); ok {
+			argv[0] = vim
+			return argv, nil
+		}
+	}
+	return nil, &NotFoundError{Name: argv[0]}
 }
 
 // Clean normalises text an editor saved so it can be compared and validated:
