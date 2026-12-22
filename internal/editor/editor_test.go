@@ -4,7 +4,9 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/testrepo"
@@ -80,6 +82,54 @@ func TestCommandFollowsGitsOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := []string{"my-ed", "--flag"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Command = %q, want %q", got, want)
+	}
+}
+
+// exeName is name as a program file on this system.
+func exeName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
+
+// writeProgram makes an empty program file named name in dir and returns its path.
+func writeProgram(t *testing.T, dir, name string) string {
+	t.Helper()
+	path := filepath.Join(dir, exeName(name))
+	if err := os.WriteFile(path, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// commandEnv is a repository whose editor comes from EDITOR alone.
+func commandEnv(t *testing.T, editor string) string {
+	t.Helper()
+	dir := testrepo.New(t)
+	for _, k := range []string{"GIT_EDITOR", "VISUAL"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	t.Setenv("EDITOR", editor)
+	return dir
+}
+
+// An absolute path, spaces and all, is kept as written.
+func TestCommandKeepsAnAbsoluteEditor(t *testing.T) {
+	dir := commandEnv(t, "")
+	exe := writeProgram(t, t.TempDir(), "my editor")
+	cfg := exec.Command("git", "config", "core.editor", "'"+exe+"' -w")
+	cfg.Dir = dir
+	if out, err := cfg.CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v\n%s", err, out)
+	}
+	got, err := Command(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{exe, "-w"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Command = %q, want %q", got, want)
 	}
 }
