@@ -119,13 +119,14 @@ report. It only adds what is not on the board yet, so a re-run is safe.
 `claude` not on PATH (another agent reads this repository): skip this step and put
 `tasker mcp install`'s output under needs-you.
 
-`claude mcp get tasker`. Registered with the command `tasker mcp` (or a path to a tasker
+`claude mcp get tasker`: it exits non-zero (`No MCP server named "tasker"`) when none is
+registered, so go by the exit code. Registered with the command `tasker mcp` (or a path to a tasker
 binary, then `mcp`) → in place.
 Otherwise (not registered, or registered to something else such as mcp-tasker's server):
 run `tasker mcp install`, which prints one `claude mcp add` command per scope, show
 them, and run the one the user picks - the project scope writes `.mcp.json` in the
 repository, still only on a yes. On a no, the commands go under needs-you. When replacing an old registration, first run
-`claude mcp remove tasker -s <its scope>` (the scope `claude mcp get` printed).
+`claude mcp remove tasker -s <its scope>` (the scope from the `Scope:` line `claude mcp get` printed).
 
 ## 4. The CLAUDE.md block
 
@@ -185,7 +186,9 @@ alias's name (`ll = lg1`) is reported as fixed through that one. `--all` anywher
 it. Write it back to the file the alias came from:
 `git config --file <file> alias.<name> '<new value>'`, quoted for the shell you run it in -
 the value may hold quotes of its own (`'\''` inside single quotes in a POSIX shell, `''`
-in PowerShell). Show all the commands in one list: one yes runs them, and the user may name
+in PowerShell). Windows PowerShell 5.1 cuts a value holding `"` short without an error
+(it stored `log --format="%h %s" ...` as `log --format=%h`): there, run that command from
+Git Bash with the POSIX quoting, or from PowerShell 7.3 or later. Show all the commands in one list: one yes runs them, and the user may name
 aliases to leave out. An alias in the system config (scope `system`) needs admin rights:
 its command goes under needs-you instead.
 
