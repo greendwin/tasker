@@ -22,8 +22,9 @@ of each command.
 ## 1. The tasker binary
 
 **Find it.** `command -v tasker` finds the one that runs; `which -a tasker` lists every
-one on PATH, first the one that runs. On Windows, `where.exe tasker` does both: its first
-line runs. A second `tasker` behind the first is reported under needs-you, with its
+one on PATH, first the one that runs. On Windows, `where.exe '$PATH:tasker'` does both: its
+first line runs. Without `$PATH:`, where.exe also lists the current folder first, which no
+MCP client runs. A second `tasker` behind the first is reported under needs-you, with its
 `--version` and whether it is mcp-tasker: a program started with another PATH order would
 run it.
 
@@ -75,7 +76,8 @@ Then extract `tasker` into `~/.local/bin` (create it if missing), or `tasker.exe
 
 **On PATH?** The install folder is `~/.local/bin` (`%LOCALAPPDATA%\Programs\tasker`)
 for an archive; for `go install` it is `go env GOBIN` when that prints a folder, else
-`$(go env GOPATH)/bin`. Run `which -a tasker` again (a new `where.exe tasker` on Windows):
+`$(go env GOPATH)/bin`. Run `which -a tasker` again (a new `where.exe '$PATH:tasker'` on
+Windows):
 
 - **The first one is the binary just installed** (`tasker --version` shows the new
   version): done.

@@ -234,6 +234,19 @@ func TestLogViewsExcludeTheBoard(t *testing.T) {
 	}
 }
 
+// where.exe also searches the current folder, ahead of PATH (checked on
+// Windows 11): run at a checkout that holds a built tasker.exe, a plain
+// `where.exe tasker` names that file first. `$PATH:tasker` searches PATH alone.
+func TestFindTaskerSearchesPathOnly(t *testing.T) {
+	skill := read(t, "setup-tasker/SKILL.md")
+	if !strings.Contains(skill, "where.exe '$PATH:tasker'") {
+		t.Errorf("setup-tasker/SKILL.md does not name where.exe '$PATH:tasker'")
+	}
+	if strings.Contains(skill, "`where.exe tasker`") {
+		t.Errorf("setup-tasker/SKILL.md has a plain `where.exe tasker`, which also lists the current folder")
+	}
+}
+
 // This repository teaches what it ships: its CLAUDE.md block is the skill's
 // block, byte for byte (Slice 5).
 func TestThisRepositoryCarriesTheBlock(t *testing.T) {
