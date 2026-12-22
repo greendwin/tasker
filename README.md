@@ -71,7 +71,7 @@ claude mcp add --scope user tasker -- tasker mcp
 
 The commands name `tasker` as found on PATH
 (`go install github.com/greendwin/tasker/cmd/tasker@latest`); `install` warns when that
-is not the binary you ran, or when there is none.
+is not the binary you ran, when there is none, or when it cannot tell.
 
 The server works on the repository it is started in, searching the folder and its
 parents, so a user-scope registration serves whichever project the session is in.
@@ -549,7 +549,8 @@ It sits beside the tree, or replaces it in a window narrower than 60 columns.
 When the board needed repairs to be drawn, the status bar says how many.
 
 Tasks open in git's editor (`GIT_EDITOR`, `core.editor`, `VISUAL`,
-`EDITOR`, in git's order), started without a shell. The file reads `# title`,
+`EDITOR`, in git's order), started without a shell. On Windows, git's default `vi`, which
+tasker cannot start, opens as the `vim.exe` Git for Windows ships. The file reads `# title`,
 a blank line, then the description; deleting the `# ` line keeps the title,
 and `## ` is description, not a title. With `E`, an editor that fails, or leaves the text as it was,
 changes nothing. With `ctrl+e` on a new task, the task is made from what the

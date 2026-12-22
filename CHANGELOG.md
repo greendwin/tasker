@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1 — 2026-12-23
+
+- `/setup-tasker` offers to hide the board from git log aliases that use `--all`: it puts `--exclude=refs/tasker/*` before each `--all`, in the config file the alias came from, and offers an `lga` alias when there is no log alias at all. The README says how to hide the board from `git log --all` by hand.
+- `/setup-tasker` on Windows: it lists every tasker on PATH with `where.exe '$PATH:tasker'`, which leaves out the current folder, and runs alias commands whose values hold `"` from Git Bash or PowerShell 7.3+, since Windows PowerShell 5.1 cuts them short.
+- On Windows, when git's default `vi` cannot be started, tasker opens the `vim.exe` that Git for Windows ships.
+- Bug fixes: on Windows a write no longer fails with "Access is denied" while another tasker process is reading the board; `tasker mcp install` recognises the tasker on PATH through a hard link or a short 8.3 name, and warns when it cannot tell whether that is the binary you ran.
+
 ## 0.6.0 — 2026-12-21
 
 - Agent skills: `npx skills add greendwin/tasker` installs `setup-tasker`, `prepare-plan` and `finalize-plan`. `/setup-tasker` installs or updates tasker (replacing mcp-tasker), runs `tasker upgrade`, registers the MCP server and writes a `<!-- tasker:begin -->` block into CLAUDE.md; it shows and asks before changing anything outside the repository, and a re-run changes nothing. `/prepare-plan` and `/finalize-plan` keep the board in step with superpowers specs and plans. The README's install section starts from the release archives and this setup.
