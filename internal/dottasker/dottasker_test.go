@@ -128,7 +128,10 @@ func TestReadCRLF(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		crlf := strings.ReplaceAll(string(data), "\n", "\r\n")
+		// A Windows checkout (core.autocrlf) may already have CRLF fixtures;
+		// normalise to LF first so the conversion never yields "\r\r\n".
+		norm := strings.ReplaceAll(string(data), "\r\n", "\n")
+		crlf := strings.ReplaceAll(norm, "\n", "\r\n")
 		return os.WriteFile(filepath.Join(dst, rel), []byte(crlf), 0o644)
 	})
 	if err != nil {
