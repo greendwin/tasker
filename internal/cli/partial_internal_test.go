@@ -286,6 +286,29 @@ func TestMoveReadBackFailurePrintsNoTree(t *testing.T) {
 	}
 }
 
+func TestMoveOfSeveralRefsNamesTheOnesNotTried(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
+		return []*task.Task{
+			mustCreate(t, a, "Parent", ""), mustCreate(t, a, "One", ""),
+			mustCreate(t, a, "Two", ""), mustCreate(t, a, "Three", ""),
+		}
+	})
+	e, _ := testEnv(dir, failReload)
+
+	refs := []string{ts[1].ID, ts[2].ID, ts[3].ID}
+	err := runMove(e, refs, moveDest{parentRef: ts[0].ID})
+	if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want %v and ErrReadBack", err, errDiskFull)
+	}
+	want := "not tried: " + refs[1] + ", " + refs[2]
+	if !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("err = %q, want it to end with %q", err, want)
+	}
+}
+
 func TestMoveReadBackFailureAfterAGoodPullBackReportsTheMove(t *testing.T) {
 	t.Parallel()
 

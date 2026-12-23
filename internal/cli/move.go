@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
@@ -180,7 +181,14 @@ func moveRun(e *env, a *app.App, refs []string, dest moveDest) (render.Summary, 
 	var named, changed []string
 	var namedTasks, pulledBack []*task.Task
 	var writeErr error
-	for _, id := range ids {
+	for i, id := range ids {
+		// untried names what a break leaves unreached, as the user typed it.
+		untried := func(err error) error {
+			if i+1 >= len(refs) {
+				return err
+			}
+			return fmt.Errorf("%w\nnot tried: %s", err, strings.Join(refs[i+1:], ", "))
+		}
 		// before is the task as it stood ahead of the write; the write reloads
 		// the board but leaves this value as it was.
 		before := a.Board().Tasks[id]
@@ -191,7 +199,7 @@ func moveRun(e *env, a *app.App, refs []string, dest moveDest) (render.Summary, 
 			// The ancestors pulled back before the failure stay pulled back,
 			// and are drawn marked; the task itself did not move.
 			changed = append(changed, idsOf(pulled)...)
-			writeErr = merr
+			writeErr = untried(merr)
 			break
 		}
 		// moved with merr set is a move that landed and only the read-back
@@ -204,7 +212,7 @@ func moveRun(e *env, a *app.App, refs []string, dest moveDest) (render.Summary, 
 		namedTasks = append(namedTasks, before)
 		fmt.Fprint(e.stdout, render.Headline(before, verb(before, moved), o))
 		if merr != nil {
-			writeErr = merr
+			writeErr = untried(merr)
 			break
 		}
 	}
