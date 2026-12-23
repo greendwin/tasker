@@ -164,6 +164,8 @@ func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remote
 		}
 		moved.Landed, moved.Warnings = true, warnings
 		s.add(moved)
+	} else {
+		s.add(SyncResult{Warnings: warnings})
 	}
 	return SyncResult{}, false, &MergeFailedError{Remote: s.remote, Failed: failed, Merged: s.res}
 }

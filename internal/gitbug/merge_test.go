@@ -560,6 +560,32 @@ func TestSyncMergeFailureThenFixedMerges(t *testing.T) {
 	}
 }
 
+func TestSyncMergeWhereNothingMergedKeepsTheWarnings(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	tbad := writeTask(t, a, "bad")
+	addTopLevel(t, a, map[string]string{"extra/x": "from A"})
+	corruptTask(t, a, tbad)
+	writeTask(t, b, "B")
+	addTopLevel(t, b, map[string]string{"extra/x": "from B"})
+	bTip := refOf(t, b, boardRefName)
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	m := wantMergeFailed(t, err, tbad)
+	if got := refOf(t, b, boardRefName); got != bTip {
+		t.Errorf("B's board moved to %s", got)
+	}
+	want := []string{"extra differs on origin's board; kept this one"}
+	if !slices.Equal(m.Merged.Warnings, want) {
+		t.Errorf("warnings = %q, want %q", m.Merged.Warnings, want)
+	}
+}
+
 func TestSyncMergeFailureIsNotPartial(t *testing.T) {
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
