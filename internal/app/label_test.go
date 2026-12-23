@@ -102,19 +102,18 @@ func TestSetLabelsReadBackFailureReportsTheChange(t *testing.T) {
 		}
 		a.SetReloadForTest(func(func() error) error { return errDiskFull })
 
-		changed, err := a.SetLabels(id, []string{"x", "y"}, nil)
+		// Board and repo both hold x, so adding it is a no-op.
+		changed, err := a.SetLabels(id, []string{"x"}, nil)
+		if !errors.Is(err, app.ErrReadBack) || changed {
+			t.Fatalf("add x = %v, %v; want false, ErrReadBack", changed, err)
+		}
+		changed, err = a.SetLabels(id, []string{"x", "y"}, nil)
 		if !errors.Is(err, app.ErrReadBack) || !changed {
 			t.Fatalf("add y = %v, %v; want true, ErrReadBack", changed, err)
 		}
 		changed, err = a.SetLabels(id, nil, []string{"x"})
 		if !errors.Is(err, app.ErrReadBack) || !changed {
 			t.Fatalf("remove x = %v, %v; want true, ErrReadBack", changed, err)
-		}
-		// The board was never reloaded, so it still holds x: adding it again
-		// changes nothing.
-		changed, err = a.SetLabels(id, []string{"x"}, nil)
-		if !errors.Is(err, app.ErrReadBack) || changed {
-			t.Fatalf("add x again = %v, %v; want false, ErrReadBack", changed, err)
 		}
 	})
 }
