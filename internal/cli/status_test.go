@@ -329,19 +329,25 @@ func TestNewReclaimsAnAliasFromAClosedTask(t *testing.T) {
 		t.Fatalf("OpenWithRand: %v", err)
 	}
 
+	// One command scope for the whole seed: one board commit rather than 260.
 	var closedID, closedAlias, closedTitle string
-	for i := range task.AliasSpace2 {
-		title := fmt.Sprintf("Story %d", i)
-		c, err := a.Create(title, "", "", "")
-		if err != nil {
-			t.Fatalf("Create(%q): %v", title, err)
+	if _, err := a.Command(func() (render.Summary, error) {
+		for i := range task.AliasSpace2 {
+			title := fmt.Sprintf("Story %d", i)
+			c, err := a.Create(title, "", "", "")
+			if err != nil {
+				return render.Summary{}, fmt.Errorf("Create(%q): %w", title, err)
+			}
+			if c.ReclaimedFrom != nil {
+				return render.Summary{}, fmt.Errorf("Create(%q) reclaimed an alias while the space still had room", title)
+			}
+			if i == 0 {
+				closedID, closedAlias, closedTitle = c.Task.ID, c.Task.Alias, title
+			}
 		}
-		if c.ReclaimedFrom != nil {
-			t.Fatalf("Create(%q) reclaimed an alias while the space still had room", title)
-		}
-		if i == 0 {
-			closedID, closedAlias, closedTitle = c.Task.ID, c.Task.Alias, title
-		}
+		return render.Summary{Verb: "new"}, nil
+	}); err != nil {
+		t.Fatalf("seeding the stories: %v", err)
 	}
 	if _, err := a.SetStatuses([]string{closedID}, task.StatusDone, false); err != nil {
 		t.Fatalf("SetStatus: %v", err)

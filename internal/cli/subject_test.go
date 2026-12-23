@@ -87,6 +87,8 @@ func TestEachWritingCommandIsOneCommitWithItsSubject(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := testrepo.New(t)
 			mustRun(t, dir, "cat", "new", "work")
 			var s seed
