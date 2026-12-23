@@ -18,9 +18,15 @@ func TestVimBesideExecPath(t *testing.T) {
 	}
 }
 
-// Git's default vi, with only git.exe's folder on PATH, becomes the vim.exe
+// EDITOR=vi or vim, with only git.exe's folder on PATH, becomes the vim.exe
 // Git for Windows ships: its vi is a sh script Windows cannot start.
 func TestCommandFallsBackToGitsVim(t *testing.T) {
+	for _, name := range []string{"vi", "vim"} {
+		t.Run(name, func(t *testing.T) { commandFallsBackToGitsVim(t, name) })
+	}
+}
+
+func commandFallsBackToGitsVim(t *testing.T, name string) {
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git is not on PATH")
@@ -33,7 +39,7 @@ func TestCommandFallsBackToGitsVim(t *testing.T) {
 	if _, err := os.Stat(vim); err != nil {
 		t.Skipf("no Git for Windows vim at %s", vim)
 	}
-	dir := commandEnv(t, "vi")
+	dir := commandEnv(t, name)
 	t.Setenv("PATH", filepath.Dir(git))
 
 	got, err := Command(dir)

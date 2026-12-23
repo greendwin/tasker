@@ -107,7 +107,7 @@ func Command(dir string) ([]string, error) {
 	if _, err := lookPath(argv[0]); err == nil {
 		return argv, nil
 	}
-	if argv[0] == "vi" {
+	if argv[0] == "vi" || argv[0] == "vim" {
 		if vim, ok := gitVim(dir); ok {
 			argv[0] = vim
 			return argv, nil
