@@ -185,9 +185,10 @@ beats squeezing each new key in.
   by the same author, within a few seconds, is one step, and only the status after the
   open/close counts. Consecutive equal statuses then collapse. (Planner's call: it works
   on histories already on boards, written by the CLI, MCP, heal and the `.tasker/`
-  import, without changing the write path. Same author and a short window keep a real
-  reset followed quickly by a done, which writes a lone close, from merging with it.)
-  Tests cover each of the three transitions above, and a quick reset-then-done.
+  import, without changing the write path. Each operation is its own commit, so time is
+  the only signal: the window is 2 seconds, and a real reset followed by a done within
+  2 seconds by the same author reads as one step; past that they stay two.)
+  Tests cover each of the three transitions above, and a reset and a done 3 seconds apart.
 
 ## Left to the builder
 
