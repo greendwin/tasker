@@ -146,7 +146,7 @@ func (r *Repo) gitBugIdentity(ctx context.Context) (*cache.IdentityCache, bool, 
 	if err != nil {
 		return nil, false, fmt.Errorf("tasker: reading %s: %w", gitBugIdentityKey, err)
 	}
-	head, err := optionalRef(ctx, r.board.objects, "identities", id.String())
+	head, err := optionalRef(ctx, r.board.objects.GoGitRepo, "identities", id.String())
 	if err != nil {
 		return nil, false, err
 	}
@@ -169,7 +169,7 @@ func (r *Repo) carryConfiguredIdentity(ctx context.Context, key string, head rep
 	nodes := map[repository.Hash]repository.Hash{}
 	heads := oldHeads{"identities": {key: head}}
 	var signed *SignedError
-	if err := convertNodes(ctx, r.board.objects, r.board.ref.gitDir, heads, nodes); errors.As(err, &signed) {
+	if err := convertNodes(ctx, r.board.objects.GoGitRepo, r.board.ref.gitDir, heads, nodes); errors.As(err, &signed) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err

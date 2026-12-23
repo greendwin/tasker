@@ -24,7 +24,7 @@ const boardRetries = 10
 var errBoardBusy = errors.New("tasker: the board kept changing during this write; try again")
 
 type boardStorage struct {
-	objects *repository.GoGitRepo
+	objects *cachedObjects
 	ref     *boardRef
 
 	// mu guards cur, the open command scope, nil outside one (see scope.go).
@@ -38,7 +38,7 @@ type boardStorage struct {
 var _ repository.RepoData = (*boardStorage)(nil)
 
 func newBoardStorage(objects *repository.GoGitRepo, ref *boardRef) *boardStorage {
-	return &boardStorage{objects: objects, ref: ref}
+	return &boardStorage{objects: newCachedObjects(objects), ref: ref}
 }
 
 func (s *boardStorage) StoreData(ctx context.Context, data []byte) (repository.Hash, error) {
