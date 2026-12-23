@@ -414,9 +414,10 @@ func TestAddReadBackFailurePrintsTheCreatedTask(t *testing.T) {
 }
 
 // A create that took an alias from a closed task still says so when the
-// board cannot be read back: the alias was reclaimed by the write. Serial: it
-// sets a *ForTest hook.
+// board cannot be read back: the alias was reclaimed by the write.
 func TestNewReadBackFailureStillSaysTheAliasWasReclaimed(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var closedID, closedAlias, closedTitle string
 	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
