@@ -72,6 +72,8 @@ func sorted(h ...repository.Hash) []string {
 }
 
 func TestBoardWithHeadAddsAncestors(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	r := repotest.NewGoGitRepo(t, false)
 	n1 := newNode(t, r, "1")
@@ -91,6 +93,8 @@ func TestBoardWithHeadAddsAncestors(t *testing.T) {
 }
 
 func TestBoardWithHeadStopsAtKnownNodes(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	r := repotest.NewGoGitRepo(t, false)
 	n1 := newNode(t, r, "1")
@@ -114,6 +118,8 @@ func TestBoardWithHeadStopsAtKnownNodes(t *testing.T) {
 }
 
 func TestBoardIsShardedByIdPrefix(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	r := repotest.NewGoGitRepo(t, false)
 	n := newNode(t, r, "1")
@@ -132,6 +138,8 @@ func TestBoardIsShardedByIdPrefix(t *testing.T) {
 }
 
 func TestBoardKeepsOtherNamespaces(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	r := repotest.NewGoGitRepo(t, false)
 	root := repository.Hash("")
@@ -157,6 +165,8 @@ func TestBoardKeepsOtherNamespaces(t *testing.T) {
 }
 
 func TestBoardWithoutDropsTheFolder(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	r := repotest.NewGoGitRepo(t, false)
 	n := newNode(t, r, "1")
@@ -177,6 +187,8 @@ func TestBoardWithoutDropsTheFolder(t *testing.T) {
 }
 
 func TestBoardDepthIsConstant(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	r := repotest.NewGoGitRepo(t, false)
 	var prev []repository.Hash
@@ -196,6 +208,8 @@ func TestBoardDepthIsConstant(t *testing.T) {
 }
 
 func TestEntityPathRejectsShortKeys(t *testing.T) {
+	t.Parallel()
+
 	if _, err := entityPath("bugs", "a"); err == nil {
 		t.Fatal("want error")
 	}
@@ -205,6 +219,8 @@ func TestEntityPathRejectsShortKeys(t *testing.T) {
 }
 
 func TestEntityPathRefusesBadNames(t *testing.T) {
+	t.Parallel()
+
 	for _, c := range [][2]string{
 		{"", "ab12"}, {"bu/gs", "ab12"}, {"bugs", "ab/12"},
 		{"bugs", "ab\x0012"}, {"bugs", "ab\n12"}, {"bu\tgs", "ab12"}, {"bugs", "ab\x7f12"},
@@ -236,6 +252,8 @@ func gitIn(t *testing.T, dir, index, stdin string, args ...string) string {
 }
 
 func TestBrokenBoardRefNamesTheRef(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	createTask(t, dir, "A")
 	index := filepath.Join(t.TempDir(), "index")
@@ -249,6 +267,8 @@ func TestBrokenBoardRefNamesTheRef(t *testing.T) {
 }
 
 func TestMalformedHeadNamesTheEntity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := createTask(t, dir, "A")
 	index := filepath.Join(t.TempDir(), "index")

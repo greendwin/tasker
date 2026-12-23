@@ -23,6 +23,8 @@ func syncApp(t *testing.T, dir string) gitbug.SyncResult {
 // A merge that leaves a done story over open work is healed before it is
 // pushed: the remote's board needs no repair.
 func TestAppSyncHealsTheMerge(t *testing.T) {
+	t.Parallel()
+
 	remote := t.TempDir()
 	gitIn(t, remote, "init", "--bare")
 	a, b := testrepo.New(t), testrepo.New(t)

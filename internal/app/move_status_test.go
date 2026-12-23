@@ -30,6 +30,8 @@ func wantStatus(t *testing.T, b *task.Board, what, id string, want task.Status) 
 }
 
 func TestMoveOpenTaskUnderClosedParentReopensChain(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var s1, d, x string
 	withApp(t, dir, func(a *app.App) {
@@ -50,6 +52,8 @@ func TestMoveOpenTaskUnderClosedParentReopensChain(t *testing.T) {
 }
 
 func TestMoveClosedTaskUnderClosedParentChangesNothing(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var s1, d, x string
 	withApp(t, dir, func(a *app.App) {
@@ -70,6 +74,8 @@ func TestMoveClosedTaskUnderClosedParentChangesNothing(t *testing.T) {
 }
 
 func TestMoveClosedTaskUnderOpenLeafChangesNothing(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var leaf, x string
 	withApp(t, dir, func(a *app.App) {
@@ -86,6 +92,8 @@ func TestMoveClosedTaskUnderOpenLeafChangesNothing(t *testing.T) {
 }
 
 func TestMoveLastOpenChildOutLeavesOldParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 	var s2 string
@@ -101,6 +109,8 @@ func TestMoveLastOpenChildOutLeavesOldParent(t *testing.T) {
 }
 
 func TestMoveLastChildLeavesParentStatusAlone(t *testing.T) {
+	t.Parallel()
+
 	t.Run("open parent", func(t *testing.T) {
 		dir := testrepo.New(t)
 		var p, c string
@@ -125,6 +135,8 @@ func TestMoveLastChildLeavesParentStatusAlone(t *testing.T) {
 }
 
 func TestMoveClosedTaskOutLeavesOldParentAlone(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, c string
 	withApp(t, dir, func(a *app.App) {
@@ -142,6 +154,8 @@ func TestMoveClosedTaskOutLeavesOldParentAlone(t *testing.T) {
 // The new parent is reopened before the old one is judged, so moving open work
 // into a closed sibling does not finish the parent they share.
 func TestMoveIntoClosedSiblingDoesNotCloseOldParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, c, q string
 	withApp(t, dir, func(a *app.App) {
@@ -162,6 +176,8 @@ func TestMoveIntoClosedSiblingDoesNotCloseOldParent(t *testing.T) {
 }
 
 func TestMoveToCategoryLeavesTheOldParent(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		name string
 		move func(a *app.App, ref string) error
@@ -194,6 +210,8 @@ func TestMoveToCategoryLeavesTheOldParent(t *testing.T) {
 // order pulls a task in under the anchor's parent: the same parent rules
 // apply as for move.
 func TestOrderPullingOpenWorkUnderClosedParentReopensIt(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var s1, d, x, p2 string
 	withApp(t, dir, func(a *app.App) {
@@ -215,6 +233,8 @@ func TestOrderPullingOpenWorkUnderClosedParentReopensIt(t *testing.T) {
 }
 
 func TestOrderPullingLastOpenWorkOutLeavesOldParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, o, c, anchor string
 	withApp(t, dir, func(a *app.App) {
@@ -236,6 +256,8 @@ func TestOrderPullingLastOpenWorkOutLeavesOldParent(t *testing.T) {
 }
 
 func TestMoveWorkInReviewUnderADoneChainPullsItToReview(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var story, parent, r string
 	withApp(t, dir, func(a *app.App) {
@@ -265,6 +287,8 @@ func TestMoveWorkInReviewUnderADoneChainPullsItToReview(t *testing.T) {
 }
 
 func TestAddUnderAParentInReviewPullsItToInProgress(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var story string
 	withApp(t, dir, func(a *app.App) { story = mustCreate(t, a, "Build authentication", "") })
@@ -288,6 +312,8 @@ func TestAddUnderAParentInReviewPullsItToInProgress(t *testing.T) {
 }
 
 func TestOrderReturnsThePulledAncestorsAfterTheWrittenTasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var s1, d, x string
 	withApp(t, dir, func(a *app.App) {

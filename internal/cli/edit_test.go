@@ -10,6 +10,8 @@ import (
 )
 
 func TestEditTitleAndDescription(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication", "--desc", "JWT, RS256."), "created")
@@ -38,6 +40,8 @@ func TestEditTitleAndDescription(t *testing.T) {
 }
 
 func TestEditPrintsTheContextTreeWithTheTaskMarked(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -186,6 +190,8 @@ func TestEditWithNoFlagsEmptyTitleIsRefused(t *testing.T) {
 // shared rather than copied — and before anything is written. git-bug refuses
 // such a title too, so only comparing the wording tells the two apart.
 func TestEditRejectsAnUnusableTitle(t *testing.T) {
+	t.Parallel()
+
 	for name, title := range map[string]string{
 		"empty":             "  ",
 		"nothing at all":    "",
@@ -224,6 +230,8 @@ func TestEditRejectsAnUnusableTitle(t *testing.T) {
 // --desc has to have a way back, and `--desc ""` is the way an editor empties
 // a field. A flag that was given is a flag that was given, whatever it says.
 func TestEditClearsTheDescription(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication", "--desc", "JWT, RS256."), "created")
@@ -248,6 +256,8 @@ func TestEditClearsTheDescription(t *testing.T) {
 // Clearing a description that is already empty writes nothing, and says so in
 // the words every other no-op edit says it in.
 func TestEditClearingAnEmptyDescriptionIsANoOp(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -265,6 +275,8 @@ func TestEditClearingAnEmptyDescriptionIsANoOp(t *testing.T) {
 // one in. Without the check the refusal came back from git-bug underneath a
 // failed write, in a vocabulary naming neither the flag nor the fix.
 func TestEditRejectsAnUnsafeDescription(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -296,6 +308,8 @@ func TestEditRejectsAnUnsafeDescription(t *testing.T) {
 // Rewriting a field with the text it already holds is not a change either, and
 // is reported the same way `cat` reports one.
 func TestEditToleratesTheTextItAlreadyHas(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication", "--desc", "JWT, RS256."), "created")

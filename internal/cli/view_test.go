@@ -19,6 +19,8 @@ import (
 // The task seeded here carries no alias — it was written without labels — so
 // its ref is an id prefix, which is also what the view opens with.
 func TestViewResolvesIDAndPrefix(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedTasks(t, dir)
 
@@ -39,6 +41,8 @@ func TestViewResolvesIDAndPrefix(t *testing.T) {
 // holds a t:alias: label, and naming it by that alias has to reach the same
 // task as naming it by its id.
 func TestViewResolvesAlias(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	alias := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -56,6 +60,8 @@ func TestViewResolvesAlias(t *testing.T) {
 }
 
 func TestViewUnknownRefFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedTasks(t, dir)
 
@@ -75,6 +81,8 @@ func TestViewUnknownRefFails(t *testing.T) {
 }
 
 func TestViewAmbiguousPrefixListsCandidates(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	prefix, matches := seedUntilPrefixCollision(t, dir)
 

@@ -8,6 +8,8 @@ import (
 )
 
 func TestCommentFromStdin(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	out, errOut, code := runWithStdin(dir, "", "new", "A")
 	if code != 0 {
@@ -29,6 +31,8 @@ func TestCommentFromStdin(t *testing.T) {
 }
 
 func TestCommentFromEmptyStdinWritesNothing(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	out, _, _ := runWithStdin(dir, "", "new", "A")
 	ref := strings.Fields(strings.Split(out, "\n")[0])[1]

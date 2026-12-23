@@ -9,6 +9,8 @@ import (
 )
 
 func TestOpenHasNoChangeSignal(t *testing.T) {
+	t.Parallel()
+
 	r, err := gitbug.Open(testrepo.New(t))
 	if err != nil {
 		t.Fatal(err)
@@ -52,6 +54,8 @@ func titles(t *testing.T, r *gitbug.Repo) map[string]bool {
 }
 
 func TestOpenWatchingSignalsAWriteFromAnotherHandle(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	w := openWatching(t, dir)
 
@@ -72,6 +76,8 @@ func TestOpenWatchingSignalsAWriteFromAnotherHandle(t *testing.T) {
 }
 
 func TestChangedCoalescesABurst(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	w := openWatching(t, dir)
 

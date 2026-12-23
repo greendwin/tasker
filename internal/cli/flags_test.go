@@ -10,6 +10,8 @@ import (
 
 // h5: -d for --desc on new/add/edit, -t for --title on edit.
 func TestShortDescFlag(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "S", "-d", "x"), "created")
 	c := refOf(t, mustRun(t, dir, "add", s, "T", "-d", "y"), "added")
@@ -30,6 +32,8 @@ func TestShortDescFlag(t *testing.T) {
 }
 
 func TestDetailsIsAnAliasOfDesc(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "S", "--details", "x"), "created")
 	if got := resolveTask(t, boardOf(t, dir), s).Description; got != "x" {

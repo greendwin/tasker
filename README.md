@@ -569,3 +569,12 @@ disputed alias, a task whose parent does not exist is shown as a story, a cycle
 is broken, and a parent ahead of its work is shown pulled back (in review over
 work in review, otherwise in progress). `tasker view` changes
 nothing; the next command that writes writes the repairs back.
+
+## Development
+
+`go test ./...` runs the suite; tests run in parallel within each package. On
+Windows most of their time is spent creating and opening small files under
+`%TEMP%`, where each test's repository lives, and real-time virus scanning sees
+every one. Pointing `TMP` and `TEMP` at a folder on a Dev Drive, or one excluded
+from scanning, makes the suite faster still. This is optional: the suite does
+not depend on it.

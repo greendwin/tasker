@@ -30,6 +30,8 @@ func boardSubjects(t *testing.T, dir string) []string {
 }
 
 func TestCommandWritesOneCommitForACascade(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var c1, c2 string
 	withApp(t, dir, func(a *app.App) {
@@ -56,6 +58,8 @@ func TestCommandWritesOneCommitForACascade(t *testing.T) {
 }
 
 func TestCommandHealsInItsOwnCommitFirst(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var child, storyB string
 	withApp(t, dir, func(a *app.App) {
@@ -82,6 +86,8 @@ func TestCommandHealsInItsOwnCommitFirst(t *testing.T) {
 }
 
 func TestCommandSeesAHealedBoard(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var child, storyB string
 	withApp(t, dir, func(a *app.App) {
@@ -108,6 +114,8 @@ func TestCommandSeesAHealedBoard(t *testing.T) {
 }
 
 func TestCommandErrorKeepsSeparateCommits(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var c1, c2 string
 	withApp(t, dir, func(a *app.App) {
@@ -147,6 +155,8 @@ func TestCommandErrorKeepsSeparateCommits(t *testing.T) {
 }
 
 func TestCommandInsideCommandFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		_, err := a.Command(func() (render.Summary, error) {
@@ -165,6 +175,8 @@ func TestCommandInsideCommandFails(t *testing.T) {
 // The scope is the App's own: a scope the panic left open would make the next
 // Command fail with ErrCommandOpen.
 func TestPanicInsideCommandClosesTheScope(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		func() {
@@ -189,6 +201,8 @@ func TestPanicInsideCommandClosesTheScope(t *testing.T) {
 }
 
 func TestCommandWithAnEmptySummaryDoesNotSquash(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var id string
 	withApp(t, dir, func(a *app.App) {

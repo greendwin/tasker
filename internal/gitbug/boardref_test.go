@@ -49,6 +49,8 @@ func runGit(t *testing.T, dir string, args ...string) string {
 }
 
 func TestBoardCommitCarriesAuthorAndMessage(t *testing.T) {
+	t.Parallel()
+
 	b, dir := newBoardRef(t)
 	h, err := b.commit(context.Background(), emptyTree(t, b), "", "tasker: bugs 1a2b3c4", testWho)
 	if err != nil {
@@ -62,6 +64,8 @@ func TestBoardCommitCarriesAuthorAndMessage(t *testing.T) {
 }
 
 func TestFirstBoardCommitHasNoParent(t *testing.T) {
+	t.Parallel()
+
 	b, dir := newBoardRef(t)
 	h, err := b.commit(context.Background(), emptyTree(t, b), "", "m", testWho)
 	if err != nil {
@@ -82,6 +86,8 @@ func TestFirstBoardCommitHasNoParent(t *testing.T) {
 }
 
 func TestMoveIsCompareAndSwap(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	b, _ := newBoardRef(t)
 	tree := emptyTree(t, b)
@@ -113,6 +119,8 @@ func TestMoveIsCompareAndSwap(t *testing.T) {
 }
 
 func TestBoardMessage(t *testing.T) {
+	t.Parallel()
+
 	for _, c := range []struct{ ns, key, want string }{
 		{"bugs", "1a2b3c4d5", "tasker: bugs 1a2b3c4\n"},
 		{"bugs", "k", "tasker: bugs k\n"},
@@ -125,12 +133,16 @@ func TestBoardMessage(t *testing.T) {
 }
 
 func TestBoardMessageEndsInNewline(t *testing.T) {
+	t.Parallel()
+
 	if got, want := boardMessage("bugs", "0123456789"), "tasker: bugs 0123456\n"; got != want {
 		t.Fatalf("boardMessage = %q, want %q", got, want)
 	}
 }
 
 func TestSanitizeIdentity(t *testing.T) {
+	t.Parallel()
+
 	for _, c := range []struct{ in, want commitIdentity }{
 		{commitIdentity{"Ada Lovelace", "ada@x.org"}, commitIdentity{"Ada Lovelace", "ada@x.org"}},
 		{commitIdentity{"  Ada  Lovelace ", "ada@x.org"}, commitIdentity{"Ada  Lovelace", "ada@x.org"}},
@@ -145,6 +157,8 @@ func TestSanitizeIdentity(t *testing.T) {
 }
 
 func TestHostileIdentityPassesFsck(t *testing.T) {
+	t.Parallel()
+
 	b, dir := newBoardRef(t)
 	who := sanitizeIdentity(commitIdentity{"Ev<il>\nUser", "a>b@x\r"})
 	ctx := context.Background()
@@ -180,6 +194,8 @@ func openBoard(dir string, ref func(git *repository.GoGitRepo, gitDir, configDir
 }
 
 func TestBoardStorageOnAnotherRef(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	createTask(t, dir, "A")
 	runGit(t, dir, "update-ref", "refs/tasker/upgrade", "refs/tasker/data")

@@ -14,6 +14,8 @@ import (
 // n3: the heal commit body lists the repairs that were written. A task whose
 // repairs change nothing it stores, so their task stays out of the body.
 func TestHealBodyListsOnlyWrittenRepairs(t *testing.T) {
+	t.Parallel()
+
 	cancelled := &task.Task{Alias: "a1", ID: "a1000000000", Title: "Cancelled"}
 	real := &task.Task{Alias: "b2", ID: "b2000000000", Title: "Real"}
 	board := &task.Board{Tasks: map[string]*task.Task{cancelled.ID: cancelled, real.ID: real}}
@@ -42,6 +44,8 @@ func TestHealBodyListsOnlyWrittenRepairs(t *testing.T) {
 // The same, end to end on the board storage: the heal commit's body names the
 // task that was written and not the one whose repairs cancelled out.
 func TestHealCommitBodyNamesOnlyWrittenTasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := OpenWithRand(dir, rand.New(rand.NewSource(1)))
 	if err != nil {
@@ -103,6 +107,8 @@ func TestHealCommitBodyNamesOnlyWrittenTasks(t *testing.T) {
 // nets to nothing writes nothing, so the command stays one board commit
 // carrying its summary.
 func TestHealNoopRepairKeepsSquash(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := OpenWithRand(dir, rand.New(rand.NewSource(1)))
 	if err != nil {
@@ -155,6 +161,8 @@ func TestHealNoopRepairKeepsSquash(t *testing.T) {
 // A Close or a Reopen the stored state already matches is dropped; one that
 // would change it survives netRepairs.
 func TestNetRepairsKeepsACloseOrReopenThatChangesState(t *testing.T) {
+	t.Parallel()
+
 	snaps := []task.Snapshot{
 		{ID: "open1"},
 		{ID: "shut1", Closed: true},

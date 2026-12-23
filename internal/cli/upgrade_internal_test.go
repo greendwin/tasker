@@ -151,6 +151,8 @@ func TestUpgradePromptCountsIdentities(t *testing.T) {
 // The staging ref went before the import failed on signed history; the
 // report says so rather than leaving the user to find it out.
 func TestUpgradeReportsStepsDoneBeforeAFailure(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitIn(t, dir, "", "commit", "--quiet", "--allow-empty", "-m", "root")
 	id := gitbugtest.Ticket(t, dir, "Signed", "")
@@ -191,6 +193,8 @@ func TestUpgradePromptForTicketsOnlyFetchedFromARemote(t *testing.T) {
 
 // A board write that fails imported nothing, so the report claims no import.
 func TestUpgradeReportsNoImportWhenTheBoardWriteFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
 	lock := filepath.Join(gitIn(t, dir, "", "rev-parse", "--absolute-git-dir"), "refs", "tasker", "data.lock")
@@ -237,6 +241,8 @@ func TestUpgradePromptNamesFetchedTicketsBesideIdentities(t *testing.T) {
 // fails: stderr is the refusal and its advice, then the heal error on a line
 // of its own, each with the one prefix.
 func TestUpgradeChangedImportThenFailedHealKeepsOnePrefixPerError(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	changed := gitbugtest.Ticket(t, dir, "Changed", "")
 	if _, _, code := runWithStdin(dir, "", "upgrade", "--copy"); code != 0 {
@@ -273,6 +279,8 @@ func TestUpgradeChangedImportThenFailedHealKeepsOnePrefixPerError(t *testing.T) 
 }
 
 func TestCopyOrMovePromptPluralForms(t *testing.T) {
+	t.Parallel()
+
 	for _, c := range []struct {
 		local, tracking, identities int
 		want                        string

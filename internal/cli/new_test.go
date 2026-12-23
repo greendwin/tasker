@@ -13,6 +13,8 @@ import (
 )
 
 func TestNewCreatesRootStoryWithAliasAndOrder(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedCategories(t, dir, "backend")
 
@@ -54,6 +56,8 @@ func TestNewCreatesRootStoryWithAliasAndOrder(t *testing.T) {
 }
 
 func TestAddCreatesChildrenInOrder(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -87,6 +91,8 @@ func TestAddCreatesChildrenInOrder(t *testing.T) {
 
 // i5: a fourth level nests like any other, and its ref is dimmed as a subtask.
 func TestAddNestsAFourthLevel(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -107,6 +113,8 @@ func TestAddNestsAFourthLevel(t *testing.T) {
 }
 
 func TestNewRejectsEmptyAndMultilineTitle(t *testing.T) {
+	t.Parallel()
+
 	for name, title := range map[string]string{"empty": "  ", "multiline": "a\nb"} {
 		t.Run(name, func(t *testing.T) {
 			dir := testrepo.New(t)
@@ -132,6 +140,8 @@ func TestNewRejectsEmptyAndMultilineTitle(t *testing.T) {
 // and a value that is no category (a reserved "t:" label, a control character)
 // is refused the same way, with nothing written.
 func TestNewRejectsAnUnknownCategory(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]string{
 		"typo":              "backnd",
 		"control character": "back\x1b[31mend",
@@ -160,6 +170,8 @@ func TestNewRejectsAnUnknownCategory(t *testing.T) {
 }
 
 func TestAddPrintsTheContextTreeWithTheNewTaskMarked(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -185,6 +197,8 @@ func TestAddPrintsTheContextTreeWithTheNewTaskMarked(t *testing.T) {
 }
 
 func TestAddWithUnknownParentFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	out, errOut, code := run(t, dir, "add", "zz9", "Session storage")
@@ -284,6 +298,8 @@ func resolveTask(t *testing.T, b *task.Board, ref string) *task.Task {
 // id prefix. The alias/id form must not capture it: "ops/<hex>" is not
 // alias-shaped before the slash, so add files the task in the category.
 func TestAddToACategoryWhoseNameLooksLikeAliasSlashID(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	mustRun(t, dir, "new", "Build authentication")
 	id := taskIDs(t, dir)[0]
@@ -307,6 +323,8 @@ func TestAddToACategoryWhoseNameLooksLikeAliasSlashID(t *testing.T) {
 // Adding under a finished story pulls it back to in-progress, and the tree
 // marks the story's row beside the new task's.
 func TestAddUnderADoneStoryMarksThePulledStory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")

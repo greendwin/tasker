@@ -26,6 +26,22 @@ Run the Go build from this checkout — `go run ./cmd/tasker <command>` — not 
 
 Run the suite: `go test ./...`.
 
+Tests run in parallel within each package (`t.Parallel()`); a test that swaps a
+package-level seam, calls a `*ForTest` hook or sets env stays serial. Every
+package whose tests make repositories has a `TestMain` calling `testrepo.Main`.
+
+### Profiling the tests
+
+- Per package and per test: `go test -count=1 -json ./... > t.json`, then sum
+  the `Elapsed` of `pass`/`fail` events. A package's event without `Test` is its
+  wall time; tests with a `pause` event ran in parallel, the rest serially.
+  Serial time adds up; a package's floor is its serial sum plus its longest
+  parallel test.
+- Where the time goes: `go test -c -o x.test.exe ./internal/<pkg>`, run it from
+  the package directory with `-test.run '<Test>$' -test.cpuprofile cpu.prof`,
+  then `go tool pprof -top -cum x.test.exe cpu.prof`. On Windows, expect
+  `runtime.cgocall` (syscalls), mostly `CreateFile` on loose git objects.
+
 <!-- tasker:begin -->
 ## Tasks (tasker)
 

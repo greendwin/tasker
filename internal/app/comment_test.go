@@ -9,6 +9,8 @@ import (
 )
 
 func TestAddCommentAppends(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		c, err := a.Create("Task", "", "the description", "")
@@ -32,6 +34,8 @@ func TestAddCommentAppends(t *testing.T) {
 }
 
 func TestAddCommentEmptyRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var id string
 	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Task", "") })

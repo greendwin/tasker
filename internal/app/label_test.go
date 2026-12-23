@@ -25,6 +25,8 @@ func boardTip(t *testing.T, dir string) string {
 }
 
 func TestSetLabelsAddsAndRemoves(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		story := mustCreate(t, a, "Story", "")
@@ -51,6 +53,8 @@ func TestSetLabelsAddsAndRemoves(t *testing.T) {
 }
 
 func TestSetLabelsNoChangeWritesNothing(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var id string
 	withApp(t, dir, func(a *app.App) {
@@ -72,6 +76,8 @@ func TestSetLabelsNoChangeWritesNothing(t *testing.T) {
 }
 
 func TestSetLabelsRefusesSameLabelBothWays(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		id := mustCreate(t, a, "Task", "")
@@ -88,6 +94,8 @@ func TestSetLabelsRefusesSameLabelBothWays(t *testing.T) {
 // A label git-bug accepts but tasker would refuse to add (an imported "good
 // first issue") can still be removed.
 func TestSetLabelsRemovesLabelWithSpace(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var id string
 	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Task", "") })

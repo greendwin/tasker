@@ -14,6 +14,8 @@ import (
 // if the randomness were a package global. OpenWithRand is the seam: the same
 // seed has to produce the same aliases, in the same order, every run.
 func TestOpenWithRandMakesAliasesReproducible(t *testing.T) {
+	t.Parallel()
+
 	first := aliasesWithSeed(t, 7)
 	second := aliasesWithSeed(t, 7)
 
@@ -36,6 +38,8 @@ func TestOpenWithRandMakesAliasesReproducible(t *testing.T) {
 // A category groups stories. A child is already grouped — by its parent — so
 // asking for both is a mistake worth naming rather than quietly ignoring.
 func TestCreateRefusesACategoryOnAChild(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
@@ -65,6 +69,8 @@ func TestCreateRefusesACategoryOnAChild(t *testing.T) {
 // refusal has to be tasker's own words naming the title, not git-bug's
 // "title has unsafe characters" reported from underneath a failed write.
 func TestCreateRefusesAnUnusableTitle(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		title string
 		want  error
@@ -99,6 +105,8 @@ func TestCreateRefusesAnUnusableTitle(t *testing.T) {
 // Private-use glyphs (Nerd Font, powerline) are printable in practice and
 // git-bug accepts them, so a title may carry one.
 func TestCreateAcceptsPrivateUseGlyphInATitle(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
@@ -120,6 +128,8 @@ func TestCreateAcceptsPrivateUseGlyphInATitle(t *testing.T) {
 // what it is made of; every other control character is refused in tasker's
 // own words, before the write, the way a title's is.
 func TestCreateJudgesTheDescriptionBeforeItWrites(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		desc string
 		want error
@@ -191,6 +201,8 @@ func aliasesWithSeed(t *testing.T, seed int64) []string {
 
 // i5: tasks nest without a depth limit.
 func TestCreateFourthLevel(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	_, _, subtask, _ := seedTree(t, dir)
 
@@ -207,6 +219,8 @@ func TestCreateFourthLevel(t *testing.T) {
 // a3: adding open work beneath a closed task reopens the chain above it, the
 // same way picking a finished task back up does.
 func TestAddUnderClosedParentReopensTheChain(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 	setStatus(t, dir, story, task.StatusDone, true)
@@ -231,6 +245,8 @@ func TestAddUnderClosedParentReopensTheChain(t *testing.T) {
 }
 
 func TestAddUnderClosedParentStopsAtFirstOpenAncestor(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var story, branch string
@@ -254,6 +270,8 @@ func TestAddUnderClosedParentStopsAtFirstOpenAncestor(t *testing.T) {
 }
 
 func TestAddUnderOpenParentLeavesItAlone(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	_, parent, _, _ := seedTree(t, dir)
 	before := operationCount(t, dir, parent)

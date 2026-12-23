@@ -78,6 +78,8 @@ func seedSpecAndPlan(t *testing.T, dir string) {
 }
 
 func TestImportSuperpowersCreatesStoriesAndPlanTasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedSpecAndPlan(t, dir)
 	withApp(t, dir, func(a *app.App) { mustCreate(t, a, "Unrelated", "") })
@@ -107,6 +109,8 @@ func TestImportSuperpowersCreatesStoriesAndPlanTasks(t *testing.T) {
 }
 
 func TestImportSuperpowersTwiceChangesNothing(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedSpecAndPlan(t, dir)
 	importSuperpowers(t, dir)
@@ -126,6 +130,8 @@ func TestImportSuperpowersTwiceChangesNothing(t *testing.T) {
 }
 
 func TestImportSuperpowersSkipsDoneFiles(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	writeDoc(t, dir, "specs/done/x.md", "# X — design\n")
 	writeDoc(t, dir, "plans/done/y.md", "# Y Implementation Plan\n")
@@ -138,6 +144,8 @@ func TestImportSuperpowersSkipsDoneFiles(t *testing.T) {
 }
 
 func TestImportSuperpowersMatchesCitationsByBaseName(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	writeDoc(t, dir, "specs/"+specA, "# A — design\n")
 	withApp(t, dir, func(a *app.App) {
@@ -155,6 +163,8 @@ func TestImportSuperpowersMatchesCitationsByBaseName(t *testing.T) {
 }
 
 func TestImportSuperpowersPutsAPlanUnderTheCitingStory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedSpecAndPlan(t, dir)
 	var s string
@@ -168,6 +178,8 @@ func TestImportSuperpowersPutsAPlanUnderTheCitingStory(t *testing.T) {
 }
 
 func TestImportSuperpowersPlanUnderALeafCitationGoesToItsRootStory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedSpecAndPlan(t, dir)
 	var r string
@@ -184,6 +196,8 @@ func TestImportSuperpowersPlanUnderALeafCitationGoesToItsRootStory(t *testing.T)
 }
 
 func TestImportSuperpowersPlanWithADoneSpec(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	writeDoc(t, dir, "specs/done/"+specA, "# A — design\n")
 	writeDoc(t, dir, "plans/2026-12-20-a.md", "# A Implementation Plan\n\n**Spec:** docs/superpowers/specs/"+specA+"\n")
@@ -203,6 +217,8 @@ func TestImportSuperpowersPlanWithADoneSpec(t *testing.T) {
 }
 
 func TestImportSuperpowersPlanWithNoSpec(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	writeDoc(t, dir, "plans/2026-12-20-p.md", "# P Implementation Plan\n\nNo spec.\n")
 
@@ -221,6 +237,8 @@ func TestImportSuperpowersPlanWithNoSpec(t *testing.T) {
 }
 
 func TestImportSuperpowersLabelsOpenCitingTasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	writeDoc(t, dir, "specs/a.md", "# A\n")
 	writeDoc(t, dir, "specs/b.md", "# B\n")
@@ -262,6 +280,8 @@ func TestImportSuperpowersLabelsOpenCitingTasks(t *testing.T) {
 }
 
 func TestImportSuperpowersWithoutSuperpowersDoesNothing(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var r string
 	withApp(t, dir, func(a *app.App) { r = createDesc(t, a, "R", "", "Spec: a.md") })
@@ -278,6 +298,8 @@ func TestImportSuperpowersWithoutSuperpowersDoesNothing(t *testing.T) {
 }
 
 func TestImportSuperpowersNeverReadsOrWritesAStub(t *testing.T) {
+	t.Parallel()
+
 	dir, p, _, _ := stubFixture(t)
 	writeDoc(t, dir, "specs/s.md", "# S\n")
 	before := testrepo.BoardFolder(t, dir, p)
@@ -293,6 +315,8 @@ func TestImportSuperpowersNeverReadsOrWritesAStub(t *testing.T) {
 }
 
 func TestRepoRootIsTheWorkTreeTop(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	sub := filepath.Join(dir, "a", "b")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
@@ -311,6 +335,8 @@ func TestRepoRootIsTheWorkTreeTop(t *testing.T) {
 // A plan whose spec is cited only by a closed story gets a story of its own
 // made from the spec: the import never reopens finished work (final review).
 func TestImportSuperpowersPlanOfASpecCitedOnlyByAClosedStory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedSpecAndPlan(t, dir)
 	var closed string
@@ -338,6 +364,8 @@ func TestImportSuperpowersPlanOfASpecCitedOnlyByAClosedStory(t *testing.T) {
 // A file whose name a citation cannot carry is skipped and listed, on every
 // run, and nothing is written for it (z0/c1969d8, n2/df3b1b9).
 func TestImportSuperpowersSkipsUncitableFileNames(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	writeDoc(t, dir, "specs/my spec.md", "# Mine\n")
 	writeDoc(t, dir, "plans/2026-12-20-p​.md", "# P\n")

@@ -33,6 +33,8 @@ func mk(t *testing.T, a *app.App, title, parent, desc, cat string) *task.Task {
 func ref(t *task.Task) string { return t.Alias + "/" + t.ID[:7] }
 
 func TestLineSignsAndAlias(t *testing.T) {
+	t.Parallel()
+
 	a := open(t)
 	var ts []*task.Task
 	for _, title := range []string{"p", "i", "r", "d", "c"} {
@@ -56,6 +58,8 @@ func TestLineSignsAndAlias(t *testing.T) {
 }
 
 func TestLineTruncatesOnWordBoundary(t *testing.T) {
+	t.Parallel()
+
 	long := strings.Repeat("word ", 14) // 70 chars
 	got := compactTitle(long)
 	want := strings.TrimRight(long[:54], " ") + "..."
@@ -72,6 +76,8 @@ func TestLineTruncatesOnWordBoundary(t *testing.T) {
 }
 
 func TestLineMarksDescription(t *testing.T) {
+	t.Parallel()
+
 	a := open(t)
 	x := mk(t, a, "has desc", "", "details", "")
 	if got := Line(a.Board().Tasks[x.ID]); !strings.HasSuffix(got, "  has desc (...)") {
@@ -87,6 +93,8 @@ func TestLineMarksDescription(t *testing.T) {
 }
 
 func TestListGroupsByCategory(t *testing.T) {
+	t.Parallel()
+
 	a := open(t)
 	if got := listText(a.Board()); got != "No tasks" {
 		t.Errorf("empty list = %q", got)
@@ -113,6 +121,8 @@ func TestListGroupsByCategory(t *testing.T) {
 }
 
 func TestListTodoShowsMatchesWithAncestors(t *testing.T) {
+	t.Parallel()
+
 	a := open(t)
 	if got := todoText(a.Board(), ""); got != "No todo tasks" {
 		t.Errorf("empty = %q", got)
@@ -137,6 +147,8 @@ func TestListTodoShowsMatchesWithAncestors(t *testing.T) {
 }
 
 func TestViewBlock(t *testing.T) {
+	t.Parallel()
+
 	a := open(t)
 	if _, err := a.NewCategory("prototype"); err != nil {
 		t.Fatal(err)
@@ -181,6 +193,8 @@ func TestViewBlock(t *testing.T) {
 }
 
 func TestViewBadRefIsStub(t *testing.T) {
+	t.Parallel()
+
 	a := open(t)
 	x := mk(t, a, "good", "", "", "")
 	got := viewText(a.Board(), []string{"zz", x.ID})
@@ -197,6 +211,8 @@ func TestViewBadRefIsStub(t *testing.T) {
 }
 
 func TestRenderStripsControl(t *testing.T) {
+	t.Parallel()
+
 	a := open(t)
 	// The writers refuse control characters, so the hostile text, as another
 	// git-bug client could have stored it, is put on the loaded board.
@@ -238,6 +254,8 @@ func stubBoard() *task.Board {
 // view words it, not a refusal; and a subtask line names it instead of an
 // empty title.
 func TestViewUnreadableTask(t *testing.T) {
+	t.Parallel()
+
 	b := stubBoard()
 	got := viewText(b, []string{stubNewer, stubDamaged[:7]})
 	want := "# " + stubNewer + ": needs a newer tasker\n\n---\n\n# " + stubDamaged + ": cannot be read: bad op"
@@ -258,6 +276,8 @@ func TestViewUnreadableTask(t *testing.T) {
 // list_tasks and its todo form end with the CLI's warnings for the tasks the
 // board could not read.
 func TestListEndsWithUnreadableWarnings(t *testing.T) {
+	t.Parallel()
+
 	b := stubBoard()
 	tail := "\n\nwarning: 1 task needs a newer tasker\nwarning: task " + stubDamaged[:7] + " cannot be read: bad op"
 	for name, got := range map[string]string{"list": listText(b), "todo": todoText(b, "")} {

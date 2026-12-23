@@ -59,6 +59,8 @@ func newTask(t *testing.T, dir, title string) (ref, id string) {
 }
 
 func TestSyncSendsAndReceives(t *testing.T) {
+	t.Parallel()
+
 	remote := syncRemote(t)
 	a, b := syncClone(t, remote), syncClone(t, remote)
 	ref, _ := newTask(t, a, "One")
@@ -75,6 +77,8 @@ func TestSyncSendsAndReceives(t *testing.T) {
 }
 
 func TestSyncTwoTasksPlural(t *testing.T) {
+	t.Parallel()
+
 	a := syncClone(t, syncRemote(t))
 	r1, _ := newTask(t, a, "One")
 	r2, _ := newTask(t, a, "Two")
@@ -87,6 +91,8 @@ func TestSyncTwoTasksPlural(t *testing.T) {
 }
 
 func TestSyncReportsCategoryOnlyChange(t *testing.T) {
+	t.Parallel()
+
 	a := syncClone(t, syncRemote(t))
 	mustRun(t, a, "cat", "new", "Work")
 	if got, want := mustRun(t, a, "sync"), "Synced with origin: sent 1 category.\n"; got != want {
@@ -95,6 +101,8 @@ func TestSyncReportsCategoryOnlyChange(t *testing.T) {
 }
 
 func TestSyncNeedsNewer(t *testing.T) {
+	t.Parallel()
+
 	remote := syncRemote(t)
 	a, b := syncClone(t, remote), syncClone(t, remote)
 	newTask(t, a, "A")
@@ -128,6 +136,8 @@ func identityID(t *testing.T, dir string) string {
 }
 
 func TestSyncNoRemote(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	_, errOut, code := run(t, dir, "sync")
 	if code != 1 || !strings.Contains(errOut, "has no remote to sync with") {
@@ -136,6 +146,8 @@ func TestSyncNoRemote(t *testing.T) {
 }
 
 func TestSyncHelp(t *testing.T) {
+	t.Parallel()
+
 	out := mustRun(t, testrepo.New(t), "sync", "--help")
 	for _, want := range []string{"--remote", "--verbose", "tasker.sync.remote",
 		"are merged, task by task", "nothing is sent"} {
@@ -151,6 +163,8 @@ func TestSyncHelp(t *testing.T) {
 // Two clones that both changed the board since they last matched are merged
 // and the merge is sent.
 func TestSyncMergesForReal(t *testing.T) {
+	t.Parallel()
+
 	remote := syncRemote(t)
 	a, b := syncClone(t, remote), syncClone(t, remote)
 	newTask(t, a, "Shared")

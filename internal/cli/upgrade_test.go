@@ -20,6 +20,8 @@ import (
 )
 
 func TestUpgradeNothingToImport(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	if out := mustRun(t, dir, "upgrade", "--copy"); out != "No git-bug tickets to import.\nNo .tasker/ to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("out = %q", out)
@@ -34,6 +36,8 @@ func TestUpgradeNothingToImport(t *testing.T) {
 // A plain git-bug ticket carries no t:alias: label; the heal that follows the
 // import gives each open one, and a closed one is addressed by its short id.
 func TestUpgradeCopyEndToEnd(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "Open ticket", "")
 	closed := gitbugtest.Ticket(t, dir, "Closed ticket", "")
@@ -59,6 +63,8 @@ func TestUpgradeCopyEndToEnd(t *testing.T) {
 }
 
 func TestUpgradeMoveEndToEnd(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
 
@@ -79,6 +85,8 @@ func TestUpgradeMoveEndToEnd(t *testing.T) {
 }
 
 func TestUpgradeRefusesBothFlags(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
 	before := cli.GitBugRefs(t, dir)
@@ -94,6 +102,8 @@ func TestUpgradeRefusesBothFlags(t *testing.T) {
 // Review Focus 4: run from a linked worktree, the import lands on the board
 // every worktree shares.
 func TestUpgradeFromALinkedWorktree(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "root")
 	gitbugtest.Ticket(t, dir, "From the worktree", "")
@@ -109,6 +119,8 @@ func TestUpgradeFromALinkedWorktree(t *testing.T) {
 }
 
 func TestUpgradeChangedTicketsRefuseTheMove(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	mustRun(t, dir, "upgrade", "--copy")
@@ -137,6 +149,8 @@ func TestUpgradeChangedTicketsRefuseTheMove(t *testing.T) {
 // A ref in git-bug's outdated id format is left as it is, and the summary
 // says so, whether or not there is anything to import.
 func TestUpgradePrintsOutdatedRefs(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	outdated := "refs/bugs/" + strings.Repeat("d", 40)
@@ -162,6 +176,8 @@ func TestUpgradePrintsOutdatedRefs(t *testing.T) {
 }
 
 func TestUpgradeVerbTakesNoArguments(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	if _, _, code := run(t, dir, "upgrade", "--copy", "now"); code == 0 {
 		t.Errorf("exit 0, want an error")
@@ -171,6 +187,8 @@ func TestUpgradeVerbTakesNoArguments(t *testing.T) {
 // Imported open tickets get aliases at once, oldest first, in the one heal
 // commit upgrade leaves behind.
 func TestUpgradeGivesImportedOpenTicketsAliases(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "First open", "")
 	gitbugtest.Ticket(t, dir, "Second open", "")
@@ -204,6 +222,8 @@ func TestUpgradeGivesImportedOpenTicketsAliases(t *testing.T) {
 }
 
 func TestUpgradeTwiceKeepsAliases(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "First open", "")
 	gitbugtest.Ticket(t, dir, "Second open", "")
@@ -237,6 +257,8 @@ var newStoryLine = regexp.MustCompile(`(?m)^  new story (\S+) A$`)
 
 // The superpowers step runs with no git-bug tickets and reports what it made.
 func TestUpgradeImportsSuperpowersFiles(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedSuperpowers(t, dir)
 
@@ -264,6 +286,8 @@ func TestUpgradeImportsSuperpowersFiles(t *testing.T) {
 }
 
 func TestUpgradeSuperpowersSecondRunSaysAlreadyOnTheBoard(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedSuperpowers(t, dir)
 	mustRun(t, dir, "upgrade")
@@ -281,6 +305,8 @@ func TestUpgradeSuperpowersSecondRunSaysAlreadyOnTheBoard(t *testing.T) {
 }
 
 func TestUpgradeWithoutSuperpowersSaysSo(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	if out := mustRun(t, dir, "upgrade"); out != "No git-bug tickets to import.\nNo .tasker/ to import.\nNo superpowers specs or plans.\n" {
 		t.Errorf("out = %q", out)
@@ -288,6 +314,8 @@ func TestUpgradeWithoutSuperpowersSaysSo(t *testing.T) {
 }
 
 func TestUpgradeReportsLabelledAndUnlinkedPlans(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	writeSuperpowers(t, dir, "specs/s.md", "# S\n")
 	writeSuperpowers(t, dir, "specs/done/d.md", "# D\n")
@@ -310,6 +338,8 @@ func TestUpgradeReportsLabelledAndUnlinkedPlans(t *testing.T) {
 }
 
 func TestUpgradeSuperpowersOnlyLabels(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	writeSuperpowers(t, dir, "specs/s.md", "# S\n")
 	ref := refOf(t, mustRun(t, dir, "new", "Story", "--desc", "Spec: s.md"), "created")
@@ -323,6 +353,8 @@ func TestUpgradeSuperpowersOnlyLabels(t *testing.T) {
 }
 
 func TestUpgradeReportsSkippedFileNames(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	writeSuperpowers(t, dir, "specs/my spec.md", "# Mine\n")
 
@@ -392,6 +424,8 @@ func hashTree(t *testing.T, root string) string {
 }
 
 func TestUpgradeImportsDotTasker(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	copyFixtureTasker(t, dir)
 	before := hashTree(t, filepath.Join(dir, ".tasker"))
@@ -418,6 +452,8 @@ func TestUpgradeImportsDotTasker(t *testing.T) {
 // A parent recorded done over an open subtask is pulled back, and the report
 // names it.
 func TestUpgradeDotTaskerNamesPulledBackTasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	path := filepath.Join(dir, ".tasker", "s05-x.md")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -436,6 +472,8 @@ func TestUpgradeDotTaskerNamesPulledBackTasks(t *testing.T) {
 }
 
 func TestUpgradeDotTaskerRerun(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	copyFixtureTasker(t, dir)
 	first := mustRun(t, dir, "upgrade", "--copy")
@@ -464,6 +502,8 @@ func TestUpgradeDotTaskerRerun(t *testing.T) {
 }
 
 func TestUpgradeDotTaskerProblems(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	copyFixtureTasker(t, dir)
 	bad := filepath.Join(dir, ".tasker", "s01-basic.md")
@@ -486,6 +526,8 @@ func TestUpgradeDotTaskerProblems(t *testing.T) {
 
 // The real mcp-tasker board imports without problems, one task per old id.
 func TestUpgradeReferenceBoard(t *testing.T) {
+	t.Parallel()
+
 	root := os.Getenv("TASKER_REFERENCE_BOARD")
 	if root == "" {
 		root = filepath.Join("..", "..", "references", "mcp-tasker")
@@ -526,6 +568,8 @@ func TestUpgradeReferenceBoard(t *testing.T) {
 // An import that lands while the heal cannot write (no identity) says how to
 // finish it, and the rerun, which imports nothing, does write the heal.
 func TestUpgradeRerunHealsAfterAFailedHeal(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.NewBare(t)
 	setIdentity := func(args ...string) {
 		t.Helper()
@@ -565,6 +609,8 @@ func TestUpgradeRerunHealsAfterAFailedHeal(t *testing.T) {
 // A move that finds an earlier bundle (a rerun after an interrupted move)
 // names it next to the new one.
 func TestUpgradeMoveNamesEarlierBackups(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
 	folder := filepath.Join(dir, ".git", "tasker")

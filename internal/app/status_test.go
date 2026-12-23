@@ -19,6 +19,8 @@ import (
 // status that happens to read right over a stale label is a defect waiting for
 // the next writer.
 func TestStartReviewDoneCancelReopen(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var id string
 	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Build authentication", "") })
@@ -58,6 +60,8 @@ func TestStartReviewDoneCancelReopen(t *testing.T) {
 // A task already in the asked-for status is left alone: the command reports it,
 // and nothing is written, so a repeated verb does not add a commit.
 func TestSetStatusIsANoOpWhenTheTaskIsAlreadyThere(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var id string
 	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Build authentication", "") })
@@ -80,6 +84,8 @@ func TestSetStatusIsANoOpWhenTheTaskIsAlreadyThere(t *testing.T) {
 // writing a second operation that records nothing would put it in the entity's
 // timeline for good.
 func TestDoneOnAPendingTaskWritesOnlyTheStateChange(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var id string
 	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Build authentication", "") })
@@ -96,6 +102,8 @@ func TestDoneOnAPendingTaskWritesOnlyTheStateChange(t *testing.T) {
 // label it kept, so reopening one that kept "in-review" has to take the label
 // with it — otherwise the task comes back reading in-review, not pending.
 func TestATransitionRemovesAStaleStatusLabel(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := createClosedWithLabel(t, dir, "Build authentication", task.StatusPrefix+"in-review")
 
@@ -118,6 +126,8 @@ func TestATransitionRemovesAStaleStatusLabel(t *testing.T) {
 // beneath them, which is what in-progress means. Moves back are written
 // shallowest first.
 func TestReopeningAChildReopensAncestorsAsInProgress(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 	setStatus(t, dir, story, task.StatusDone, true)
@@ -143,6 +153,8 @@ func TestReopeningAChildReopensAncestorsAsInProgress(t *testing.T) {
 // pending above that work is raised by start's own rule (v3): nothing open is
 // left under a pending task.
 func TestReopeningStopsAtTheFirstOpenAncestorAndRaisesAPendingStory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var story, branch, sub, other string
@@ -172,6 +184,8 @@ func TestReopeningStopsAtTheFirstOpenAncestorAndRaisesAPendingStory(t *testing.T
 // v3: start raises every pending ancestor up to the root, deepest first,
 // after the task itself; the sibling is untouched.
 func TestStartRaisesPendingAncestors(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 
@@ -192,6 +206,8 @@ func TestStartRaisesPendingAncestors(t *testing.T) {
 
 // Two started tasks sharing ancestors write each ancestor once, in one commit.
 func TestStartingSiblingsRaisesTheirAncestorsOnce(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 
@@ -207,6 +223,8 @@ func TestStartingSiblingsRaisesTheirAncestorsOnce(t *testing.T) {
 // A mixed chain: the done parent is pulled back and the pending story above it
 // is raised, by the one command.
 func TestStartUnderADoneParentBelowAPendingStory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 	setStatus(t, dir, parent, task.StatusDone, true)
@@ -226,6 +244,8 @@ func TestStartUnderADoneParentBelowAPendingStory(t *testing.T) {
 
 // A named ancestor counts as named, not raised: it is written once.
 func TestStartNamingAPendingAncestorWritesItOnce(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, _ := seedTree(t, dir)
 
@@ -243,6 +263,8 @@ func TestStartNamingAPendingAncestorWritesItOnce(t *testing.T) {
 
 // review, done and cancel do not raise a pending ancestor.
 func TestOnlyStartRaisesPendingAncestors(t *testing.T) {
+	t.Parallel()
+
 	for _, s := range []task.Status{task.StatusInReview, task.StatusDone, task.StatusCancelled} {
 		t.Run(s.String(), func(t *testing.T) {
 			dir := testrepo.New(t)
@@ -264,6 +286,8 @@ func TestOnlyStartRaisesPendingAncestors(t *testing.T) {
 // has to be asked for twice. The refusal names what is in the way and writes
 // nothing at all.
 func TestDoneWithOpenDescendantsNeedsForce(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 
@@ -308,6 +332,8 @@ func TestDoneWithOpenDescendantsNeedsForce(t *testing.T) {
 // work finished: cancelling a story does not retract what was already done
 // under it.
 func TestCancelWithOpenDescendantsNeedsForce(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 	setStatus(t, dir, first, task.StatusDone, false)
@@ -476,6 +502,8 @@ func idsOf(ts []*task.Task) []string {
 // Starting a task already in progress still raises the pending tasks above
 // it: no story is left pending above work in progress (final review).
 func TestStartOnAStartedTaskRaisesPendingAncestors(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, _ := seedTree(t, dir)
 	setStatus(t, dir, first, task.StatusInProgress, false)

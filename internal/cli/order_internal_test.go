@@ -28,6 +28,8 @@ func ambiguityBoard(categories ...string) *task.Board {
 // A category order naming an ambiguous task prefix reports the ambiguity,
 // not the refusal to mix tasks and categories.
 func TestCheckCategoryRefsReportsTaskAmbiguity(t *testing.T) {
+	t.Parallel()
+
 	b := ambiguityBoard("Abacus", "Abbey", "ab")
 
 	err := checkCategoryRefs(b, []string{"abacus", "ab"})
@@ -39,6 +41,8 @@ func TestCheckCategoryRefsReportsTaskAmbiguity(t *testing.T) {
 // A task order naming a category prefix: one category is the mix refusal,
 // an ambiguous one is reported as such rather than as an unknown task.
 func TestResolveOrderTaskReportsCategoryAmbiguity(t *testing.T) {
+	t.Parallel()
+
 	if _, err := resolveOrderTask(ambiguityBoard("Abacus", "Abbey"), "abb"); !errors.Is(err, errOrderMix) {
 		t.Errorf("abb: err = %v, want errOrderMix", err)
 	}

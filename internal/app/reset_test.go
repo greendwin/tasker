@@ -41,6 +41,8 @@ func wantStatuses(t *testing.T, b *task.Board, want task.Status, ids ...string) 
 
 // p7: reset --force resets the whole subtree, the named task first.
 func TestResetForceResetsTheSubtree(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		story, child, grand := closedTree(t, a)
@@ -57,6 +59,8 @@ func TestResetForceResetsTheSubtree(t *testing.T) {
 
 // Review Focus 5: the named task is pending already, its subtasks are not.
 func TestResetForceOnAPendingTaskStillResetsItsSubtasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		story, child, grand := closedTree(t, a)
@@ -76,6 +80,8 @@ func TestResetForceOnAPendingTaskStillResetsItsSubtasks(t *testing.T) {
 }
 
 func TestResetWithoutForceLeavesSubtasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		story, child, grand := closedTree(t, a)

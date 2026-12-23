@@ -9,6 +9,8 @@ import (
 )
 
 func TestTodoAddsLabel(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 	out := mustRun(t, dir, "todo", a)
@@ -31,6 +33,8 @@ func TestTodoAddsLabel(t *testing.T) {
 }
 
 func TestTodoBadScopeRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 	_, stderr, code := run(t, dir, "todo", a, "--scope", "a b")
@@ -40,6 +44,8 @@ func TestTodoBadScopeRefused(t *testing.T) {
 }
 
 func TestUntodoRemovesEveryScope(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 	b := refOf(t, mustRun(t, dir, "new", "B"), "created")
@@ -78,6 +84,8 @@ func todoSeed(t *testing.T) (dir, s1, s2, s3, c1, c2 string) {
 }
 
 func TestListTodo(t *testing.T) {
+	t.Parallel()
+
 	dir, _, s2, _, c1, _ := todoSeed(t)
 	mustRun(t, dir, "todo", c1, s2)
 	out := mustRun(t, dir, "list", "--todo")
@@ -94,6 +102,8 @@ func TestListTodo(t *testing.T) {
 }
 
 func TestListTodoScope(t *testing.T) {
+	t.Parallel()
+
 	dir, _, _, _, c1, c2 := todoSeed(t)
 	mustRun(t, dir, "todo", c1, "--scope", "ui")
 	mustRun(t, dir, "todo", c2)
@@ -108,6 +118,8 @@ func TestListTodoScope(t *testing.T) {
 }
 
 func TestListTodoWithRefsOrRevRefused(t *testing.T) {
+	t.Parallel()
+
 	dir, s1, _, _, _, _ := todoSeed(t)
 	for _, args := range [][]string{{"list", s1, "--todo"}, {"list", "--rev", "--todo"}} {
 		_, stderr, code := run(t, dir, args...)
@@ -118,6 +130,8 @@ func TestListTodoWithRefsOrRevRefused(t *testing.T) {
 }
 
 func TestListTodoEmpty(t *testing.T) {
+	t.Parallel()
+
 	dir, _, _, _, _, _ := todoSeed(t)
 	if out := mustRun(t, dir, "list", "--todo"); out != "No tasks to show.\n" {
 		t.Errorf("out = %q", out)
@@ -126,6 +140,8 @@ func TestListTodoEmpty(t *testing.T) {
 
 // "all" is reserved for every scope: neither todo nor untodo takes it.
 func TestTodoScopeAllRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 	for _, verb := range []string{"todo", "untodo"} {
@@ -137,6 +153,8 @@ func TestTodoScopeAllRefused(t *testing.T) {
 }
 
 func TestListHelpShowsTodoAll(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	out := mustRun(t, dir, "list", "--help")
 	if !strings.Contains(out, "--todo scope[=all]") || !strings.Contains(out, "--todo --all") {
@@ -146,6 +164,8 @@ func TestListHelpShowsTodoAll(t *testing.T) {
 
 // --todo=all is a bare --todo: every scope.
 func TestListTodoAllIsEveryScope(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "Plain"), "created")
 	b := refOf(t, mustRun(t, dir, "new", "Scoped"), "created")

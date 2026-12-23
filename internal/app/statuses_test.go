@@ -18,6 +18,8 @@ import (
 // Finishing the last open subtask is a statement about that subtask only: the
 // parents above it stay where they are until someone names them.
 func TestFinishingTheLastSubtaskLeavesTheParentsOpen(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 
@@ -31,6 +33,8 @@ func TestFinishingTheLastSubtaskLeavesTheParentsOpen(t *testing.T) {
 // A parent and its children named in one command are judged against the end
 // state of the whole command, so the order they are given in does not matter.
 func TestParentAndChildInEitherOrder(t *testing.T) {
+	t.Parallel()
+
 	orders := [][]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}
 	for _, order := range orders {
 		t.Run(fmt.Sprint(order), func(t *testing.T) {
@@ -55,6 +59,8 @@ func TestParentAndChildInEitherOrder(t *testing.T) {
 // refused unless it is named too or carried by --force, and work already past
 // review is left where it is.
 func TestReviewOnAParent(t *testing.T) {
+	t.Parallel()
+
 	t.Run("refused over open subtasks", func(t *testing.T) {
 		dir := testrepo.New(t)
 		story, parent, first, second := seedTree(t, dir)
@@ -105,6 +111,8 @@ func TestReviewOnAParent(t *testing.T) {
 // done --rev hands the app every task in review; a story reviewed with its
 // work closes with it in one command, no force needed.
 func TestDoneRevClosesAReviewedStory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 	setStatuses(t, dir, []string{story}, task.StatusInReview, true)
@@ -116,6 +124,8 @@ func TestDoneRevClosesAReviewedStory(t *testing.T) {
 
 // Work in review is not finished work: closing over it is asked for twice.
 func TestDoneOverWorkInReviewNeedsForce(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	_, parent, first, second := seedTree(t, dir)
 	setStatuses(t, dir, []string{first, second}, task.StatusInReview, false)
@@ -138,6 +148,8 @@ func TestDoneOverWorkInReviewNeedsForce(t *testing.T) {
 // A forced reset of a closed wide tree drops each parent before the work
 // beneath it, so every prefix of its writes keeps the status rule.
 func TestForcedResetOfAWideTreeWritesParentsFirst(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var story string
 	withApp(t, dir, func(a *app.App) {
@@ -184,6 +196,8 @@ func TestForcedResetOfAWideTreeWritesParentsFirst(t *testing.T) {
 // (in review over review, in progress over open work), and stops at the first
 // ancestor that is not ahead.
 func TestLoweringAChildPullsBackOnlyAsFarAsNeeded(t *testing.T) {
+	t.Parallel()
+
 	t.Run("review under done", func(t *testing.T) {
 		dir := testrepo.New(t)
 		story, parent, first, second := seedTree(t, dir)
@@ -238,6 +252,8 @@ func TestLoweringAChildPullsBackOnlyAsFarAsNeeded(t *testing.T) {
 // The subtask is lowered to review, which pulls its done parent back to review
 // under the story's new review status; the done sibling is left alone.
 func TestReviewForceUnderAPendingStoryPullsTheDoneTaskToReview(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 	setStatuses(t, dir, []string{parent}, task.StatusDone, true)
@@ -251,6 +267,8 @@ func TestReviewForceUnderAPendingStoryPullsTheDoneTaskToReview(t *testing.T) {
 // An ancestor that is both named and in the pull-back chain of another named
 // task is one write, not two; and moves back go shallowest first.
 func TestANamedAncestorIsWrittenOnce(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, _ := seedTree(t, dir)
 	setStatuses(t, dir, []string{story}, task.StatusDone, true)
@@ -265,6 +283,8 @@ func TestANamedAncestorIsWrittenOnce(t *testing.T) {
 // Moves ahead go deepest first, siblings in tree order, so the work beneath a
 // task is always closed before the task itself.
 func TestForwardWritesGoDeepestFirst(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, second := seedTree(t, dir)
 
@@ -278,6 +298,8 @@ func TestForwardWritesGoDeepestFirst(t *testing.T) {
 // between satisfies the rule: a failure part way leaves a board heal has
 // nothing to say about, and the tasks written so far are reported.
 func TestAFailedWriteLeavesTheRuleIntact(t *testing.T) {
+	t.Parallel()
+
 	cases := []struct {
 		name  string
 		seed  func(t *testing.T, dir, story string)
@@ -347,6 +369,8 @@ func TestAFailedWriteLeavesTheRuleIntact(t *testing.T) {
 // Duplicate references count once, and a command with nothing to change
 // writes and returns nothing.
 func TestSetStatusesDeduplicatesAndSkipsNoOps(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, parent, first, _ := seedTree(t, dir)
 

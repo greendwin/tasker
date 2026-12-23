@@ -81,6 +81,8 @@ func TestGitNetTimesOut(t *testing.T) {
 }
 
 func TestGitExitCodes(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitDir := filepath.Join(dir, ".git")
 	runGit(t, dir, "commit", "--allow-empty", "-m", "a")
@@ -114,6 +116,8 @@ func TestGitEnvDropsLowercaseLocationVars(t *testing.T) {
 }
 
 func TestIsAncestorUnknownCommitErrs(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	runGit(t, dir, "commit", "--allow-empty", "-m", "a")
 	a := runGit(t, dir, "rev-parse", "HEAD")
@@ -126,6 +130,8 @@ func TestIsAncestorUnknownCommitErrs(t *testing.T) {
 // A local git failure reads like a network one: the command, a colon, then
 // the reason and git's own message.
 func TestGitFailedText(t *testing.T) {
+	t.Parallel()
+
 	for _, c := range []struct {
 		code         int
 		stderr, want string

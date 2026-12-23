@@ -23,6 +23,8 @@ func hasHeader(lines []string, cat string) bool {
 }
 
 func TestCatNewListRenameRemove(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	if got := mustRun(t, dir, "cat", "list"); got != "No categories.\n" {
@@ -64,6 +66,8 @@ func TestCatNewListRenameRemove(t *testing.T) {
 }
 
 func TestCatRmInUseRefuses(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedCategories(t, dir, "Bugs")
 	mustRun(t, dir, "new", "Fix it", "--cat", "bugs")
@@ -78,6 +82,8 @@ func TestCatRmInUseRefuses(t *testing.T) {
 }
 
 func TestCatBareHelpAndOldFormRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	out := mustRun(t, dir, "cat")
@@ -94,6 +100,8 @@ func TestCatBareHelpAndOldFormRefused(t *testing.T) {
 }
 
 func TestNewCatUnknownRefuses(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	_, errOut, code := run(t, dir, "new", "x", "--cat", "nope")
@@ -103,6 +111,8 @@ func TestNewCatUnknownRefuses(t *testing.T) {
 }
 
 func TestAddToCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedCategories(t, dir, "Features")
 
@@ -117,6 +127,8 @@ func TestAddToCategory(t *testing.T) {
 }
 
 func TestMoveCatSeveralRefs(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedCategories(t, dir, "Features")
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
@@ -133,6 +145,8 @@ func TestMoveCatSeveralRefs(t *testing.T) {
 }
 
 func TestMoveCatValidatesBeforeWriting(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedCategories(t, dir, "Features")
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
@@ -150,6 +164,8 @@ func TestMoveCatValidatesBeforeWriting(t *testing.T) {
 }
 
 func TestMoveNoCat(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedCategories(t, dir, "Features")
 	a := refOf(t, mustRun(t, dir, "new", "A", "--cat", "feat"), "created")
@@ -168,6 +184,8 @@ func TestMoveNoCat(t *testing.T) {
 }
 
 func TestMoveFlagsExclusive(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedCategories(t, dir, "Features")
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
@@ -187,6 +205,8 @@ func TestMoveFlagsExclusive(t *testing.T) {
 }
 
 func TestOrderCategories(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedCategories(t, dir, "Bugs", "Features", "Docs")
 
@@ -206,6 +226,8 @@ func TestOrderCategories(t *testing.T) {
 }
 
 func TestOrderMixRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedCategories(t, dir, "Bugs", "Features")
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
@@ -227,6 +249,8 @@ func TestOrderMixRefused(t *testing.T) {
 // A task first and a category later is the same refusal as the other way
 // round, not "no task matching".
 func TestOrderMixWithTaskFirstRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedCategories(t, dir, "Bugs", "Features")
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")

@@ -68,6 +68,8 @@ func importCopy(t *testing.T, dir string) ImportResult {
 }
 
 func TestImportCopyBringsTicketsAndIdentities(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	closed := gitbugtest.Ticket(t, dir, "Closed ticket", "")
 	gitbugtest.Close(t, dir, closed)
@@ -101,6 +103,8 @@ func TestImportCopyBringsTicketsAndIdentities(t *testing.T) {
 }
 
 func TestImportCopyRerunSkips(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
 	gitbugtest.Ticket(t, dir, "B", "")
@@ -117,6 +121,8 @@ func TestImportCopyRerunSkips(t *testing.T) {
 }
 
 func TestImportReportsATicketChangedSinceTheLastImport(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	importCopy(t, dir)
@@ -146,6 +152,8 @@ func TestImportReportsATicketChangedSinceTheLastImport(t *testing.T) {
 // Review Focus 1: an import written beside the board's warm cache must show up
 // when the board is opened again.
 func TestImportBesideExistingTasksWithAWarmCache(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r := openImported(t, dir)
 	taskID, err := r.Create("Tasker task", "", nil)
@@ -173,6 +181,8 @@ func TestImportBesideExistingTasksWithAWarmCache(t *testing.T) {
 }
 
 func TestImportRefusesSignedHistory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "Signed", "")
 	signTask(t, dir, id, pgpSig)
@@ -200,6 +210,8 @@ func trackingOnlyTicket(t *testing.T, dir string) (local, tracking string) {
 }
 
 func TestCountTicketsCountsLocalTrackingOnlyAndIdentities(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	trackingOnlyTicket(t, dir)
 
@@ -210,6 +222,8 @@ func TestCountTicketsCountsLocalTrackingOnlyAndIdentities(t *testing.T) {
 }
 
 func TestImportCopyCountsTrackingOnly(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	local, tracking := trackingOnlyTicket(t, dir)
 
@@ -228,6 +242,8 @@ func TestImportCopyCountsTrackingOnly(t *testing.T) {
 
 // A ref in git-bug's outdated 40-hex id format is listed and left alone.
 func TestImportLeavesOutdatedRefs(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	outdated := "refs/bugs/" + id[:40]
@@ -259,6 +275,8 @@ func gitBugRefNames(t *testing.T, dir string) string {
 }
 
 func TestImportRemovesALeftoverStagingRef(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
 	runGit(t, dir, "update-ref", "refs/tasker/upgrade", "refs/bugs/"+gitbugtest.Ticket(t, dir, "B", ""))
@@ -283,6 +301,8 @@ func identitiesOnly(t *testing.T, dir string) string {
 }
 
 func TestImportCopyBringsIdentitiesWithoutTickets(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := identitiesOnly(t, dir)
 
@@ -336,6 +356,8 @@ func damage(t *testing.T, dir, ns, id string) {
 const branchLikeOldRef = "refs/remotes/origin/bugs/fix-login"
 
 func TestParseOldRef(t *testing.T) {
+	t.Parallel()
+
 	id := strings.Repeat("ab", 32)
 	for name, want := range map[string][3]string{
 		"refs/bugs/" + id:                  {"", bugsNamespace, id},
@@ -373,6 +395,8 @@ func writeAged(t *testing.T, path string, age time.Duration) {
 }
 
 func TestUserIdentityErrorWording(t *testing.T) {
+	t.Parallel()
+
 	broken := errors.New("broken")
 	for _, tc := range []struct {
 		name string
@@ -419,6 +443,8 @@ func TestUserIdentityErrorWording(t *testing.T) {
 }
 
 func TestImportKeepsTaskerParentAndCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	cat := gitbugtest.Ticket(t, dir, "Features", "")
 	gitbugtest.Label(t, dir, cat, task.KindPrefix+task.KindCategory)
@@ -442,6 +468,8 @@ func TestImportKeepsTaskerParentAndCategory(t *testing.T) {
 }
 
 func TestImportRefusesAStagingRefHoldingTheOnlyCopy(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	// A commit to stand for the staged board.
 	commit := runGit(t, dir, "commit-tree", "-m", "staged", "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
@@ -463,6 +491,8 @@ func TestImportRefusesAStagingRefHoldingTheOnlyCopy(t *testing.T) {
 // A ticket's author whose identity only a fetch brought, under
 // refs/remotes/origin/identities, comes along with copy.
 func TestImportCopyBringsIdentitiesOnlyInTrackingRefs(t *testing.T) {
+	t.Parallel()
+
 	first := testrepo.New(t)
 	id := gitbugtest.Ticket(t, first, "Shared", "")
 	gitbugtest.Comment(t, first, id, "by the author")
@@ -487,6 +517,8 @@ func TestImportCopyBringsIdentitiesOnlyInTrackingRefs(t *testing.T) {
 }
 
 func TestTrackingIdentitiesLocalWinsThenFirstRemoteByName(t *testing.T) {
+	t.Parallel()
+
 	heads := oldHeads{"identities": {"local": "l0"}}
 	remotes := map[string]oldHeads{
 		"upstream": {"identities": {"local": "l1", "both": "u", "only-up": "u2"}},
@@ -500,6 +532,8 @@ func TestTrackingIdentitiesLocalWinsThenFirstRemoteByName(t *testing.T) {
 }
 
 func TestCountTicketsCountsIdentitiesOnlyUnderATrackingRef(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	ident := strings.TrimSpace(runGit(t, dir, "for-each-ref", "--format=%(refname)", "refs/identities/"))

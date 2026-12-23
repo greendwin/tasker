@@ -13,6 +13,8 @@ import (
 )
 
 func TestBackupNeverReplacesAFile(t *testing.T) {
+	t.Parallel()
+
 	folder := t.TempDir()
 	taken := filepath.Join(folder, "backup-20261209-120000.bundle")
 	if err := os.WriteFile(taken, []byte("keep"), 0o644); err != nil {
@@ -83,6 +85,8 @@ func TestBackupLeavesOnlyWholeBundles(t *testing.T) {
 // A backup-*.tmp an interrupted backup left more than staleBackupAge ago is
 // removed by the next one; the bundles stay.
 func TestBackupRemovesStaleTemporaries(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	gitDir := filepath.Join(dir, ".git")
@@ -114,6 +118,8 @@ func TestBackupRemovesStaleTemporaries(t *testing.T) {
 // whole path: a repository whose path holds an unclosed [ (a bad pattern)
 // still backs up and still loses its stale temporaries.
 func TestBackupRemovesStaleTemporariesUnderAPatternPath(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	moved := filepath.Join(t.TempDir(), "proj[old")
@@ -139,6 +145,8 @@ func TestBackupRemovesStaleTemporariesUnderAPatternPath(t *testing.T) {
 // Another run's backup-*.tmp and its lock, younger than staleBackupAge, may
 // be a backup in progress: they stay. Older ones go.
 func TestBackupKeepsAnotherRunsFreshTemporaries(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	gitDir := filepath.Join(dir, ".git")

@@ -125,6 +125,8 @@ func labelSeries(prefix string, n int) []string {
 }
 
 func TestTwoProcessesWriteDifferentTasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := create(t, dir, "A")
 	b := create(t, dir, "B")
@@ -139,6 +141,8 @@ func TestTwoProcessesWriteDifferentTasks(t *testing.T) {
 }
 
 func TestTwoProcessesWriteTheSameTask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := create(t, dir, "A")
 
@@ -157,6 +161,8 @@ func TestTwoProcessesWriteTheSameTask(t *testing.T) {
 }
 
 func TestTwoProcessesRunningCommandsLoseNothing(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	tasks := map[string]string{"p": create(t, dir, "P"), "q": create(t, dir, "Q")}
 
@@ -213,6 +219,8 @@ func TestTwoProcessesRunningCommandsLoseNothing(t *testing.T) {
 // TestHelperWriter is the writer process of the TwoProcesses tests; without
 // TASKER_HELPER_WRITER it returns at once.
 func TestHelperWriter(t *testing.T) {
+	t.Parallel()
+
 	spec := os.Getenv(helperWriterEnv)
 	if spec == "" {
 		return

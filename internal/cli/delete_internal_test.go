@@ -14,6 +14,8 @@ import (
 // n4: a forced delete whose story fails to go, after its subtask went, still
 // reports the subtask: it is gone from the repository.
 func TestDeleteReportsSubtasksRemovedBeforeAFailure(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {
@@ -56,6 +58,8 @@ func TestDeleteReportsSubtasksRemovedBeforeAFailure(t *testing.T) {
 // l0: a forced delete that fails on its second subtask reports only the one
 // removed before the failure; the second subtask and the story stay stored.
 func TestDeleteReportsTheSubtaskRemovedBeforeAMidwayFailure(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {
@@ -117,6 +121,8 @@ func TestDeleteReportsTheSubtaskRemovedBeforeAMidwayFailure(t *testing.T) {
 // draws that story with what is left under it: its subtasks went in part,
 // and nothing else would show what stayed.
 func TestMoveDeleteFailedStoryIsDrawn(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {

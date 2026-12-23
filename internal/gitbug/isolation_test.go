@@ -35,6 +35,8 @@ type listedPackage struct {
 // _windows.go file reaching for git-bug would be invisible to a Linux run of
 // this test, and tasker is meant to build on all three.
 func TestOnlyGitbugPackageImportsGitBug(t *testing.T) {
+	t.Parallel()
+
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not on PATH, cannot inspect the import graph")
 	}

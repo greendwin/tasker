@@ -31,6 +31,8 @@ func choose(t *testing.T, dir, flag string) (string, error) {
 }
 
 func TestChooseRemoteFlagWins(t *testing.T) {
+	t.Parallel()
+
 	dir := remoteRepo(t, []string{"origin", "b"}, "tasker.sync.remote", "b")
 	got, err := choose(t, dir, "origin")
 	if err != nil || got != "origin" {
@@ -39,6 +41,8 @@ func TestChooseRemoteFlagWins(t *testing.T) {
 }
 
 func TestChooseRemoteConfigThenOrigin(t *testing.T) {
+	t.Parallel()
+
 	dir := remoteRepo(t, []string{"origin", "b"}, "tasker.sync.remote", "b")
 	if got, err := choose(t, dir, ""); err != nil || got != "b" {
 		t.Errorf("with config: %q, %v; want b", got, err)
@@ -50,6 +54,8 @@ func TestChooseRemoteConfigThenOrigin(t *testing.T) {
 }
 
 func TestChooseRemoteOnlyRemote(t *testing.T) {
+	t.Parallel()
+
 	dir := remoteRepo(t, []string{"up"})
 	if got, err := choose(t, dir, ""); err != nil || got != "up" {
 		t.Errorf("chooseRemote = %q, %v; want up", got, err)
@@ -57,6 +63,8 @@ func TestChooseRemoteOnlyRemote(t *testing.T) {
 }
 
 func TestChooseRemoteErrors(t *testing.T) {
+	t.Parallel()
+
 	if _, err := choose(t, remoteRepo(t, nil), ""); !errors.Is(err, ErrNoRemote) {
 		t.Errorf("no remotes: err = %v, want ErrNoRemote", err)
 	}

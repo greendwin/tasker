@@ -26,6 +26,8 @@ func boardRefFile(t *testing.T, dir string) string {
 // Windows refuses to rename over a file another process has open. A reader
 // holding the board ref for a moment delays the write; it must not fail it.
 func TestWriteWaitsForAReaderOfTheRef(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := create(t, dir, "A")
 	r := openRepo(t, dir)
@@ -54,6 +56,8 @@ func TestWriteWaitsForAReaderOfTheRef(t *testing.T) {
 // A rename refused for good (a read-only ref) is given up on within the
 // retry window, with the rename's own error.
 func TestWriteGivesUpOnARefThatStaysLocked(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := create(t, dir, "A")
 	r := openRepo(t, dir)

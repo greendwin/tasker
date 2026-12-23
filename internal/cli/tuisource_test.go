@@ -15,6 +15,8 @@ import (
 )
 
 func TestTUISourceWritesThroughApp(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {
@@ -54,6 +56,8 @@ func TestTUISourceWritesThroughApp(t *testing.T) {
 // repository: a parent marked together with its only open subtask closes
 // without a question, and app accepts the batch.
 func TestTUIClosesAParentMarkedWithItsSubtasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {
@@ -94,6 +98,8 @@ func TestTUIClosesAParentMarkedWithItsSubtasks(t *testing.T) {
 // TestTUIMoveBatchIsOneBoardCommit runs a batch of moves in one Command over
 // a real App: the board gets one commit, named after the whole batch.
 func TestTUIMoveBatchIsOneBoardCommit(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {
@@ -161,6 +167,8 @@ func boardLog(t *testing.T, dir string) []string {
 // v3 reaches the TUI: starting a subtask through the source starts its
 // pending story too.
 func TestTUISourceStartRaisesPendingAncestors(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {

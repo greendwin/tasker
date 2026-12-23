@@ -9,6 +9,8 @@ import (
 )
 
 func TestReviewAcceptsALeaf(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		s := mustCreate(t, a, "S", "")
@@ -20,6 +22,8 @@ func TestReviewAcceptsALeaf(t *testing.T) {
 
 // Review Focus 1: a leaf in review that gains a subtask is healed out of review.
 func TestAddingUnderAnInReviewLeafHealsIt(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		l := mustCreate(t, a, "L", "")

@@ -11,6 +11,8 @@ import (
 // Each moved task gets its own headline naming the new parent, and the whole
 // run is drawn as one context tree with both moved rows marked.
 func TestMoveReportsEachTaskAndDrawsOneTree(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -45,6 +47,8 @@ func TestMoveReportsEachTaskAndDrawsOneTree(t *testing.T) {
 
 // With --root instead of --parent, the headline says so.
 func TestMoveToRootSaysSo(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -63,6 +67,8 @@ func TestMoveToRootSaysSo(t *testing.T) {
 // A move that asks for the parent the task already has is reported as such,
 // with no row marked and nothing written.
 func TestMoveThatChangesNothingSaysSo(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -85,6 +91,8 @@ func TestMoveThatChangesNothingSaysSo(t *testing.T) {
 // Neither --parent nor --root, or both together, are each refused before the
 // repository is even opened, with a message naming the two flags.
 func TestMoveNeedsExactlyOneDestination(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a1 := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
 
@@ -110,6 +118,8 @@ func TestMoveNeedsExactlyOneDestination(t *testing.T) {
 // Every reference is resolved and checked before the first write, so a bad
 // one later in the list leaves an earlier one untouched.
 func TestMoveValidatesEveryReferenceBeforeWriting(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a1 := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
 	before := resolveTask(t, boardOf(t, dir), a1).ParentID
@@ -131,6 +141,8 @@ func TestMoveValidatesEveryReferenceBeforeWriting(t *testing.T) {
 
 // j6: a task moved out to the root stays under its old story's category.
 func TestMoveToRootKeepsCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedCategories(t, dir, "features")
 
@@ -150,6 +162,8 @@ func TestMoveToRootKeepsCategory(t *testing.T) {
 // --parent accepts a category when no task matches; the moved tasks become
 // root stories of it.
 func TestMoveParentAcceptsCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	mustRun(t, dir, "cat", "new", "Features")
@@ -170,6 +184,8 @@ func TestMoveParentAcceptsCategory(t *testing.T) {
 
 // A task matching the ref wins over a category of the same name.
 func TestMoveParentPrefersTaskOverCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Parent"), "created")
@@ -187,6 +203,8 @@ func TestMoveParentPrefersTaskOverCategory(t *testing.T) {
 // Open work moved under a finished story pulls the story back, and the tree
 // marks its row beside the moved task's.
 func TestMoveUnderADoneStoryMarksThePulledStory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")

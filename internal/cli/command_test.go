@@ -51,6 +51,8 @@ func requireOneCommit(t *testing.T, dir string, before []string, subject string)
 }
 
 func TestDoneWritesOneCommitWithItsSummary(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	_, _, first, _ := seedCommandTree(t, dir)
 
@@ -60,6 +62,8 @@ func TestDoneWritesOneCommitWithItsSummary(t *testing.T) {
 }
 
 func TestMoveOfTwoTasksIsOneCommit(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story := refOf(t, mustRun(t, dir, "new", "Story"), "created")
 	p := refOf(t, mustRun(t, dir, "add", story, "Parent"), "added")
@@ -89,6 +93,8 @@ func TestNewWithEditorIsOneCommit(t *testing.T) {
 }
 
 func TestOrderWritesOneCommit(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story := refOf(t, mustRun(t, dir, "new", "Story"), "created")
 	t1 := refOf(t, mustRun(t, dir, "add", story, "One"), "added")
@@ -102,6 +108,8 @@ func TestOrderWritesOneCommit(t *testing.T) {
 }
 
 func TestRefusedCommandWritesNoCommit(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, _, _, _ := seedCommandTree(t, dir)
 

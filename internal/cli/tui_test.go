@@ -7,6 +7,8 @@ import (
 )
 
 func TestTUIRefusesWithoutATerminal(t *testing.T) {
+	t.Parallel()
+
 	var out, errb bytes.Buffer
 	// Not a repository: had the command opened one, the error would differ.
 	if code := Run([]string{"tui"}, &out, &errb, t.TempDir()); code != 1 {
@@ -21,6 +23,8 @@ func TestTUIRefusesWithoutATerminal(t *testing.T) {
 }
 
 func TestTUIRejectsArguments(t *testing.T) {
+	t.Parallel()
+
 	var out, errb bytes.Buffer
 	if code := Run([]string{"tui", "x"}, &out, &errb, t.TempDir()); code != 1 {
 		t.Errorf("exit %d, want 1", code)
@@ -31,6 +35,8 @@ func TestTUIRejectsArguments(t *testing.T) {
 }
 
 func TestTUIHelpIsNoLongerReadOnly(t *testing.T) {
+	t.Parallel()
+
 	var out, errb bytes.Buffer
 	if code := Run([]string{"tui", "--help"}, &out, &errb, t.TempDir()); code != 0 {
 		t.Fatalf("exit %d: %s", code, errb.String())

@@ -27,6 +27,8 @@ func lastLine(s string) string {
 }
 
 func TestListWarnsAboutNewerTasks(t *testing.T) {
+	t.Parallel()
+
 	dir, _, _ := newerRepo(t)
 	out, errOut, code := run(t, dir, "list")
 	if code != 0 {
@@ -41,6 +43,8 @@ func TestListWarnsAboutNewerTasks(t *testing.T) {
 }
 
 func TestEveryCommandWarnsOnce(t *testing.T) {
+	t.Parallel()
+
 	dir, pID, k := newerRepo(t)
 	for _, c := range []struct {
 		args []string
@@ -75,6 +79,8 @@ func TestEveryCommandWarnsOnce(t *testing.T) {
 }
 
 func TestDamagedTaskWarnsByName(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "Story A"), "created")
 	id := resolveTask(t, boardOf(t, dir), a).ID
@@ -98,6 +104,8 @@ func TestDamagedTaskWarnsByName(t *testing.T) {
 }
 
 func TestViewOfAStubShowsIt(t *testing.T) {
+	t.Parallel()
+
 	dir, pID, _ := newerRepo(t)
 	out, errOut, code := run(t, dir, "view", pID[:7])
 	if code != 0 {
@@ -112,6 +120,8 @@ func TestViewOfAStubShowsIt(t *testing.T) {
 }
 
 func TestListOfAStubShowsIt(t *testing.T) {
+	t.Parallel()
+
 	dir, pID, _ := newerRepo(t)
 	out, errOut, code := run(t, dir, "list", pID[:7])
 	if code != 0 {
@@ -125,6 +135,8 @@ func TestListOfAStubShowsIt(t *testing.T) {
 // Readable siblings under a stub can be ordered among themselves: nothing is
 // written to the stub.
 func TestOrderSiblingsUnderAStub(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	p := refOf(t, mustRun(t, dir, "new", "Story P"), "created")
 	k := refOf(t, mustRun(t, dir, "add", p, "Task K"), "added")

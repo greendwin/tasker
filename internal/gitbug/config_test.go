@@ -52,6 +52,8 @@ func includeFile(t *testing.T, name string) string {
 }
 
 func TestWorktreeAuthorFromWorktreeConfig(t *testing.T) {
+	t.Parallel()
+
 	main, wt := newWorktree(t, "")
 	git(t, main, "config", "extensions.worktreeConfig", "true")
 	git(t, wt, "config", "--worktree", "user.name", "WT User")
@@ -60,6 +62,8 @@ func TestWorktreeAuthorFromWorktreeConfig(t *testing.T) {
 }
 
 func TestWorktreeSubdirReadsTheWorktreeConfig(t *testing.T) {
+	t.Parallel()
+
 	main, wt := newWorktree(t, "")
 	git(t, main, "config", "extensions.worktreeConfig", "true")
 	git(t, wt, "config", "--worktree", "user.name", "WT User")
@@ -72,6 +76,8 @@ func TestWorktreeSubdirReadsTheWorktreeConfig(t *testing.T) {
 }
 
 func TestIncludeIfOnBranchMatchesTheWorktree(t *testing.T) {
+	t.Parallel()
+
 	main, wt := newWorktree(t, "side")
 	git(t, main, "config", "includeIf.onbranch:side.path", filepath.ToSlash(includeFile(t, "Side User")))
 	create(t, wt, "x")
@@ -79,6 +85,8 @@ func TestIncludeIfOnBranchMatchesTheWorktree(t *testing.T) {
 }
 
 func TestIncludeIfGitdirMatchesTheGitDir(t *testing.T) {
+	t.Parallel()
+
 	main, wt := newWorktree(t, "")
 	phys, err := filepath.EvalSymlinks(main)
 	if err != nil {
@@ -93,6 +101,8 @@ func TestIncludeIfGitdirMatchesTheGitDir(t *testing.T) {
 // A start directory that is a symlink into a repository's subfolder is found
 // as repository.FindGitDir finds it: through the resolved path.
 func TestOpenThroughASymlinkIntoASubfolder(t *testing.T) {
+	t.Parallel()
+
 	repo := testrepo.New(t)
 	sub := filepath.Join(repo, "sub")
 	if err := os.Mkdir(sub, 0o755); err != nil {
@@ -110,6 +120,8 @@ func TestOpenThroughASymlinkIntoASubfolder(t *testing.T) {
 // environment and a directory to run git init from; the repository under test
 // is the bare one made inside a temporary folder.
 func TestBareRepoReadsItsConfig(t *testing.T) {
+	t.Parallel()
+
 	src := testrepo.NewBare(t)
 	bare := filepath.Join(t.TempDir(), "bare.git")
 	git(t, src, "init", "--quiet", "--bare", bare)
@@ -122,6 +134,8 @@ func TestBareRepoReadsItsConfig(t *testing.T) {
 // A git directory nested under a worktree reads its own config, not the outer
 // repository's.
 func TestNestedBareRepoReadsItsOwnConfig(t *testing.T) {
+	t.Parallel()
+
 	outer := testrepo.New(t)
 	inner := filepath.Join(outer, "inner.git")
 	git(t, outer, "init", "--quiet", "--bare", inner)
@@ -134,6 +148,8 @@ func TestNestedBareRepoReadsItsOwnConfig(t *testing.T) {
 
 // A .git folder that is not a git directory is skipped, as git does.
 func TestNonGitDotGitFolderIsSkipped(t *testing.T) {
+	t.Parallel()
+
 	outer := testrepo.New(t)
 	sub := filepath.Join(outer, "sub")
 	if err := os.MkdirAll(filepath.Join(sub, ".git"), 0o755); err != nil {

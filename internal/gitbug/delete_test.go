@@ -18,6 +18,8 @@ func git(t *testing.T, dir string, args ...string) {
 }
 
 func TestRemoveDropsTheTask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -50,6 +52,8 @@ func TestRemoveDropsTheTask(t *testing.T) {
 
 // h9: on the board a task is pushed when the tracking board of a remote holds it.
 func TestBoardPushedFromTrackingBoard(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	git(t, dir, "remote", "add", "origin", t.TempDir())
 	r, err := gitbug.Open(dir)
@@ -76,6 +80,8 @@ func TestBoardPushedFromTrackingBoard(t *testing.T) {
 }
 
 func TestBoardPushedNoTrackingBoard(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	git(t, dir, "remote", "add", "origin", t.TempDir())
 	r, err := gitbug.Open(dir)

@@ -62,6 +62,8 @@ func selfOf(t *testing.T, dir string) string {
 }
 
 func TestSyncMergeDifferentTasks(t *testing.T) {
+	t.Parallel()
+
 	remote, a, b, _, ta, tb := divergedPair(t)
 	bTip, rTip := refOf(t, b, boardRefName), refOf(t, remote, boardRefName)
 
@@ -86,6 +88,8 @@ func TestSyncMergeDifferentTasks(t *testing.T) {
 }
 
 func TestSyncMergeSameTask(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	shared := writeTask(t, a, "shared")
@@ -115,6 +119,8 @@ func TestSyncMergeSameTask(t *testing.T) {
 }
 
 func TestSyncMergeUnrelatedChainsClassifies(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	ta := writeTask(t, a, "A")
@@ -133,6 +139,8 @@ func TestSyncMergeUnrelatedChainsClassifies(t *testing.T) {
 }
 
 func TestSyncMergeNewIdentityEachSide(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	runGit(t, a, "config", "user.email", "a@example.com")
@@ -153,6 +161,8 @@ func TestSyncMergeNewIdentityEachSide(t *testing.T) {
 }
 
 func TestSyncMergeRemoteNeedsNewer(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "shared")
@@ -223,6 +233,8 @@ func TestSyncMergeThenPushLostMergesAgain(t *testing.T) {
 }
 
 func TestSyncMergeKeepsUnknownTopLevel(t *testing.T) {
+	t.Parallel()
+
 	remote, a, b, _, _, _ := divergedPair(t)
 	addTopLevel(t, a, map[string]string{"README": "r", "extra/x": "from A"})
 	syncOK(t, a)
@@ -247,6 +259,8 @@ func TestSyncMergeKeepsUnknownTopLevel(t *testing.T) {
 }
 
 func TestSyncMergeNeedsUserEmail(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "A")
@@ -271,6 +285,8 @@ func TestSyncMergeNeedsUserEmail(t *testing.T) {
 }
 
 func TestSyncMergeThenPushRefusedIsPartial(t *testing.T) {
+	t.Parallel()
+
 	remote, _, b, _, ta, _ := divergedPair(t)
 	refuseAllPushes(t, remote)
 	bTip, rTip := refOf(t, b, boardRefName), refOf(t, remote, boardRefName)
@@ -314,6 +330,8 @@ func TestSyncMergeInterrupted(t *testing.T) {
 }
 
 func TestMergedRootUnion(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	r := repotest.NewGoGitRepo(t, false)
 	blob := func(s string) repository.Hash {
@@ -513,10 +531,14 @@ func failedMerge(t *testing.T) (remote, a, b, ta, tbad, tb string) {
 }
 
 func TestSyncMergeFailurePushesNothing(t *testing.T) {
+	t.Parallel()
+
 	failedMerge(t)
 }
 
 func TestSyncMergeFailureThenFixedMerges(t *testing.T) {
+	t.Parallel()
+
 	remote, a, b, ta, tbad, tb := failedMerge(t)
 	dropTask(t, a, tbad)
 
@@ -579,6 +601,8 @@ func TestSyncMergeFailureIsNotPartial(t *testing.T) {
 }
 
 func TestSyncMergeCallsAfterMergeBeforePush(t *testing.T) {
+	t.Parallel()
+
 	remote, _, b, _, ta, tb := divergedPair(t)
 	rTip := refOf(t, remote, boardRefName)
 	var calls int
@@ -611,6 +635,8 @@ func TestSyncMergeCallsAfterMergeBeforePush(t *testing.T) {
 }
 
 func TestSyncMergeDoesNotCallAfterMergeWithoutAMerge(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "A")
@@ -627,6 +653,8 @@ func TestSyncMergeDoesNotCallAfterMergeWithoutAMerge(t *testing.T) {
 }
 
 func TestSyncMergeAfterMergeErrorWarns(t *testing.T) {
+	t.Parallel()
+
 	remote, _, b, _, ta, tb := divergedPair(t)
 	res, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}, AfterMerge: func() error { return errors.New("boom") }})
 	if err != nil {
@@ -643,6 +671,8 @@ func TestSyncMergeAfterMergeErrorWarns(t *testing.T) {
 
 // The summary counts each kind with its own noun and the singular for one.
 func TestMergeFailedSummary(t *testing.T) {
+	t.Parallel()
+
 	for _, c := range []struct {
 		failed []MergeFailure
 		want   string

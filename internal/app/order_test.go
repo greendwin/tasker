@@ -15,6 +15,8 @@ import (
 // Grouping a task after an anchor leaves every other sibling where it was:
 // only the moved task's key changes.
 func TestOrderGroupsTheMovedTasksAfterTheAnchor(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var ra, rb, rc, rd string
@@ -44,6 +46,8 @@ func TestOrderGroupsTheMovedTasksAfterTheAnchor(t *testing.T) {
 // Several moved tasks keep the order they were named in, spliced in as a
 // block right after the anchor.
 func TestOrderKeepsTheOrderTheTasksWereNamedIn(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var ra, rb, rc, rd string
@@ -70,6 +74,8 @@ func TestOrderKeepsTheOrderTheTasksWereNamedIn(t *testing.T) {
 // changes: an untouched sibling's operation log is not a place a reorder
 // leaves a mark.
 func TestOrderWritesOnlyTheTasksThatMoved(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var ra, rb, rc, rd string
@@ -107,6 +113,8 @@ func TestOrderWritesOnlyTheTasksThatMoved(t *testing.T) {
 // takes a real write, every reference named here is already exactly where
 // it was asked to go.
 func TestOrderAlreadyHoldingWritesNothing(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var ra, rb, rc, rd string
@@ -158,6 +166,8 @@ func TestOrderAlreadyHoldingWritesNothing(t *testing.T) {
 // CheckMove applies still bind an Order the same way they bind a Move, and
 // refuse it the same way.
 func TestOrderPullsInATaskFromAnotherParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var storyX, taskUnderX, storyY, anchorUnderY, otherUnderY string
@@ -200,6 +210,8 @@ func TestOrderPullsInATaskFromAnotherParent(t *testing.T) {
 // first. A board that took two writes against one task here would leave two
 // distinct t:ord: labels on it for the next Heal to find and report.
 func TestOrderDeduplicatesARepeatedReference(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var ra, rb, rc string
@@ -239,6 +251,8 @@ func TestOrderDeduplicatesARepeatedReference(t *testing.T) {
 // task whose key actually changed, with the resulting keys distinct and
 // ascending.
 func TestOrderRenormalisesASiblingSetWithNoRoom(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	p := createWithOrd(t, dir, "P", "m")
@@ -293,6 +307,8 @@ func TestOrderRenormalisesASiblingSetWithNoRoom(t *testing.T) {
 // before Order ever looks at it, whether it is named as the anchor or as a
 // moved task.
 func TestOrderPlacesAnUnkeyedTask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var ra, rb string
@@ -343,6 +359,8 @@ func TestOrderPlacesAnUnkeyedTask(t *testing.T) {
 // Order takes it from an explicit anchor, and leads every other sibling with
 // the named tasks in the order given.
 func TestOrderFrontLeadsTheSiblings(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var ra, rb, rc, rd string
@@ -372,6 +390,8 @@ func TestOrderFrontLeadsTheSiblings(t *testing.T) {
 // An anchor with nothing to place after it is not an instruction: Order
 // refuses it before writing anything.
 func TestOrderRefusesAnAnchorWithNothingToPlace(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var ra string
@@ -394,6 +414,8 @@ func TestOrderRefusesAnAnchorWithNothingToPlace(t *testing.T) {
 // refused with a message that names the anchor and says what to do instead,
 // not task.ErrNotSibling's internal precondition.
 func TestOrderRefusesAnAnchorAmongTheMoved(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var ra string
@@ -468,6 +490,8 @@ func createBare(t *testing.T, dir, title string) string {
 // A task that Order pulls out to the root lands directly after its anchor,
 // so it joins the anchor's category group rather than (uncategorized).
 func TestOrderToRootTakesTheAnchorsCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var child string
@@ -486,6 +510,8 @@ func TestOrderToRootTakesTheAnchorsCategory(t *testing.T) {
 }
 
 func TestOrderFrontToRootTakesTheLeadsCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var child string
