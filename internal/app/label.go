@@ -35,10 +35,11 @@ func (a *App) CheckLabels(add, remove []string) error {
 }
 
 // SetLabels adds and removes user labels on one task and reports whether the
-// task's labels changed (on a failed read-back, whether the write changed them,
-// worked out from what was asked). Adding a label the task has, or removing one it lacks,
-// is not a change: nothing is written and false is returned. The reserved t:
-// labels are never touched. The board is reloaded after a write, like Edit.
+// task's labels changed (on a failed read-back, whether the write changed
+// them, worked out from what was asked). Adding a label the task has, or
+// removing one it lacks, is not a change: nothing is written and false is
+// returned. The reserved t: labels are never touched. The board is reloaded
+// after a write, like Edit.
 func (a *App) SetLabels(ref string, add, remove []string) (bool, error) {
 	if err := a.CheckLabels(add, remove); err != nil {
 		return false, err

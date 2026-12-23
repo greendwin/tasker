@@ -110,6 +110,12 @@ func TestSetLabelsReadBackFailureReportsTheChange(t *testing.T) {
 		if !errors.Is(err, app.ErrReadBack) || !changed {
 			t.Fatalf("remove x = %v, %v; want true, ErrReadBack", changed, err)
 		}
+		// The board was never reloaded, so it still holds x: adding it again
+		// changes nothing.
+		changed, err = a.SetLabels(id, []string{"x"}, nil)
+		if !errors.Is(err, app.ErrReadBack) || changed {
+			t.Fatalf("add x again = %v, %v; want false, ErrReadBack", changed, err)
+		}
 	})
 }
 
