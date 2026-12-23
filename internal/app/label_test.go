@@ -156,3 +156,17 @@ func TestSetLabelsRemovesLabelWithSpace(t *testing.T) {
 		}
 	})
 }
+
+func TestCheckLabelsRefusesTodoAll(t *testing.T) {
+	t.Parallel()
+
+	a := &app.App{}
+	all := task.TodoScope(task.TodoAll)
+	err := a.CheckLabels([]string{all}, nil)
+	if !errors.Is(err, task.ErrBadLabel) || !strings.Contains(err.Error(), "todo/all") || !strings.Contains(err.Error(), "reserved") {
+		t.Errorf("add: err = %v, want ErrBadLabel naming todo/all as reserved", err)
+	}
+	if err := a.CheckLabels(nil, []string{all}); err != nil {
+		t.Errorf("remove: err = %v, want nil", err)
+	}
+}

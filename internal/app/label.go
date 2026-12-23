@@ -20,6 +20,9 @@ func (a *App) CheckLabels(add, remove []string) error {
 		if err := task.ValidateLabel(l); err != nil {
 			return err
 		}
+		if l == task.TodoScope(task.TodoAll) {
+			return fmt.Errorf("%w: %q is reserved: --todo=all means every scope", task.ErrBadLabel, l)
+		}
 	}
 	for _, l := range remove {
 		if l == "" || task.IsReserved(l) {

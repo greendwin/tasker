@@ -131,6 +131,21 @@ func TestLabelPromptBadLabelShowsError(t *testing.T) {
 	}
 }
 
+func TestLabelPromptRefusesTodoAll(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idCJ5, "")
+	send(m, "L")
+	for _, r := range "todo/all" {
+		send(m, string(r))
+	}
+	send(m, "enter")
+	wantCalls(t, src)
+	if !strings.Contains(m.msg, "todo/all") || !strings.Contains(m.msg, "reserved") {
+		t.Errorf("status = %q", m.msg)
+	}
+}
+
 func TestCommentKeyAddsComment(t *testing.T) {
 	src := source(board(t, labelBoardSpecs()...))
 	f := &fakeEditor{saved: "note"}
