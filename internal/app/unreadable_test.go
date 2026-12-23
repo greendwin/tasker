@@ -15,6 +15,8 @@ import (
 )
 
 func TestReloadBuildsStubs(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var parent, child string
 	withApp(t, dir, func(a *app.App) {
@@ -52,6 +54,8 @@ func stubFixture(t *testing.T) (dir, p, k, l string) {
 }
 
 func TestEveryWriteRefusesAStub(t *testing.T) {
+	t.Parallel()
+
 	dir, p, k, _ := stubFixture(t)
 	before := testrepo.BoardFolder(t, dir, p)
 
@@ -88,6 +92,8 @@ func TestEveryWriteRefusesAStub(t *testing.T) {
 }
 
 func TestPullBackStopsAtAStub(t *testing.T) {
+	t.Parallel()
+
 	dir, p, k, l := stubFixture(t)
 	before := testrepo.BoardFolder(t, dir, p)
 
@@ -111,6 +117,8 @@ func TestPullBackStopsAtAStub(t *testing.T) {
 }
 
 func TestSubtaskOfAStubCanBeMovedOut(t *testing.T) {
+	t.Parallel()
+
 	dir, p, k, _ := stubFixture(t)
 	before := testrepo.BoardFolder(t, dir, p)
 
@@ -128,6 +136,8 @@ func TestSubtaskOfAStubCanBeMovedOut(t *testing.T) {
 }
 
 func TestHealNeverTouchesAStub(t *testing.T) {
+	t.Parallel()
+
 	dir, p, k, _ := stubFixture(t)
 	before := testrepo.BoardFolder(t, dir, p)
 
@@ -148,6 +158,8 @@ func TestHealNeverTouchesAStub(t *testing.T) {
 }
 
 func TestOrderNeverReparentsUnderAStub(t *testing.T) {
+	t.Parallel()
+
 	dir, p, k, _ := stubFixture(t)
 	var x string
 	withApp(t, dir, func(a *app.App) { x = mustCreate(t, a, "X", "") })
@@ -174,6 +186,8 @@ func TestOrderNeverReparentsUnderAStub(t *testing.T) {
 }
 
 func TestSiblingsOfAStubCanBeReordered(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, k, k2 string
 	withApp(t, dir, func(a *app.App) {
@@ -231,6 +245,8 @@ func filedFixture(t *testing.T) (dir, c, s, k, j string) {
 // A task taken out to the root beside a story filed under a stub joins the
 // same stub: its t:cat: is the stub's id, never the virtual group's name.
 func TestLeavingAFiledStoryKeepsTheStub(t *testing.T) {
+	t.Parallel()
+
 	for name, run := range map[string]func(a *app.App, s, k string) error{
 		"Move root": func(a *app.App, s, k string) error { _, _, err := a.Move(k, ""); return err },
 		"Order":     func(a *app.App, s, k string) error { _, err := a.Order(s, []string{k}); return err },
@@ -268,6 +284,8 @@ func TestLeavingAFiledStoryKeepsTheStub(t *testing.T) {
 
 // Renormalising the roots never writes to a stub among them.
 func TestRenormalisingRootsSkipsAStub(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	p := createWithOrd(t, dir, "P", "m")
 	q := createWithOrd(t, dir, "Q", "m")
@@ -314,6 +332,8 @@ func lastCommitSubject(t *testing.T, dir string) string {
 }
 
 func TestNewerTaskSurvivesAWriteAndAHealByteForByte(t *testing.T) {
+	t.Parallel()
+
 	dir, p, k, l := stubFixture(t)
 	before := testrepo.BoardFolder(t, dir, p)
 	unchanged := func(step string) {
@@ -361,6 +381,8 @@ func TestNewerTaskSurvivesAWriteAndAHealByteForByte(t *testing.T) {
 }
 
 func TestHiddenAliasMayBeReusedAndIsRepairedLater(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, pAlias string
 	withApp(t, dir, func(a *app.App) {
@@ -418,6 +440,8 @@ func TestHiddenAliasMayBeReusedAndIsRepairedLater(t *testing.T) {
 }
 
 func TestFreshCloneWithNewerTaskListsAndWrites(t *testing.T) {
+	t.Parallel()
+
 	dir, p, _, _ := stubFixture(t)
 	testrepo.DropCache(t, dir)
 
@@ -432,6 +456,8 @@ func TestFreshCloneWithNewerTaskListsAndWrites(t *testing.T) {
 // The raise stops at a stub: start L under K under stub P raises K and leaves
 // P's folder byte for byte.
 func TestStartRaiseStopsAtAStub(t *testing.T) {
+	t.Parallel()
+
 	dir, p, k, l := stubFixture(t)
 	before := testrepo.BoardFolder(t, dir, p)
 

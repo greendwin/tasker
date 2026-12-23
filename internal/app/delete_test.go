@@ -23,6 +23,8 @@ func gitIn(t *testing.T, dir string, args ...string) {
 
 // n0: deleting the last open child leaves the parent as it is.
 func TestDeleteLeafLeavesTheParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var story, open string
 	withApp(t, dir, func(a *app.App) {
@@ -49,6 +51,8 @@ func TestDeleteLeafLeavesTheParent(t *testing.T) {
 }
 
 func TestDeleteWithSubtasksNeedsForce(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		story := mustCreate(t, a, "S", "")
@@ -68,6 +72,8 @@ func TestDeleteWithSubtasksNeedsForce(t *testing.T) {
 }
 
 func TestDeleteForceRemovesTheSubtree(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var keep string
 	withApp(t, dir, func(a *app.App) {
@@ -91,6 +97,8 @@ func TestDeleteForceRemovesTheSubtree(t *testing.T) {
 }
 
 func TestDeletePushedIsRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitIn(t, dir, "remote", "add", "origin", t.TempDir())
 	var story string
@@ -118,6 +126,8 @@ func TestDeletePushedIsRefused(t *testing.T) {
 }
 
 func TestMoveDeleteRefusedAfterSync(t *testing.T) {
+	t.Parallel()
+
 	remote := t.TempDir()
 	gitIn(t, remote, "init", "--bare")
 	dir := testrepo.New(t)

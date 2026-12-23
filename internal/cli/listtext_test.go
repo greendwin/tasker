@@ -19,6 +19,8 @@ import (
 const emptyNotice = "No tasks to show.\n"
 
 func TestListTextOnEmptyBoard(t *testing.T) {
+	t.Parallel()
+
 	got := listText(task.NewBoard(nil), false, render.Options{})
 
 	if got != emptyNotice {
@@ -30,6 +32,8 @@ func TestListTextOnEmptyBoard(t *testing.T) {
 // output, which reads as a defect; the notice is what the empty board
 // prints and it is what this must print too.
 func TestListTextWhenEveryTaskIsClosed(t *testing.T) {
+	t.Parallel()
+
 	board := task.NewBoard([]task.Snapshot{
 		{ID: "aaaaaaaa", Title: "Design the board", Closed: true},
 		{ID: "bbbbbbbb", Title: "Render the tree", Closed: true},
@@ -53,6 +57,8 @@ func TestListTextWhenEveryTaskIsClosed(t *testing.T) {
 // A closed task alongside an open one is the ordinary case: rows exist, so
 // the tree is printed and the notice stays away.
 func TestListTextKeepsTreeWhenAnyTaskIsOpen(t *testing.T) {
+	t.Parallel()
+
 	board := task.NewBoard([]task.Snapshot{
 		{ID: "aaaaaaaa", Title: "Closed one", Closed: true},
 		{ID: "bbbbbbbb", Title: "Open one"},
@@ -74,6 +80,8 @@ func TestListTextKeepsTreeWhenAnyTaskIsOpen(t *testing.T) {
 // The notice is dimmed when colour is on, like every other aside tasker
 // prints, and carries no escape sequence when it is off.
 func TestListTextDimsTheNoticeWithColor(t *testing.T) {
+	t.Parallel()
+
 	plain := listText(task.NewBoard(nil), false, render.Options{Color: false})
 	if strings.Contains(plain, "\x1b") {
 		t.Errorf("notice without colour = %q, want no escape sequence", plain)

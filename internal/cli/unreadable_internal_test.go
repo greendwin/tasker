@@ -47,6 +47,8 @@ func TestNoUnreadableWarningsAfterTheTUI(t *testing.T) {
 // TestTUINeedsATerminalError: the refusal is an error value like the others,
 // starting with "tasker: ".
 func TestTUINeedsATerminalError(t *testing.T) {
+	t.Parallel()
+
 	e := &env{dir: t.TempDir(), stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}, colorMode: "never"}
 	err := runTUI(e)
 	if err == nil || err.Error() != "tasker: tui needs a terminal" {

@@ -28,6 +28,8 @@ func doneChain(t *testing.T, a *app.App) (story, child string) {
 }
 
 func TestPullBackFailingPartWayReportsOnlyWhatLanded(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var story, child string
 	withApp(t, dir, func(a *app.App) {
@@ -62,6 +64,8 @@ func TestPullBackFailingPartWayReportsOnlyWhatLanded(t *testing.T) {
 }
 
 func TestMoveFailingAfterThePullBackReportsThePulledParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		_, parent := doneChain(t, a)
@@ -84,6 +88,8 @@ func TestMoveFailingAfterThePullBackReportsThePulledParent(t *testing.T) {
 }
 
 func TestCreateFailingAfterThePullBackReportsThePulledParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		story, child := doneChain(t, a)
@@ -108,6 +114,8 @@ func TestCreateFailingAfterThePullBackReportsThePulledParent(t *testing.T) {
 }
 
 func TestOrderFailingPartWayReportsWhatLanded(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		story, anchor := doneChain(t, a)
@@ -134,6 +142,8 @@ func TestOrderFailingPartWayReportsWhatLanded(t *testing.T) {
 }
 
 func TestSetStatusesReloadFailureReturnsTheWrittenTasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		first := mustCreate(t, a, "First", "")
@@ -167,6 +177,8 @@ func wantReadBack(t *testing.T, err error) {
 }
 
 func TestMoveReadBackFailureReportsTheMove(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		first := mustCreate(t, a, "First", "")
 		second := mustCreate(t, a, "Second", "")
@@ -181,6 +193,8 @@ func TestMoveReadBackFailureReportsTheMove(t *testing.T) {
 }
 
 func TestMovePullBackReadBackFailureReportsCopies(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		parent := mustCreate(t, a, "Parent", "")
 		other := mustCreate(t, a, "Other", "")
@@ -201,6 +215,8 @@ func TestMovePullBackReadBackFailureReportsCopies(t *testing.T) {
 }
 
 func TestMoveToCategoryReadBackFailureReportsTheMove(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		parent := mustCreate(t, a, "Parent", "")
 		child := mustCreate(t, a, "Child", parent)
@@ -215,6 +231,8 @@ func TestMoveToCategoryReadBackFailureReportsTheMove(t *testing.T) {
 }
 
 func TestCreateReadBackFailureReturnsACopy(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		failReadBack(a)
 
@@ -233,6 +251,8 @@ func TestCreateReadBackFailureReturnsACopy(t *testing.T) {
 }
 
 func TestOrderReadBackFailureReturnsCopies(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		first := mustCreate(t, a, "First", "")
 		mustCreate(t, a, "Second", "")
@@ -259,6 +279,8 @@ func wantBoth(t *testing.T, err error) {
 }
 
 func TestWriteAndReadBackFailingTogetherKeepBothErrors(t *testing.T) {
+	t.Parallel()
+
 	failReload := func(a *app.App) {
 		a.SetReloadForTest(func(func() error) error { return errUnreadable })
 	}
@@ -329,6 +351,8 @@ func TestWriteAndReadBackFailingTogetherKeepBothErrors(t *testing.T) {
 }
 
 func TestReadBackErrorNamesTheCauseWithoutASecondPrefix(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		x := mustCreate(t, a, "X", "")
 		failReadBack(a)
@@ -356,6 +380,8 @@ func failReadBackAfter(a *app.App, n int) {
 }
 
 func TestMoveFinalReadBackFailureAfterAGoodPullBack(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		story, _ := doneChain(t, a)
 		open := mustCreate(t, a, "Open", "")
@@ -373,6 +399,8 @@ func TestMoveFinalReadBackFailureAfterAGoodPullBack(t *testing.T) {
 }
 
 func TestCreateUnderADoneParentWithAFailedReadBack(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		story, _ := doneChain(t, a)
 		failReadBackAfter(a, 1)
@@ -389,6 +417,8 @@ func TestCreateUnderADoneParentWithAFailedReadBack(t *testing.T) {
 }
 
 func TestCreateReadBackCopyCarriesItsCategoryAndOrder(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		cat, err := a.NewCategory("Work")
 		if err != nil {
@@ -408,6 +438,8 @@ func TestCreateReadBackCopyCarriesItsCategoryAndOrder(t *testing.T) {
 }
 
 func TestOrderReadBackCopyOfAReparentedTask(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		cat, err := a.NewCategory("Work")
 		if err != nil {

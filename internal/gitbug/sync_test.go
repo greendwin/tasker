@@ -87,6 +87,8 @@ func wantReceived(t *testing.T, res SyncResult, ids ...string) {
 }
 
 func TestSyncFirstPush(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a := newClone(t, remote)
 	id := writeTask(t, a, "A")
@@ -101,6 +103,8 @@ func TestSyncFirstPush(t *testing.T) {
 }
 
 func TestSyncFreshCloneFastForwards(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	id := writeTask(t, a, "A")
@@ -116,6 +120,8 @@ func TestSyncFreshCloneFastForwards(t *testing.T) {
 }
 
 func TestSyncUpToDate(t *testing.T) {
+	t.Parallel()
+
 	a := newClone(t, newRemote(t))
 	writeTask(t, a, "A")
 	syncOK(t, a)
@@ -123,6 +129,8 @@ func TestSyncUpToDate(t *testing.T) {
 }
 
 func TestSyncBehindFastForwards(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	id := writeTask(t, a, "A")
@@ -141,6 +149,8 @@ func TestSyncBehindFastForwards(t *testing.T) {
 }
 
 func TestSyncAheadPushes(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "A")
@@ -239,6 +249,8 @@ func TestSyncLocalWriteBeforeFastForward(t *testing.T) {
 }
 
 func TestSyncLeftoverTrackingRefWithNoRemoteBoardPushes(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a := newClone(t, remote)
 	writeTask(t, a, "A")
@@ -262,6 +274,8 @@ func TestSyncLeftoverTrackingRefWithNoRemoteBoardPushes(t *testing.T) {
 }
 
 func TestSyncRemoteNeedsNewerIdentity(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "A")
@@ -282,6 +296,8 @@ func TestSyncRemoteNeedsNewerIdentity(t *testing.T) {
 }
 
 func TestSyncReceivesANewerTask(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	id := writeTask(t, a, "A")
@@ -291,6 +307,8 @@ func TestSyncReceivesANewerTask(t *testing.T) {
 }
 
 func TestSyncLeavesOtherRefsAlone(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "A")
@@ -322,6 +340,8 @@ func TestSyncLeavesOtherRefsAlone(t *testing.T) {
 }
 
 func TestSyncLeavesOtherSyncsScratch(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "A")
@@ -339,6 +359,8 @@ func TestSyncLeavesOtherSyncsScratch(t *testing.T) {
 }
 
 func TestSyncUnreachableRemoteChangesNothing(t *testing.T) {
+	t.Parallel()
+
 	b := newClone(t, filepath.Join(t.TempDir(), "missing"))
 	writeTask(t, b, "B")
 	before := refsUnder(t, b, "refs/")
@@ -400,6 +422,8 @@ func titleOpsOf(t *testing.T, dir, id string) []string {
 // Sync records no clocks: the next board open witnesses the received ones,
 // and that is what this test guards.
 func TestWriteAfterSyncOrdersAfterReceivedEdits(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a := newClone(t, remote)
 	b := newClone(t, remote)
@@ -452,6 +476,8 @@ func TestSyncPushesTheCommitItRelated(t *testing.T) {
 }
 
 func TestSyncQuietOnSuccess(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a := newClone(t, remote)
 	writeTask(t, a, "A")
@@ -479,6 +505,8 @@ func refuseAllPushes(t *testing.T, remote string) {
 }
 
 func TestSyncPushRefusedByHookKeepsGitsReason(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	refuseAllPushes(t, remote)
 	a := newClone(t, remote)
@@ -498,6 +526,8 @@ func TestSyncPushRefusedByHookKeepsGitsReason(t *testing.T) {
 }
 
 func TestSyncTrackingUpdateFailureNamesGitsReason(t *testing.T) {
+	t.Parallel()
+
 	a := newClone(t, newRemote(t))
 	writeTask(t, a, "A")
 	syncOK(t, a)
@@ -704,6 +734,8 @@ func TestSyncSentThenTrackingRaceStillReportsSent(t *testing.T) {
 }
 
 func TestSyncCleansScratchAfterRefusals(t *testing.T) {
+	t.Parallel()
+
 	t.Run("hook refusal", func(t *testing.T) {
 		remote := newRemote(t)
 		a := newClone(t, remote)

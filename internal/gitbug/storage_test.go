@@ -17,6 +17,8 @@ import (
 )
 
 func TestBoardStorageConformance(t *testing.T) {
+	t.Parallel()
+
 	fresh := func(t *testing.T) *boardStorage {
 		repo := repotest.NewGoGitRepo(t, false)
 		git := repo.RepoData.(*repository.GoGitRepo)
@@ -50,6 +52,8 @@ func hexKey(t *testing.T) string {
 }
 
 func TestConcurrentWritesToDifferentEntitiesBothLand(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dir := testrepo.New(t)
 	stores := []*boardStorage{openStorage(t, dir), openStorage(t, dir)}
@@ -110,6 +114,8 @@ func TestConcurrentWritesToDifferentEntitiesBothLand(t *testing.T) {
 }
 
 func TestConcurrentWritesToOneEntityConflict(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dir := testrepo.New(t)
 	a, b := openStorage(t, dir), openStorage(t, dir)
@@ -143,6 +149,8 @@ func TestConcurrentWritesToOneEntityConflict(t *testing.T) {
 }
 
 func TestWritesCreateNoPerEntityRefs(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dir := testrepo.New(t)
 	s := openStorage(t, dir)
@@ -181,6 +189,8 @@ func TestWritesCreateNoPerEntityRefs(t *testing.T) {
 }
 
 func TestTrackingRefsAreEmpty(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s := openStorage(t, testrepo.New(t))
 	k := hexKey(t)
@@ -200,6 +210,8 @@ func TestTrackingRefsAreEmpty(t *testing.T) {
 }
 
 func TestUnscopedWriteThatChangesNothingReadsNoIdentity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := openStorage(t, dir)
 	appendConfig(t, dir, "\n[bad\n")
@@ -211,6 +223,8 @@ func TestUnscopedWriteThatChangesNothingReadsNoIdentity(t *testing.T) {
 }
 
 func TestReadCommitOnABlobIsNotFound(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	s := openStorage(t, testrepo.New(t))
 	blob, err := s.StoreData(ctx, []byte("x"))
@@ -226,6 +240,8 @@ func TestReadCommitOnABlobIsNotFound(t *testing.T) {
 // and ResolveTrackingRef read for remote r: the heads it held when written,
 // not the board's later ones.
 func TestTrackingRefsReadTheTrackingBoard(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	dir := testrepo.New(t)
 	s := openStorage(t, dir)

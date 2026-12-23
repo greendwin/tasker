@@ -111,6 +111,8 @@ func TestGCFailureIsAWarning(t *testing.T) {
 }
 
 func TestGCAutoReadsAsGitDoes(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		name, config string
 		want         int
@@ -176,6 +178,8 @@ func appendConfig(t *testing.T, dir, text string) {
 
 // gc.auto set in a linked worktree's own config is the one in effect there.
 func TestGCAutoFromWorktreeConfig(t *testing.T) {
+	t.Parallel()
+
 	main := testrepo.New(t)
 	runGit(t, main, "commit", "--allow-empty", "-qm", "init")
 	wt := filepath.Join(t.TempDir(), "wt")

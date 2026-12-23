@@ -18,6 +18,8 @@ import (
 )
 
 func TestChangedNamesSummary(t *testing.T) {
+	t.Parallel()
+
 	a, b := changedTask{ref: "a"}, changedTask{ref: "b"}
 	for _, c := range []struct {
 		n    changedNames
@@ -166,6 +168,8 @@ func TestSyncMergeFailedMessage(t *testing.T) {
 }
 
 func TestSyncMergeFailedOneTask(t *testing.T) {
+	t.Parallel()
+
 	err := mergeFailedError(&gitbug.MergeFailedError{Remote: "origin",
 		Failed: []gitbug.MergeFailure{{ID: "abcdef0123", Namespace: "bugs", Reason: "bad"}}}, nil)
 	if want := "tasker: 1 task from origin could not be merged, so nothing was sent:\n  abcdef0  bad\n"; !strings.HasPrefix(err.Error(), want) {
@@ -185,6 +189,8 @@ func syncedClone(t *testing.T) (dir, taskID string) {
 }
 
 func TestSyncSummaryWhenOpenFails(t *testing.T) {
+	t.Parallel()
+
 	dir, id := syncedClone(t)
 	e, out := testEnv(dir, nil)
 	errOpen := errors.New("tasker: cannot open the board")
@@ -201,6 +207,8 @@ func TestSyncSummaryWhenOpenFails(t *testing.T) {
 }
 
 func TestSyncLeavesNoOpenedApp(t *testing.T) {
+	t.Parallel()
+
 	dir, _ := syncedClone(t)
 	var opened *app.App
 	e, _ := testEnv(dir, func(a *app.App) { opened = a })
@@ -304,6 +312,8 @@ func TestSyncFinishedDespiteSignal(t *testing.T) {
 // With no signal, the listener's context stays live until stop and reports no
 // signal.
 func TestListenSignalsWithoutSignal(t *testing.T) {
+	t.Parallel()
+
 	ctx, got, stop := listenSignals()
 	if ctx.Err() != nil {
 		t.Fatal("context done before any signal")

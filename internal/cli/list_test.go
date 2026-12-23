@@ -18,6 +18,8 @@ import (
 var seeded = []string{"Design the board", "Render the tree", "Wire the CLI"}
 
 func TestListShowsCreatedTasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedTasks(t, dir)
 
@@ -43,6 +45,8 @@ func TestListShowsCreatedTasks(t *testing.T) {
 }
 
 func TestListOnRepoWithNoTasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var out bytes.Buffer
@@ -59,6 +63,8 @@ func TestListOnRepoWithNoTasks(t *testing.T) {
 // Review Focus 5: the repository is discovered from wherever tasker is run,
 // so the same board prints from a nested directory and from a linked worktree.
 func TestListFromSubdirectoryAndWorktree(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	// A worktree cannot be added to a repository with an unborn HEAD, and the
 	// commit is harmless to the task refs.
@@ -91,6 +97,8 @@ func TestListFromSubdirectoryAndWorktree(t *testing.T) {
 }
 
 func TestListAllIncludesEveryTask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedTasks(t, dir)
 
@@ -111,6 +119,8 @@ func TestListAllIncludesEveryTask(t *testing.T) {
 }
 
 func TestListWithColorAlwaysEmitsEscapes(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedTasks(t, dir)
 
@@ -129,6 +139,8 @@ func TestListWithColorAlwaysEmitsEscapes(t *testing.T) {
 // PersistentPreRunE in the chain — a subcommand that defines one of its own
 // would silently take this validation out of the chain for that command.
 func TestListWithInvalidColorValueFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var out, errBuf bytes.Buffer
@@ -147,6 +159,8 @@ func TestListWithInvalidColorValueFails(t *testing.T) {
 }
 
 func TestListOutsideGitRepositoryFails(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 
 	var out, errBuf bytes.Buffer
@@ -207,6 +221,8 @@ func git(t *testing.T, dir string, args ...string) {
 
 // k2: list opens with its first row, not a blank line.
 func TestListStartsWithTheTree(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedTasks(t, dir)
 
@@ -218,6 +234,8 @@ func TestListStartsWithTheTree(t *testing.T) {
 // Review Focus 1: a verb's headline and its context tree stay one blank line
 // apart; only list lost its leading blank line.
 func TestVerbKeepsABlankLineBetweenHeadlineAndTree(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	out := mustRun(t, dir, "new", "Design the board")
@@ -229,6 +247,8 @@ func TestVerbKeepsABlankLineBetweenHeadlineAndTree(t *testing.T) {
 
 // z5: list --rev shows the tasks awaiting review, in context.
 func TestListRevShowsOnlyTasksInReview(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "Story one"), "created")
 	r := refOf(t, mustRun(t, dir, "add", s, "Under review"), "added")
@@ -250,6 +270,8 @@ func TestListRevShowsOnlyTasksInReview(t *testing.T) {
 }
 
 func TestListRevWithNothingInReview(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	mustRun(t, dir, "new", "Story one")
 	if out := mustRun(t, dir, "list", "--rev"); out != "No tasks awaiting review.\n" {
@@ -259,6 +281,8 @@ func TestListRevWithNothingInReview(t *testing.T) {
 
 // x7: list <ref>... shows only those subtrees.
 func TestListRefsShowsOnlyThoseSubtrees(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "Story one"), "created")
 	mustRun(t, dir, "add", s, "Child one")
@@ -279,6 +303,8 @@ func TestListRefsShowsOnlyThoseSubtrees(t *testing.T) {
 }
 
 func TestListRefsHonoursAll(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "Story one"), "created")
 	c := refOf(t, mustRun(t, dir, "add", s, "Done child"), "added")
@@ -294,6 +320,8 @@ func TestListRefsHonoursAll(t *testing.T) {
 }
 
 func TestListRefsAndRevTogetherFail(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "Story one"), "created")
 	_, errOut, code := run(t, dir, "list", s, "--rev")
@@ -303,6 +331,8 @@ func TestListRefsAndRevTogetherFail(t *testing.T) {
 }
 
 func TestListUnknownRefFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	mustRun(t, dir, "new", "Story one")
 	_, want, _ := run(t, dir, "view", "zz9")
@@ -316,6 +346,8 @@ func TestListUnknownRefFails(t *testing.T) {
 // a story whose only such subtask is drawn carries no count, however many
 // open subtasks it has outside the review set.
 func TestListRevCountsOnlyTheReviewSet(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "Story"), "created")
 	mustRun(t, dir, "add", s, "Still open")
@@ -334,6 +366,8 @@ func TestListRevCountsOnlyTheReviewSet(t *testing.T) {
 }
 
 func TestListHelpHasNoControlBytes(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	out, _, _ := run(t, dir, "list", "--help")
 	for _, b := range []byte(out) {
@@ -344,6 +378,8 @@ func TestListHelpHasNoControlBytes(t *testing.T) {
 }
 
 func TestListTodoWithOneRefHints(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "Story one"), "created")
 	_, errOut, code := run(t, dir, "list", "--todo", s)

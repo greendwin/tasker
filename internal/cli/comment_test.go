@@ -9,6 +9,8 @@ import (
 )
 
 func TestCommentWithMessage(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 	before := len(boardSubjects(t, dir))

@@ -10,6 +10,8 @@ import (
 
 // n0: move --delete removes an accidentally created task.
 func TestMoveDeleteReportsAndRemoves(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "Story"), "created")
 	c := refOf(t, mustRun(t, dir, "add", s, "Oops"), "added")
@@ -28,6 +30,8 @@ func TestMoveDeleteReportsAndRemoves(t *testing.T) {
 }
 
 func TestMoveDeleteWithADestinationFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "Story"), "created")
 	_, errOut, code := run(t, dir, "move", s, "--delete", "--root")
@@ -37,6 +41,8 @@ func TestMoveDeleteWithADestinationFails(t *testing.T) {
 }
 
 func TestMoveDeleteWithSubtasksNeedsForce(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "Story"), "created")
 	mustRun(t, dir, "add", s, "Child")
@@ -54,6 +60,8 @@ func TestMoveDeleteWithSubtasksNeedsForce(t *testing.T) {
 // Review Focus 4: the child goes with its forced parent; naming it too is
 // not an error.
 func TestMoveDeleteParentAndChildTogether(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s := refOf(t, mustRun(t, dir, "new", "Story"), "created")
 	c := refOf(t, mustRun(t, dir, "add", s, "Child"), "added")
@@ -73,6 +81,8 @@ func TestMoveDeleteParentAndChildTogether(t *testing.T) {
 
 // h9: a task the tracking board of a remote holds is already pushed.
 func TestMoveDeleteRefusesTaskOnTrackingBoard(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	if out, err := exec.Command("git", "-C", dir, "remote", "add", "origin", t.TempDir()).CombinedOutput(); err != nil {
 		t.Fatalf("git remote add: %v\n%s", err, out)

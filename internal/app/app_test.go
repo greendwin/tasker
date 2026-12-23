@@ -12,6 +12,8 @@ import (
 )
 
 func TestOpenEmptyRepoHasEmptyBoard(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	a, err := app.Open(dir)
@@ -29,6 +31,8 @@ func TestOpenEmptyRepoHasEmptyBoard(t *testing.T) {
 }
 
 func TestOpenBuildsBoardFromRepository(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	create(t, dir, "Write the parser", "Make it read labels")
 
@@ -53,6 +57,8 @@ func TestOpenBuildsBoardFromRepository(t *testing.T) {
 // Open discovers the repository from a nested directory, the same way git
 // itself does, so tasker works from anywhere inside a checkout.
 func TestOpenFromSubdirectory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	create(t, dir, "Nested", "")
 
@@ -71,6 +77,8 @@ func TestOpenFromSubdirectory(t *testing.T) {
 }
 
 func TestOpenOutsideGitRepositoryFails(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir()
 
 	a, err := app.Open(dir)
@@ -83,6 +91,8 @@ func TestOpenOutsideGitRepositoryFails(t *testing.T) {
 // Reload rebuilds the board rather than handing back the one Open built, so a
 // command that writes can see its own writes.
 func TestReloadRebuildsTheBoard(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	create(t, dir, "Only task", "")
 
@@ -141,6 +151,8 @@ func closeApp(t *testing.T, a *app.App) {
 }
 
 func TestOpenWatchingSeesAnotherProcessesCreate(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.OpenWatching(dir)
 	if err != nil {

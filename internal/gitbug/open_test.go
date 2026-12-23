@@ -64,6 +64,8 @@ func create(t *testing.T, dir, title string, labels ...string) string {
 }
 
 func TestBoardRoundTripsThroughOpen(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story := create(t, dir, "Story")
 	sub := create(t, dir, "Subtask", "t:parent:"+story)
@@ -87,6 +89,8 @@ func TestBoardRoundTripsThroughOpen(t *testing.T) {
 }
 
 func TestBoardCommitsAreOneChain(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r := openRepo(t, dir)
 	defer closeRepo(t, r)
@@ -118,6 +122,8 @@ func TestBoardCommitsAreOneChain(t *testing.T) {
 }
 
 func TestConcurrentEditsOfOneTaskBothLand(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := create(t, dir, "Shared")
 
@@ -178,6 +184,8 @@ func contains(list []string, s string) bool {
 // git-bug's refs beside the board are git-bug's data, which tasker leaves
 // alone: the board opens with them there, before and after its first write.
 func TestOpenBoardBesideGitBugRefs(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "In git-bug", "")
 	git(t, dir, "update-ref", "refs/remotes/origin/bugs/"+id, "refs/bugs/"+id)
@@ -197,6 +205,8 @@ func TestOpenBoardBesideGitBugRefs(t *testing.T) {
 }
 
 func TestBoardIsSharedByWorktrees(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	git(t, dir, "commit", "--allow-empty", "--quiet", "-m", "init")
 	first := create(t, dir, "From main")
@@ -221,6 +231,8 @@ func TestBoardIsSharedByWorktrees(t *testing.T) {
 }
 
 func TestPushedIsFalseOnBoard(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	git(t, dir, "remote", "add", "origin", t.TempDir())
 	r := openRepo(t, dir)
@@ -247,6 +259,8 @@ func expectOpenError(t *testing.T, dir string, want error) error {
 }
 
 func TestOpenRefusesPartialClone(t *testing.T) {
+	t.Parallel()
+
 	t.Run("partialClone", func(t *testing.T) {
 		dir := testrepo.New(t)
 		git(t, dir, "config", "extensions.partialClone", "origin")
@@ -260,6 +274,8 @@ func TestOpenRefusesPartialClone(t *testing.T) {
 }
 
 func TestOpenRefusesImplicitPartialClone(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	f, err := os.OpenFile(filepath.Join(dir, ".git", "config"), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
@@ -289,6 +305,8 @@ func initWith(t *testing.T, flags ...string) string {
 }
 
 func TestOpenRefusesReftable(t *testing.T) {
+	t.Parallel()
+
 	v := gitOut(t, t.TempDir(), "version")
 	m := regexp.MustCompile(`(\d+)\.(\d+)`).FindStringSubmatch(v)
 	if m == nil {
@@ -304,6 +322,8 @@ func TestOpenRefusesReftable(t *testing.T) {
 }
 
 func TestOpenRefusesSHA256(t *testing.T) {
+	t.Parallel()
+
 	dir := initWith(t, "--object-format=sha256")
 	expectOpenError(t, dir, gitbug.ErrSHA256)
 }
@@ -311,6 +331,8 @@ func TestOpenRefusesSHA256(t *testing.T) {
 // refs/tasker/data naming an object the repository does not hold fails Open,
 // and the error names the ref.
 func TestOpenFailsOnABoardRefToAMissingObject(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	create(t, dir, "x")
 	ref := filepath.Join(gitOut(t, dir, "rev-parse", "--absolute-git-dir"), "refs", "tasker", "data")
@@ -334,6 +356,8 @@ func TestOpenFailsOnABoardRefToAMissingObject(t *testing.T) {
 // tasker.storage no longer chooses anything: whatever it says, set to the
 // old storage's value or valueless, Open opens the board.
 func TestOpenIgnoresTaskerStorage(t *testing.T) {
+	t.Parallel()
+
 	for _, tt := range []struct {
 		name  string
 		setup func(t *testing.T, dir string)
@@ -367,6 +391,8 @@ func TestOpenIgnoresTaskerStorage(t *testing.T) {
 // git-bug's tickets beside the board are git-bug's data: Open reads the board
 // alone, and once the board exists there is nothing to hint at.
 func TestOpenAcceptsRefsBugsBesideTheBoard(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "In git-bug", "")
 	id := create(t, dir, "On the board")
@@ -389,6 +415,8 @@ func TestOpenAcceptsRefsBugsBesideTheBoard(t *testing.T) {
 // refs/bugs/<id> only, not a branch that happens to live under refs/bugs/ nor
 // a remote's tracking ref.
 func TestUnimportedTicketsBeforeTheBoardExists(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := gitbugtest.Ticket(t, dir, "One", "")
 	gitbugtest.Ticket(t, dir, "Two", "")

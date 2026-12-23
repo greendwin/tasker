@@ -13,6 +13,8 @@ import (
 // in-package test because adding a comment is not part of the wrapper's surface
 // yet: it has to go through the cache directly.
 func TestCommentMapping(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	r, err := Open(dir)

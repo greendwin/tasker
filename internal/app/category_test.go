@@ -60,6 +60,8 @@ func categoryNames(cs []*task.Category) []string {
 }
 
 func TestHealConvertsLegacySlugs(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s1 := createRaw(t, dir, "One", task.OrdPrefix+"a", task.CatPrefix+"backend")
 	s2 := createRaw(t, dir, "Two", task.OrdPrefix+"b", task.CatPrefix+"backend")
@@ -134,6 +136,8 @@ func assertConvergedOnto(t *testing.T, dir, catID string, stories ...string) {
 // A conversion that crashed right after creating the category bug: the next
 // Heal reuses that bug rather than creating a second one.
 func TestHealFinishesConversionInterruptedAfterCreate(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s1 := createRaw(t, dir, "One", task.OrdPrefix+"a", task.CatPrefix+"backend")
 	s2 := createRaw(t, dir, "Two", task.OrdPrefix+"b", task.CatPrefix+"backend")
@@ -145,6 +149,8 @@ func TestHealFinishesConversionInterruptedAfterCreate(t *testing.T) {
 // A conversion that crashed after repointing some stories: the rest join
 // the same category.
 func TestHealFinishesConversionInterruptedMidRepoint(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	cat := createRaw(t, dir, "backend", task.KindPrefix+task.KindCategory, task.OrdPrefix+"a")
 	s1 := createRaw(t, dir, "One", task.OrdPrefix+"a", task.CatPrefix+cat)
@@ -154,6 +160,8 @@ func TestHealFinishesConversionInterruptedMidRepoint(t *testing.T) {
 }
 
 func TestHealConvertsCaseVariantSlugsToOneCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	s1 := createRaw(t, dir, "One", task.OrdPrefix+"a", task.CatPrefix+"bugs")
 	s2 := createRaw(t, dir, "Two", task.OrdPrefix+"b", task.CatPrefix+"Bugs")
@@ -194,6 +202,8 @@ func TestHealConvertsCaseVariantSlugsToOneCategory(t *testing.T) {
 }
 
 func TestHealDoesNotTouchUnknownCategoryReference(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	unknown := strings.Repeat("ab", 32)
 	story := createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+unknown, task.AliasPrefix+"s1")
@@ -212,6 +222,8 @@ func TestHealDoesNotTouchUnknownCategoryReference(t *testing.T) {
 // One entity carrying several repairs is healed once and nothing is lost:
 // the duplicate loser has a dropped t:ord: label and is closed.
 func TestHealMergesSeveralRepairsForOneCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	winner := createRaw(t, dir, "Features", task.KindPrefix+task.KindCategory, task.OrdPrefix+"a")
 	time.Sleep(1100 * time.Millisecond) // CreatedAt decides the winner; keep it unambiguous
@@ -260,6 +272,8 @@ func TestHealMergesSeveralRepairsForOneCategory(t *testing.T) {
 }
 
 func TestNewCategoryOrderedLast(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		for _, n := range []string{"First", "Second", " Third "} {
@@ -274,6 +288,8 @@ func TestNewCategoryOrderedLast(t *testing.T) {
 }
 
 func TestNewCategoryRefusesDuplicateIgnoringCase(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		if _, err := a.NewCategory("Features"); err != nil {
@@ -291,6 +307,8 @@ func TestNewCategoryRefusesDuplicateIgnoringCase(t *testing.T) {
 }
 
 func TestNewCategoryRefusesEmptyAndMultiline(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		if _, err := a.NewCategory("  "); !errors.Is(err, app.ErrEmptyCategoryName) {
@@ -303,6 +321,8 @@ func TestNewCategoryRefusesEmptyAndMultiline(t *testing.T) {
 }
 
 func TestRenameCategoryKeepsStories(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var catID, story string
 	withApp(t, dir, func(a *app.App) {
@@ -348,6 +368,8 @@ func TestRenameCategoryKeepsStories(t *testing.T) {
 }
 
 func TestRemoveCategoryRefusesClosedStories(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var catID string
 	withApp(t, dir, func(a *app.App) {
@@ -380,6 +402,8 @@ func TestRemoveCategoryRefusesClosedStories(t *testing.T) {
 }
 
 func TestCategoryInUseErrorPlural(t *testing.T) {
+	t.Parallel()
+
 	err := &app.CategoryInUseError{
 		Category: &task.Category{Name: "X"},
 		Stories:  []*task.Task{{}, {}},
@@ -390,6 +414,8 @@ func TestCategoryInUseErrorPlural(t *testing.T) {
 }
 
 func TestRemoveEmptyCategoryClosesIt(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		c, err := a.NewCategory("Features")
@@ -410,6 +436,8 @@ func TestRemoveEmptyCategoryClosesIt(t *testing.T) {
 }
 
 func TestOrderCategories(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		for _, n := range []string{"A", "B", "C"} {
@@ -457,6 +485,8 @@ func catNameOf(b *task.Board, t *task.Task) string {
 // A story carrying both ids of a duplicate pair keeps the winner's label:
 // the repairs of one story must not remove a label another one adds.
 func TestHealKeepsCategoryOfStoryCarryingBothDuplicateIds(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	winner := createRaw(t, dir, "Features", task.KindPrefix+task.KindCategory, task.OrdPrefix+"a")
 	time.Sleep(1100 * time.Millisecond)
@@ -469,6 +499,8 @@ func TestHealKeepsCategoryOfStoryCarryingBothDuplicateIds(t *testing.T) {
 
 // The same story carrying the legacy slug plus the converted id.
 func TestHealKeepsCategoryOfStoryCarryingSlugAndId(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	live := createRaw(t, dir, "Features", task.KindPrefix+task.KindCategory, task.OrdPrefix+"a")
 	story := createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+live)
@@ -504,6 +536,8 @@ func assertStoryInWinner(t *testing.T, dir, story, winner string) {
 }
 
 func TestOrderCategoriesJoinsWriteAndReloadErrors(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		for _, name := range []string{"One", "Two", "Three"} {
 			if _, err := a.NewCategory(name); err != nil {

@@ -22,6 +22,8 @@ import (
 )
 
 func TestImportMoveDeletesOldRefsAndKeepsABackup(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := gitbugtest.Ticket(t, dir, "A", "")
 	b := gitbugtest.Ticket(t, dir, "B", "")
@@ -54,6 +56,8 @@ func TestImportMoveDeletesOldRefsAndKeepsABackup(t *testing.T) {
 }
 
 func TestImportMoveMergesFetchedEdits(t *testing.T) {
+	t.Parallel()
+
 	bare := t.TempDir()
 	runGit(t, bare, "init", "--quiet", "--bare")
 	first := testrepo.New(t)
@@ -78,6 +82,8 @@ func TestImportMoveMergesFetchedEdits(t *testing.T) {
 }
 
 func TestImportMoveRefusesToDeleteChangedTickets(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	importCopy(t, dir)
@@ -132,6 +138,8 @@ func TestImportMoveInterruptedAfterImportResumes(t *testing.T) {
 }
 
 func TestImportMoveIdentitiesWithoutTickets(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	identitiesOnly(t, dir)
 
@@ -145,6 +153,8 @@ func TestImportMoveIdentitiesWithoutTickets(t *testing.T) {
 }
 
 func TestImportMoveAfterTaskerEditsDeletes(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	importCopy(t, dir)
@@ -166,6 +176,8 @@ func TestImportMoveAfterTaskerEditsDeletes(t *testing.T) {
 }
 
 func TestImportMoveLeavesABranchNamedLikeAnOldRef(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	branch := runGit(t, dir, "rev-parse", "refs/bugs/"+id)
@@ -186,6 +198,8 @@ func TestImportMoveLeavesABranchNamedLikeAnOldRef(t *testing.T) {
 // A tracking ref that cannot be merged into a readable local ticket stops a
 // move before the import: nothing is written or deleted.
 func TestImportMoveMergeFailureChangesNothing(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	tracking := "refs/remotes/origin/bugs/" + id
@@ -216,6 +230,8 @@ func TestImportMoveMergeFailureChangesNothing(t *testing.T) {
 // A ticket or identity git-bug cannot read is not merged: a move imports the
 // local copy as it is and deletes its tracking ref with the rest.
 func TestImportMoveSkipsUnreadableEntitiesInTheMerge(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	gitbugtest.Ticket(t, dir, "B", "")
@@ -240,6 +256,8 @@ func TestImportMoveSkipsUnreadableEntitiesInTheMerge(t *testing.T) {
 // git-bug's merge needs the user's own identity: one it cannot read stops a
 // move with nothing written, naming the identity and the ways out.
 func TestImportMoveNamesTheUnreadableOwnIdentity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	runGit(t, dir, "update-ref", "refs/remotes/origin/bugs/"+id, "refs/bugs/"+id)
@@ -291,6 +309,8 @@ func TestImportMoveStopsWhenAnOldRefMovesBeforeTheDelete(t *testing.T) {
 }
 
 func TestImportMoveAfterACarriedIdentity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	ticket := gitbugtest.Ticket(t, dir, "A", "")
 	r, err := Open(dir)
@@ -316,6 +336,8 @@ func TestImportMoveAfterACarriedIdentity(t *testing.T) {
 // A merge failure stops the move before the import; a remote merged before it
 // stays merged into refs/bugs, as with git bug pull, and the error says so.
 func TestMoveMergeFailureNamesTheMergedRemotes(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := gitbugtest.Ticket(t, dir, "A", "")
 	b := gitbugtest.Ticket(t, dir, "B", "")
@@ -346,6 +368,8 @@ func TestMoveMergeFailureNamesTheMergedRemotes(t *testing.T) {
 
 // A ref in git-bug's outdated 40-hex id format is listed, and left by a move.
 func TestMoveLeavesOutdatedRefs(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	outdated := "refs/bugs/" + id[:40]
@@ -363,6 +387,8 @@ func TestMoveLeavesOutdatedRefs(t *testing.T) {
 // A ticket only under refs/remotes/origin/bugs is merged by a move, imported,
 // and its tracking ref deleted.
 func TestMoveImportsTrackingOnlyTickets(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	local, tracking := trackingOnlyTicket(t, dir)
 
@@ -449,6 +475,8 @@ func TestMoveInterruptedAtBackupDeletesNothing(t *testing.T) {
 // An identity edited on the board after a copy still holds git-bug's head in
 // its history: a move counts it as no change and deletes the refs.
 func TestMoveAfterBoardEditOfAnIdentity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
 	me := runGit(t, dir, "config", "git-bug.identity")
@@ -487,6 +515,8 @@ func TestMoveAfterBoardEditOfAnIdentity(t *testing.T) {
 // A readable local ticket that git-bug's cache index lacks (its ref written
 // after the cache loaded) is still merged with its remote edit, and moved.
 func TestMoveMergesUnindexedEntities(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	local := gitbugtest.Head(t, dir, "bugs", id)
@@ -534,6 +564,8 @@ func TestMoveMergesUnindexedEntities(t *testing.T) {
 // whatever their age, but not one changed after it started; an earlier
 // bundle is named in the result.
 func TestImportMoveSweepsLeftoversAndNamesEarlierBackups(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
 	folder := filepath.Join(dir, ".git", "tasker")
@@ -568,6 +600,8 @@ func TestImportMoveSweepsLeftoversAndNamesEarlierBackups(t *testing.T) {
 // leftover that cannot be removed does not fail the move, and an empty
 // reserved bundle, from a run stopped before writing it, is no backup.
 func TestImportMoveSweepFailureStillSucceeds(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
 	folder := filepath.Join(dir, ".git", "tasker")

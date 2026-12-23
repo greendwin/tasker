@@ -19,6 +19,8 @@ func newCat(t *testing.T, a *app.App, name string) string {
 }
 
 func TestCreateWithCategoryPrefix(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var catID, id string
 	withApp(t, dir, func(a *app.App) {
@@ -31,6 +33,8 @@ func TestCreateWithCategoryPrefix(t *testing.T) {
 }
 
 func TestCreateUnknownCategoryRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		_, err := a.Create("x", "", "", "nope")
@@ -45,6 +49,8 @@ func TestCreateUnknownCategoryRefused(t *testing.T) {
 }
 
 func TestCreateUnderCategoryParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var catID, id string
 	withApp(t, dir, func(a *app.App) {
@@ -62,6 +68,8 @@ func TestCreateUnderCategoryParent(t *testing.T) {
 }
 
 func TestCreateCategoryTwiceRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		newCat(t, a, "Features")
@@ -72,6 +80,8 @@ func TestCreateCategoryTwiceRefused(t *testing.T) {
 }
 
 func TestCreateInLegacyCategoryAfterConversion(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	createRaw(t, dir, "old story", "t:cat:backend", "t:ord:a")
 	var id string
@@ -89,6 +99,8 @@ func TestCreateInLegacyCategoryAfterConversion(t *testing.T) {
 }
 
 func TestMoveToCategoryFromNested(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var catID, child string
 	withApp(t, dir, func(a *app.App) {
@@ -107,6 +119,8 @@ func TestMoveToCategoryFromNested(t *testing.T) {
 }
 
 func TestMoveToCategoryEmptyUngroups(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var id string
 	withApp(t, dir, func(a *app.App) {
@@ -126,6 +140,8 @@ func TestMoveToCategoryEmptyUngroups(t *testing.T) {
 }
 
 func TestMoveToCategoryWritesOnce(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var child string
 	withApp(t, dir, func(a *app.App) {
@@ -145,6 +161,8 @@ func TestMoveToCategoryWritesOnce(t *testing.T) {
 }
 
 func TestMoveParentPrefersTask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, x, catID string
 	withApp(t, dir, func(a *app.App) {
@@ -169,6 +187,8 @@ func TestMoveParentPrefersTask(t *testing.T) {
 }
 
 func TestMoveParentFallsBackToCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var x, catID string
 	withApp(t, dir, func(a *app.App) {
@@ -191,6 +211,8 @@ func TestMoveParentFallsBackToCategory(t *testing.T) {
 // a7: a root moved into a category goes after the roots already there, even
 // when its own key sorts before theirs.
 func TestMoveRootToCategoryAppendsAtTheEnd(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var catID, x, aID, bID string
 	withApp(t, dir, func(a *app.App) {
@@ -214,6 +236,8 @@ func TestMoveRootToCategoryAppendsAtTheEnd(t *testing.T) {
 }
 
 func TestMoveRootToItsOwnCategoryKeepsItsPlace(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var id, ord string
 	withApp(t, dir, func(a *app.App) {

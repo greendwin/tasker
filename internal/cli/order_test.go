@@ -11,6 +11,8 @@ import (
 // given, and draws one context tree with the moved rows marked and the
 // anchor's row left unmarked — it did not move.
 func TestOrderReportsWhatItGroupedAndDrawsOneTree(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -59,6 +61,8 @@ func TestOrderReportsWhatItGroupedAndDrawsOneTree(t *testing.T) {
 // already-grouped task is that the user had to look for the missing "<<<"
 // to find that out.
 func TestOrderThatAlreadyHoldsSaysSo(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -80,6 +84,8 @@ func TestOrderThatAlreadyHoldsSaysSo(t *testing.T) {
 
 // `order --front <ref>...` says which tasks it led to the front.
 func TestOrderFrontSaysSo(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -105,6 +111,8 @@ func TestOrderFrontSaysSo(t *testing.T) {
 // `order --front` that already holds says so too, matching the anchored
 // path's voice.
 func TestOrderFrontThatAlreadyHoldsSaysSo(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
@@ -129,6 +137,8 @@ func TestOrderFrontThatAlreadyHoldsSaysSo(t *testing.T) {
 // A single reference with no --front is not an instruction: there is
 // nothing to place it after.
 func TestOrderWithOneRefIsRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a1 := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
 
@@ -147,6 +157,8 @@ func TestOrderWithOneRefIsRefused(t *testing.T) {
 // Every reference is resolved before the first write, so a bad one leaves
 // the whole run unwritten.
 func TestOrderValidatesEveryReferenceBeforeWriting(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
 	a1 := refOf(t, mustRun(t, dir, "add", story, "Design login flow"), "added")

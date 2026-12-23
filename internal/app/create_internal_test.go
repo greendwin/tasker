@@ -18,6 +18,8 @@ import (
 // fail from outside: nothing between app and git-bug can be told to refuse,
 // and a seam for that is a design change this wave does not make.
 func TestReleasedAliasErrorNamesWhatTheFailureLeftBehind(t *testing.T) {
+	t.Parallel()
+
 	cause := errors.New("tasker: creating task: disk on fire")
 	from := &task.Task{ID: "3d7dddd0000000000000000000000000000000ad"}
 
@@ -42,6 +44,8 @@ func TestReleasedAliasErrorNamesWhatTheFailureLeftBehind(t *testing.T) {
 // exactly as it did: an aside about an alias would name a task that never lost
 // one.
 func TestReleasedAliasErrorLeavesAPlainFailureAlone(t *testing.T) {
+	t.Parallel()
+
 	cause := errors.New("tasker: creating task: disk on fire")
 
 	if err := releasedAliasError(cause, "a1", nil); err != cause {

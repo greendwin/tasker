@@ -13,6 +13,8 @@ import (
 // sorts after that story's existing children — the same key a new task would
 // get, since a moved task joins the end of its new sibling list.
 func TestMoveReparentsATask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var firstStory, secondStory, otherChild, moved string
@@ -46,6 +48,8 @@ func TestMoveReparentsATask(t *testing.T) {
 // With no parentRef at all, a task becomes a root story, keyed after the
 // existing roots.
 func TestMoveToRootClearsTheParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var story, firstRoot, moved string
@@ -78,6 +82,8 @@ func TestMoveToRootClearsTheParent(t *testing.T) {
 // A move writes exactly one operation against the moved task: the parent
 // change and the order-key change are one SetLabels call, not two.
 func TestMoveIsOneOperation(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var firstStory, secondStory, moved string
@@ -104,6 +110,8 @@ func TestMoveIsOneOperation(t *testing.T) {
 // A move that asks for the parent the task already has writes nothing and
 // says so, rather than rewriting a key that was already right.
 func TestMoveToTheSameParentWritesNothing(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var story, moved string
@@ -135,6 +143,8 @@ func TestMoveToTheSameParentWritesNothing(t *testing.T) {
 // i5: there is no depth limit. A task with a child of its own moves under a
 // subtask, and the whole subtree nests below it.
 func TestMoveSubtreeBelowSubtask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var moved, child, otherSubtask string
@@ -165,6 +175,8 @@ func TestMoveSubtreeBelowSubtask(t *testing.T) {
 // Moving a task under itself, under its direct child, or under a grandchild
 // would all break the tree into a cycle; none of them write anything.
 func TestMoveRefusesAMoveUnderItsOwnDescendant(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var story, task2, subtask string
@@ -199,6 +211,8 @@ func TestMoveRefusesAMoveUnderItsOwnDescendant(t *testing.T) {
 // Only a root story has a category; a story moved under a task loses it in
 // the same operation that moves it.
 func TestMovingAStoryUnderATaskDropsItsCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var story, otherStory, task2 string
@@ -232,6 +246,8 @@ func TestMovingAStoryUnderATaskDropsItsCategory(t *testing.T) {
 // CheckMove answers every refusal Move does, without writing anything, so a
 // command can validate every reference it was given before the first write.
 func TestCheckMoveAgreesWithMove(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var story, task2, subtask string
@@ -309,6 +325,8 @@ func mustCreateCat(t *testing.T, a *app.App, title, cat string) string {
 // j6: a task moved out to the root takes the category of the story it came
 // from, so it stays in the group it was listed under.
 func TestMoveToRootTakesTheStorysCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var moved string
@@ -328,6 +346,8 @@ func TestMoveToRootTakesTheStorysCategory(t *testing.T) {
 }
 
 func TestMoveSubtaskToRootTakesTheRootStorysCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var moved string
@@ -347,6 +367,8 @@ func TestMoveSubtaskToRootTakesTheRootStorysCategory(t *testing.T) {
 }
 
 func TestMoveToRootFromUncategorisedStoryHasNoCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var moved string

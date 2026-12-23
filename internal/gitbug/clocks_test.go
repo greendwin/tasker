@@ -51,6 +51,8 @@ func clocksDir(t *testing.T, dir string) string {
 }
 
 func TestFreshCacheOpensWithADamagedTask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	testrepo.Damage(t, dir, a)
@@ -64,6 +66,8 @@ func TestFreshCacheOpensWithADamagedTask(t *testing.T) {
 }
 
 func TestCorruptClockIsRebuiltPastADamagedTask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	withRepo(t, dir, func(*Repo) {})
@@ -83,6 +87,8 @@ func TestCorruptClockIsRebuiltPastADamagedTask(t *testing.T) {
 }
 
 func TestRebuiltClocksCoverTheReadableTasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := createTask(t, dir, "A")
 	b := createTask(t, dir, "B")
@@ -116,6 +122,8 @@ func TestRebuiltClocksCoverTheReadableTasks(t *testing.T) {
 }
 
 func TestFreshCacheWithOnlyADamagedTaskStillWrites(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := createTask(t, dir, "A")
 	testrepo.Damage(t, dir, a)
@@ -132,6 +140,8 @@ func TestFreshCacheWithOnlyADamagedTaskStillWrites(t *testing.T) {
 // opens building a fresh one at once can fail in git-bug's index (SQLITE_BUSY),
 // which is not the clocks' doing.
 func TestConcurrentClockRebuildsBothSucceed(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	createTask(t, dir, "A")
 	createTask(t, dir, "B")

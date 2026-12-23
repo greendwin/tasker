@@ -129,6 +129,8 @@ var fixtureOrder = []struct {
 }
 
 func TestImportTaskerFixture(t *testing.T) {
+	t.Parallel()
+
 	dir := taskerRepo(t)
 	before := commitsOrNone(t, dir)
 
@@ -202,6 +204,8 @@ func TestImportTaskerFixture(t *testing.T) {
 // is never ahead of its children wins over the recorded status. The folded
 // heal pulls the parent back inside the import's one commit.
 func TestImportTaskerPullsBackParentAheadOfWork(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	writeTasker(t, dir, "s05-x.md",
 		"---\nid: s05\nstatus: done\n---\n\n# X\n\n## Subtasks\n\n- [ ] s05t01: open\n")
@@ -232,6 +236,8 @@ func TestImportTaskerPullsBackParentAheadOfWork(t *testing.T) {
 }
 
 func TestImportTaskerRerunChangesNothing(t *testing.T) {
+	t.Parallel()
+
 	dir := taskerRepo(t)
 	first := importTasker(t, dir)
 	before := commitsOrNone(t, dir)
@@ -259,6 +265,8 @@ func TestImportTaskerRerunChangesNothing(t *testing.T) {
 }
 
 func TestImportTaskerAppendsAfterExistingRoots(t *testing.T) {
+	t.Parallel()
+
 	dir := taskerRepo(t)
 	var existing string
 	withApp(t, dir, func(a *app.App) { existing = mustCreate(t, a, "Existing", "") })
@@ -279,6 +287,8 @@ func TestImportTaskerAppendsAfterExistingRoots(t *testing.T) {
 }
 
 func TestImportTaskerRefusesBadTitleBeforeWriting(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	writeTasker(t, dir, "s01-a.md", "---\nid: s01\nstatus: pending\n---\n\n# Bad \x1b[31m title\n")
 	before := commitsOrNone(t, dir)
@@ -298,6 +308,8 @@ func TestImportTaskerRefusesBadTitleBeforeWriting(t *testing.T) {
 }
 
 func TestImportTaskerNoDir(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	before := commitsOrNone(t, dir)
 
@@ -314,6 +326,8 @@ func TestImportTaskerNoDir(t *testing.T) {
 // A task recorded done above open work and listed in .todo is open after the
 // import's heal, so it gets todo like any other open listed task.
 func TestImportTaskerTodoOnPulledBackParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	writeTasker(t, dir, "s05-x.md",
 		"---\nid: s05\nstatus: done\n---\n\n# X\n\n## Subtasks\n\n- [ ] s05t01: open\n")

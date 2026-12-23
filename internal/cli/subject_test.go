@@ -10,6 +10,8 @@ import (
 // TestEachWritingCommandIsOneCommitWithItsSubject: every command that writes
 // is one board commit whose subject render.Summary spells out.
 func TestEachWritingCommandIsOneCommitWithItsSubject(t *testing.T) {
+	t.Parallel()
+
 	// seed is a story with two tasks under it, and a category.
 	type seed struct{ story, one, two string }
 	// Each case returns the command's arguments and, from its output, the

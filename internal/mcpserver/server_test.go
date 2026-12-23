@@ -70,6 +70,8 @@ func callTextErr(cs *mcp.ClientSession, tool string, args any) (string, bool, er
 }
 
 func TestListToolsNamesReadTools(t *testing.T) {
+	t.Parallel()
+
 	cs := connect(t, testrepo.New(t))
 	res, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
@@ -99,6 +101,8 @@ func TestListToolsNamesReadTools(t *testing.T) {
 }
 
 func TestListTasksTool(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {
@@ -120,6 +124,8 @@ func TestListTasksTool(t *testing.T) {
 }
 
 func TestServerSeesOtherProcessWrites(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {
@@ -149,6 +155,8 @@ func TestServerSeesOtherProcessWrites(t *testing.T) {
 }
 
 func TestConcurrentCallsSerialised(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {
@@ -186,6 +194,8 @@ func TestConcurrentCallsSerialised(t *testing.T) {
 // A Reload that fails after the change signal was taken is retried by the
 // next call, not forgotten.
 func TestFailedReloadIsRetried(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.OpenWatching(dir)
 	if err != nil {
@@ -255,6 +265,8 @@ func toolNames(t *testing.T, cs *mcp.ClientSession) []string {
 // Without a board the server offers every tool and refuses each call with the
 // error opening the board gave.
 func TestWithoutBoardRefusesEveryTool(t *testing.T) {
+	t.Parallel()
+
 	const msg = "tasker: not a git repository: X, or any of its parents"
 	ctx, cancel := context.WithCancel(context.Background())
 	ct, st := mcp.NewInMemoryTransports()
@@ -289,6 +301,8 @@ func TestWithoutBoardRefusesEveryTool(t *testing.T) {
 // though no change signal came: the server compares the board tip on every
 // call. The server's app here does not watch at all, so only the tip can tell.
 func TestCallSeesAWriteMadeJustBefore(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {
@@ -344,6 +358,8 @@ func TestCallSeesAWriteMadeJustBefore(t *testing.T) {
 
 // todo_scope implies todo, and all is every scope, as list --todo=all is.
 func TestListTasksTodoScopeImpliesTodo(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
 	if err != nil {
@@ -370,6 +386,8 @@ func TestListTasksTodoScopeImpliesTodo(t *testing.T) {
 }
 
 func TestViewTasksNeedsARef(t *testing.T) {
+	t.Parallel()
+
 	cs := connect(t, testrepo.New(t))
 	for _, args := range []map[string]any{{"task_refs": []string{}}} {
 		if out, isErr := callText(t, cs, "view_tasks", args); !isErr || !strings.Contains(out, "at least one task") {

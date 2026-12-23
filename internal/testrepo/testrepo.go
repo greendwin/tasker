@@ -2,6 +2,7 @@
 package testrepo
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,9 +10,49 @@ import (
 	"testing"
 )
 
+// home is the empty home directory Main points the test binary at, "" before
+// Main runs.
+var home string
+
+// Main runs a package's tests with the developer's own git configuration out
+// of reach, and exits with their status; call it from TestMain. go-git reads
+// the global config through the home directory, and the git binary reads it
+// through GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM, so every test in the binary
+// gets the same empty home and no global or system config.
+//
+// It is set once per process rather than per test with t.Setenv, which would
+// forbid t.Parallel. A test that needs a home of its own can still t.Setenv it
+// and stay serial.
+func Main(m *testing.M) {
+	os.Exit(runMain(m))
+}
+
+func runMain(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "testrepo-home-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "testrepo:", err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	for k, v := range map[string]string{
+		"HOME":              dir,
+		"USERPROFILE":       dir,
+		"XDG_CONFIG_HOME":   filepath.Join(dir, ".config"),
+		"GIT_CONFIG_GLOBAL": os.DevNull,
+		"GIT_CONFIG_SYSTEM": os.DevNull,
+	} {
+		if err := os.Setenv(k, v); err != nil {
+			fmt.Fprintln(os.Stderr, "testrepo:", err)
+			return 1
+		}
+	}
+	home = dir
+	return m.Run()
+}
+
 // New creates a temporary git repository with user.name and user.email set,
-// and returns its working directory. The repository and every environment
-// override are undone by t.Cleanup.
+// and returns its working directory. The repository is removed by t.Cleanup.
+// The package's TestMain must call Main.
 func New(t *testing.T) string {
 	t.Helper()
 
@@ -29,15 +70,10 @@ func New(t *testing.T) string {
 func NewBare(t *testing.T) string {
 	t.Helper()
 
-	home := t.TempDir()
-	// Keep the developer's own git configuration out of the test: go-git reads
-	// the global config through the home directory, and the git binary reads it
-	// through these variables too.
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	if home == "" {
+		t.Fatal("testrepo: the package's TestMain must call testrepo.Main, " +
+			"which keeps the developer's git configuration out of the tests")
+	}
 
 	// The real path, as git prints it: on macOS t.TempDir() is under the
 	// /var -> /private/var symlink, and on Windows it can hold an 8.3 short

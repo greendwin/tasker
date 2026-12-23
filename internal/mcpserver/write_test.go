@@ -70,6 +70,8 @@ func decode(t *testing.T, out string, isErr bool) (Mutation, map[string]any) {
 }
 
 func TestCreateRootInCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seed(t, dir, func(a *app.App) {
 		if _, err := a.NewCategory("prototype"); err != nil {
@@ -107,6 +109,8 @@ func atoi(s string) int {
 }
 
 func TestCreateUnderParentPullsBack(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p *task.Task
 	seed(t, dir, func(a *app.App) {
@@ -127,6 +131,8 @@ func TestCreateUnderParentPullsBack(t *testing.T) {
 }
 
 func TestCreateParentAndCategoryRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p *task.Task
 	seed(t, dir, func(a *app.App) {
@@ -147,6 +153,8 @@ func TestCreateParentAndCategoryRefused(t *testing.T) {
 }
 
 func TestEditTitle(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var x *task.Task
 	seed(t, dir, func(a *app.App) {
@@ -174,6 +182,8 @@ func TestEditTitle(t *testing.T) {
 }
 
 func TestStatusTools(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var x *task.Task
 	seed(t, dir, func(a *app.App) { x = mk(t, a, "x", "", "", "") })
@@ -198,6 +208,8 @@ func TestStatusTools(t *testing.T) {
 }
 
 func TestFinishWithOpenSubtasksRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, k *task.Task
 	seed(t, dir, func(a *app.App) {
@@ -217,6 +229,8 @@ func TestFinishWithOpenSubtasksRefused(t *testing.T) {
 }
 
 func TestFinishForceReportsAffected(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, k1, k2 *task.Task
 	seed(t, dir, func(a *app.App) {
@@ -243,6 +257,8 @@ func TestFinishForceReportsAffected(t *testing.T) {
 }
 
 func TestUnknownRefIsToolError(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seed(t, dir, func(a *app.App) { mk(t, a, "x", "", "", "") })
 	cs := connect(t, dir)
@@ -266,6 +282,8 @@ func TestUnknownRefIsToolError(t *testing.T) {
 }
 
 func TestUnsafeDescriptionRefusedInMCPWords(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var x *task.Task
 	seed(t, dir, func(a *app.App) { x = mk(t, a, "x", "", "", "") })
@@ -282,6 +300,8 @@ func TestUnsafeDescriptionRefusedInMCPWords(t *testing.T) {
 // Several writes at once are serialised: none fails, and each is one task and
 // one commit.
 func TestConcurrentCreatesSerialised(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seed(t, dir, func(a *app.App) { mk(t, a, "first", "", "", "") })
 	cs := connect(t, dir)
@@ -318,6 +338,8 @@ func TestConcurrentCreatesSerialised(t *testing.T) {
 // v3 reaches MCP: start_task on a subtask starts its pending parent and
 // reports it as affected, in one commit.
 func TestStartReportsRaisedAncestors(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, k *task.Task
 	seed(t, dir, func(a *app.App) {

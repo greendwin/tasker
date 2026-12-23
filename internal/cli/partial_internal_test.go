@@ -85,6 +85,8 @@ func rowFor(out, title string) string {
 }
 
 func TestMoveFailingAfterThePullBackMarksThePulledParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, _, open := doneStory(t, dir)
 	e, out := testEnv(dir, func(a *app.App) {
@@ -104,6 +106,8 @@ func TestMoveFailingAfterThePullBackMarksThePulledParent(t *testing.T) {
 }
 
 func TestAddFailingAfterThePullBackMarksThePulledParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, _, _ := doneStory(t, dir)
 	e, out := testEnv(dir, func(a *app.App) {
@@ -123,6 +127,8 @@ func TestAddFailingAfterThePullBackMarksThePulledParent(t *testing.T) {
 }
 
 func TestOrderFailingPartWayMarksWhatLanded(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	_, child, first := doneStory(t, dir)
 	second := seedApp(t, dir, func(a *app.App) *task.Task { return mustCreate(t, a, "Second", "") })
@@ -162,6 +168,8 @@ func verbNamed(t *testing.T, name string) verb {
 }
 
 func TestOrderFrontFailingAfterThePullBackMarksThePulledParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	_, child, open := doneStory(t, dir)
 	e, out := testEnv(dir, func(a *app.App) {
@@ -181,6 +189,8 @@ func TestOrderFrontFailingAfterThePullBackMarksThePulledParent(t *testing.T) {
 }
 
 func TestOrderUnderADoneParentMarksThePulledAncestor(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	_, child, open := doneStory(t, dir)
 	e, out := testEnv(dir, nil)
@@ -204,6 +214,8 @@ func twoOpen(t *testing.T, dir string) (a1, b1 *task.Task) {
 }
 
 func TestStatusFailingPartWayPrintsHeadlinesOnlyForWhatLanded(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	x, y := twoOpen(t, dir)
 	e, out := testEnv(dir, func(a *app.App) {
@@ -228,6 +240,8 @@ func TestStatusFailingPartWayPrintsHeadlinesOnlyForWhatLanded(t *testing.T) {
 }
 
 func TestStatusReloadFailureStillPrintsHeadlines(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	x, y := twoOpen(t, dir)
 	e, out := testEnv(dir, func(a *app.App) {
@@ -254,6 +268,8 @@ func failReload(a *app.App) {
 }
 
 func TestMoveReadBackFailurePrintsNoTree(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a1, b1 := twoOpen(t, dir)
 	e, out := testEnv(dir, failReload)
@@ -271,6 +287,8 @@ func TestMoveReadBackFailurePrintsNoTree(t *testing.T) {
 }
 
 func TestMoveReadBackFailureAfterAGoodPullBackReportsTheMove(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, _, open := doneStory(t, dir)
 	calls := 0
@@ -299,6 +317,8 @@ func TestMoveReadBackFailureAfterAGoodPullBackReportsTheMove(t *testing.T) {
 }
 
 func TestAddReadBackFailurePrintsTheCreatedTask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, _, _ := doneStory(t, dir)
 	calls := 0
@@ -335,6 +355,8 @@ func TestAddReadBackFailurePrintsTheCreatedTask(t *testing.T) {
 }
 
 func TestOrderReadBackFailurePrintsNoTree(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a1, b1 := twoOpen(t, dir)
 	e, out := testEnv(dir, failReload)
@@ -379,6 +401,8 @@ func noTree(t *testing.T, out string, titles ...string) {
 }
 
 func TestStatusWriteAndReadBackFailurePrintsNoTree(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	x, y := twoOpen(t, dir)
 	e, out := testEnv(dir, failWriteOf(y.ID))
@@ -394,6 +418,8 @@ func TestStatusWriteAndReadBackFailurePrintsNoTree(t *testing.T) {
 }
 
 func TestOrderWriteAndReadBackFailureReportsOnlyWhatLanded(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, child, first := doneStory(t, dir)
 	second := seedApp(t, dir, func(a *app.App) *task.Task { return mustCreate(t, a, "Second", "") })
@@ -430,6 +456,8 @@ func TestOrderWriteAndReadBackFailureReportsOnlyWhatLanded(t *testing.T) {
 }
 
 func TestStatusReadBackFailureReportsThePulledBackStory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	story, child, _ := doneStory(t, dir)
 	e, out := testEnv(dir, failReload)
@@ -447,6 +475,8 @@ func TestStatusReadBackFailureReportsThePulledBackStory(t *testing.T) {
 }
 
 func TestStatusReadBackFailureReportsForcedSubtasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
 		s := mustCreate(t, a, "Story", "")
@@ -466,6 +496,8 @@ func TestStatusReadBackFailureReportsForcedSubtasks(t *testing.T) {
 }
 
 func TestDeleteReadBackFailurePrintsNoTree(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
 		s := mustCreate(t, a, "Story", "")
@@ -500,6 +532,8 @@ func wantHeadlineOnly(t *testing.T, err error, out *bytes.Buffer, headline strin
 }
 
 func TestCatCommandsHeadlineOnFailedReadBack(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name     string
 		run      func(e *env) error
@@ -528,6 +562,8 @@ func TestCatCommandsHeadlineOnFailedReadBack(t *testing.T) {
 }
 
 func TestEditHeadlinesOnFailedReadBack(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	tk := seedApp(t, dir, func(a *app.App) *task.Task { return mustCreate(t, a, "Old", "") })
 	e, out := testEnv(dir, failReload)
@@ -549,6 +585,8 @@ func runRoot(e *env, args ...string) error {
 // When the pull-back's own read-back fails, nothing after it ran: each
 // command reports the ancestor it pulled back, and no task it made or moved.
 func TestPullBackReadBackFailurePrintsPulledBackHeadlines(t *testing.T) {
+	t.Parallel()
+
 	pulledBack := func(t *testing.T, out *bytes.Buffer, story *task.Task, notWanted string) {
 		t.Helper()
 		if !strings.Contains(out.String(), "Task "+render.Ref(story)+" pulled back") {
@@ -610,6 +648,8 @@ func TestPullBackReadBackFailurePrintsPulledBackHeadlines(t *testing.T) {
 // A --force close carries a subtask along; when the read-back fails its
 // headline says it was finished, not pulled back (i1).
 func TestStatusReadBackFailureHeadlinesAForcedTaskWithTheVerb(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
 		x := mustCreate(t, a, "Root", "")
@@ -634,6 +674,8 @@ func TestStatusReadBackFailureHeadlinesAForcedTaskWithTheVerb(t *testing.T) {
 // Two roots sharing a key leave Placement no room: it re-keys a sibling that
 // was not named. When the read-back fails that sibling gets no headline (i1).
 func TestOrderReadBackFailureLeavesReKeyedSiblingsOut(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	p := createWithOrd(t, dir, "P", "m")
 	q := createWithOrd(t, dir, "Q", "m")
@@ -675,6 +717,8 @@ func createWithOrd(t *testing.T, dir, title, ord string) string {
 // A pending story start raised is headlined "started" when the read-back
 // fails, never "pulled back" (v3, i1).
 func TestStatusReadBackFailureHeadlinesARaisedAncestorAsStarted(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
 		s := mustCreate(t, a, "Story", "")
@@ -699,6 +743,8 @@ func TestStatusReadBackFailureHeadlinesARaisedAncestorAsStarted(t *testing.T) {
 // headline says it was reset, not pulled back: only ancestors are pulled back
 // (final review).
 func TestResetForceReadBackFailureHeadlinesASubtaskAsReset(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
 		r := mustCreate(t, a, "Root", "")

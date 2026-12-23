@@ -14,6 +14,8 @@ func labelsOf(t *testing.T, dir, ref string) []string {
 }
 
 func TestLabelAddRemove(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 	b := refOf(t, mustRun(t, dir, "new", "B"), "created")
@@ -43,6 +45,8 @@ func TestLabelAddRemove(t *testing.T) {
 }
 
 func TestLabelWithoutFlagsRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 	_, stderr, code := run(t, dir, "label", a)
@@ -55,6 +59,8 @@ func TestLabelWithoutFlagsRefused(t *testing.T) {
 }
 
 func TestLabelAlreadyUpToDate(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 	mustRun(t, dir, "label", a, "--add", "spec")
@@ -73,6 +79,8 @@ func TestLabelAlreadyUpToDate(t *testing.T) {
 }
 
 func TestLabelRefusesBadLabelBeforeAnyWrite(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 	b := refOf(t, mustRun(t, dir, "new", "B"), "created")
@@ -96,6 +104,8 @@ func TestLabelRefusesBadLabelBeforeAnyWrite(t *testing.T) {
 }
 
 func TestLabelNamingATaskTwiceReportsItOnce(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 

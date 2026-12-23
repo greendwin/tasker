@@ -39,6 +39,8 @@ func withRepo(t *testing.T, dir string, f func(r *Repo)) {
 }
 
 func TestListRefsHidesANewerEntity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	testrepo.MakeNewer(t, dir, a)
@@ -65,6 +67,8 @@ func TestListRefsHidesANewerEntity(t *testing.T) {
 }
 
 func TestNewerEntityFolderSurvivesWrites(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	testrepo.MakeNewer(t, dir, a)
@@ -116,6 +120,8 @@ func TestMarkerCheckIsCachedByHead(t *testing.T) {
 // A head whose node cannot be read is not hidden, and the failure is not
 // cached: the next listing reads it again.
 func TestFailedMarkerReadIsNotCached(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	createTask(t, dir, "A")
 
@@ -134,6 +140,8 @@ func TestFailedMarkerReadIsNotCached(t *testing.T) {
 }
 
 func TestNewerEntityIsNotReportedByTheWatcher(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	testrepo.MakeNewer(t, dir, a)
@@ -150,6 +158,8 @@ func TestNewerEntityIsNotReportedByTheWatcher(t *testing.T) {
 }
 
 func TestFreshCloneOpensWithANewerEntity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	testrepo.MakeNewer(t, dir, a)
@@ -167,6 +177,8 @@ func TestFreshCloneOpensWithANewerEntity(t *testing.T) {
 }
 
 func TestNewerIdentityRefusesToOpen(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	createTask(t, dir, "A")
 	var id string
@@ -188,6 +200,8 @@ func TestNewerIdentityRefusesToOpen(t *testing.T) {
 }
 
 func TestMissingMarkerIsNotNewer(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	createTask(t, dir, "A")
 	withRepo(t, dir, func(r *Repo) {
@@ -220,6 +234,8 @@ func snapshotIDs(snaps []task.Snapshot) []string {
 }
 
 func TestSnapshotsReportsANewerEntity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	testrepo.MakeNewer(t, dir, a)
@@ -241,6 +257,8 @@ func TestSnapshotsReportsANewerEntity(t *testing.T) {
 }
 
 func TestSnapshotsReportsAnIndexedEntityThatTurnedNewer(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a := createTask(t, dir, "A")
 	withRepo(t, dir, func(r *Repo) {
@@ -266,6 +284,8 @@ func TestSnapshotsReportsAnIndexedEntityThatTurnedNewer(t *testing.T) {
 }
 
 func TestSnapshotsReportsADamagedEntity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	withRepo(t, dir, func(r *Repo) {
@@ -290,6 +310,8 @@ func TestSnapshotsReportsADamagedEntity(t *testing.T) {
 }
 
 func TestSnapshotsReportsANeverLoadedDamagedEntity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 	testrepo.Damage(t, dir, a)
@@ -311,6 +333,8 @@ func TestSnapshotsReportsANeverLoadedDamagedEntity(t *testing.T) {
 }
 
 func TestSnapshotsSkipsAVanishedTask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	a, b := createTask(t, dir, "A"), createTask(t, dir, "B")
 

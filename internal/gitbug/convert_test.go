@@ -128,6 +128,8 @@ func stageBoard(t *testing.T, dir string, root repository.Hash) *Repo {
 }
 
 func TestConvertIsDeterministic(t *testing.T) {
+	t.Parallel()
+
 	a := testrepo.New(t)
 	for _, title := range []string{"One", "Two"} {
 		id := gitbugtest.Ticket(t, a, title, "body")
@@ -172,6 +174,8 @@ func TestConvertIsDeterministic(t *testing.T) {
 }
 
 func TestConvertMergeHistoryParentsFirst(t *testing.T) {
+	t.Parallel()
+
 	a := testrepo.New(t)
 	id := gitbugtest.Ticket(t, a, "Shared", "")
 	b := testrepo.New(t)
@@ -297,6 +301,8 @@ func expectSignedConvert(t *testing.T, dir string, ids ...string) {
 }
 
 func TestConvertRefusesSignedHistory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "Signed", "")
 	signTask(t, dir, id, pgpSig)
@@ -307,6 +313,8 @@ func TestConvertRefusesSignedHistory(t *testing.T) {
 // git-bug cannot read an SSH signature as PGP armor; it is refused all the
 // same, beside a PGP one.
 func TestConvertRefusesSSHSignature(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	ssh := gitbugtest.Ticket(t, dir, "Signed with SSH", "")
 	pgp := gitbugtest.Ticket(t, dir, "Signed with PGP", "")
@@ -320,6 +328,8 @@ func TestConvertRefusesSSHSignature(t *testing.T) {
 
 // An x509 (gpgsm) signature is refused like an SSH one.
 func TestConvertRefusesX509Signature(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "Signed with x509", "")
 	signTask(t, dir, id, x509Sig)
@@ -328,6 +338,8 @@ func TestConvertRefusesX509Signature(t *testing.T) {
 
 // A bug and an identity with the same key, both signed, are two entries.
 func TestSignedErrorKeepsNamespaces(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "Signed", "")
 	head := runGit(t, dir, "rev-parse", "refs/bugs/"+id)

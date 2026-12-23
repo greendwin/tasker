@@ -10,6 +10,8 @@ import (
 )
 
 func TestMoveUnderParent(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, x *task.Task
 	seed(t, dir, func(a *app.App) {
@@ -32,6 +34,8 @@ func TestMoveUnderParent(t *testing.T) {
 }
 
 func TestMoveToCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, x *task.Task
 	seed(t, dir, func(a *app.App) {
@@ -52,6 +56,8 @@ func TestMoveToCategory(t *testing.T) {
 }
 
 func TestMoveToRootKeepsCategory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, x *task.Task
 	seed(t, dir, func(a *app.App) {
@@ -72,6 +78,8 @@ func TestMoveToRootKeepsCategory(t *testing.T) {
 }
 
 func TestMoveParentAndCategoryRefused(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var p, x *task.Task
 	seed(t, dir, func(a *app.App) {
@@ -93,6 +101,8 @@ func TestMoveParentAndCategoryRefused(t *testing.T) {
 }
 
 func TestOrderTasks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var a1, b1, c1 *task.Task
 	seed(t, dir, func(a *app.App) {
@@ -130,6 +140,8 @@ func TestOrderTasks(t *testing.T) {
 }
 
 func TestCommentTask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var x *task.Task
 	seed(t, dir, func(a *app.App) { x = mk(t, a, "x", "", "", "") })
@@ -154,6 +166,8 @@ func TestCommentTask(t *testing.T) {
 }
 
 func TestLabelTask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	var x *task.Task
 	seed(t, dir, func(a *app.App) { x = mk(t, a, "x", "", "", "") })

@@ -22,6 +22,8 @@ func commitStoreAt(t *testing.T, dir string) (commitStore, string) {
 func toHash(s string) repository.Hash { return repository.Hash(s) }
 
 func TestRelate(t *testing.T) {
+	t.Parallel()
+
 	dir := newClone(t, newRemote(t))
 	id := writeTask(t, dir, "A")
 	c1 := refOf(t, dir, boardRefName)
@@ -58,6 +60,8 @@ func TestRelate(t *testing.T) {
 }
 
 func TestChangedHeadsNewAndEdited(t *testing.T) {
+	t.Parallel()
+
 	dir := newClone(t, newRemote(t))
 	a := writeTask(t, dir, "A")
 	c1 := refOf(t, dir, boardRefName)

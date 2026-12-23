@@ -16,6 +16,8 @@ import (
 // Heal writes every repair the board found, one SetLabels call per repaired
 // task, and leaves a board with no repairs untouched.
 func TestHealWritesTheRepairsTheBoardFound(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var child, storyA, storyB string
@@ -91,6 +93,8 @@ func TestHealWritesTheRepairsTheBoardFound(t *testing.T) {
 // call: the commit count grows by exactly one across a Heal that fixes both,
 // not by two.
 func TestHealIsASingleOperationPerTask(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var child, storyA, storyB string
@@ -137,6 +141,8 @@ func TestHealIsASingleOperationPerTask(t *testing.T) {
 // Every mutating command heals the board before it does anything else, so a
 // correction lands the first time anybody edits anything.
 func TestAMutatingCommandHealsFirst(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var id string
@@ -182,6 +188,8 @@ func TestAMutatingCommandHealsFirst(t *testing.T) {
 // must never commit it. Board() alone must leave the stray label exactly
 // where it was.
 func TestAReadDoesNotHeal(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var id string
@@ -232,6 +240,8 @@ func TestAReadDoesNotHeal(t *testing.T) {
 // moved, which a per-iteration check would have gotten right for the first
 // task and wrong for the second.
 func TestHealingFailsBeforeItStartsWithoutAnIdentity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.NewBare(t)
 	gitConfig(t, dir, "user.name", "Test User")
 	gitConfig(t, dir, "user.email", "test@example.com")
@@ -362,6 +372,8 @@ func gitConfigUnsetAll(t *testing.T, dir, key string) {
 // Heal drops a parent only as far as its least advanced child: to in review
 // over work in review, to in progress over open work.
 func TestHealPullsBackToTheLeastAdvancedChild(t *testing.T) {
+	t.Parallel()
+
 	cases := []struct {
 		name          string
 		parent, child task.Status
@@ -418,6 +430,8 @@ func TestHealPullsBackToTheLeastAdvancedChild(t *testing.T) {
 
 // A closed parent found over open work is reopened, not left closed.
 func TestHealReopensAClosedParentOverOpenWork(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var story string
@@ -455,6 +469,8 @@ func TestHealReopensAClosedParentOverOpenWork(t *testing.T) {
 // The duplicate alias's loser is repaired in the same heal that gives it a
 // fresh alias: one label operation, not a removal followed by an addition.
 func TestHealGivesTheDuplicateLoserOneOperation(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	x := createRaw(t, dir, "X", task.OrdPrefix+"a", task.AliasPrefix+"a1")
 	y := createRaw(t, dir, "Y", task.OrdPrefix+"b", task.AliasPrefix+"a1")

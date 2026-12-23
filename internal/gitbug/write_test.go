@@ -18,6 +18,8 @@ import (
 // labels that place it on the board reach the repository together, so a
 // failure can never leave a task without its alias, order or parent.
 func TestCreateWritesItsLabelsInOneCommit(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -40,6 +42,8 @@ func TestCreateWritesItsLabelsInOneCommit(t *testing.T) {
 }
 
 func TestSetLabelsAddsAndRemoves(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -69,6 +73,8 @@ func TestSetLabelsAddsAndRemoves(t *testing.T) {
 // git-bug appends a label change whatever it says, so this is the check that
 // keeps a removal list a caller named defensively out of the timeline.
 func TestSetLabelsToleratesRedundantChanges(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -97,6 +103,8 @@ func TestSetLabelsToleratesRedundantChanges(t *testing.T) {
 // A change that is only partly redundant is still made: the half that has an
 // effect is written, and only it.
 func TestSetLabelsKeepsTheHalfThatHasAnEffect(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -128,6 +136,8 @@ func TestSetLabelsKeepsTheHalfThatHasAnEffect(t *testing.T) {
 // TestSetClosedClosesAndReopens pins the other half of a status change: the
 // entity's own open/closed state, which no label can stand in for.
 func TestSetClosedClosesAndReopens(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -156,6 +166,8 @@ func TestSetClosedClosesAndReopens(t *testing.T) {
 // Setting the state a task is already in writes nothing, so a caller never has
 // to read the task first — the same contract SetLabels keeps.
 func TestSetClosedToleratesTheStateItIsAlreadyIn(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -181,6 +193,8 @@ func TestSetClosedToleratesTheStateItIsAlreadyIn(t *testing.T) {
 // convention — so editing it leaves the task with no comments at all, and the
 // text still reads back as the description rather than as a reply to itself.
 func TestSetTitleAndDescriptionEditTheTaskInPlace(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -219,6 +233,8 @@ func TestSetTitleAndDescriptionEditTheTaskInPlace(t *testing.T) {
 // same contract SetLabels and SetClosed keep, so a caller never has to read a
 // task before setting one.
 func TestSetTitleAndDescriptionTolerateTheTextTheyAlreadyHave(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -244,6 +260,8 @@ func TestSetTitleAndDescriptionTolerateTheTextTheyAlreadyHave(t *testing.T) {
 }
 
 func TestSetTitleOnAnUnknownTaskFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -261,6 +279,8 @@ func TestSetTitleOnAnUnknownTaskFails(t *testing.T) {
 }
 
 func TestSetDescriptionOnAnUnknownTaskFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -278,6 +298,8 @@ func TestSetDescriptionOnAnUnknownTaskFails(t *testing.T) {
 }
 
 func TestSetClosedOnAnUnknownTaskFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -295,6 +317,8 @@ func TestSetClosedOnAnUnknownTaskFails(t *testing.T) {
 }
 
 func TestSetLabelsOnAnUnknownTaskFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -471,6 +495,8 @@ func TestSignalDuringSquashExitsAfterItLands(t *testing.T) {
 }
 
 func TestAddCommentReadsBackAsComment(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {

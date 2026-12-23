@@ -11,6 +11,8 @@ import (
 // with one is not carried over: a new identity is used instead, named in
 // tasker.identity, and git-bug.identity is left alone.
 func TestIdentityWithSignedHistoryIsReplaced(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "In git-bug", "")
 	signed := runGit(t, dir, "config", "git-bug.identity")

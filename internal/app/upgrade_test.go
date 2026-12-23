@@ -14,6 +14,8 @@ import (
 // the board leaves both reachable by id, and the board's duplicate-alias
 // repair settles the alias on the lowest id (task.resolveAliasDuplicates).
 func TestImportedAliasClashIsRepaired(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	ticket := gitbugtest.Ticket(t, dir, "From git-bug", "")
 

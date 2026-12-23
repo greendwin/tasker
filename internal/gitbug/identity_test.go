@@ -19,6 +19,8 @@ import (
 )
 
 func TestIdentityCreatedFromGitConfig(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -40,6 +42,8 @@ func TestIdentityCreatedFromGitConfig(t *testing.T) {
 }
 
 func TestIdentityWithoutGitConfigFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.NewBare(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -60,6 +64,8 @@ func TestIdentityWithoutGitConfigFails(t *testing.T) {
 // git-bug needs a name as well as an email, and failing on it inside git-bug
 // produces an internal error instead of advice.
 func TestIdentityWithoutGitUserNameFails(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.NewBare(t)
 
 	cmd := exec.Command("git", "config", "user.email", "test@example.com")
@@ -87,6 +93,8 @@ func TestIdentityWithoutGitUserNameFails(t *testing.T) {
 // config keeps for git-bug as much as for tasker: it can name an identity the
 // board does not have, and a write must not fail with "not found".
 func TestIdentityIgnoresAStaleConfiguredId(t *testing.T) {
+	t.Parallel()
+
 	t.Run("unknown id", func(t *testing.T) {
 		dir := testrepo.New(t)
 		git(t, dir, "config", "git-bug.identity", strings.Repeat("ab", 32))
@@ -134,6 +142,8 @@ func wantConfig(t *testing.T, dir, key string, want ...string) {
 // onto the board and names in tasker.identity, leaving git-bug.identity as
 // git-bug set it.
 func TestIdentityCarriesTheConfiguredGitBugIdentity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "In git-bug", "")
 	want := configuredIdentity(t, dir, "git-bug.identity")
@@ -168,6 +178,8 @@ func TestIdentityCarriesTheConfiguredGitBugIdentity(t *testing.T) {
 // refs/identities, so a write names it in tasker.identity and leaves
 // git-bug.identity set for git-bug to go on using.
 func TestIdentityKeepsGitBugIdentityAfterACopy(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "In git-bug", "")
 	want := configuredIdentity(t, dir, "git-bug.identity")
@@ -231,6 +243,8 @@ func identityCount(t *testing.T, dir string) int {
 // TestIdentityUsesTaskerIdentity: tasker.identity naming a board identity is
 // used as it is, and no config is written.
 func TestIdentityUsesTaskerIdentity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	want := boardIdentity(t, dir)
 	git(t, dir, "config", "tasker.identity", want)
@@ -250,6 +264,8 @@ func TestIdentityUsesTaskerIdentity(t *testing.T) {
 // moves to tasker.identity, and git-bug.identity, which breaks git-bug, is
 // unset.
 func TestIdentityMovesABoardOnlyGitBugIdentity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	want := boardIdentity(t, dir)
 	git(t, dir, "config", "git-bug.identity", want)
@@ -296,6 +312,8 @@ func wantGitBugNoIdentitySet(t *testing.T, dir string) {
 // TestIdentityCreatedSetsOnlyTaskerIdentity: with nothing configured, the new
 // identity is named in tasker.identity, never in git-bug.identity.
 func TestIdentityCreatedSetsOnlyTaskerIdentity(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	got := identityOf(t, dir)
 	wantConfig(t, dir, "tasker.identity", got)
@@ -305,6 +323,8 @@ func TestIdentityCreatedSetsOnlyTaskerIdentity(t *testing.T) {
 // TestIdentityIgnoresATaskerIdentityTheBoardLacks: a tasker.identity naming no
 // board identity (the board deleted, the config copied) is as if unset.
 func TestIdentityIgnoresATaskerIdentityTheBoardLacks(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	stale := strings.Repeat("cd", 32)
 	git(t, dir, "config", "tasker.identity", stale)
@@ -321,6 +341,8 @@ func TestIdentityIgnoresATaskerIdentityTheBoardLacks(t *testing.T) {
 // last is used, as git config --get reads it, whichever board identity it
 // names.
 func TestIdentityLastTaskerIdentityWins(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	first := boardIdentity(t, dir)
 	git(t, dir, "config", "user.name", "Second User")
@@ -356,6 +378,8 @@ func TestIdentityLastTaskerIdentityWins(t *testing.T) {
 // TestTaskerNewInAGitBugRepoActsAsTheGitBugUser: a task created in a git-bug
 // repository is authored by the identity git-bug acts as.
 func TestTaskerNewInAGitBugRepoActsAsTheGitBugUser(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "In git-bug", "")
 	want := configuredIdentity(t, dir, "git-bug.identity")
@@ -383,6 +407,8 @@ func TestTaskerNewInAGitBugRepoActsAsTheGitBugUser(t *testing.T) {
 // neither on the board nor under refs/identities is passed over for a new
 // identity, named in tasker.identity; git-bug.identity is left alone.
 func TestIdentityStillCreatedWhenConfigNamesNothing(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	stale := strings.Repeat("ab", 32)
 	git(t, dir, "config", "git-bug.identity", stale)

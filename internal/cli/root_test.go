@@ -16,6 +16,8 @@ import (
 // theirs. Each of those is pinned by a test of its own elsewhere; this is the
 // check that the help still says them.
 func TestRootHelpExplainsWhatTaskerIs(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var out, errOut bytes.Buffer
@@ -55,6 +57,8 @@ func TestRootHelpExplainsWhatTaskerIs(t *testing.T) {
 // or nothing), so --version falls back to "dev" here. Real builds are covered
 // by the mapping in TestDisplayVersion.
 func TestVersionFlag(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var out, errOut bytes.Buffer
@@ -68,6 +72,8 @@ func TestVersionFlag(t *testing.T) {
 
 // e8: -V is the short form of --version.
 func TestVersionShortFlag(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	var out, errOut bytes.Buffer
@@ -83,6 +89,8 @@ func TestVersionShortFlag(t *testing.T) {
 // git-bug tickets it does not show, last on stderr; once the board exists,
 // git-bug's refs are git-bug's business and nothing is said.
 func TestHintNamesUnimportedTicketsBeforeTheBoardExists(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "One", "")
 	gitbugtest.Ticket(t, dir, "Two", "")
@@ -103,6 +111,8 @@ func TestHintNamesUnimportedTicketsBeforeTheBoardExists(t *testing.T) {
 
 // One git-bug ticket is named in the singular.
 func TestHintNamesOneUnimportedTicket(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "One", "")
 
@@ -118,6 +128,8 @@ func TestHintNamesOneUnimportedTicket(t *testing.T) {
 // Review Focus 5: this repository as it is today, a board with a task,
 // tasker.storage=board still set and no refs/bugs, keeps working.
 func TestThisRepositorysState(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	git(t, dir, "config", "tasker.storage", "board")
 	mustRun(t, dir, "new", "A task")
@@ -138,6 +150,8 @@ func TestThisRepositorysState(t *testing.T) {
 // "tasker <version>") by `tasker tui --help`: tasker exits 0 anywhere,
 // mcp-tasker has no tui command. Keep this passing outside a repository.
 func TestTUIHelpExitsZeroOutsideARepository(t *testing.T) {
+	t.Parallel()
+
 	dir := t.TempDir() // not a git repository
 	var out, errOut bytes.Buffer
 	if code := cli.Run([]string{"tui", "--help"}, &out, &errOut, dir); code != 0 {

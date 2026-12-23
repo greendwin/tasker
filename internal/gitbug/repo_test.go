@@ -11,6 +11,8 @@ import (
 )
 
 func TestSnapshotsRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -55,6 +57,8 @@ func TestSnapshotsRoundTrip(t *testing.T) {
 // dropped its cache lock, so two handles on one repository coexist instead of
 // one failing. An agent and a TUI side by side is now supported, not refused.
 func TestOpenTwiceConcurrently(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	first, err := gitbug.Open(dir)
@@ -96,6 +100,8 @@ func TestOpenTwiceConcurrently(t *testing.T) {
 // own lexicographic order — which would put "aaa" first. That order is what
 // lets the model resolve a reserved field set twice to the one set last.
 func TestSnapshotLabelsAreInTheOrderTheyWereAdded(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -124,6 +130,8 @@ func TestSnapshotLabelsAreInTheOrderTheyWereAdded(t *testing.T) {
 // and added again sits where its latest addition put it: last. That is what
 // makes "last wins" mean "most recently added" rather than "first seen".
 func TestARelabelledTaskOrdersByItsLatestAddition(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	r, err := gitbug.Open(dir)
 	if err != nil {
@@ -149,6 +157,8 @@ func TestARelabelledTaskOrdersByItsLatestAddition(t *testing.T) {
 }
 
 func TestOpenFromNestedDirectory(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 
 	r, err := gitbug.Open(dir)

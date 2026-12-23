@@ -30,6 +30,8 @@ func dataTree(t *testing.T, s objectStore, content string) repository.Hash {
 }
 
 func TestNodeRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	r := repotest.NewGoGitRepo(t, false)
 	d := dataTree(t, r, "d")
@@ -60,6 +62,8 @@ func TestNodeRoundTrip(t *testing.T) {
 }
 
 func TestRootNodeHasNoParentsEntry(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	r := repotest.NewGoGitRepo(t, false)
 	d := dataTree(t, r, "d")
@@ -82,6 +86,8 @@ func TestRootNodeHasNoParentsEntry(t *testing.T) {
 }
 
 func TestSameNodeSameHash(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	var hashes []repository.Hash
 	for range 2 {
@@ -100,6 +106,8 @@ func TestSameNodeSameHash(t *testing.T) {
 }
 
 func TestReadNodeOnPlainTreeIsNotANode(t *testing.T) {
+	t.Parallel()
+
 	r := repotest.NewGoGitRepo(t, false)
 	h := dataTree(t, r, "x")
 	_, ok, err := readNode(context.Background(), r, h)
@@ -109,6 +117,8 @@ func TestReadNodeOnPlainTreeIsNotANode(t *testing.T) {
 }
 
 func TestReadNodeRejectsUnknownVersion(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	r := repotest.NewGoGitRepo(t, false)
 	d := dataTree(t, r, "d")
@@ -130,6 +140,8 @@ func TestReadNodeRejectsUnknownVersion(t *testing.T) {
 }
 
 func TestNodeSignedDataIsStable(t *testing.T) {
+	t.Parallel()
+
 	d, p1, p2 := repository.Hash("aa"), repository.Hash("bb"), repository.Hash("cc")
 	got := string(nodeSignedData(d, []repository.Hash{p1, p2}))
 	want := "tasker-node 1\ndata " + string(d) + "\nparent " + string(p1) + "\nparent " + string(p2) + "\n"
@@ -139,6 +151,8 @@ func TestNodeSignedDataIsStable(t *testing.T) {
 }
 
 func TestMarkerFolderIsNotANode(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withRepo(t, dir, func(r *Repo) {
 		ctx := context.Background()
