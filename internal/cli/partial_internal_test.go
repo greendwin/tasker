@@ -262,6 +262,40 @@ func TestStatusReloadFailureStillPrintsHeadlines(t *testing.T) {
 	}
 }
 
+func TestLabelReadBackFailureHeadlinesOnlyChangedTasks(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	p, q := twoOpen(t, dir)
+	seedApp(t, dir, func(a *app.App) struct{} {
+		if _, err := a.SetLabels(p.ID, []string{"x"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return struct{}{}
+	})
+	// P's read-back works; Q's fails.
+	e, out := testEnv(dir, func(a *app.App) {
+		reads := 0
+		a.SetReloadForTest(func(next func() error) error {
+			if reads++; reads > 1 {
+				return errDiskFull
+			}
+			return next()
+		})
+	})
+
+	err := runLabel(e, []string{p.ID, q.ID}, []string{"x"}, nil)
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	if strings.Contains(out.String(), "Task "+render.Ref(p)) {
+		t.Errorf("headline for %s, whose labels did not change:\n%s", render.Ref(p), out)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(q)+" labelled") {
+		t.Errorf("no headline for %s, which changed:\n%s", render.Ref(q), out)
+	}
+}
+
 // failReload makes every reload after a write fail.
 func failReload(a *app.App) {
 	a.SetReloadForTest(func(func() error) error { return errDiskFull })

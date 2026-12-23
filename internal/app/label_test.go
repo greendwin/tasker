@@ -91,6 +91,28 @@ func TestSetLabelsRefusesSameLabelBothWays(t *testing.T) {
 	})
 }
 
+func TestSetLabelsReadBackFailureReportsTheChange(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		if _, err := a.SetLabels(id, []string{"x"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		a.SetReloadForTest(func(func() error) error { return errDiskFull })
+
+		changed, err := a.SetLabels(id, []string{"x", "y"}, nil)
+		if !errors.Is(err, app.ErrReadBack) || !changed {
+			t.Fatalf("add y = %v, %v; want true, ErrReadBack", changed, err)
+		}
+		changed, err = a.SetLabels(id, nil, []string{"x"})
+		if !errors.Is(err, app.ErrReadBack) || !changed {
+			t.Fatalf("remove x = %v, %v; want true, ErrReadBack", changed, err)
+		}
+	})
+}
+
 // A label git-bug accepts but tasker would refuse to add (an imported "good
 // first issue") can still be removed.
 func TestSetLabelsRemovesLabelWithSpace(t *testing.T) {
