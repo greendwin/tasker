@@ -261,3 +261,40 @@ func TestPlaceRefusesATaskOutsideTheSiblingSet(t *testing.T) {
 		t.Errorf("PlaceFront moved task outside siblings: got err %v, want ErrNotSibling", err)
 	}
 }
+
+func TestPlaceFrontOfALoneSiblingWritesNothing(t *testing.T) {
+	// "x" is not what KeyBetween("", "") would pick, but the sibling already leads.
+	a := mkTask("a", "x")
+
+	got, err := PlaceFront([]*Task{a}, []*Task{a})
+	if err != nil {
+		t.Fatalf("PlaceFront: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("got %+v, want no placements", got)
+	}
+}
+
+func TestPlaceAfterWritesNothingWhenTheMoverFollowsTheAnchorWithAGap(t *testing.T) {
+	a, b, c := mkTask("a", "a"), mkTask("b", "f"), mkTask("c", "z")
+
+	got, err := PlaceAfter([]*Task{a, b, c}, a, []*Task{b})
+	if err != nil {
+		t.Fatalf("PlaceAfter: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("got %+v, want no placements", got)
+	}
+}
+
+func TestPlaceFrontStillPlacesMoversGivenOutOfOrder(t *testing.T) {
+	a, b, c := mkTask("a", "a"), mkTask("b", "b"), mkTask("c", "c")
+
+	got, err := PlaceFront([]*Task{a, b, c}, []*Task{b, a})
+	if err != nil {
+		t.Fatalf("PlaceFront: %v", err)
+	}
+	if len(got) == 0 {
+		t.Fatal("got no placements, want the movers re-keyed to b, a")
+	}
+}

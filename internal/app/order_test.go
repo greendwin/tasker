@@ -667,3 +667,41 @@ func TestOrderFrontUncategorisedGroup(t *testing.T) {
 		t.Errorf("a task was written, want none")
 	}
 }
+
+// A story filed under an unreadable category is in that stub's group: it is
+// ordered within it, not against the other categories' stories.
+func TestOrderFrontStubGroupIsACategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var a1, s1, s2, cat string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		cat = newCat(t, a, "two")
+		a1 = mustCreateCat(t, a, "A1", "one")
+		s1 = mustCreateCat(t, a, "S1", "two")
+		s2 = mustCreateCat(t, a, "S2", "two")
+	})
+	testrepo.MakeNewer(t, dir, cat)
+	if c := boardOf(t, dir).Tasks[s1]; c.CatID != task.UnreadableGroup {
+		t.Fatalf("S1 CatID = %q, want the unreadable group", c.CatID)
+	}
+	before := []int{operationCount(t, dir, a1), operationCount(t, dir, s1), operationCount(t, dir, s2)}
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.OrderFront([]string{s1})
+		if err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+		if written != nil {
+			t.Errorf("OrderFront returned %v, want nil", idsOf(written))
+		}
+	})
+
+	for i, id := range []string{a1, s1, s2} {
+		if got := operationCount(t, dir, id); got != before[i] {
+			t.Errorf("task %d took %d operations, want 0", i, got-before[i])
+		}
+	}
+}

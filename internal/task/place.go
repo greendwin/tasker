@@ -42,6 +42,10 @@ var ErrNotSibling = errors.New("task: not a member of the sibling set")
 // inserts from two worktrees produce), are both answered the same way:
 // discard any partial result and renormalise the whole target order with
 // SpreadKeys, returning a placement for every sibling whose key changes.
+//
+// When the target order is already the order siblings sort in (every one
+// keyed, keys strictly ascending), it returns no placements, whatever keys
+// the chain would have chosen.
 func PlaceAfter(siblings []*Task, anchor *Task, moving []*Task) ([]Placement, error) {
 	if !containsID(siblings, anchor.ID) || containsID(moving, anchor.ID) {
 		return nil, ErrNotSibling
@@ -80,7 +84,8 @@ func PlaceAfter(siblings []*Task, anchor *Task, moving []*Task) ([]Placement, er
 // given, leads siblings — sorts before every other sibling. It follows the
 // same target-order, assign-or-renormalise approach as PlaceAfter, with
 // moving spliced at the very front instead of after an anchor and so no
-// lower bound on the first key.
+// lower bound on the first key. Like PlaceAfter, it returns no placements
+// when the target order already holds.
 func PlaceFront(siblings []*Task, moving []*Task) ([]Placement, error) {
 	if err := checkMembership(siblings, moving); err != nil {
 		return nil, err

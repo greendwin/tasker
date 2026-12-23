@@ -514,8 +514,9 @@ func TestMoveModeEndsWithANoticeWhenMoversVanish(t *testing.T) {
 	}
 }
 
-// i8: a story already first in its category, moved to "first story" there,
-// reports nothing moved and keeps its marks.
+// i8, TUI side only: the fake source reports unchanged, so this pins how move
+// mode reports it (nothing moved, marks kept); the app tests pin when a real
+// move is a no-op.
 func TestMoveModeRootToWhereItIsSaysNothingMoved(t *testing.T) {
 	src := source(standardBoard(t), standardBoard(t))
 	src.unchanged = true
