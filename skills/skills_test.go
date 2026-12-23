@@ -49,25 +49,55 @@ func TestSkillFrontmatter(t *testing.T) {
 		}
 	}
 	for _, dir := range dirs {
-		text := read(t, dir+"/SKILL.md")
-		rest, ok := strings.CutPrefix(text, "---\n")
-		front, _, closed := strings.Cut(rest, "\n---\n")
-		if !ok || !closed {
-			t.Errorf("%s/SKILL.md: no frontmatter between --- lines", dir)
-			continue
+		frontmatter(t, dir)
+	}
+}
+
+// frontmatter is the lines of the frontmatter of the SKILL.md in dir (relative
+// to skills/). It reports an error unless the frontmatter names the folder and
+// gives a description.
+func frontmatter(t *testing.T, dir string) []string {
+	t.Helper()
+	text := read(t, dir+"/SKILL.md")
+	rest, ok := strings.CutPrefix(text, "---\n")
+	front, _, closed := strings.Cut(rest, "\n---\n")
+	if !ok || !closed {
+		t.Errorf("%s/SKILL.md: no frontmatter between --- lines", dir)
+		return nil
+	}
+	lines := strings.Split(front, "\n")
+	if name := "name: " + filepath.Base(dir); !slices.Contains(lines, name) {
+		t.Errorf("%s/SKILL.md: frontmatter has no %q line", dir, name)
+	}
+	described := false
+	for _, l := range lines {
+		if d, ok := strings.CutPrefix(l, "description: "); ok && strings.TrimSpace(d) != "" {
+			described = true
 		}
-		lines := strings.Split(front, "\n")
-		if !slices.Contains(lines, "name: "+dir) {
-			t.Errorf("%s/SKILL.md: frontmatter has no %q line", dir, "name: "+dir)
-		}
-		described := false
-		for _, l := range lines {
-			if d, ok := strings.CutPrefix(l, "description: "); ok && strings.TrimSpace(d) != "" {
-				described = true
-			}
-		}
-		if !described {
-			t.Errorf("%s/SKILL.md: frontmatter has no description", dir)
+	}
+	if !described {
+		t.Errorf("%s/SKILL.md: frontmatter has no description", dir)
+	}
+	return lines
+}
+
+// npx skills add also scans .claude/skills/, where this repository keeps the
+// skills it uses but does not ship (prepare-release). Each is marked internal,
+// so the skills CLI leaves it out unless INSTALL_INTERNAL_SKILLS=1 or
+// --skill names it.
+func TestRepoSkillsAreInternal(t *testing.T) {
+	dirs, err := filepath.Glob(filepath.Join("..", ".claude", "skills", "*", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dirs) == 0 {
+		t.Fatal("no .claude/skills/*/SKILL.md (prepare-release should be there)")
+	}
+	for _, f := range dirs {
+		dir := filepath.ToSlash(filepath.Dir(f))
+		lines := frontmatter(t, dir)
+		if !slices.Contains(lines, "metadata:") || !slices.Contains(lines, "  internal: true") {
+			t.Errorf("%s/SKILL.md: frontmatter is not marked internal (metadata:\n  internal: true), so npx skills add offers it", dir)
 		}
 	}
 }
