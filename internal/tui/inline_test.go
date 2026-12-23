@@ -81,7 +81,7 @@ func TestEditEscCancels(t *testing.T) {
 		src := source(standardBoard(t))
 		m := sized(New(src, Options{}), 80, 14)
 		cursorTo(t, m, idAD7, "")
-		send(m, "e", "x", k)
+		send(m, "e", "x", k, k)
 		wantCalls(t, src)
 		if m.mode != modeNormal || m.edit != nil {
 			t.Errorf("%s: mode %v", k, m.mode)
@@ -278,5 +278,46 @@ func TestEditUnchangedFilteredTitleWritesNothing(t *testing.T) {
 	m := sized(New(src, Options{}), 80, 14)
 	cursorTo(t, m, idZZ1, "")
 	send(m, "e", "enter")
+	wantCalls(t, src)
+}
+
+func TestEditEscKeepsChangedTitle(t *testing.T) {
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idAD7, "")
+	send(m, "e", "x", "esc")
+	if m.mode != modeEdit || m.msg != discardHint {
+		t.Fatalf("mode %v msg %q, want an armed edit", m.mode, m.msg)
+	}
+	if row := rowOf(t, m, "ad7"); !strings.Contains(row, "tokensx") {
+		t.Errorf("row %q lost the typed text", row)
+	}
+	send(m, "esc")
+	if m.mode != modeNormal || m.edit != nil {
+		t.Errorf("second esc: mode %v", m.mode)
+	}
+	wantCalls(t, src)
+	if row := rowOf(t, m, "ad7"); strings.Contains(row, "tokensx") {
+		t.Errorf("row %q kept the discarded text", row)
+	}
+}
+
+func TestEditEscAfterTypingArmsAgainAndUnchangedClosesAtOnce(t *testing.T) {
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idAD7, "")
+	send(m, "e", "esc")
+	if m.mode != modeNormal {
+		t.Errorf("unchanged edit: mode %v", m.mode)
+	}
+	send(m, "e", "x", "esc", "y", "esc")
+	if m.mode != modeEdit {
+		t.Errorf("typing left the discard pending: mode %v", m.mode)
+	}
+	m.Update(tea.PasteMsg{Content: "z"})
+	send(m, "esc")
+	if m.mode != modeEdit {
+		t.Errorf("a paste left the discard pending: mode %v", m.mode)
+	}
 	wantCalls(t, src)
 }

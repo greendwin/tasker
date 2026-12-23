@@ -189,9 +189,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.PasteMsg:
 		if m.mode == modePrompt {
 			m.prompt.line.insert(msg.Content)
+			m.prompt.armed = false
 		}
 		if m.mode == modeEdit {
 			m.edit.line.insert(msg.Content)
+			m.edit.armed = false
 		}
 	}
 	return m, nil

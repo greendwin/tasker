@@ -45,7 +45,7 @@ func TestPromptEditing(t *testing.T) {
 
 	for _, k := range []string{"esc", "ctrl+c"} {
 		m, got = asked(t, 40)
-		cmd := send(m, "a", k, "enter")
+		cmd := send(m, "a", k, k, "enter")
 		if *got != "" || m.mode != modeNormal || cmd != nil {
 			t.Errorf("%s: got %q mode %v cmd %v, want a cancelled prompt", k, *got, m.mode, cmd)
 		}
@@ -72,5 +72,64 @@ func TestPromptNeverExceedsTheWidth(t *testing.T) {
 	}
 	if !strings.HasPrefix(row, "x: ") || !strings.HasSuffix(row, "漢") {
 		t.Errorf("row = %q, want the label kept and the last rune shown", row)
+	}
+}
+
+func TestPromptEscKeepsChangedText(t *testing.T) {
+	for _, k := range []string{"esc", "ctrl+c"} {
+		m, got := asked(t, 40)
+		send(m, "a", k)
+		if m.mode != modePrompt || m.msg != discardHint {
+			t.Errorf("%s: mode %v msg %q, want an armed prompt", k, m.mode, m.msg)
+		}
+		send(m, k)
+		if m.mode != modeNormal || *got != "" {
+			t.Errorf("%s twice: mode %v submitted %q", k, m.mode, *got)
+		}
+	}
+}
+
+func TestPromptEscAfterTypingArmsAgain(t *testing.T) {
+	m, got := asked(t, 40)
+	send(m, "a", "esc", "b", "esc")
+	if m.mode != modePrompt {
+		t.Fatalf("mode %v, want the prompt kept", m.mode)
+	}
+	send(m, "enter")
+	if *got != "ab" {
+		t.Errorf("submitted %q, want ab", *got)
+	}
+
+	m, _ = asked(t, 40)
+	send(m, "a", "esc")
+	m.Update(tea.PasteMsg{Content: "z"})
+	send(m, "esc")
+	if m.mode != modePrompt {
+		t.Errorf("a paste left the discard pending: mode %v", m.mode)
+	}
+}
+
+func TestPromptUnchangedClosesOnFirstEsc(t *testing.T) {
+	m, _ := asked(t, 40)
+	send(m, "esc")
+	if m.mode != modeNormal {
+		t.Errorf("untouched prompt: mode %v", m.mode)
+	}
+	m, _ = asked(t, 40)
+	send(m, "a", "backspace", "esc")
+	if m.mode != modeNormal {
+		t.Errorf("text restored: mode %v", m.mode)
+	}
+
+	src := source(standardBoard(t))
+	m = sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idAD7, "")
+	send(m, "L")
+	if m.mode != modePrompt {
+		t.Fatalf("L: mode %v", m.mode)
+	}
+	send(m, "esc")
+	if m.mode != modeNormal {
+		t.Errorf("prefilled prompt left as is: mode %v", m.mode)
 	}
 }

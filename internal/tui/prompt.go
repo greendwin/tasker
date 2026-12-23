@@ -18,11 +18,19 @@ type prompt struct {
 	// real editor. It is nil when the prompt has none. It returns nil when
 	// the editor could not start, and the prompt then stays open.
 	editor func(string) tea.Cmd
+	// orig is the text the prompt opened with; armed is set by the first
+	// esc over changed text, and the next esc discards it.
+	orig  string
+	armed bool
 }
+
+// discardHint is shown after the first esc over changed text.
+const discardHint = "esc again to discard"
 
 // ask opens p in the status row. Until it closes, no key has its normal
 // meaning.
 func (m *Model) ask(p prompt) {
+	p.orig = p.line.String()
 	m.mode, m.prompt = modePrompt, &p
 }
 
@@ -35,7 +43,17 @@ func (m *Model) closePrompt() {
 // q included.
 func (m *Model) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 	p := m.prompt
-	switch msg.String() {
+	k := msg.String()
+	if k == "esc" || k == "ctrl+c" {
+		if !p.armed && p.line.String() != p.orig {
+			p.armed = true
+			m.setStatus(discardHint, false)
+			return nil
+		}
+	} else {
+		p.armed = false
+	}
+	switch k {
 	case "esc", "ctrl+c":
 		m.closePrompt()
 	case "enter":
