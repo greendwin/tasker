@@ -586,6 +586,37 @@ func TestSyncMergeWhereNothingMergedKeepsTheWarnings(t *testing.T) {
 	}
 }
 
+func TestSyncMergeWhereNoTaskMergedLandsTheRemotesTopLevel(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	tbad := writeTask(t, a, "bad")
+	addTopLevel(t, a, map[string]string{"extra/y": "from A"})
+	corruptTask(t, a, tbad)
+	writeTask(t, b, "B")
+	bTip := refOf(t, b, boardRefName)
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	wantMergeFailed(t, err, tbad)
+	c := refOf(t, b, boardRefName)
+	if got := runGit(t, b, "rev-list", "--parents", "-1", c); got != c+" "+bTip {
+		t.Errorf("B's board commit and parents = %q, want one parent %s", got, bTip)
+	}
+	if got, want := runGit(t, b, "rev-parse", boardRefName+":extra"), runGit(t, a, "rev-parse", boardRefName+":extra"); got != want {
+		t.Errorf("extra = %s, want A's %s", got, want)
+	}
+
+	_, err = Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	wantMergeFailed(t, err, tbad)
+	if got := refOf(t, b, boardRefName); got != c {
+		t.Errorf("the second sync moved B's board to %s", got)
+	}
+}
+
 func TestSyncMergeFailureIsNotPartial(t *testing.T) {
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)

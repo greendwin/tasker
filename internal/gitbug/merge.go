@@ -90,7 +90,7 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 	}
 	board := openBoardRef(s.objs.objects, s.objs.gitDir, s.objs.dir)
 	if len(failed) > 0 {
-		return s.keepPartial(ctx, board, local, remoteTip, scratchTip, tree, warnings, who, failed)
+		return s.keepPartial(ctx, board, local, remoteTip, scratchTip, localTree, tree, warnings, who, failed)
 	}
 	merged, err := board.commitParents(ctx, tree, []repository.Hash{local, remoteTip}, "Merge "+s.remote+"'s board\n", who)
 	if err != nil {
@@ -145,10 +145,12 @@ func (s *syncer) heal(ctx context.Context, merged, remoteTip repository.Hash, se
 // board at scratchTip with root tree, becomes a commit whose only parent is
 // local, so the boards stay diverged and the next sync merges what is left.
 // Nothing is pushed; the error is a *MergeFailedError naming failed. When
-// nothing merged the board does not move.
-func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remoteTip, scratchTip, tree repository.Hash,
+// nothing changed, no entity merged and the root is local's, the board does
+// not move. A merge where no entity merged still lands the remote's top-level
+// entries.
+func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remoteTip, scratchTip, localTree, tree repository.Hash,
 	warnings []string, who commitIdentity, failed []MergeFailure) (SyncResult, bool, error) {
-	if scratchTip != local {
+	if scratchTip != local || tree != localTree {
 		partial, err := board.commitParents(ctx, tree, []repository.Hash{local}, "Merge "+s.remote+"'s board (partial)\n", who)
 		if err != nil {
 			return SyncResult{}, false, err
