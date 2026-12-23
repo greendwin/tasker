@@ -1,0 +1,1 @@
+{"author":{"id":"36e8eab7e8d24e6fd32fac8e28ca413500e1e3ec26d123cbf856a596923e45a9"},"ops":[{"type":3,"timestamp":1798055878,"nonce":"mwnsEgHgdp6pKXzngjdV0SLTTEw=","message":"Fixed in a5da39f3: Git for Windows' vim when vi is not runnable, and a hint when no editor is found. The EDITOR=vim gap is ab1/c27639b.","files":null}]}
