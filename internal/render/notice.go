@@ -17,14 +17,19 @@ func Headline(t *task.Task, verb string, o Options) string {
 }
 
 // OpenSubtasks is the refusal a closing verb prints when the task it names
-// still has unfinished work beneath it (open work, for "Review") and --force was not given. verb is what the
-// reader is to do with that work first — "Finish" for done, "Cancel" for
-// cancel — and open is every open descendant, drawn flat at one level of
-// indent.
+// still has unfinished work beneath it and --force was not given. verb is what
+// the reader is to do with that work first — "Finish" for done, "Cancel" for
+// cancel, "Review" for review — and open is every descendant in the way,
+// drawn flat at one level of indent.
+//
+// The wording keys on verb: "Review" speaks of open subtasks, since only open
+// work blocks a review; every other verb speaks of unfinished ones, which
+// include those in review.
 //
 // No row is marked: nothing was changed, and "<<<" says a command changed this.
-// The markers are shown as --all shows them, because a list headed "Open
-// subtasks" whose marker column is blank throughout reads as a defect.
+// The markers are shown as --all shows them, because a list headed
+// "Unfinished subtasks" or "Open subtasks" whose marker column is blank
+// throughout reads as a defect.
 func OpenSubtasks(b *task.Board, t *task.Task, open []*task.Task, verb string, o Options) string {
 	st := NewStyles(o.Color)
 

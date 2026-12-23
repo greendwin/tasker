@@ -145,7 +145,7 @@ func (s *fakeSource) SetStatuses(refs []string, st task.Status, force bool) ([]*
 					if !s.open {
 						s.outside = append(s.outside, line)
 					}
-					return nil, fmt.Errorf("tasker: task %s has open subtasks; use --force", r)
+					return nil, fmt.Errorf("tasker: task %s has unfinished subtasks; use --force", r)
 				}
 			}
 		}

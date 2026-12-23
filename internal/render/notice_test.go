@@ -70,6 +70,29 @@ func TestOpenSubtasksListsTheWorkInTheWay(t *testing.T) {
 	}
 }
 
+// Review speaks of open subtasks, not unfinished ones: only open work blocks
+// a review.
+func TestOpenSubtasksForReviewSaysOpen(t *testing.T) {
+	t.Parallel()
+
+	b := fixtureBoard(t)
+	open := []*task.Task{mustResolve(t, b, "ad7")}
+
+	got := render.OpenSubtasks(b, mustResolve(t, b, "ab1"), open, "Review", render.Options{})
+
+	for _, want := range []string{
+		"Task ab1 has open subtasks\nReview its open subtasks first, or use --force\n",
+		"\nOpen subtasks:\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("OpenSubtasks = %q, want it to contain %q", got, want)
+		}
+	}
+	if strings.Contains(got, "nfinished") {
+		t.Errorf("OpenSubtasks = %q, want no \"unfinished\"", got)
+	}
+}
+
 // The first line is the mockup's amber, and nothing else in the refusal is
 // painted a status it does not have.
 func TestOpenSubtasksWarnsInAmber(t *testing.T) {

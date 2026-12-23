@@ -497,8 +497,9 @@ terminal or worktree.
 
 A key that changes tasks acts on the marked rows, or on the task under the
 cursor when nothing is marked. Marks are dropped for rows that leave the view,
-and `esc` clears them. Closing or reviewing a task that has unfinished subtasks asks first,
-unless those subtasks are marked too.
+and `esc` clears them. Closing a task that has unfinished subtasks, or
+reviewing one that has open subtasks, asks first, unless those subtasks are
+marked too.
 
 | keys | what they do |
 | --- | --- |

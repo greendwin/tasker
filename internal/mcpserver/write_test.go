@@ -228,6 +228,25 @@ func TestFinishWithOpenSubtasksRefused(t *testing.T) {
 	}
 }
 
+// The review refusal keeps "open": only open subtasks block a review, where a
+// close is blocked by every unfinished one, those in review included.
+func TestReviewWithOpenSubtasksSaysOpen(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	var p, k *task.Task
+	seed(t, dir, func(a *app.App) {
+		p = mk(t, a, "parent", "", "", "")
+		k = mk(t, a, "kid", p.ID, "", "")
+	})
+	cs := connect(t, dir)
+	out, isErr := callText(t, cs, "review_task", map[string]any{"task_ref": p.Alias})
+	want := "tasker: task " + ref(p) + " has 1 open subtask (" + ref(k) + "); Review them first, or pass force: true"
+	if !isErr || out != want {
+		t.Errorf("out = %q, isError %v, want %q", out, isErr, want)
+	}
+}
+
 func TestFinishForceReportsAffected(t *testing.T) {
 	t.Parallel()
 
