@@ -46,6 +46,8 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 		return SyncResult{}, false, err
 	}
 	if now != local {
+		// Writing our identity moved the board, and the boards were not
+		// diverged after all: the round starts again from the new tip.
 		rel, err := relate(s.objs.gitDir, now, remoteTip)
 		if err != nil || rel != relDiverged {
 			return SyncResult{}, false, err
