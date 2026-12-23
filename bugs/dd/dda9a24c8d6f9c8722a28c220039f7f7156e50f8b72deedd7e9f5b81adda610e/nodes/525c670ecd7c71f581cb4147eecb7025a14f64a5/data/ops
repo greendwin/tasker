@@ -1,0 +1,1 @@
+{"author":{"id":"36e8eab7e8d24e6fd32fac8e28ca413500e1e3ec26d123cbf856a596923e45a9"},"ops":[{"type":3,"timestamp":1798055880,"nonce":"qV3R/vRWwodxCkaEymk4RxmvCac=","message":"Outdated: carryOver and the S4 upgrade were removed in 7cc19058. The remaining per-entity boardWithHead in importHeads (internal/gitbug/import.go) is import cost, tracked by h8/d543749.","files":null}]}
