@@ -52,6 +52,9 @@ func newUpgradeCmd(e *env) *cobra.Command {
 }
 
 func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
+	// Upgrade is where the tickets get imported, so it never hints at them,
+	// whichever step opens the board.
+	e.noTicketHint = true
 	local, trackingOnly, identities, err := app.CountTickets(e.dir)
 	if err != nil {
 		return err

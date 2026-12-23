@@ -111,9 +111,7 @@ func TestUpgradeRefusesWithoutAFlagOffATerminal(t *testing.T) {
 	if code != 1 {
 		t.Errorf("exit %d, want 1", code)
 	}
-	// The heal runs first, so the command's usual notice precedes the refusal.
-	want := "tasker: upgrade cannot ask here; run it with --copy (keep refs/bugs) or --move (delete refs/bugs)\n" +
-		"tasker: 1 git-bug ticket is not on the board; tasker upgrade imports it.\n"
+	want := "tasker: upgrade cannot ask here; run it with --copy (keep refs/bugs) or --move (delete refs/bugs)\n"
 	if out != "" || errOut != want {
 		t.Errorf("out %q, stderr %q; want stderr %q", out, errOut, want)
 	}
@@ -122,6 +120,18 @@ func TestUpgradeRefusesWithoutAFlagOffATerminal(t *testing.T) {
 	}
 	if gitbugtest.Head(t, dir, "tasker", "data") != "" {
 		t.Errorf("refs/tasker/data written by a refused upgrade")
+	}
+}
+
+// Declining the prompt prints no hint to run the command already running.
+func TestUpgradeDeclinedPrintsNoTicketHint(t *testing.T) {
+	stdinAsTerminal(t, true)
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "A", "")
+
+	_, errOut, _ := runWithStdin(dir, "q\n", "upgrade")
+	if errOut != "" {
+		t.Errorf("stderr = %q, want none", errOut)
 	}
 }
 
