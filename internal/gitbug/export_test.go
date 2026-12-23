@@ -54,7 +54,7 @@ func (r *Repo) BoardHeadForTest(ns, key string) (string, error) {
 func (r *Repo) ConvertedHeadForTest(ns, key, head string) (string, error) {
 	nodes := map[repository.Hash]repository.Hash{}
 	heads := oldHeads{ns: {key: repository.Hash(head)}}
-	if err := convertNodes(context.Background(), r.board.objects.GoGitRepo, r.board.ref.gitDir, heads, nodes); err != nil {
+	if err := convertNodes(context.Background(), r.board.objects, r.board.ref.gitDir, heads, nodes); err != nil {
 		return "", err
 	}
 	return nodes[repository.Hash(head)].String(), nil
