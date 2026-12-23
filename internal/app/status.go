@@ -11,7 +11,7 @@ import (
 // ErrNeedsForce is the errors.Is target for the refusal to move a task ahead
 // of work still beneath it; the concrete error is a *NeedsForceError, which
 // names that work.
-var ErrNeedsForce = errors.New("tasker: the task has open subtasks")
+var ErrNeedsForce = errors.New("tasker: the task has unfinished subtasks")
 
 // NeedsForceError reports that done, cancel or review would have left a task
 // further along than the work beneath it. Carrying that work along is almost
@@ -23,10 +23,16 @@ type NeedsForceError struct {
 	// tree draws them: for a close, those not yet closed; for review, those
 	// still open.
 	Open []*task.Task
+	// To is the status the command was moving the task to.
+	To task.Status
 }
 
 func (e *NeedsForceError) Error() string {
-	return fmt.Sprintf("tasker: task %s has %d open subtasks; use --force", e.Task.ID, len(e.Open))
+	noun := "unfinished"
+	if e.To == task.StatusInReview {
+		noun = "open"
+	}
+	return fmt.Sprintf("tasker: task %s has %d %s subtasks; use --force", e.Task.ID, len(e.Open), noun)
 }
 
 // Is lets errors.Is(err, ErrNeedsForce) recognise a *NeedsForceError.
@@ -136,7 +142,7 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 				}
 			}
 			if len(behind) > 0 {
-				return nil, &NeedsForceError{Task: t, Open: behind}
+				return nil, &NeedsForceError{Task: t, Open: behind, To: s}
 			}
 		}
 	}

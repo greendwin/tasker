@@ -33,7 +33,7 @@ type statusArgs struct {
 
 type forceStatusArgs struct {
 	TaskRef string `json:"task_ref" jsonschema:"task to change: alias, id, id prefix or alias/id"`
-	Force   bool   `json:"force,omitempty" jsonschema:"also change the open subtasks; without it a task with open subtasks is refused"`
+	Force   bool   `json:"force,omitempty" jsonschema:"also change the unfinished subtasks (open ones, for review); without it a task with such subtasks is refused"`
 }
 
 // statusVerb is one status tool: the status it sets and the words its CLI
@@ -59,10 +59,10 @@ var statusVerbs = []statusVerb{
 		desc:  "Reset a task to pending. With force the subtasks are reset to pending too."},
 	{tool: "finish_task", name: "done", target: task.StatusDone, changed: "finished",
 		hint: "Finish", force: true,
-		desc: "Mark a task done. A task with open subtasks is refused unless force is true, which carries those subtasks with it."},
+		desc: "Mark a task done. A task with unfinished subtasks is refused unless force is true, which carries those subtasks with it."},
 	{tool: "cancel_task", name: "cancel", target: task.StatusCancelled, changed: "cancelled",
 		hint: "Cancel", force: true,
-		desc: "Mark a task cancelled. A task with open subtasks is refused unless force is true, which carries those subtasks with it."},
+		desc: "Mark a task cancelled. A task with unfinished subtasks is refused unless force is true, which carries those subtasks with it."},
 }
 
 const mutationText = " The result is JSON `{id, alias, status, affected?}`: the task's permanent id, its alias, " +
@@ -211,9 +211,13 @@ func openSubtasksError(e *app.NeedsForceError, hint string) error {
 	for i, o := range e.Open {
 		refs[i] = taskRef(o)
 	}
-	noun := "open subtasks"
+	word := "unfinished"
+	if e.To == task.StatusInReview {
+		word = "open"
+	}
+	noun := word + " subtasks"
 	if len(e.Open) == 1 {
-		noun = "open subtask"
+		noun = word + " subtask"
 	}
 	return fmt.Errorf("tasker: task %s has %d %s (%s); %s them first, or pass force: true",
 		taskRef(e.Task), len(e.Open), noun, strings.Join(refs, ", "), hint)

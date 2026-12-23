@@ -86,7 +86,7 @@ func (m *Model) applyStatus(s task.Status) {
 		if n == 1 {
 			noun = "subtask"
 		}
-		question := fmt.Sprintf("close %d open %s too? y/n", n, noun)
+		question := fmt.Sprintf("close %d unfinished %s too? y/n", n, noun)
 		if s == task.StatusInReview {
 			question = fmt.Sprintf("move %d open %s to review too? y/n", n, noun)
 		}

@@ -433,8 +433,8 @@ backend                                                  1 story
       k5: Key rotation
 
 $ tasker done p7
-Task p7 has open subtasks
-Finish its open subtasks first, or use --force
+Task p7 has unfinished subtasks
+Finish its unfinished subtasks first, or use --force
 
 Open subtasks:
   k5: [ ] Key rotation
@@ -478,7 +478,7 @@ subtasks)` says how many subtasks expanding the row would show.
 | `tasker cat list` | print the categories in order with their story counts |
 | `tasker move <ref>... --parent <ref> \| --root \| --cat <cat> \| --no-cat \| --delete [--force]` | reparent one or more tasks, or make them root stories in a category or in none; `--parent` also takes a category. `--delete` removes a task created by accident from this clone (`--force` takes its subtasks too); it is refused once a remote holds the task — cancel it instead — and is CLI only |
 | `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories |
-| `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional); `done`, `review` and `cancel` refuse a task with open subtasks unless `--force` carries them along |
+| `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional); `done`, `review` and `cancel` refuse a task with unfinished subtasks (open ones, for `review`) unless `--force` carries them along |
 | `tasker sync [--remote <name>] [-v]` | send, receive and merge the board with one remote (see [Sharing the board](#sharing-the-board)) |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 | `tasker upgrade [--copy\|--move]` | import git-bug tickets, mcp-tasker's `.tasker/`, and superpowers specs and plans onto the board (see [tasker upgrade](#tasker-upgrade)) |
@@ -497,7 +497,7 @@ terminal or worktree.
 
 A key that changes tasks acts on the marked rows, or on the task under the
 cursor when nothing is marked. Marks are dropped for rows that leave the view,
-and `esc` clears them. Closing or reviewing a task that has open subtasks asks first,
+and `esc` clears them. Closing or reviewing a task that has unfinished subtasks asks first,
 unless those subtasks are marked too.
 
 | keys | what they do |

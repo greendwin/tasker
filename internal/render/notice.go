@@ -17,7 +17,7 @@ func Headline(t *task.Task, verb string, o Options) string {
 }
 
 // OpenSubtasks is the refusal a closing verb prints when the task it names
-// still has open work beneath it and --force was not given. verb is what the
+// still has unfinished work beneath it (open work, for "Review") and --force was not given. verb is what the
 // reader is to do with that work first — "Finish" for done, "Cancel" for
 // cancel — and open is every open descendant, drawn flat at one level of
 // indent.
@@ -29,10 +29,14 @@ func OpenSubtasks(b *task.Board, t *task.Task, open []*task.Task, verb string, o
 	st := NewStyles(o.Color)
 
 	var out strings.Builder
-	out.WriteString(st.Warn("Task "+Ref(t)+" has open subtasks") + "\n")
-	out.WriteString(verb + " its open subtasks first, or use --force\n")
+	word, heading := "unfinished", "Unfinished subtasks:"
+	if verb == "Review" {
+		word, heading = "open", "Open subtasks:"
+	}
+	out.WriteString(st.Warn("Task "+Ref(t)+" has "+word+" subtasks") + "\n")
+	out.WriteString(verb + " its " + word + " subtasks first, or use --force\n")
 	out.WriteString("\n")
-	out.WriteString(st.Section("Open subtasks:") + "\n")
+	out.WriteString(st.Section(heading) + "\n")
 	for _, sub := range open {
 		out.WriteString(Row(sub, 1, isSubtask(b, sub), true, nil, st) + "\n")
 	}

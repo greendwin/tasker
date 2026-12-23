@@ -219,7 +219,7 @@ func TestFinishWithOpenSubtasksRefused(t *testing.T) {
 	cs := connect(t, dir)
 	before := tip(t, dir)
 	out, isErr := callText(t, cs, "finish_task", map[string]any{"task_ref": p.Alias})
-	want := "tasker: task " + ref(p) + " has 1 open subtask (" + ref(k) + "); Finish them first, or pass force: true"
+	want := "tasker: task " + ref(p) + " has 1 unfinished subtask (" + ref(k) + "); Finish them first, or pass force: true"
 	if !isErr || out != want {
 		t.Errorf("out = %q, isError %v", out, isErr)
 	}

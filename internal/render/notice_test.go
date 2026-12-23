@@ -57,10 +57,10 @@ func TestOpenSubtasksListsTheWorkInTheWay(t *testing.T) {
 	got := render.OpenSubtasks(b, story, open, "Finish", render.Options{})
 
 	want := strings.Join([]string{
-		"Task ab1 has open subtasks",
-		"Finish its open subtasks first, or use --force",
+		"Task ab1 has unfinished subtasks",
+		"Finish its unfinished subtasks first, or use --force",
 		"",
-		"Open subtasks:",
+		"Unfinished subtasks:",
 		"  ad7: [~] Implement JWT tokens",
 		"  ae2: [~] **review** RS256 signing",
 		"",
@@ -81,7 +81,7 @@ func TestOpenSubtasksWarnsInAmber(t *testing.T) {
 	if !strings.HasPrefix(got, "\x1b[93m") {
 		t.Errorf("OpenSubtasks = %q, want the headline in amber", got)
 	}
-	if !strings.HasPrefix(stripANSI(got), "Task ab1 has open subtasks\nCancel its open subtasks first,") {
+	if !strings.HasPrefix(stripANSI(got), "Task ab1 has unfinished subtasks\nCancel its unfinished subtasks first,") {
 		t.Errorf("styled refusal = %q, want the plain one under the escapes", stripANSI(got))
 	}
 }

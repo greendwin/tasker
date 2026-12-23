@@ -100,9 +100,9 @@ func TestCancelWithOpenDescendantsNeedsForce(t *testing.T) {
 		t.Errorf("stdout = %q, want empty: nothing was written", out)
 	}
 	for _, want := range []string{
-		"Task " + story + " has open subtasks",
-		"Cancel its open subtasks first, or use --force",
-		"Open subtasks:",
+		"Task " + story + " has unfinished subtasks",
+		"Cancel its unfinished subtasks first, or use --force",
+		"Unfinished subtasks:",
 		"Implement JWT tokens", "RS256 signing", "Key rotation",
 	} {
 		if !strings.Contains(errOut, want) {
@@ -147,8 +147,8 @@ func TestDoneWithOpenDescendantsNeedsForce(t *testing.T) {
 		t.Errorf("stdout = %q, want empty: nothing was written", out)
 	}
 	for _, want := range []string{
-		"Task " + story + " has open subtasks",
-		"Finish its open subtasks first, or use --force",
+		"Task " + story + " has unfinished subtasks",
+		"Finish its unfinished subtasks first, or use --force",
 	} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("the refusal does not mention %q:\n%s", want, errOut)

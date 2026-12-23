@@ -103,7 +103,7 @@ func TestInReviewDescendantCountsForCloseButNotForReview(t *testing.T) {
 	cursorTo(t, m, idAB1, "")
 	send(m, "d")
 	wantCalls(t, src)
-	if got := statusRow(m); got != "close 1 open subtask too? y/n" {
+	if got := statusRow(m); got != "close 1 unfinished subtask too? y/n" {
 		t.Errorf("status row = %q", got)
 	}
 	send(m, "n")
@@ -154,7 +154,7 @@ func TestDoneWithOpenSubtasksAsksOnce(t *testing.T) {
 	cursorTo(t, m, idZZ1, "")
 	send(m, "space", "d")
 	wantCalls(t, src)
-	if got := statusRow(m); got != "close 3 open subtasks too? y/n" {
+	if got := statusRow(m); got != "close 3 unfinished subtasks too? y/n" {
 		t.Errorf("status row = %q", got)
 	}
 	send(m, "n")
