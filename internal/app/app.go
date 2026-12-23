@@ -37,6 +37,11 @@ type App struct {
 	scope scopeKind
 	// snaps is what the board was built from: Heal trims its repairs against
 	// the stored state the board was read from, without reading it again.
+	// Conversions write before the repairs are trimmed, so snaps predates
+	// them; that is sound because a conversion only creates a category bug and
+	// swaps a story's t:cat: slug label for the new id, labels no repair adds
+	// or removes. Repairs are trimmed, conversions are not: a conversion
+	// always writes.
 	snaps []task.Snapshot
 }
 

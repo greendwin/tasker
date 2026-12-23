@@ -15,10 +15,10 @@ import (
 // one per repair: its repairs' Add and Remove labels are combined first, so
 // the board's "one operation per repaired task" promise survives into the
 // write. The repairs it returns are those combined ones, so none carries the
-// Message of the repair it came from. A board with no repairs writes nothing at all and returns nil, nil —
-// the common case, since most commands run against an already-healthy board,
-// and the point of a Repair existing in memory is precisely to avoid a write
-// when nothing is wrong.
+// Message of the repair it came from. A board with no repairs writes nothing
+// at all and returns nil, nil — the common case, since most commands run
+// against an already-healthy board, and the point of a Repair existing in
+// memory is precisely to avoid a write when nothing is wrong.
 //
 // Identity is checked before the first write is attempted, not discovered
 // partway through: a repository with no usable git user.email must fail

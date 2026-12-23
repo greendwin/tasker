@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
@@ -33,11 +32,10 @@ func newCatCmd(e *env) *cobra.Command {
 				return e.command(a, func() (render.Summary, error) {
 					c, err := a.NewCategory(args[0])
 					if readBackFailed(err) {
-						// The category landed but cannot be read back: name it
-						// as it was typed, trimmed the way app stores it.
-						name := strings.TrimSpace(args[0])
-						fmt.Fprintf(e.stdout, "Category %s created\n", name)
-						return render.Summary{Verb: "cat new", Words: []string{name}}, err
+						// The category landed but cannot be read back: c is the
+						// stand-in app made, named as stored.
+						fmt.Fprintf(e.stdout, "Category %s created\n", c.Name)
+						return render.Summary{Verb: "cat new", Words: []string{c.Name}}, err
 					}
 					if err != nil {
 						return render.Summary{}, err
@@ -64,7 +62,9 @@ func newCatCmd(e *env) *cobra.Command {
 					old := c.Name
 					changed, err := a.RenameCategory(c.ID, args[1])
 					if readBackFailed(err) {
-						now := strings.TrimSpace(args[1])
+						// The rename passed the name check, so this is the name
+						// as stored.
+						now, _ := app.CheckCategoryName(args[1])
 						fmt.Fprintf(e.stdout, "Category %s renamed to %s\n", old, now)
 						return render.Summary{Verb: "cat rename", Words: []string{old, now}}, err
 					}

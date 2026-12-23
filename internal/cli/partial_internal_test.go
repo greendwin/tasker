@@ -667,6 +667,42 @@ func TestCatCommandsHeadlineOnFailedReadBack(t *testing.T) {
 	}
 }
 
+// A category order whose second write fails and whose read-back fails too
+// names the category that landed, and only it.
+func TestCategoryOrderWriteAndReadBackFailureNamesWhatLanded(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	ids := seedApp(t, dir, func(a *app.App) map[string]string {
+		ids := map[string]string{}
+		for _, n := range []string{"One", "Two", "Three", "Four"} {
+			c, err := a.NewCategory(n)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids[n] = c.ID
+		}
+		return ids
+	})
+	e, out := testEnv(dir, func(a *app.App) {
+		a.SetPlaceForTest(func(id string, next func() error) error {
+			if id == ids["Four"] {
+				return errDiskFull
+			}
+			return next()
+		})
+		a.SetReloadForTest(func(func() error) error { return errUnreadable })
+	})
+
+	err := runRoot(e, "order", "One", "Three", "Four")
+	if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want %v and ErrReadBack", err, errDiskFull)
+	}
+	if got := out.String(); got != "Categories reordered: Three\n" {
+		t.Errorf("output = %q, want only the category that landed", got)
+	}
+}
+
 func TestEditHeadlinesOnFailedReadBack(t *testing.T) {
 	t.Parallel()
 
@@ -798,6 +834,34 @@ func TestOrderReadBackFailureLeavesReKeyedSiblingsOut(t *testing.T) {
 	if strings.Contains(out.String(), "pulled back") {
 		t.Errorf("a re-keyed sibling is headlined pulled back:\n%s", out)
 	}
+}
+
+// An order whose final placement re-keys only the neighbours of what it
+// moved (the moved task already holds the key a renormalisation gives it) and
+// then fails its read-back still headlines the moved task: it is in place.
+func TestOrderReadBackFailureHeadlinesAMovedTaskThatKeptItsKey(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	// A and B share a key, so no key fits between them and the order
+	// renormalises; C already holds the middle key of the spread.
+	spread := task.SpreadKeys(3)
+	createWithOrd(t, dir, "Alpha", spread[0])
+	createWithOrd(t, dir, "Beta", spread[0])
+	c := createWithOrd(t, dir, "Gamma", spread[1])
+	// The tie has no fixed order: the anchor is whichever of the two sorts
+	// first.
+	anchor := seedApp(t, dir, func(a *app.App) string { return a.Board().Roots[0].ID })
+	e, out := testEnv(dir, failReload)
+
+	err := runOrder(e, []string{anchor, c}, false)
+	if !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want ErrReadBack", err)
+	}
+	if !strings.Contains(out.String(), "Grouping after ") {
+		t.Errorf("no headline for the order that landed:\n%s", out)
+	}
+	noTree(t, out.String(), "Alpha", "Beta", "Gamma")
 }
 
 // createWithOrd creates a root task with the given t:ord: key, bypassing

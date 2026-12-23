@@ -202,10 +202,17 @@ func runOrderCategories(e *env, a *app.App, anchor string, refs []string, o rend
 	}
 	summary := render.Summary{Verb: "order", Words: categoryNames(a.Board(), refs), Target: categoryTarget(a.Board(), anchor)}
 	if readBackFailed(err) {
-		// What landed cannot be read back, so no list is drawn; a write that
-		// failed as well leaves unsaid which categories moved.
-		if !writeFailedToo(err) {
+		// What landed cannot be read back, so no list is drawn. A write that
+		// failed as well left only the categories written moved: name them.
+		switch {
+		case !writeFailedToo(err):
 			fmt.Fprintln(e.stdout, "Categories reordered")
+		case len(written) > 0:
+			names := make([]string, len(written))
+			for i, c := range written {
+				names[i] = c.Name
+			}
+			fmt.Fprintf(e.stdout, "Categories reordered: %s\n", strings.Join(names, ", "))
 		}
 		return summary, err
 	}
@@ -347,21 +354,24 @@ func idsOf(ts []*task.Task) []string {
 }
 
 // landedOf is the tasks of moved that an order whose board could not be read
-// back reports as placed. With only the read-back failing, all of moved is
-// in place, a task already where it belonged included; when a write failed
-// as well, only the tasks written holds landed. When none of moved was
-// written, the failure was the read-back of the pull-back that comes before
-// the first placement: nothing was placed.
+// back reports as placed. A failure in the pull-back (app.ErrNotPlaced) comes
+// before the first placement: nothing was placed. With only the read-back
+// failing after that, all of moved is in place, a task already where it
+// belonged included, and whichever tasks the final placement wrote; when a
+// write failed as well, only the tasks of moved that were written landed.
 func landedOf(moved, written []*task.Task, err error) []*task.Task {
+	if errors.Is(err, app.ErrNotPlaced) {
+		return nil
+	}
+	if !writeFailedToo(err) {
+		return moved
+	}
 	wrote := setOf(idsOf(written))
 	var out []*task.Task
 	for _, t := range moved {
 		if wrote[t.ID] {
 			out = append(out, t)
 		}
-	}
-	if len(out) > 0 && !writeFailedToo(err) {
-		return moved
 	}
 	return out
 }

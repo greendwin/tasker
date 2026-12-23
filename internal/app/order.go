@@ -40,6 +40,24 @@ func (e *AnchorIsMovingError) Is(target error) bool {
 	return target == ErrAnchorIsMoving
 }
 
+// ErrNotPlaced is the errors.Is target for an order that failed in its
+// pull-back, before the first placement: whatever the tasks it names, none was
+// moved or re-keyed. An order that fails later does not match it, so a caller
+// reading a failed order reads it as "the placements began" without having to
+// infer that from which tasks came back written.
+var ErrNotPlaced = errors.New("tasker: nothing was placed")
+
+// notPlacedError is an order's pull-back failure, matching ErrNotPlaced. It
+// wraps one error, not a join, so it does not read as a write failure joined
+// to a failed read-back.
+type notPlacedError struct{ err error }
+
+func (e *notPlacedError) Error() string { return e.err.Error() }
+func (e *notPlacedError) Unwrap() error { return e.err }
+func (e *notPlacedError) Is(target error) bool {
+	return target == ErrNotPlaced
+}
+
 // Order groups movedRefs, in the order given, directly after the task named
 // by anchorRef among its siblings.
 //
@@ -332,7 +350,7 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 	}
 	pulled, err := a.pullBackUnder(newParentID, reparented)
 	if err != nil {
-		return pulled, err
+		return pulled, &notPlacedError{err}
 	}
 
 	var writtenIDs []string
