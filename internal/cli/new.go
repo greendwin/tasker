@@ -146,6 +146,9 @@ func createRun(e *env, a *app.App, parentRef, title, desc, cat, verb string, edi
 		// to edit or to draw, and is reported by the copy Create returned.
 		o := render.Options{Color: e.color()}
 		fmt.Fprint(e.stdout, render.Headline(created.Task, verb, o))
+		if created.ReclaimedFrom != nil {
+			fmt.Fprint(e.stdout, render.Reclaimed(created.Task.Alias, created.ReclaimedFrom, o))
+		}
 		printPulledBack(e, created.Pulled, o)
 		return createSummary(created, target), err
 	}

@@ -34,7 +34,8 @@ var (
 // Creation is what one Create did: the task it made, and — when every
 // two-character alias was already held — the closed task whose alias the new
 // one took over. Both are read off the board as it stands after the write, so
-// ReclaimedFrom is the task as it now is, without the alias it lost.
+// ReclaimedFrom is the task as it now is, without the alias it lost. When the
+// board cannot be read back it is the pre-write copy with the alias cleared.
 type Creation struct {
 	Task          *task.Task
 	ReclaimedFrom *task.Task
@@ -164,10 +165,18 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 	if err := a.reloadAfterWrite(); err != nil {
 		// The task landed but the board cannot say how it reads: report it
 		// as it was written, without the alias's previous holder.
-		return &Creation{Task: &task.Task{
+		out := &Creation{Task: &task.Task{
 			ID: id, Alias: alias, Title: title, Description: description,
 			ParentID: parentID(parent), Ord: ord, Cat: catID, CatID: catID, Status: task.StatusPending,
-		}, Pulled: pulled}, err
+		}, Pulled: pulled}
+		if reclaimed != nil {
+			// The alias was taken all the same: the pre-write copy of its
+			// holder, without the alias it lost, is all there is to name.
+			from := *reclaimed
+			from.Alias = ""
+			out.ReclaimedFrom = &from
+		}
+		return out, err
 	}
 
 	created, ok := a.board.Tasks[id]

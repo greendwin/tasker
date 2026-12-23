@@ -3,7 +3,9 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"math/rand"
 	"strings"
 	"testing"
 
@@ -408,6 +410,52 @@ func TestAddReadBackFailurePrintsTheCreatedTask(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "<<<") {
 		t.Errorf("a tree drawn:\n%s", out)
+	}
+}
+
+// A create that took an alias from a closed task still says so when the
+// board cannot be read back: the alias was reclaimed by the write. Serial: it
+// sets a *ForTest hook.
+func TestNewReadBackFailureStillSaysTheAliasWasReclaimed(t *testing.T) {
+	dir := testrepo.New(t)
+	var closedID, closedAlias, closedTitle string
+	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Command(func() (render.Summary, error) {
+		for i := range task.AliasSpace2 {
+			title := fmt.Sprintf("Story %d", i)
+			c, err := a.Create(title, "", "", "")
+			if err != nil {
+				return render.Summary{}, err
+			}
+			if i == 0 {
+				closedID, closedAlias, closedTitle = c.Task.ID, c.Task.Alias, title
+			}
+		}
+		return render.Summary{Verb: "new"}, nil
+	}); err != nil {
+		t.Fatalf("seeding: %v", err)
+	}
+	if _, err := a.SetStatuses([]string{closedID}, task.StatusDone, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	e, out := testEnv(dir, failReload)
+	err = runCreate(e, "", "The story after the last alias", "", "", "created", false)
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	if !strings.Contains(out.String(), " created") {
+		t.Errorf("no headline for the created task:\n%s", out)
+	}
+	want := fmt.Sprintf("%s reclaimed from %s (%s)", closedAlias, closedID[:7], closedTitle)
+	if !strings.Contains(out.String(), want) {
+		t.Errorf("output lacks the reclaim notice %q:\n%s", want, out)
 	}
 }
 
