@@ -111,7 +111,9 @@ func TestUpgradeRefusesWithoutAFlagOffATerminal(t *testing.T) {
 	if code != 1 {
 		t.Errorf("exit %d, want 1", code)
 	}
-	want := "tasker: upgrade cannot ask here; run it with --copy (keep refs/bugs) or --move (delete refs/bugs)\n"
+	// The heal runs first, so the command's usual notice precedes the refusal.
+	want := "tasker: upgrade cannot ask here; run it with --copy (keep refs/bugs) or --move (delete refs/bugs)\n" +
+		"tasker: 1 git-bug ticket is not on the board; tasker upgrade imports it.\n"
 	if out != "" || errOut != want {
 		t.Errorf("out %q, stderr %q; want stderr %q", out, errOut, want)
 	}

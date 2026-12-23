@@ -606,6 +606,75 @@ func TestUpgradeRerunHealsAfterAFailedHeal(t *testing.T) {
 	}
 }
 
+// unidentifiedClone is a repo with one open git-bug ticket whose git
+// identity can be set and unset again: the tasker heal cannot write without one.
+func unidentifiedClone(t *testing.T) (dir string, setIdentity func(args ...string)) {
+	t.Helper()
+	dir = testrepo.NewBare(t)
+	setIdentity = func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"config"}, args...)...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git config %v: %v\n%s", args, err, out)
+		}
+	}
+	setIdentity("user.name", "Test")
+	setIdentity("user.email", "test@example.com")
+	gitbugtest.Ticket(t, dir, "Open ticket", "")
+	setIdentity("--unset", "user.name")
+	setIdentity("--unset", "user.email")
+	setIdentity("--unset-all", "git-bug.identity")
+	return dir, setIdentity
+}
+
+// A heal that fails when there was nothing to import does not claim that an
+// import landed.
+func TestUpgradeNoTicketsHealFailureClaimsNoImport(t *testing.T) {
+	t.Parallel()
+
+	dir, _ := unidentifiedClone(t)
+	// The move lands and deletes refs/bugs; its heal cannot write.
+	if _, errOut, code := run(t, dir, "upgrade", "--move"); code == 0 || !strings.Contains(errOut, "The import landed") {
+		t.Fatalf("move: exit %d, stderr:\n%s", code, errOut)
+	}
+
+	_, errOut, code := run(t, dir, "upgrade", "--move")
+	if code == 0 {
+		t.Fatalf("rerun succeeded, want the heal failure")
+	}
+	if strings.Contains(errOut, "The import landed") {
+		t.Errorf("stderr claims an import:\n%s", errOut)
+	}
+}
+
+// Refusing to ask without a terminal still saves the aliases an earlier
+// import left unsaved.
+func TestUpgradeCannotAskStillHeals(t *testing.T) {
+	t.Parallel()
+
+	dir, setIdentity := unidentifiedClone(t)
+	if _, _, code := run(t, dir, "upgrade", "--copy"); code == 0 {
+		t.Fatal("copy without an identity succeeded, want the heal failure")
+	}
+	setIdentity("user.name", "Test")
+	setIdentity("user.email", "test@example.com")
+
+	_, errOut, code := run(t, dir, "upgrade")
+	if code == 0 || !strings.Contains(errOut, "cannot ask here") {
+		t.Fatalf("exit %d, stderr:\n%s", code, errOut)
+	}
+	cmd := exec.Command("git", "log", "-1", "--format=%s", "refs/tasker/data")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git log: %v", err)
+	}
+	if subject := strings.TrimSpace(string(out)); subject != "tasker: heal" {
+		t.Errorf("last board commit = %q, want %q", subject, "tasker: heal")
+	}
+}
+
 // A move that finds an earlier bundle (a rerun after an interrupted move)
 // names it next to the new one.
 func TestUpgradeMoveNamesEarlierBackups(t *testing.T) {
