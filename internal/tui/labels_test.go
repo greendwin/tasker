@@ -228,3 +228,17 @@ func TestLabelReadBackFailureListsWhatLanded(t *testing.T) {
 	send(m, "space", "L", " ", "z", "enter")
 	wantLanded(t, m, src, idAE2)
 }
+
+// A read-back failure lists only the tasks whose labels changed.
+func TestLabelReadBackFailureListsOnlyChangedTasks(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	src.writeErr = errReadBack
+	src.failAfter = 1
+	src.noopLabels = map[string]bool{idAE2: true}
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idAE2, "")
+	send(m, "space")
+	cursorTo(t, m, idAF9, "")
+	send(m, "space", "L", " ", "z", "enter")
+	wantLanded(t, m, src, idAF9)
+}
