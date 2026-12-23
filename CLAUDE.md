@@ -7,10 +7,12 @@ Run the Go build from this checkout — `go run ./cmd/tasker <command>` — not 
 
 ### Board layout
 
-- Categories are milestones: `prototype` (what the functional prototype needs) and
-  `after prototype`. A story whose work straddles the line is split in two.
+- Categories are milestones or kinds. While a milestone category is open it takes the
+  stories its work needs, and a story whose work straddles its line is split in two.
+  Every other story goes in a kind category: `features`, `bugs`, or `maintenance`
+  (tests, cleanups, CI, release, workflow skills). An area story goes by its main kind.
 - Every open task sits under a story; the root level holds only stories.
-- Area stories (`sync: after the prototype`, `TUI`, `code health`, ...) are long-lived
+- Area stories (`sync`, `TUI`, `code health`, ...) are long-lived
   stories that group follow-ups by feature area. They never go to review as a whole.
   Follow-ups go under the matching area story, whoever files them (finalize-plan or an
   agent mid-work), never under the spec story they came from: an open subtask keeps a
@@ -18,8 +20,8 @@ Run the Go build from this checkout — `go run ./cmd/tasker <command>` — not 
 
 ### Tasks created from specs and plans
 
-- Open stories for unbuilt specs go in the milestone category their work belongs to;
-  closed history stories for finished work get no category.
+- Open stories for unbuilt specs go in the category their work belongs to, by the rule
+  above; closed history stories for finished work get no category.
 - Do not copy the full spec text in; the file stays the source of truth.
 
 ## Testing
