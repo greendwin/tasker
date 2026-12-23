@@ -340,3 +340,20 @@ func TestSyncFailureAfterSignalIsInterrupt(t *testing.T) {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }
+
+// Ctrl+C after a merge failure still lists the failed tasks, then says it
+// was interrupted.
+func TestSyncInterruptedDuringFailedMergeListsTheFailures(t *testing.T) {
+	dir, _ := syncedClone(t)
+	stubSync(t, gitbug.SyncResult{}, errors.Join(gitbug.ErrSyncInterrupted, &gitbug.MergeFailedError{
+		Remote: "origin",
+		Failed: []gitbug.MergeFailure{{ID: "def5678aaaaaaaaaaaaaaaaaaaaa", Namespace: "bugs", Reason: "bad op"}},
+	}))
+	stubSignals(t, context.Background(), os.Interrupt)
+	e, _ := testEnv(dir, nil)
+	code := runEnv(e, []string{"sync"}, nil)
+	errOut := e.stderr.(*bytes.Buffer).String()
+	if code != 130 || !strings.Contains(errOut, "def5678  bad op\n") || !strings.HasSuffix(errOut, "tasker: interrupted\n") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
