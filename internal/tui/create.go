@@ -98,6 +98,10 @@ func (m *Model) finishCreate(parentRef, cat, title, description string) {
 			m.reportLanded(err, []*task.Task{created})
 		}
 		m.appendRefs("pulled back", pulled)
+		if created != nil && reclaimed != nil {
+			// The alias was taken though the board could not be read back.
+			m.setNotice(reclaimedNotice(created, reclaimed))
+		}
 		return
 	}
 	if created != nil {
@@ -110,8 +114,13 @@ func (m *Model) finishCreate(parentRef, cat, title, description string) {
 		}
 	}
 	if created != nil && reclaimed != nil {
-		m.setNotice("alias " + created.Alias + " reclaimed from closed " + render.Ref(reclaimed))
+		m.setNotice(reclaimedNotice(created, reclaimed))
 	}
+}
+
+// reclaimedNotice says which closed task the new task's alias came from.
+func reclaimedNotice(created, reclaimed *task.Task) string {
+	return "alias " + created.Alias + " reclaimed from closed " + render.Ref(reclaimed)
 }
 
 // rootCat is the group key of the root story that id belongs to: a stub

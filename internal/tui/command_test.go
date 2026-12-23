@@ -287,6 +287,23 @@ func TestOrderReadBackFailureListsWhatLanded(t *testing.T) {
 	wantLanded(t, m, src, idAD7)
 }
 
+func TestCreateReadBackFailureStillSaysTheAliasWasReclaimed(t *testing.T) {
+	src := newCommandSource(t)
+	src.createdOnFail = &task.Task{ID: idNW1, Alias: "nw1", Title: "t"}
+	src.reclaimedFrom = &task.Task{ID: idCJ5, Alias: ""}
+	src.writeErr = errReadBack
+	m := sized(New(src, Options{}), 200, 16)
+	cursorTo(t, m, idAD7, "")
+	send(m, "C", "t", "enter")
+	if !strings.Contains(m.msg, "disk full") || !strings.Contains(m.msg, "landed: ") {
+		t.Errorf("status = %q, want the error and what landed", m.msg)
+	}
+	want := "alias nw1 reclaimed from closed " + render.Ref(src.reclaimedFrom)
+	if !strings.HasSuffix(m.msg, " · "+want) {
+		t.Errorf("status = %q, want it to end with %q", m.msg, want)
+	}
+}
+
 func TestCreateReadBackFailureListsTheCreatedTask(t *testing.T) {
 	src := newCommandSource(t)
 	src.pulled = []*task.Task{src.Board().Tasks[idAB1]}
