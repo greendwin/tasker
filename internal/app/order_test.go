@@ -528,3 +528,142 @@ func TestOrderFrontToRootTakesTheLeadsCategory(t *testing.T) {
 		t.Errorf("ParentID = %q, category = %q; want a root in features", c.ParentID, catNameOf(boardOf(t, dir), c))
 	}
 }
+
+// i8: the root sibling set is the anchor's (or lead's) own category, so a
+// placement that already holds within it writes nothing, whatever stories of
+// other categories sit between in board order.
+func TestOrderFrontRootAlreadyFirstInItsCategoryWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var s1, s2 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		newCat(t, a, "two")
+		s1 = mustCreateCat(t, a, "S1", "one")
+		s2 = mustCreateCat(t, a, "S2", "two")
+	})
+	before1, before2 := operationCount(t, dir, s1), operationCount(t, dir, s2)
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.OrderFront([]string{s2})
+		if err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+		if written != nil {
+			t.Errorf("OrderFront returned %v, want nil", idsOf(written))
+		}
+	})
+
+	if got := operationCount(t, dir, s1); got != before1 {
+		t.Errorf("S1 took %d operations, want 0", got-before1)
+	}
+	if got := operationCount(t, dir, s2); got != before2 {
+		t.Errorf("S2 took %d operations, want 0", got-before2)
+	}
+}
+
+func TestOrderAfterAcrossAnotherCategorysRootWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var x, y, s2 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		newCat(t, a, "two")
+		x = mustCreateCat(t, a, "X", "two")
+		y = mustCreateCat(t, a, "Y", "one")
+		s2 = mustCreateCat(t, a, "S2", "two")
+	})
+	beforeX, beforeY, beforeS := operationCount(t, dir, x), operationCount(t, dir, y), operationCount(t, dir, s2)
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(x, []string{s2})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if written != nil {
+			t.Errorf("Order returned %v, want nil", idsOf(written))
+		}
+	})
+
+	for _, c := range []struct {
+		name, id string
+		before   int
+	}{{"X", x, beforeX}, {"Y", y, beforeY}, {"S2", s2, beforeS}} {
+		if got := operationCount(t, dir, c.id); got != c.before {
+			t.Errorf("%s took %d operations, want 0", c.name, got-c.before)
+		}
+	}
+}
+
+// A story moved in from another category and placed first still writes.
+func TestOrderFrontPullsAStoryFromAnotherCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var s2, s3 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		newCat(t, a, "two")
+		s2 = mustCreateCat(t, a, "S2", "two")
+		s3 = mustCreateCat(t, a, "S3", "one")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.MoveToCategory(s3, "two"); err != nil {
+			t.Fatalf("MoveToCategory: %v", err)
+		}
+		written, err := a.OrderFront([]string{s3})
+		if err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+		if !slices.Equal(idsOf(written), []string{s3}) {
+			t.Errorf("OrderFront wrote %v, want just %v", idsOf(written), []string{s3})
+		}
+	})
+
+	b := boardOf(t, dir)
+	var inTwo []string
+	for _, r := range b.Roots {
+		if r.CatToWrite() == b.Tasks[s3].CatToWrite() {
+			inTwo = append(inTwo, r.ID)
+		}
+	}
+	if want := []string{s3, s2}; !slices.Equal(inTwo, want) {
+		t.Fatalf("roots in two = %v, want %v", inTwo, want)
+	}
+}
+
+func TestOrderFrontUncategorisedGroup(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var u1, c1, u2 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		u1 = mustCreate(t, a, "U1", "")
+		c1 = mustCreateCat(t, a, "C1", "one")
+		u2 = mustCreate(t, a, "U2", "")
+	})
+	beforeU1, beforeC1, beforeU2 := operationCount(t, dir, u1), operationCount(t, dir, c1), operationCount(t, dir, u2)
+
+	withApp(t, dir, func(a *app.App) {
+		// U1 leads the uncategorised group already; U2 follows it.
+		written, err := a.OrderFront([]string{u1, u2})
+		if err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+		if written != nil {
+			t.Errorf("OrderFront returned %v, want nil", idsOf(written))
+		}
+	})
+
+	if operationCount(t, dir, u1) != beforeU1 || operationCount(t, dir, c1) != beforeC1 || operationCount(t, dir, u2) != beforeU2 {
+		t.Errorf("a task was written, want none")
+	}
+}

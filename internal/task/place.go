@@ -53,6 +53,9 @@ func PlaceAfter(siblings []*Task, anchor *Task, moving []*Task) ([]Placement, er
 	nonMoving := without(siblings, moving)
 	anchorIdx := indexByID(nonMoving, anchor.ID)
 	target := splice(nonMoving, anchorIdx+1, moving)
+	if orderHolds(siblings, target) {
+		return nil, nil
+	}
 
 	lower := anchor.Ord
 	var upper string
@@ -85,6 +88,9 @@ func PlaceFront(siblings []*Task, moving []*Task) ([]Placement, error) {
 
 	nonMoving := without(siblings, moving)
 	target := splice(nonMoving, 0, moving)
+	if orderHolds(siblings, target) {
+		return nil, nil
+	}
 
 	var upper string
 	if len(nonMoving) > 0 {
@@ -120,6 +126,23 @@ func assignChain(moving []*Task, lower, upper string) ([]Placement, bool) {
 		prev = key
 	}
 	return placements, true
+}
+
+// orderHolds reports whether target is the order siblings already sort in:
+// the same tasks in the same places, every one keyed, the keys strictly
+// ascending. Such an order needs no key written, whatever keys the chain
+// would have chosen: a lone sibling is first already, and a task already
+// right after its anchor stays there.
+func orderHolds(siblings, target []*Task) bool {
+	if len(siblings) != len(target) {
+		return false
+	}
+	for i, s := range siblings {
+		if s.ID != target[i].ID || s.Ord == "" || (i > 0 && siblings[i-1].Ord >= s.Ord) {
+			return false
+		}
+	}
+	return true
 }
 
 // renormalise assigns SpreadKeys(len(target)) across target in order,

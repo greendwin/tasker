@@ -513,3 +513,18 @@ func TestMoveModeEndsWithANoticeWhenMoversVanish(t *testing.T) {
 		t.Errorf("msg %q", m.msg)
 	}
 }
+
+// i8: a story already first in its category, moved to "first story" there,
+// reports nothing moved and keeps its marks.
+func TestMoveModeRootToWhereItIsSaysNothingMoved(t *testing.T) {
+	src := source(standardBoard(t), standardBoard(t))
+	src.unchanged = true
+	m := sized(New(src, Options{}), 80, 16)
+	cursorTo(t, m, idAF9, "")
+	send(m, "space", "m")
+	aim(t, m, spot{kind: spotFirstStory, cat: "legacy:tooling"})
+	send(m, "enter")
+	if m.mode != modeNormal || m.msg != "nothing moved" || !m.marked[idAF9] {
+		t.Errorf("mode %v msg %q marks %v", m.mode, m.msg, m.marked)
+	}
+}

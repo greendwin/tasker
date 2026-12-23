@@ -85,7 +85,7 @@ func (a *App) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) 
 		return nil, err
 	}
 
-	siblings := siblingsWith(a.board, anchor.ParentID, moving)
+	siblings := siblingsWith(a.board, anchor.ParentID, anchor.CatToWrite(), moving)
 	placements, err := task.PlaceAfter(siblings, anchor, moving)
 	if err != nil {
 		return nil, err
@@ -134,7 +134,7 @@ func (a *App) OrderFront(refs []string) ([]*task.Task, error) {
 		return nil, err
 	}
 
-	siblings := siblingsWith(a.board, lead.ParentID, moving)
+	siblings := siblingsWith(a.board, lead.ParentID, lead.CatToWrite(), moving)
 	placements, err := task.PlaceFront(siblings, moving)
 	if err != nil {
 		return nil, err
@@ -202,10 +202,20 @@ func (a *App) checkReparenting(moving []*task.Task, newParentID string, newParen
 // the siblings they are given; a task pulled in from elsewhere earns that
 // membership here, rather than being refused as ErrNotSibling for the very
 // reason this command exists.
-func siblingsWith(b *task.Board, parentID string, moving []*task.Task) []*task.Task {
-	real := b.Roots
-	if parentID != "" {
-		real = b.Children[parentID]
+//
+// For roots, the set is only those of category cat (Task.CatToWrite, "" for
+// the uncategorised group): the board lists a category's stories together, so
+// an order is judged within its group, and one that already holds there
+// writes nothing whatever stories of other categories sit between.
+func siblingsWith(b *task.Board, parentID, cat string, moving []*task.Task) []*task.Task {
+	real := b.Children[parentID]
+	if parentID == "" {
+		real = nil
+		for _, t := range b.Roots {
+			if t.CatToWrite() == cat {
+				real = append(real, t)
+			}
+		}
 	}
 
 	out := make([]*task.Task, 0, len(real)+len(moving))
