@@ -55,11 +55,17 @@ func gitEnv() []string {
 // <reason>"; callers that know the remote compose their own with netFailed.
 type netError struct {
 	cmd    string
+	remote string // set by netFailed; the text then names it and leads with "tasker:"
 	reason string
 	err    error
 }
 
-func (e *netError) Error() string { return e.cmd + ": " + e.reason }
+func (e *netError) Error() string {
+	if e.remote != "" {
+		return "tasker: " + e.cmd + " " + e.remote + ": " + e.reason
+	}
+	return e.cmd + ": " + e.reason
+}
 func (e *netError) Unwrap() error { return e.err }
 
 // netFailed is the error of a failed git command on remote: "tasker: git
@@ -67,7 +73,10 @@ func (e *netError) Unwrap() error { return e.err }
 func netFailed(remote string, err error) error {
 	var ne *netError
 	if errors.As(err, &ne) {
-		return &netError{cmd: "tasker: " + ne.cmd + " " + remote, reason: ne.reason, err: ne.err}
+		return &netError{cmd: ne.cmd, remote: remote, reason: ne.reason, err: ne.err}
+	}
+	if strings.HasPrefix(err.Error(), "tasker:") {
+		return err
 	}
 	return fmt.Errorf("tasker: %w", err)
 }
@@ -99,8 +108,11 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 	if err := cmd.Run(); err != nil {
 		reason := err.Error()
 		var ee *exec.ExitError
+		var xe *exec.Error
 		switch {
-		case ctx.Err() == context.DeadlineExceeded:
+		case errors.As(err, &xe):
+			return stdout.String(), fmt.Errorf("tasker: cannot run git: %w", xe.Err)
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
 			reason = "timed out after " + shortDuration(netTimeout)
 		case errors.As(err, &ee) && ee.ExitCode() >= 0:
 			reason = fmt.Sprintf("exited %d", ee.ExitCode())

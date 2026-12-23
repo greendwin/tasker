@@ -2,6 +2,7 @@ package gitbug
 
 import (
 	"context"
+	"errors"
 	"net"
 	"path/filepath"
 	"strings"
@@ -142,5 +143,34 @@ func TestGitFailedText(t *testing.T) {
 		if got := gitFailed("merge-base", c.code, c.stderr).Error(); got != c.want {
 			t.Errorf("gitFailed = %q, want %q", got, c.want)
 		}
+	}
+}
+
+// Not finding git reads as tasker's own error, without Go's "exec:" prefix.
+// Serial: it empties PATH.
+func TestGitNetStartFailure(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	_, err := gitNet(context.Background(), t.TempDir(), netIO{}, "fetch")
+	if err == nil {
+		t.Fatal("gitNet without git on PATH succeeded")
+	}
+	got := netFailed("origin", err).Error()
+	if !strings.HasPrefix(got, "tasker: cannot run git: ") || strings.Contains(got, "exec:") || strings.Count(got, "tasker:") != 1 {
+		t.Errorf("error = %q, want one \"tasker: cannot run git: ...\" without exec:", got)
+	}
+}
+
+// Wrapping an error twice must not double the prefix.
+func TestNetFailedDoesNotDouble(t *testing.T) {
+	t.Parallel()
+	base := &netError{cmd: "git fetch", reason: "exited 128", err: errors.New("x")}
+	once := netFailed("origin", base)
+	twice := netFailed("origin", once)
+	if once.Error() != "tasker: git fetch origin: exited 128" || twice.Error() != once.Error() {
+		t.Errorf("once = %q, twice = %q", once, twice)
+	}
+	plain := netFailed("origin", errors.New("tasker: boom"))
+	if plain.Error() != "tasker: boom" {
+		t.Errorf("plain = %q", plain)
 	}
 }
