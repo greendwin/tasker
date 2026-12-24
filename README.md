@@ -502,34 +502,75 @@ and `esc` clears them. Closing a task that has unfinished subtasks, or
 reviewing one that has open subtasks, asks first, unless those subtasks are
 marked too.
 
+Press `?` for a window that lists every key, grouped the way this table is;
+`esc`, `?` or `q` closes it. The status bar shows only a handful of hints,
+worded for the row under the cursor, and always ends with `? keys`.
+
+Moving around:
+
 | keys | what they do |
 | --- | --- |
 | `↑` `k` / `↓` `j` | move the cursor a line |
+| `ctrl+↑` / `ctrl+↓` | jump to the previous / next category header |
 | `home` `g` / `end` `G` | jump to the first or last line |
 | `pgup` / `pgdown` | move a screenful |
-| `enter` | fold or unfold a category; on a task, open the detail panel |
 | `←` `h` / `→` `l` | fold or unfold the category under the cursor |
-| `tab` | show or hide the detail panel |
-| `ctrl+u` / `ctrl+d` | scroll the detail panel |
-| `a` | show or hide the closed tasks of the story under the cursor; on a category header, of every story in it |
-| `A` | show every closed task, like `list --all`, or go back |
-| `space` | mark or unmark the task, then move down a line |
-| `esc` | clear the marks |
-| `s` `r` `d` `x` `o` | start / review / done / cancel / reset |
-| `c` / `C` | new sibling / new child, asking for a title (`ctrl+e` there: the editor) |
-| `e` / `E` | edit the title in place (on a category header, rename the category; `ctrl+e` in the box opens the editor) / the title and description (the editor) |
+
+Status. Each key sets its status; pressed on a task already in that status, it
+goes back to the task's previous status (from its history; pending if it has
+none). With marked rows the keys only set.
+
+| keys | what they do |
+| --- | --- |
+| `s` `r` `d` `x` | start / review / done / cancel, or back |
+| `R` | reset to pending, or back |
+
+Editing:
+
+| keys | what they do |
+| --- | --- |
+| `enter` `e` | edit the title in place; on a category header, rename the category (`ctrl+e` in the box opens the editor) |
+| `E` | edit the title and description (the editor) |
+| `c` / `C` | new task / new subtask: an empty edit row opens where the task will land; `enter` creates it, `ctrl+e` opens the editor with the title as typed |
+| `N` | new category |
+
+Labels and comments:
+
+| keys | what they do |
+| --- | --- |
 | `t` | toggle todo on the task, or on the marked tasks |
 | `L` | edit labels (a prompt; with marks, the labels they all share) |
 | `n` | add a comment (the editor) |
-| `N` | new category |
+
+Marking and moving tasks:
+
+| keys | what they do |
+| --- | --- |
+| `space` | mark or unmark the task, then move down a line |
+| `esc` | clear the marks |
 | `#` | set the category of the story (empty ungroups it) |
 | `m` | move mode: place the task, or the marked tasks, with a placeholder row |
 | `M` | move under a parent named by ref (empty makes it a story) |
 | `J` / `K` | move down / up among the siblings you can see; on a category header, swap the category with the next / previous one |
+
+View:
+
+| keys | what they do |
+| --- | --- |
+| `tab` | show or hide the detail panel |
+| `ctrl+u` / `ctrl+d` | scroll the detail panel |
+| `a` | show or hide the closed tasks of the story under the cursor; on a category header, of every story in it |
+| `A` | show every closed task, like `list --all`, or go back |
+| `?` | list every key |
 | `q` `ctrl+c` | quit |
 
+An empty title creates nothing. When a new row has text typed, the first `esc`
+keeps it and a second one discards it.
+
 In move mode the tasks being moved are dimmed and a `── here:` row stands
-where they would go: `j` `k` move it from gap to gap, `h` `l` change its level
+where they would go, starting in the gap before the first moved row (so `enter`
+straight away moves nothing): `j` `k` move it from gap to gap, skipping gaps
+where nothing would move, `h` `l` change its level
 (the first subtask of the row above, after that row, after its parent, up to
 story level), `enter` moves them there in one commit and `esc` cancels,
 keeping the marks. Below a category header it means the first story of that

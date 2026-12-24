@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Changed:** TUI: `o` is removed; reset to pending is `R`.
+- **Changed:** TUI: `enter` edits the title in place on a task row (as `e` does) instead of opening the detail panel, which is `tab` only; on a category header it renames the category instead of folding it (`h` `l` fold).
+- TUI: the status keys `s` `r` `d` `x` `R` toggle: pressed on a task already in that status they go back to its previous status, taken from its history (pending if none). With marked rows they only set.
+- TUI: `?` opens a window listing every key, grouped; `esc`, `?` or `q` closes it. The status bar shows a handful of hints worded for the row, always ending with `? keys`.
+- TUI: `ctrl+up` and `ctrl+down` jump between category headers.
+- TUI: `c` and `C` create inline: an empty edit row opens where the task will land; `enter` creates it, `ctrl+e` opens the editor with the title as typed, an empty title creates nothing, and `esc` with typed text needs a second `esc`.
+- TUI: move mode starts in the gap before the first moved row, so `enter` straight away moves nothing, and `j` `k` skip gaps where nothing would move.
+
 ## 0.6.1 — 2026-12-23
 
 - `/setup-tasker` offers to hide the board from git log aliases that use `--all`: it puts `--exclude=refs/tasker/*` before each `--all`, in the config file the alias came from, and offers an `lga` alias when there is no log alias at all. The README says how to hide the board from `git log --all` by hand.
