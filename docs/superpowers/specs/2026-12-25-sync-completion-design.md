@@ -33,7 +33,8 @@ limit per network command. With it, git runs:
 - with `GCM_INTERACTIVE=never`, so Git Credential Manager opens no window;
 - with `-o BatchMode=yes` added to the ssh command the user configured, looked up as git
   does: `GIT_SSH_COMMAND`, `core.sshCommand`, `GIT_SSH`, then `ssh`. plink variants get
-  `-batch`; a variant git calls `simple` takes no options and is left alone;
+  `-batch`. A command that is neither by name or by `ssh.variant` may take no options and
+  is left alone; `SSH_ASKPASS_REQUIRE=never` and the missing terminal keep it from asking;
 - without standard input, and on Unix in its own session, so no helper can read the
   terminal the TUI draws on. Cancelling kills the whole process group.
 
@@ -53,7 +54,9 @@ standard error matches a known text is reported as one line in place of git's:
 
 The line has the usual `tasker: ` prefix in the CLI. In no-prompt mode the credential and
 host-key lines end with `; run tasker sync in a terminal`. Any other failure keeps git's
-full text and today's `tasker: git fetch origin: exited 128`. Exit codes do not change.
+full text and today's `tasker: git fetch origin: exited 128`. In no-prompt mode, where
+nothing shows git's text, git's last `fatal:` or `error:` line takes the place of
+`exited 128`. Exit codes do not change.
 
 In a terminal, what git and its helpers print still appears as it comes. Only lines that
 match the table, and git's stock lines after them ("Please make sure you have the correct
