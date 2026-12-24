@@ -540,7 +540,7 @@ func TestLinesWithoutFoldingHaveNoDisclosureGlyph(t *testing.T) {
 
 func TestLinesFoldACategory(t *testing.T) {
 	b := linesBoard(t)
-	ls := render.Lines(b, render.Visibility{Folded: map[string]bool{"legacy:backend": true}}, render.Options{})
+	ls := render.Lines(b, render.Visibility{TUI: true, Folded: map[string]bool{"legacy:backend": true}}, render.Options{})
 	text := joinLines(ls)
 	if !strings.Contains(text, "▸ backend (1 story)") {
 		t.Errorf("no folded backend header in:\n%s", text)
@@ -554,7 +554,7 @@ func TestLinesFoldACategory(t *testing.T) {
 		}
 	}
 
-	ls = render.Lines(b, render.Visibility{Folded: map[string]bool{"": true}}, render.Options{})
+	ls = render.Lines(b, render.Visibility{TUI: true, Folded: map[string]bool{"": true}}, render.Options{})
 	text = joinLines(ls)
 	if !strings.Contains(text, "▸ (uncategorized)") || strings.Contains(text, "bh2:") {
 		t.Errorf("uncategorised group not folded in:\n%s", text)
@@ -688,7 +688,7 @@ func TestListAllShowsEmptyCategoryHeader(t *testing.T) {
 func TestLinesShowEmptyCategoryMarked(t *testing.T) {
 	e := catID("a")
 	b := board(t, catSpec(e, "Empty", "a"))
-	ls := render.Lines(b, render.Visibility{Folded: map[string]bool{}}, render.Options{})
+	ls := render.Lines(b, render.Visibility{TUI: true, Folded: map[string]bool{}}, render.Options{})
 	if len(ls) != 1 || !strings.Contains(ls[0].Text, "Empty") || !strings.Contains(ls[0].Text, "empty") {
 		t.Fatalf("lines = %+v", ls)
 	}
@@ -698,7 +698,7 @@ func TestLinesOpenHeaderHasNoCount(t *testing.T) {
 	f := catID("a")
 	b := board(t, catSpec(f, "Features", "a"),
 		taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a", cat: f})
-	ls := render.Lines(b, render.Visibility{Folded: map[string]bool{}}, render.Options{})
+	ls := render.Lines(b, render.Visibility{TUI: true, Folded: map[string]bool{}}, render.Options{})
 	if strings.Contains(ls[0].Text, "stor") {
 		t.Fatalf("open header = %q", ls[0].Text)
 	}
@@ -709,13 +709,13 @@ func TestLinesFoldedHeaderShowsCount(t *testing.T) {
 	b := board(t, catSpec(f, "Features", "a"),
 		taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a", cat: f},
 		taskSpec{id: idBH2, alias: "bh2", title: "Two", ord: "b", cat: f})
-	ls := render.Lines(b, render.Visibility{Folded: map[string]bool{f: true}}, render.Options{})
+	ls := render.Lines(b, render.Visibility{TUI: true, Folded: map[string]bool{f: true}}, render.Options{})
 	if len(ls) != 1 || ls[0].Text != "▸ Features (2 stories)" {
 		t.Fatalf("lines = %+v", ls)
 	}
 	b = board(t, catSpec(f, "Features", "a"),
 		taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a", cat: f})
-	ls = render.Lines(b, render.Visibility{Folded: map[string]bool{f: true}}, render.Options{})
+	ls = render.Lines(b, render.Visibility{TUI: true, Folded: map[string]bool{f: true}}, render.Options{})
 	if ls[0].Text != "▸ Features (1 story)" {
 		t.Fatalf("lines = %+v", ls)
 	}

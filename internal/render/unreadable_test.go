@@ -72,7 +72,7 @@ func TestUnreadableGroupInListAllAndLines(t *testing.T) {
 	if !strings.Contains(all, pad("needs a newer tasker", "3 tasks")+"\n  ?? "+stubS1[:7]+"\n") {
 		t.Fatalf("ListAll:\n%s", all)
 	}
-	ls := render.Lines(b, render.Visibility{Folded: map[string]bool{}}, render.Options{})
+	ls := render.Lines(b, render.Visibility{TUI: true, Folded: map[string]bool{}}, render.Options{})
 	var n int
 	for _, l := range ls {
 		if l.Cat == task.UnreadableGroup {

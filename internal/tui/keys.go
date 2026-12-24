@@ -172,11 +172,15 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act(func(m *Model) { m.moveTo(len(m.lines) - 1) })},
 		{keys: []string{"pgup"}, show: "pgup", win: "pgup pgdn", group: groupNav, when: ctxAny, help: "page up / down",
 			run: act(func(m *Model) {
-				m.moveTo(m.lineAtRow(m.displayRow(m.cursor)-max(m.treeHeight(), 1), false))
+				if r := m.displayRow(m.cursor); r >= 0 {
+					m.moveTo(m.lineAtRow(r-max(m.treeHeight(), 1), false))
+				}
 			})},
 		{keys: []string{"pgdown"}, show: "pgdown", joined: true, group: groupNav, when: ctxAny,
 			run: act(func(m *Model) {
-				m.moveTo(m.lineAtRow(m.displayRow(m.cursor)+max(m.treeHeight(), 1), true))
+				if r := m.displayRow(m.cursor); r >= 0 {
+					m.moveTo(m.lineAtRow(r+max(m.treeHeight(), 1), true))
+				}
 			})},
 		{keys: []string{"enter"}, show: "enter", win: "enter e", group: groupEdit, when: ctxTask, help: "edit the title", rank: 7,
 			hint: unmarked("edit"),
