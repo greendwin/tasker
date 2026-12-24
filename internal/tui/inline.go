@@ -20,6 +20,9 @@ type inlineEdit struct {
 	// keys, until enter or esc, so typing meant for the box never acts on
 	// the row that took its place.
 	gone bool
+	// armed is set by the first esc over changed text; the next esc
+	// discards it.
+	armed bool
 }
 
 const (
@@ -101,7 +104,11 @@ func (m *Model) editKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
-	switch k := msg.String(); k {
+	k := msg.String()
+	if m.armDiscard(k, &e.armed, e.line.String() != string(promptText(e.orig))) {
+		return nil
+	}
+	switch k {
 	case "esc", "ctrl+c":
 		m.closeEdit()
 	case "enter":

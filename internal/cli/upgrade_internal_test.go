@@ -123,6 +123,18 @@ func TestUpgradeRefusesWithoutAFlagOffATerminal(t *testing.T) {
 	}
 }
 
+// Declining the prompt prints no hint to run the command already running.
+func TestUpgradeDeclinedPrintsNoTicketHint(t *testing.T) {
+	stdinAsTerminal(t, true)
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "A", "")
+
+	_, errOut, _ := runWithStdin(dir, "q\n", "upgrade")
+	if errOut != "" {
+		t.Errorf("stderr = %q, want none", errOut)
+	}
+}
+
 func TestUpgradePromptCountsIdentities(t *testing.T) {
 	stdinAsTerminal(t, true)
 

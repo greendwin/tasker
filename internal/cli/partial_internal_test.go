@@ -3,7 +3,9 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"math/rand"
 	"strings"
 	"testing"
 
@@ -262,6 +264,40 @@ func TestStatusReloadFailureStillPrintsHeadlines(t *testing.T) {
 	}
 }
 
+func TestLabelReadBackFailureHeadlinesOnlyChangedTasks(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	p, q := twoOpen(t, dir)
+	seedApp(t, dir, func(a *app.App) struct{} {
+		if _, err := a.SetLabels(p.ID, []string{"x"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return struct{}{}
+	})
+	// P's read-back works; Q's fails.
+	e, out := testEnv(dir, func(a *app.App) {
+		reads := 0
+		a.SetReloadForTest(func(next func() error) error {
+			if reads++; reads > 1 {
+				return errDiskFull
+			}
+			return next()
+		})
+	})
+
+	err := runLabel(e, []string{p.ID, q.ID}, []string{"x"}, nil)
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	if strings.Contains(out.String(), "Task "+render.Ref(p)) {
+		t.Errorf("headline for %s, whose labels did not change:\n%s", render.Ref(p), out)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(q)+" labelled") {
+		t.Errorf("no headline for %s, which changed:\n%s", render.Ref(q), out)
+	}
+}
+
 // failReload makes every reload after a write fail.
 func failReload(a *app.App) {
 	a.SetReloadForTest(func(func() error) error { return errDiskFull })
@@ -283,6 +319,58 @@ func TestMoveReadBackFailurePrintsNoTree(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "<<<") {
 		t.Errorf("a tree drawn off a board that could not be read back:\n%s", out)
+	}
+}
+
+func TestMoveOfSeveralRefsNamesTheOnesNotTried(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
+		return []*task.Task{
+			mustCreate(t, a, "Parent", ""), mustCreate(t, a, "One", ""),
+			mustCreate(t, a, "Two", ""), mustCreate(t, a, "Three", ""),
+		}
+	})
+	e, _ := testEnv(dir, failReload)
+
+	refs := []string{ts[1].Alias, ts[2].Alias, ts[3].Alias}
+	err := runMove(e, refs, moveDest{parentRef: ts[0].ID})
+	if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want %v and ErrReadBack", err, errDiskFull)
+	}
+	want := "not tried: " + refs[1] + ", " + refs[2]
+	if !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("err = %q, want it to end with %q", err, want)
+	}
+}
+
+// A move that fails before it lands (no read-back involved) also names the
+// refs it did not try, as typed.
+func TestMoveOfSeveralRefsNamesTheOnesNotTriedAfterAFailedWrite(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
+		return []*task.Task{
+			mustCreate(t, a, "Parent", ""), mustCreate(t, a, "One", ""),
+			mustCreate(t, a, "Two", ""),
+		}
+	})
+	e, out := testEnv(dir, func(a *app.App) {
+		a.SetPlaceForTest(func(string, func() error) error { return errDiskFull })
+	})
+
+	refs := []string{ts[1].Alias, ts[2].Alias}
+	err := runMove(e, refs, moveDest{parentRef: ts[0].ID})
+	if !errors.Is(err, errDiskFull) || errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want %v and not ErrReadBack", err, errDiskFull)
+	}
+	if want := "not tried: " + refs[1]; !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("err = %q, want it to end with %q", err, want)
+	}
+	if strings.Contains(out.String(), "moved under") {
+		t.Errorf("a move that failed has a headline:\n%s", out)
 	}
 }
 
@@ -351,6 +439,53 @@ func TestAddReadBackFailurePrintsTheCreatedTask(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "<<<") {
 		t.Errorf("a tree drawn:\n%s", out)
+	}
+}
+
+// A create that took an alias from a closed task still says so when the
+// board cannot be read back: the alias was reclaimed by the write.
+func TestNewReadBackFailureStillSaysTheAliasWasReclaimed(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	var closedID, closedAlias, closedTitle string
+	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Command(func() (render.Summary, error) {
+		for i := range task.AliasSpace2 {
+			title := fmt.Sprintf("Story %d", i)
+			c, err := a.Create(title, "", "", "")
+			if err != nil {
+				return render.Summary{}, err
+			}
+			if i == 0 {
+				closedID, closedAlias, closedTitle = c.Task.ID, c.Task.Alias, title
+			}
+		}
+		return render.Summary{Verb: "new"}, nil
+	}); err != nil {
+		t.Fatalf("seeding: %v", err)
+	}
+	if _, err := a.SetStatuses([]string{closedID}, task.StatusDone, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	e, out := testEnv(dir, failReload)
+	err = runCreate(e, "", "The story after the last alias", "", "", "created", false)
+	if !errors.Is(err, errDiskFull) {
+		t.Fatalf("err = %v, want %v", err, errDiskFull)
+	}
+	if !strings.Contains(out.String(), " created") {
+		t.Errorf("no headline for the created task:\n%s", out)
+	}
+	want := fmt.Sprintf("%s reclaimed from %s (%s)", closedAlias, closedID[:7], closedTitle)
+	if !strings.Contains(out.String(), want) {
+		t.Errorf("output lacks the reclaim notice %q:\n%s", want, out)
 	}
 }
 
@@ -561,6 +696,42 @@ func TestCatCommandsHeadlineOnFailedReadBack(t *testing.T) {
 	}
 }
 
+// A category order whose second write fails and whose read-back fails too
+// names the category that landed, and only it.
+func TestCategoryOrderWriteAndReadBackFailureNamesWhatLanded(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	ids := seedApp(t, dir, func(a *app.App) map[string]string {
+		ids := map[string]string{}
+		for _, n := range []string{"One", "Two", "Three", "Four"} {
+			c, err := a.NewCategory(n)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids[n] = c.ID
+		}
+		return ids
+	})
+	e, out := testEnv(dir, func(a *app.App) {
+		a.SetPlaceForTest(func(id string, next func() error) error {
+			if id == ids["Four"] {
+				return errDiskFull
+			}
+			return next()
+		})
+		a.SetReloadForTest(func(func() error) error { return errUnreadable })
+	})
+
+	err := runRoot(e, "order", "One", "Three", "Four")
+	if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want %v and ErrReadBack", err, errDiskFull)
+	}
+	if got := out.String(); got != "Categories reordered: Three\n" {
+		t.Errorf("output = %q, want only the category that landed", got)
+	}
+}
+
 func TestEditHeadlinesOnFailedReadBack(t *testing.T) {
 	t.Parallel()
 
@@ -692,6 +863,34 @@ func TestOrderReadBackFailureLeavesReKeyedSiblingsOut(t *testing.T) {
 	if strings.Contains(out.String(), "pulled back") {
 		t.Errorf("a re-keyed sibling is headlined pulled back:\n%s", out)
 	}
+}
+
+// An order whose final placement re-keys only the neighbours of what it
+// moved (the moved task already holds the key a renormalisation gives it) and
+// then fails its read-back still headlines the moved task: it is in place.
+func TestOrderReadBackFailureHeadlinesAMovedTaskThatKeptItsKey(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	// A and B share a key, so no key fits between them and the order
+	// renormalises; C already holds the middle key of the spread.
+	spread := task.SpreadKeys(3)
+	createWithOrd(t, dir, "Alpha", spread[0])
+	createWithOrd(t, dir, "Beta", spread[0])
+	c := createWithOrd(t, dir, "Gamma", spread[1])
+	// The tie has no fixed order: the anchor is whichever of the two sorts
+	// first.
+	anchor := seedApp(t, dir, func(a *app.App) string { return a.Board().Roots[0].ID })
+	e, out := testEnv(dir, failReload)
+
+	err := runOrder(e, []string{anchor, c}, false)
+	if !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want ErrReadBack", err)
+	}
+	if !strings.Contains(out.String(), "Grouping after ") {
+		t.Errorf("no headline for the order that landed:\n%s", out)
+	}
+	noTree(t, out.String(), "Alpha", "Beta", "Gamma")
 }
 
 // createWithOrd creates a root task with the given t:ord: key, bypassing

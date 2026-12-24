@@ -5,8 +5,34 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/task"
 )
+
+// landedOf reads the three failures of an order apart by what the error says:
+// a pull-back failure placed nothing whatever came back written, a lone
+// read-back placed all of moved, and a write failure joined to it only what
+// was written.
+func TestLandedOfReadsTheFailureNotTheWrittenSet(t *testing.T) {
+	t.Parallel()
+
+	x, y := &task.Task{ID: "x"}, &task.Task{ID: "y"}
+	moved := []*task.Task{x, y}
+	neighbour := &task.Task{ID: "n"}
+	readBack := app.ErrReadBack
+
+	notPlaced := errors.Join(app.ErrNotPlaced, readBack)
+	if got := landedOf(moved, []*task.Task{neighbour}, notPlaced); len(got) != 0 {
+		t.Errorf("pull-back failure: landed %v, want none", got)
+	}
+	if got := landedOf(moved, []*task.Task{neighbour}, readBack); len(got) != 2 {
+		t.Errorf("read-back only: landed %v, want all of moved", got)
+	}
+	both := errors.Join(errors.New("disk full"), readBack)
+	if got := landedOf(moved, []*task.Task{x, neighbour}, both); len(got) != 1 || got[0] != x {
+		t.Errorf("write and read-back: landed %v, want only x", got)
+	}
+}
 
 // ambiguityBoard holds two tasks whose ids share the prefix "ab" and the
 // given categories; a real repository cannot pick task ids.

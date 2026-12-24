@@ -106,8 +106,12 @@ func labelEach(e *env, a *app.App, verb string, refs []string, words labelVerbs,
 		if readBackFailed(err) {
 			// The write landed but the board was not read back: headlines
 			// only, no tree off a stale board.
-			for _, t := range named[:i+1] {
-				fmt.Fprint(e.stdout, render.Headline(t, words.done, render.Options{Color: e.color()}))
+			// A task whose labels were already as asked is not reported.
+			changed[i] = c
+			for j, t := range named[:i+1] {
+				if changed[j] {
+					fmt.Fprint(e.stdout, render.Headline(t, words.done, render.Options{Color: e.color()}))
+				}
 			}
 			return summary, err
 		}

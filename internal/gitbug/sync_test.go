@@ -836,3 +836,18 @@ func TestSyncCloseErrorBeforeLandingIsPlain(t *testing.T) {
 		t.Fatalf("err = %v, want a plain close error", err)
 	}
 }
+
+// An interrupt that finds a merge failure keeps it, still an interrupt.
+func TestInterruptedKeepsAMergeFailure(t *testing.T) {
+	t.Parallel()
+
+	if err := interrupted(errors.New("git killed")); err != ErrSyncInterrupted {
+		t.Errorf("plain: err = %v, want ErrSyncInterrupted", err)
+	}
+	m := &MergeFailedError{Remote: "origin", Failed: []MergeFailure{{ID: "abc", Namespace: "bugs", Reason: "bad"}}}
+	err := interrupted(fmt.Errorf("round: %w", m))
+	var got *MergeFailedError
+	if !errors.Is(err, ErrSyncInterrupted) || !errors.As(err, &got) || got != m {
+		t.Errorf("err = %v, want ErrSyncInterrupted joined with the merge failure", err)
+	}
+}

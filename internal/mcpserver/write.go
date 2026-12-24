@@ -33,7 +33,7 @@ type statusArgs struct {
 
 type forceStatusArgs struct {
 	TaskRef string `json:"task_ref" jsonschema:"task to change: alias, id, id prefix or alias/id"`
-	Force   bool   `json:"force,omitempty" jsonschema:"also change the open subtasks; without it a task with open subtasks is refused"`
+	Force   bool   `json:"force,omitempty" jsonschema:"also change the unfinished subtasks (open ones, for review); without it a task with such subtasks is refused"`
 }
 
 // statusVerb is one status tool: the status it sets and the words its CLI
@@ -59,10 +59,10 @@ var statusVerbs = []statusVerb{
 		desc:  "Reset a task to pending. With force the subtasks are reset to pending too."},
 	{tool: "finish_task", name: "done", target: task.StatusDone, changed: "finished",
 		hint: "Finish", force: true,
-		desc: "Mark a task done. A task with open subtasks is refused unless force is true, which carries those subtasks with it."},
+		desc: "Mark a task done. A task with unfinished subtasks is refused unless force is true, which carries those subtasks with it."},
 	{tool: "cancel_task", name: "cancel", target: task.StatusCancelled, changed: "cancelled",
 		hint: "Cancel", force: true,
-		desc: "Mark a task cancelled. A task with open subtasks is refused unless force is true, which carries those subtasks with it."},
+		desc: "Mark a task cancelled. A task with unfinished subtasks is refused unless force is true, which carries those subtasks with it."},
 }
 
 const mutationText = " The result is JSON `{id, alias, status, affected?}`: the task's permanent id, its alias, " +
@@ -77,7 +77,9 @@ func (s *Server) registerWrite() {
 	mcp.AddTool(s.srv, &mcp.Tool{
 		Name: "create_task",
 		Description: "Create a task. With parent it is a subtask of that task, and any ancestor that is ahead of " +
-			"the new open task is pulled back. Without it, it is a root story, filed under category when given." +
+			"the new open task is pulled back. Without it, it is a root story, filed under category when given. " +
+			"When every two-character alias is held, the new task takes one from a closed task, and the result's " +
+			"`reclaimed` names that task, by its id prefix since it no longer has an alias." +
 			mutationText,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in createArgs) (*mcp.CallToolResult, Mutation, error) {
 		var out Mutation
@@ -99,6 +101,15 @@ func (s *Server) registerWrite() {
 					created.Task = t
 				}
 				out = mutation(created.Task, created.Pulled)
+				if from := created.ReclaimedFrom; from != nil {
+					out.Reclaimed = taskRef(from)
+					if errors.Is(err, app.ErrReadBack) {
+						// An error carries no JSON result: the notice the
+						// CLI prints goes with the error text.
+						notice := strings.TrimSpace(render.Reclaimed(created.Task.Alias, from, render.Options{}))
+						err = fmt.Errorf("%w; %s", err, notice)
+					}
+				}
 				summary := render.Summary{
 					Verb:   "new",
 					Named:  []*task.Task{created.Task},
@@ -203,17 +214,22 @@ func (s *Server) setStatus(v statusVerb, ref string, force bool) (Mutation, erro
 	return out, err
 }
 
-// openSubtasksError is the refusal of a close with open subtasks, as one line
-// naming the task, the subtasks and the way out. hint is what to do with the
-// subtasks first.
+// openSubtasksError is the refusal of a status change over subtasks still
+// behind it (unfinished ones, or open ones for review), as one line naming the
+// task, the subtasks and the way out. hint is what to do with the subtasks
+// first.
 func openSubtasksError(e *app.NeedsForceError, hint string) error {
 	refs := make([]string, len(e.Open))
 	for i, o := range e.Open {
 		refs[i] = taskRef(o)
 	}
-	noun := "open subtasks"
+	word := "unfinished"
+	if e.To == task.StatusInReview {
+		word = "open"
+	}
+	noun := word + " subtasks"
 	if len(e.Open) == 1 {
-		noun = "open subtask"
+		noun = word + " subtask"
 	}
 	return fmt.Errorf("tasker: task %s has %d %s (%s); %s them first, or pass force: true",
 		taskRef(e.Task), len(e.Open), noun, strings.Join(refs, ", "), hint)
@@ -330,6 +346,7 @@ func (s *Server) registerOrganize() {
 		Name: "order_tasks",
 		Description: "Group tasks directly after an anchor among its siblings: task_refs is the anchor first, then " +
 			"the tasks to place after it, in order. A task from another parent is moved under the anchor's parent. " +
+			"A root story ordered next to an anchor in another category moves into the anchor's category. " +
 			"The result is text: one compact line per task, anchor first, in the new order. " + lineFormat,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in orderArgs) (*mcp.CallToolResult, any, error) {
 		var text string

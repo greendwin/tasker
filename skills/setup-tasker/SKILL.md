@@ -121,10 +121,12 @@ report. It only adds what is not on the board yet, so a re-run is safe.
 `claude` not on PATH (another agent reads this repository): skip this step and put
 `tasker mcp install`'s output under needs-you.
 
-`claude mcp get tasker`: it exits non-zero (`No MCP server named "tasker"`) when none is
-registered, so go by the exit code. Registered with the command `tasker mcp` (or a path to a tasker
-binary, then `mcp`) → in place.
-Otherwise (not registered, or registered to something else such as mcp-tasker's server):
+`claude mcp get tasker`: "not registered" only when it exits non-zero and its stderr starts with
+`No MCP server named` (the refusal is on stderr, not stdout). Any other failure (non-zero with
+other output, or `claude` erroring out): report it under needs-you, install nothing, and go on
+to step 4. Registered with the command `tasker mcp` (or a path to a tasker binary, then `mcp`)
+→ in place.
+Otherwise (exit 0 with another command, such as mcp-tasker's server, or not registered):
 run `tasker mcp install`, which prints one `claude mcp add` command per scope, show
 them, and run the one the user picks - the project scope writes `.mcp.json` in the
 repository, still only on a yes. On a no, the commands go under needs-you. When replacing an old registration, first run

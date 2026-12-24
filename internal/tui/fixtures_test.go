@@ -26,9 +26,12 @@ type fakeSource struct {
 	// calls logs every write, one line each. writeErr fails the write
 	// numbered failAfter+1 (the first, by default). Each successful write
 	// advances boards as Reload does.
-	calls      []string
-	writeErr   error
-	failAfter  int
+	calls     []string
+	writeErr  error
+	failAfter int
+	// noopLabels are tasks whose labels a write finds as asked, though the
+	// board the TUI filtered by showed otherwise (another writer got there).
+	noopLabels map[string]bool
 	writeCount int
 	// landedOnFail makes the failing write still advance boards: part of a
 	// batch landed before the error, and the next board shows that part.
@@ -117,7 +120,7 @@ func (s *fakeSource) refuseStub(refs ...string) error {
 func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Task, *task.Task, []*task.Task, error) {
 	err := s.write(fmt.Sprintf("Create %q parent=%q cat=%q desc=%q", title, parentRef, cat, description))
 	if err != nil {
-		return s.createdOnFail, nil, s.pulled, err
+		return s.createdOnFail, s.reclaimedFrom, s.pulled, err
 	}
 	return s.Board().Tasks[s.createdID], s.reclaimedFrom, s.pulled, nil
 }
@@ -142,7 +145,11 @@ func (s *fakeSource) SetStatuses(refs []string, st task.Status, force bool) ([]*
 					if !s.open {
 						s.outside = append(s.outside, line)
 					}
-					return nil, fmt.Errorf("tasker: task %s has open subtasks; use --force", r)
+					noun := "unfinished"
+					if st == task.StatusInReview {
+						noun = "open"
+					}
+					return nil, fmt.Errorf("tasker: task %s has %s subtasks; use --force", r, noun)
 				}
 			}
 		}
@@ -170,8 +177,14 @@ func (s *fakeSource) SetLabels(ref string, add, remove []string) (bool, error) {
 	if err := s.refuseStub(ref); err != nil {
 		return false, err
 	}
-	if err := s.write(fmt.Sprintf("SetLabels %s add=%v remove=%v", ref, add, remove)); err != nil {
-		return false, err
+	// A read-back failure (task.ErrReadBack) means the write landed: it is
+	// applied below and werr is handed back with it, as the real source does.
+	werr := s.write(fmt.Sprintf("SetLabels %s add=%v remove=%v", ref, add, remove))
+	if werr != nil && !errors.Is(werr, task.ErrReadBack) {
+		return false, werr
+	}
+	if s.noopLabels[ref] {
+		return false, werr
 	}
 	t := s.Board().Tasks[ref]
 	before := t.Labels
@@ -188,7 +201,7 @@ func (s *fakeSource) SetLabels(ref string, add, remove []string) (bool, error) {
 	}
 	slices.Sort(out)
 	t.Labels = out
-	return !slices.Equal(before, out), nil
+	return !slices.Equal(before, out), werr
 }
 
 // CheckLabels is the App's validation, without a write.

@@ -52,6 +52,9 @@ func newUpgradeCmd(e *env) *cobra.Command {
 }
 
 func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
+	// Upgrade is where the tickets get imported, so it never hints at them,
+	// whichever step opens the board.
+	e.noTicketHint = true
 	local, trackingOnly, identities, err := app.CountTickets(e.dir)
 	if err != nil {
 		return err
@@ -66,8 +69,9 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 		}
 		fmt.Fprintln(e.stdout, "No git-bug tickets to import.")
 		printOutdated(e, res)
-		// A rerun after an import whose heal never ran still heals.
-		if err := healAfterImport(e); err != nil {
+		// A rerun after an import whose heal never ran still heals; nothing
+		// was imported now, so a failure does not claim a landed import.
+		if err := saveAliases(e); err != nil {
 			return err
 		}
 		return runLaterSteps(e)
@@ -79,7 +83,9 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 		mode = gitbug.ImportMove
 	case copyRefs:
 	case !stdinIsTerminal(stdin):
-		return errors.New("tasker: upgrade cannot ask here; run it with --copy (keep refs/bugs) or --move (delete refs/bugs)")
+		// An earlier run's import may still lack its heal.
+		healErr := saveAliases(e)
+		return errors.Join(errCannotAsk, healErr)
 	default:
 		fmt.Fprint(e.stdout, copyOrMovePrompt(local, trackingOnly, identities))
 		answer, _ := bufio.NewReader(stdin).ReadString('\n')
@@ -90,7 +96,7 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 		default:
 			fmt.Fprintln(e.stdout, "Nothing imported.")
 			// An earlier run's import may still lack its heal.
-			if err := healAfterImport(e); err != nil {
+			if err := saveAliases(e); err != nil {
 				return err
 			}
 			return runLaterSteps(e)
@@ -141,8 +147,6 @@ func runDotTasker(e *env) (err error) {
 	if err != nil {
 		return err
 	}
-	// Upgrade is where the tickets get imported, so it never hints at them.
-	e.noTicketHint = true
 	if info, serr := os.Stat(filepath.Join(root, ".tasker")); serr != nil || !info.IsDir() {
 		fmt.Fprintln(e.stdout, "No .tasker/ to import.")
 		return nil
@@ -206,8 +210,6 @@ func runSuperpowers(e *env) (err error) {
 	if err != nil {
 		return err
 	}
-	// Upgrade is where the tickets get imported, so it never hints at them.
-	e.noTicketHint = true
 	if docs, err := superpowers.Read(root); err != nil || !docs.Found {
 		if err == nil {
 			// Without superpowers docs nothing is written: the board is
@@ -344,6 +346,8 @@ func importSubject(tickets, identities int) string {
 	}
 	return count(tickets, "git-bug ticket") + " and " + count(identities, "identity", "identities")
 }
+
+var errCannotAsk = errors.New("tasker: upgrade cannot ask here; run it with --copy (keep refs/bugs) or --move (delete refs/bugs)")
 
 // healAfterImport is saveAliases for upgrade, which ends every run with a
 // heal: a failure says that the import landed and a rerun finishes it.

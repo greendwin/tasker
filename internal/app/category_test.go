@@ -553,3 +553,30 @@ func TestOrderCategoriesJoinsWriteAndReloadErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestOrderCategoriesFrontOnTheFirstCategoryWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		for _, n := range []string{"First", "Second"} {
+			newCat(t, a, n)
+		}
+	})
+	var firstID string
+	withApp(t, dir, func(a *app.App) { firstID = a.Board().Categories[0].ID })
+	before := operationCount(t, dir, firstID)
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.OrderCategoriesFront([]string{"First"})
+		if err != nil {
+			t.Fatalf("OrderCategoriesFront: %v", err)
+		}
+		if len(written) != 0 {
+			t.Errorf("wrote %d categories, want none", len(written))
+		}
+	})
+	if got := operationCount(t, dir, firstID); got != before {
+		t.Errorf("First took %d operations, want 0", got-before)
+	}
+}

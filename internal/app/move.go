@@ -95,10 +95,12 @@ func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
 	}
 
 	var add, remove []string
-	if t.Cat != "" {
+	// A subtask's stray label of the target category stays as it is:
+	// removing and adding one label would drop the add and keep the remove.
+	if t.Cat != "" && t.Cat != catID {
 		remove = append(remove, task.CatPrefix+t.Cat)
 	}
-	if catID != "" {
+	if catID != "" && t.Cat != catID {
 		add = append(add, task.CatPrefix+catID)
 	}
 	if t.ParentID != "" {

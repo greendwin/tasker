@@ -15,6 +15,25 @@ import (
 // and nothing moves a parent ahead unless it is named. These tests pin the
 // set planner every status command goes through.
 
+// A refusal over work still beneath a task says "open" for a review, where
+// only open work blocks, and "unfinished" for a close.
+func TestNeedsForceErrorWording(t *testing.T) {
+	t.Parallel()
+
+	tk := &task.Task{ID: "abc1234"}
+	open := []*task.Task{{ID: "d1"}, {ID: "d2"}}
+	for to, want := range map[task.Status]string{
+		task.StatusInReview:  "tasker: task abc1234 has 2 open subtasks; use --force",
+		task.StatusDone:      "tasker: task abc1234 has 2 unfinished subtasks; use --force",
+		task.StatusCancelled: "tasker: task abc1234 has 2 unfinished subtasks; use --force",
+	} {
+		err := &app.NeedsForceError{Task: tk, Open: open, To: to}
+		if got := err.Error(); got != want {
+			t.Errorf("To %v: Error() = %q, want %q", to, got, want)
+		}
+	}
+}
+
 // Finishing the last open subtask is a statement about that subtask only: the
 // parents above it stay where they are until someone names them.
 func TestFinishingTheLastSubtaskLeavesTheParentsOpen(t *testing.T) {

@@ -20,6 +20,9 @@ func (a *App) CheckLabels(add, remove []string) error {
 		if err := task.ValidateLabel(l); err != nil {
 			return err
 		}
+		if l == task.TodoScope(task.TodoAll) {
+			return fmt.Errorf("%w: %q is reserved: the scope \"all\" means every scope", task.ErrBadLabel, l)
+		}
 	}
 	for _, l := range remove {
 		if l == "" || task.IsReserved(l) {
@@ -35,9 +38,11 @@ func (a *App) CheckLabels(add, remove []string) error {
 }
 
 // SetLabels adds and removes user labels on one task and reports whether the
-// task's labels changed. Adding a label the task has, or removing one it lacks,
-// is not a change: nothing is written and false is returned. The reserved t:
-// labels are never touched. The board is reloaded after a write, like Edit.
+// task's labels changed (on a failed read-back, whether the write changed
+// them, worked out from what was asked). Adding a label the task has, or
+// removing one it lacks, is not a change: nothing is written and false is
+// returned. The reserved t: labels are never touched. The board is reloaded
+// after a write, like Edit.
 func (a *App) SetLabels(ref string, add, remove []string) (bool, error) {
 	if err := a.CheckLabels(add, remove); err != nil {
 		return false, err
@@ -55,11 +60,29 @@ func (a *App) SetLabels(ref string, add, remove []string) (bool, error) {
 		return false, err
 	}
 	if err := a.reloadAfterWrite(); err != nil {
-		return false, err
+		// The write landed; the stale board cannot say what it changed, so
+		// say it from what was asked.
+		return labelsChange(before, add, remove), err
 	}
 	after, ok := a.board.Tasks[id]
 	if !ok {
 		return false, errors.New("tasker: the task " + id + " is no longer in the repository it was written to")
 	}
 	return !slices.Equal(before, after.Labels), nil
+}
+
+// labelsChange reports whether adding add and removing remove changes labels:
+// an added label it lacks, or a removed one it has.
+func labelsChange(labels, add, remove []string) bool {
+	for _, l := range add {
+		if !slices.Contains(labels, l) {
+			return true
+		}
+	}
+	for _, l := range remove {
+		if slices.Contains(labels, l) {
+			return true
+		}
+	}
+	return false
 }

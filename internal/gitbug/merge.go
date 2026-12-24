@@ -17,6 +17,8 @@ import (
 	"github.com/git-bug/git-bug/entities/identity"
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
+
+	"github.com/greendwin/tasker/internal/interrupt"
 )
 
 // mergeRefKey is the key of the scratch board ref a merge runs on:
@@ -26,6 +28,10 @@ const mergeRefKey = "merge"
 // duringMerge, when set, is called after the entity merge and before the
 // board moves. Tests only.
 var duringMerge func()
+
+// afterPartial, when set, is called once keepPartial's commit has landed,
+// before it is classified. Tests only.
+var afterPartial func()
 
 // merge merges the diverged boards local and remoteTip, moves the board to
 // the merge and pushes it. done is false, with no error, when the board moved
@@ -46,6 +52,9 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 		return SyncResult{}, false, err
 	}
 	if now != local {
+		// If writing our identity moved the board and the boards are no
+		// longer diverged, the round starts again from the new tip;
+		// otherwise merge from the new tip.
 		rel, err := relate(s.objs.gitDir, now, remoteTip)
 		if err != nil || rel != relDiverged {
 			return SyncResult{}, false, err
@@ -88,7 +97,7 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 	}
 	board := openBoardRef(s.objs.objects, s.objs.gitDir, s.objs.dir)
 	if len(failed) > 0 {
-		return s.keepPartial(ctx, board, local, remoteTip, scratchTip, tree, warnings, who, failed)
+		return s.keepPartial(ctx, board, local, remoteTip, scratchTip, localTree, tree, warnings, who, failed)
 	}
 	merged, err := board.commitParents(ctx, tree, []repository.Hash{local, remoteTip}, "Merge "+s.remote+"'s board\n", who)
 	if err != nil {
@@ -143,10 +152,12 @@ func (s *syncer) heal(ctx context.Context, merged, remoteTip repository.Hash, se
 // board at scratchTip with root tree, becomes a commit whose only parent is
 // local, so the boards stay diverged and the next sync merges what is left.
 // Nothing is pushed; the error is a *MergeFailedError naming failed. When
-// nothing merged the board does not move.
-func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remoteTip, scratchTip, tree repository.Hash,
+// the scratch board is still at local and the tree is local's, the board
+// does not move. A merge where no entity merged but the root tree differs
+// still lands the remote's top-level entries.
+func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remoteTip, scratchTip, localTree, tree repository.Hash,
 	warnings []string, who commitIdentity, failed []MergeFailure) (SyncResult, bool, error) {
-	if scratchTip != local {
+	if scratchTip != local || tree != localTree {
 		partial, err := board.commitParents(ctx, tree, []repository.Hash{local}, "Merge "+s.remote+"'s board (partial)\n", who)
 		if err != nil {
 			return SyncResult{}, false, err
@@ -158,14 +169,27 @@ func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remote
 		if err != nil {
 			return SyncResult{}, false, fmt.Errorf("tasker: moving %s: %w", boardRefName, err)
 		}
-		moved, err := s.classify(ctx, local, remoteTip, partial, false)
+		moved, err := s.classifyHeld(local, remoteTip, partial)
 		if err != nil {
 			return SyncResult{}, false, err
 		}
 		moved.Landed, moved.Warnings = true, warnings
 		s.add(moved)
+	} else {
+		s.add(SyncResult{Warnings: warnings})
 	}
 	return SyncResult{}, false, &MergeFailedError{Remote: s.remote, Failed: failed, Merged: s.res}
+}
+
+// classifyHeld classifies a partial merge that has landed, with Ctrl+C held
+// and on its own context: a cancel now must not cost the caller the
+// MergeFailedError, which is what tells the user what failed.
+func (s *syncer) classifyHeld(local, remoteTip, partial repository.Hash) (SyncResult, error) {
+	defer interrupt.Hold()()
+	if afterPartial != nil {
+		afterPartial()
+	}
+	return s.classify(context.Background(), local, remoteTip, partial, false)
 }
 
 // refuseNewer refuses a fetched remote board holding an identity or a task

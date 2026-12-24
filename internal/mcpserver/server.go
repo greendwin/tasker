@@ -198,6 +198,8 @@ type Mutation struct {
 	Status string `json:"status"`
 	// Affected is every other task whose status the call changed, as alias/id.
 	Affected []string `json:"affected,omitempty"`
+	// Reclaimed names the closed task a create took its alias from.
+	Reclaimed string `json:"reclaimed,omitempty"`
 }
 
 // mutation is the result for t, with the other tasks the call changed.

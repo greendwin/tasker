@@ -560,6 +560,63 @@ func TestSyncMergeFailureThenFixedMerges(t *testing.T) {
 	}
 }
 
+func TestSyncMergeWhereNothingMergedKeepsTheWarnings(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	tbad := writeTask(t, a, "bad")
+	addTopLevel(t, a, map[string]string{"extra/x": "from A"})
+	corruptTask(t, a, tbad)
+	writeTask(t, b, "B")
+	addTopLevel(t, b, map[string]string{"extra/x": "from B"})
+	bTip := refOf(t, b, boardRefName)
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	m := wantMergeFailed(t, err, tbad)
+	if got := refOf(t, b, boardRefName); got != bTip {
+		t.Errorf("B's board moved to %s", got)
+	}
+	want := []string{"extra differs on origin's board; kept this one"}
+	if !slices.Equal(m.Merged.Warnings, want) {
+		t.Errorf("warnings = %q, want %q", m.Merged.Warnings, want)
+	}
+}
+
+func TestSyncMergeWhereNoTaskMergedLandsTheRemotesTopLevel(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	tbad := writeTask(t, a, "bad")
+	addTopLevel(t, a, map[string]string{"extra/y": "from A"})
+	corruptTask(t, a, tbad)
+	writeTask(t, b, "B")
+	bTip := refOf(t, b, boardRefName)
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	wantMergeFailed(t, err, tbad)
+	c := refOf(t, b, boardRefName)
+	if got := runGit(t, b, "rev-list", "--parents", "-1", c); got != c+" "+bTip {
+		t.Errorf("B's board commit and parents = %q, want one parent %s", got, bTip)
+	}
+	if got, want := runGit(t, b, "rev-parse", boardRefName+":extra"), runGit(t, a, "rev-parse", boardRefName+":extra"); got != want {
+		t.Errorf("extra = %s, want A's %s", got, want)
+	}
+
+	_, err = Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	wantMergeFailed(t, err, tbad)
+	if got := refOf(t, b, boardRefName); got != c {
+		t.Errorf("the second sync moved B's board to %s", got)
+	}
+}
+
 func TestSyncMergeFailureIsNotPartial(t *testing.T) {
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
@@ -687,5 +744,31 @@ func TestMergeFailedSummary(t *testing.T) {
 		if got := e.Summary(); got != c.want {
 			t.Errorf("Summary(%v) = %q, want %q", c.failed, got, c.want)
 		}
+	}
+}
+
+// A Ctrl+C that arrives once the partial merge has landed must not cost the
+// failed list: the landed merge is still classified, and the error is the
+// MergeFailedError, joined with the interrupt.
+func TestSyncInterruptAfterPartialLandsKeepsFailedList(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	writeTask(t, a, "A")
+	tbad := writeTask(t, a, "bad")
+	corruptTask(t, a, tbad)
+	writeTask(t, b, "B")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	SetAfterPartialForTest(t, cancel)
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}, Context: ctx})
+	m := wantMergeFailed(t, err, tbad)
+	if !m.Merged.Landed {
+		t.Errorf("Merged = %+v, want Landed", m.Merged)
+	}
+	if !errors.Is(err, ErrSyncInterrupted) {
+		t.Errorf("err = %v, want it joined with ErrSyncInterrupted", err)
 	}
 }

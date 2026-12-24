@@ -64,8 +64,10 @@ func (e *CategoryAnchorIsMovingError) Is(target error) bool {
 	return target == ErrCategoryAnchorIsMoving
 }
 
-// checkCategoryName is name as it will be stored, or the refusal it earns.
-func checkCategoryName(name string) (string, error) {
+// CheckCategoryName is name as it will be stored, or the refusal it earns. A
+// caller that must name a category it could not read back uses it for the
+// stored name.
+func CheckCategoryName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	switch {
 	case name == "":
@@ -87,9 +89,11 @@ func (a *App) liveCategoryNamed(name string, except *task.Category) *task.Catego
 	return nil
 }
 
-// NewCategory creates a category, ordered after every existing one.
+// NewCategory creates a category, ordered after every existing one. When the
+// category landed but the board cannot be read back, it returns a stand-in
+// carrying the stored id and name together with an ErrReadBack error.
 func (a *App) NewCategory(name string) (*task.Category, error) {
-	name, err := checkCategoryName(name)
+	name, err := CheckCategoryName(name)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +118,9 @@ func (a *App) NewCategory(name string) (*task.Category, error) {
 		return nil, err
 	}
 	if err := a.reloadAfterWrite(); err != nil {
-		return nil, err
+		// The category landed but cannot be read back: a stand-in with the
+		// name as stored lets the caller name it.
+		return &task.Category{ID: id, Name: name}, err
 	}
 	return a.board.CategoryByID[id], nil
 }
@@ -123,7 +129,7 @@ func (a *App) NewCategory(name string) (*task.Category, error) {
 // category by id, so none of them is touched. changed is false when the name
 // is already exactly name.
 func (a *App) RenameCategory(ref, name string) (changed bool, err error) {
-	name, err = checkCategoryName(name)
+	name, err = CheckCategoryName(name)
 	if err != nil {
 		return false, err
 	}
@@ -249,7 +255,10 @@ func standIns(cs []*task.Category) []*task.Task {
 func (a *App) categoryStandIns() []*task.Task { return standIns(a.board.Categories) }
 
 // writeCategoryOrder swaps each placed category's t:ord: label, one
-// operation per category, reloads, and returns the categories it wrote.
+// operation per category, reloads, and returns the categories it wrote. On an
+// error it returns what it wrote before failing too, so a caller can name what
+// landed; after a failed reload those are read off the board as it stood
+// before the write.
 func (a *App) writeCategoryOrder(placements []task.Placement) ([]*task.Category, error) {
 	if len(placements) == 0 {
 		return nil, nil
@@ -270,15 +279,18 @@ func (a *App) writeCategoryOrder(placements []task.Placement) ([]*task.Category,
 		written = append(written, p.Task.ID)
 	}
 	// Reload even after a partial write, so the board reflects what landed.
-	if err := a.reloadAfterWrite(); err != nil {
-		return nil, errors.Join(writeErr, err)
-	}
-	if writeErr != nil {
-		return nil, writeErr
-	}
+	reloadErr := a.reloadAfterWrite()
 	out := make([]*task.Category, 0, len(written))
 	for _, id := range written {
-		out = append(out, a.board.CategoryByID[id])
+		if c := a.board.CategoryByID[id]; c != nil {
+			out = append(out, c)
+		}
+	}
+	switch {
+	case reloadErr != nil:
+		return out, errors.Join(writeErr, reloadErr)
+	case writeErr != nil:
+		return out, writeErr
 	}
 	return out, nil
 }

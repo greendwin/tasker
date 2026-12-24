@@ -131,6 +131,21 @@ func TestLabelPromptBadLabelShowsError(t *testing.T) {
 	}
 }
 
+func TestLabelPromptRefusesTodoAll(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idCJ5, "")
+	send(m, "L")
+	for _, r := range "todo/all" {
+		send(m, string(r))
+	}
+	send(m, "enter")
+	wantCalls(t, src)
+	if !strings.Contains(m.msg, "todo/all") || !strings.Contains(m.msg, "reserved") {
+		t.Errorf("status = %q", m.msg)
+	}
+}
+
 func TestCommentKeyAddsComment(t *testing.T) {
 	src := source(board(t, labelBoardSpecs()...))
 	f := &fakeEditor{saved: "note"}
@@ -227,4 +242,35 @@ func TestLabelReadBackFailureListsWhatLanded(t *testing.T) {
 	cursorTo(t, m, idAF9, "")
 	send(m, "space", "L", " ", "z", "enter")
 	wantLanded(t, m, src, idAE2)
+}
+
+// A read-back failure lists only the tasks whose labels changed.
+func TestLabelReadBackFailureListsOnlyChangedTasks(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	src.writeErr = errReadBack
+	src.failAfter = 1
+	src.noopLabels = map[string]bool{idAE2: true}
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idAE2, "")
+	send(m, "space")
+	cursorTo(t, m, idAF9, "")
+	send(m, "space", "L", " ", "z", "enter")
+	wantLanded(t, m, src, idAF9)
+}
+
+func TestLabelPromptKeepsAnExistingTodoAll(t *testing.T) {
+	specs := labelBoardSpecs()
+	for i := range specs {
+		if specs[i].id == idAE2 {
+			specs[i].labels = []string{"todo/all", "x"}
+		}
+	}
+	src := source(board(t, specs...))
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idAE2, "")
+	send(m, "L", " ", "z", "enter")
+	wantCalls(t, src, "SetLabels "+idAE2+" add=[z] remove=[]")
+	if strings.Contains(m.msg, "reserved") {
+		t.Errorf("status = %q", m.msg)
+	}
 }

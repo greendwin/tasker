@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/gitbugtest"
+	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
@@ -115,5 +117,23 @@ func TestLabelNamingATaskTwiceReportsItOnce(t *testing.T) {
 	}
 	if !strings.HasPrefix(out, "Task "+a+" labelled\n") {
 		t.Errorf("output = %q", out)
+	}
+}
+
+func TestLabelRemovesAnExistingTodoAll(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	all := task.TodoScope(task.TodoAll)
+	ticket := gitbugtest.Ticket(t, dir, "Imported", "")
+	gitbugtest.Label(t, dir, ticket, all)
+	mustRun(t, dir, "upgrade", "--copy")
+	if got := labelsOf(t, dir, ticket); !slices.Contains(got, all) {
+		t.Fatalf("labels = %v, want %s from the import", got, all)
+	}
+
+	mustRun(t, dir, "label", ticket, "--remove", all)
+	if got := labelsOf(t, dir, ticket); slices.Contains(got, all) {
+		t.Errorf("labels = %v, still has %s", got, all)
 	}
 }

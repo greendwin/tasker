@@ -20,7 +20,7 @@ type labelChange struct {
 
 // writeLabels sets every change in one command with the summary verb, then
 // finishes as every batch write does (finishWrite). When the board cannot be
-// read back, the status bar lists the tasks whose labels landed.
+// read back, the status bar lists the tasks whose labels changed and landed.
 func (m *Model) writeLabels(verb string, changes []labelChange) {
 	ids := make([]string, len(changes))
 	for i, c := range changes {
@@ -31,8 +31,8 @@ func (m *Model) writeLabels(verb string, changes []labelChange) {
 		named := m.tasksByID(ids)
 		summary := render.Summary{Verb: verb, Named: named}
 		for _, c := range changes {
-			_, err := m.src.SetLabels(c.id, c.add, c.remove)
-			if err == nil || errors.Is(err, task.ErrReadBack) {
+			changed, err := m.src.SetLabels(c.id, c.add, c.remove)
+			if changed && (err == nil || errors.Is(err, task.ErrReadBack)) {
 				landed = append(landed, m.tasksByID([]string{c.id})...)
 			}
 			if err != nil {
@@ -96,7 +96,15 @@ func (m *Model) editLabels() {
 				remove = append(remove, l)
 			}
 		}
-		if err := m.src.CheckLabels(want, remove); err != nil {
+		// A label every target already carries is kept, not added, so it is not
+		// checked: a todo/all from before it was reserved must stay editable.
+		var added []string
+		for _, l := range want {
+			if !slices.Contains(shared, l) {
+				added = append(added, l)
+			}
+		}
+		if err := m.src.CheckLabels(added, remove); err != nil {
 			m.setError(err)
 			return nil
 		}

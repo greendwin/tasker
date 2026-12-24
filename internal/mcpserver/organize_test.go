@@ -186,6 +186,7 @@ func TestLabelTask(t *testing.T) {
 	before := tip(t, dir)
 	for _, args := range []map[string]any{
 		{"task_ref": x.Alias, "add": []string{"t:x"}},
+		{"task_ref": x.Alias, "add": []string{"todo/all"}},
 		{"task_ref": x.Alias},
 	} {
 		if out, isErr := callText(t, cs, "label_task", args); !isErr {

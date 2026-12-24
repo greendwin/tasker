@@ -100,12 +100,15 @@ func newSyncCmd(e *env) *cobra.Command {
 			stop()
 			sig := got()
 			if err != nil {
+				orig := err // what sync returned, before the reports replace it
 				var p *gitbug.PartialSyncError
 				var m *gitbug.MergeFailedError
+				var failed error
 				switch {
 				case errors.As(err, &m):
 					// What merged is said, then which tasks did not.
 					err = e.reportMergeFailed(m, verbose, e.open)
+					failed = err
 					for _, w := range m.Merged.Warnings {
 						printWarning(e, w)
 					}
@@ -116,7 +119,11 @@ func newSyncCmd(e *env) *cobra.Command {
 				// A terminal's Ctrl+C reaches git too, which can fail before
 				// the signal cancels the sync: after a signal, any failure is
 				// the interrupt.
-				if sig != nil || errors.Is(err, gitbug.ErrSyncInterrupted) {
+				if sig != nil || errors.Is(orig, gitbug.ErrSyncInterrupted) {
+					// The tasks that failed to merge are said before the interrupt.
+					if failed != nil {
+						fmt.Fprintln(e.stderr, failed)
+					}
 					return &exitStatusError{code: interrupt.ExitStatus(sig), err: gitbug.ErrSyncInterrupted}
 				}
 				return err

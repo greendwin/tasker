@@ -96,8 +96,8 @@ var verbs = []verb{
 }
 
 const (
-	carryHelp = "carry the open subtasks with it"
-	carryLong = "A task with open subtasks is refused unless --force is given, which\n" +
+	carryHelp = "carry the unfinished subtasks with it"
+	carryLong = "A task with unfinished subtasks is refused unless --force is given, which\n" +
 		"carries those subtasks with it."
 )
 

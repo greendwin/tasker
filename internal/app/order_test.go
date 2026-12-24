@@ -528,3 +528,402 @@ func TestOrderFrontToRootTakesTheLeadsCategory(t *testing.T) {
 		t.Errorf("ParentID = %q, category = %q; want a root in features", c.ParentID, catNameOf(boardOf(t, dir), c))
 	}
 }
+
+// i8: the root sibling set is the anchor's (or lead's) own category, so a
+// placement that already holds within it writes nothing, whatever stories of
+// other categories sit between in board order.
+func TestOrderFrontRootAlreadyFirstInItsCategoryWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var s1, s2 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		newCat(t, a, "two")
+		s1 = mustCreateCat(t, a, "S1", "one")
+		s2 = mustCreateCat(t, a, "S2", "two")
+	})
+	before1, before2 := operationCount(t, dir, s1), operationCount(t, dir, s2)
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.OrderFront([]string{s2})
+		if err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+		if written != nil {
+			t.Errorf("OrderFront returned %v, want nil", idsOf(written))
+		}
+	})
+
+	if got := operationCount(t, dir, s1); got != before1 {
+		t.Errorf("S1 took %d operations, want 0", got-before1)
+	}
+	if got := operationCount(t, dir, s2); got != before2 {
+		t.Errorf("S2 took %d operations, want 0", got-before2)
+	}
+}
+
+func TestOrderAfterAcrossAnotherCategorysRootWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var x, y, s2 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		newCat(t, a, "two")
+		x = mustCreateCat(t, a, "X", "two")
+		y = mustCreateCat(t, a, "Y", "one")
+		s2 = mustCreateCat(t, a, "S2", "two")
+	})
+	beforeX, beforeY, beforeS := operationCount(t, dir, x), operationCount(t, dir, y), operationCount(t, dir, s2)
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(x, []string{s2})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if written != nil {
+			t.Errorf("Order returned %v, want nil", idsOf(written))
+		}
+	})
+
+	for _, c := range []struct {
+		name, id string
+		before   int
+	}{{"X", x, beforeX}, {"Y", y, beforeY}, {"S2", s2, beforeS}} {
+		if got := operationCount(t, dir, c.id); got != c.before {
+			t.Errorf("%s took %d operations, want 0", c.name, got-c.before)
+		}
+	}
+}
+
+// A story moved in from another category and placed first still writes.
+func TestOrderFrontPullsAStoryFromAnotherCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var s2, s3 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		newCat(t, a, "two")
+		s2 = mustCreateCat(t, a, "S2", "two")
+		s3 = mustCreateCat(t, a, "S3", "one")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.MoveToCategory(s3, "two"); err != nil {
+			t.Fatalf("MoveToCategory: %v", err)
+		}
+		written, err := a.OrderFront([]string{s3})
+		if err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+		if !slices.Equal(idsOf(written), []string{s3}) {
+			t.Errorf("OrderFront wrote %v, want just %v", idsOf(written), []string{s3})
+		}
+	})
+
+	b := boardOf(t, dir)
+	var inTwo []string
+	for _, r := range b.Roots {
+		if r.CatToWrite() == b.Tasks[s3].CatToWrite() {
+			inTwo = append(inTwo, r.ID)
+		}
+	}
+	if want := []string{s3, s2}; !slices.Equal(inTwo, want) {
+		t.Fatalf("roots in two = %v, want %v", inTwo, want)
+	}
+}
+
+func TestOrderFrontUncategorisedGroup(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var u1, c1, u2 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		u1 = mustCreate(t, a, "U1", "")
+		c1 = mustCreateCat(t, a, "C1", "one")
+		u2 = mustCreate(t, a, "U2", "")
+	})
+	beforeU1, beforeC1, beforeU2 := operationCount(t, dir, u1), operationCount(t, dir, c1), operationCount(t, dir, u2)
+
+	withApp(t, dir, func(a *app.App) {
+		// U1 leads the uncategorised group already; U2 follows it.
+		written, err := a.OrderFront([]string{u1, u2})
+		if err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+		if written != nil {
+			t.Errorf("OrderFront returned %v, want nil", idsOf(written))
+		}
+	})
+
+	if operationCount(t, dir, u1) != beforeU1 || operationCount(t, dir, c1) != beforeC1 || operationCount(t, dir, u2) != beforeU2 {
+		t.Errorf("a task was written, want none")
+	}
+}
+
+// A story filed under an unreadable category is in that stub's group: it is
+// ordered within it, not against the other categories' stories.
+func TestOrderFrontStubGroupIsACategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var a1, s1, s2, cat string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		cat = newCat(t, a, "two")
+		a1 = mustCreateCat(t, a, "A1", "one")
+		s1 = mustCreateCat(t, a, "S1", "two")
+		s2 = mustCreateCat(t, a, "S2", "two")
+	})
+	testrepo.MakeNewer(t, dir, cat)
+	if c := boardOf(t, dir).Tasks[s1]; c.CatID != task.UnreadableGroup {
+		t.Fatalf("S1 CatID = %q, want the unreadable group", c.CatID)
+	}
+	before := []int{operationCount(t, dir, a1), operationCount(t, dir, s1), operationCount(t, dir, s2)}
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.OrderFront([]string{s1})
+		if err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+		if written != nil {
+			t.Errorf("OrderFront returned %v, want nil", idsOf(written))
+		}
+	})
+
+	for i, id := range []string{a1, s1, s2} {
+		if got := operationCount(t, dir, id); got != before[i] {
+			t.Errorf("task %d took %d operations, want 0", i, got-before[i])
+		}
+	}
+}
+
+// e9: a root story named to order that sits in another category joins the
+// anchor's, and is placed after it.
+func TestOrderMovesARootStoryIntoTheAnchorsCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var x, s1 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		newCat(t, a, "two")
+		x = mustCreateCat(t, a, "X", "two")
+		s1 = mustCreateCat(t, a, "S1", "one")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(s1, []string{x})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if !slices.Equal(idsOf(written), []string{x}) {
+			t.Errorf("Order wrote %v, want just %v", idsOf(written), []string{x})
+		}
+	})
+
+	b := boardOf(t, dir)
+	if got := catNameOf(b, b.Tasks[x]); got != "one" {
+		t.Errorf("X category = %q, want one", got)
+	}
+	var inOne []string
+	for _, r := range b.Roots {
+		if r.CatToWrite() == b.Tasks[s1].CatToWrite() {
+			inOne = append(inOne, r.ID)
+		}
+	}
+	if want := []string{s1, x}; !slices.Equal(inOne, want) {
+		t.Errorf("roots in one = %v, want %v", inOne, want)
+	}
+}
+
+func TestOrderFrontMovesARootStoryIntoTheLeadsCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var s1, x string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		newCat(t, a, "two")
+		s1 = mustCreateCat(t, a, "S1", "one")
+		x = mustCreateCat(t, a, "X", "two")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		// X leads, so S1 joins X's category.
+		if _, err := a.OrderFront([]string{x, s1}); err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+	})
+
+	b := boardOf(t, dir)
+	if got := catNameOf(b, b.Tasks[s1]); got != "two" {
+		t.Errorf("S1 category = %q, want two", got)
+	}
+	var inTwo []string
+	for _, r := range b.Roots {
+		if r.CatToWrite() == b.Tasks[x].CatToWrite() {
+			inTwo = append(inTwo, r.ID)
+		}
+	}
+	if want := []string{x, s1}; !slices.Equal(inTwo, want) {
+		t.Errorf("roots in two = %v, want %v", inTwo, want)
+	}
+}
+
+func TestOrderMovesARootStoryIntoTheUncategorisedGroup(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var x, u1 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		x = mustCreateCat(t, a, "X", "one")
+		u1 = mustCreate(t, a, "U1", "")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(u1, []string{x})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if !slices.Equal(idsOf(written), []string{x}) {
+			t.Errorf("Order wrote %v, want just %v", idsOf(written), []string{x})
+		}
+	})
+
+	b := boardOf(t, dir)
+	if c := b.Tasks[x]; c.Cat != "" || c.CatToWrite() != "" {
+		t.Errorf("X category = %q, want none", c.Cat)
+	}
+	var uncategorised []string
+	for _, r := range b.Roots {
+		if r.CatToWrite() == "" {
+			uncategorised = append(uncategorised, r.ID)
+		}
+	}
+	if want := []string{u1, x}; !slices.Equal(uncategorised, want) {
+		t.Errorf("uncategorised roots = %v, want %v", uncategorised, want)
+	}
+}
+
+// A stub is never written to: ordering one into another category is refused.
+func TestOrderRefusesAStubMovedIntoAnotherCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var stub, s1 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		stub = mustCreate(t, a, "Stub", "")
+		s1 = mustCreateCat(t, a, "S1", "one")
+	})
+	before := operationCount(t, dir, stub)
+	restore := testrepo.MakeNewer(t, dir, stub)
+
+	withApp(t, dir, func(a *app.App) {
+		_, err := a.Order(s1, []string{stub})
+		var ue *task.UnreadableError
+		if !errors.As(err, &ue) {
+			t.Fatalf("Order error = %v, want an UnreadableError", err)
+		}
+	})
+
+	restore()
+	if got := operationCount(t, dir, stub); got != before {
+		t.Errorf("the stub took %d operations, want 0", got-before)
+	}
+}
+
+// One mover already in the anchor's category stays put; the other joins it.
+func TestOrderMixedMoversOnlyMovesTheOtherCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var s1, m1, x string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		newCat(t, a, "two")
+		s1 = mustCreateCat(t, a, "S1", "one")
+		x = mustCreateCat(t, a, "X", "two")
+		m1 = mustCreateCat(t, a, "M1", "one")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Order(s1, []string{x, m1}); err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+	})
+
+	b := boardOf(t, dir)
+	if got := catNameOf(b, b.Tasks[x]); got != "one" {
+		t.Errorf("X category = %q, want one", got)
+	}
+	if got := catNameOf(b, b.Tasks[m1]); got != "one" {
+		t.Errorf("M1 category = %q, want one", got)
+	}
+	var inOne []string
+	for _, r := range b.Roots {
+		if r.CatToWrite() == b.Tasks[s1].CatToWrite() {
+			inOne = append(inOne, r.ID)
+		}
+	}
+	if want := []string{s1, x, m1}; !slices.Equal(inOne, want) {
+		t.Errorf("roots in one = %v, want %v", inOne, want)
+	}
+}
+
+// A subtask can carry a stray category label (one clone sets the category
+// while another moves the story under a parent). Ordered out to the root
+// beside a story of that same category, it keeps the label.
+func TestOrderStrayCategorySubtaskToRootKeepsItsCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var catID, anchor, child string
+	withApp(t, dir, func(a *app.App) {
+		catID = newCat(t, a, "features")
+		anchor = mustCreateCat(t, a, "Anchor", "features")
+		parent := mustCreate(t, a, "Parent", "")
+		child = mustCreate(t, a, "Child", parent)
+	})
+	setRawLabels(t, dir, child, []string{task.CatPrefix + catID}, nil)
+
+	withApp(t, dir, func(a *app.App) {
+		if got := a.Board().Tasks[child].Cat; got != catID {
+			t.Fatalf("test setup: child's category = %q, want the stray %q", got, catID)
+		}
+		if _, err := a.Order(anchor, []string{child}); err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+	})
+
+	b := boardOf(t, dir)
+	c := b.Tasks[child]
+	if c.ParentID != "" || c.Cat != catID {
+		t.Errorf("ParentID = %q, Cat = %q; want a root in %q", c.ParentID, c.Cat, catID)
+	}
+	var inCat []string
+	for _, r := range b.Roots {
+		if r.CatToWrite() == c.CatToWrite() {
+			inCat = append(inCat, r.ID)
+		}
+	}
+	if want := []string{anchor, child}; !slices.Equal(inCat, want) {
+		t.Errorf("roots in features = %v, want %v", inCat, want)
+	}
+}

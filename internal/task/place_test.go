@@ -1,6 +1,9 @@
 package task
 
-import "testing"
+import (
+	"sort"
+	"testing"
+)
 
 // mkTask builds a bare *Task carrying only the fields place.go cares about:
 // its id, which is both its identity and the sortSiblings tiebreaker, and
@@ -259,5 +262,51 @@ func TestPlaceRefusesATaskOutsideTheSiblingSet(t *testing.T) {
 	}
 	if _, err := PlaceFront(siblings, []*Task{outsider}); err != ErrNotSibling {
 		t.Errorf("PlaceFront moved task outside siblings: got err %v, want ErrNotSibling", err)
+	}
+}
+
+func TestPlaceFrontOfALoneSiblingWritesNothing(t *testing.T) {
+	// "x" is not what KeyBetween("", "") would pick, but the sibling already leads.
+	a := mkTask("a", "x")
+
+	got, err := PlaceFront([]*Task{a}, []*Task{a})
+	if err != nil {
+		t.Fatalf("PlaceFront: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("got %+v, want no placements", got)
+	}
+}
+
+func TestPlaceAfterWritesNothingWhenTheMoverFollowsTheAnchorWithAGap(t *testing.T) {
+	a, b, c := mkTask("a", "a"), mkTask("b", "f"), mkTask("c", "z")
+
+	got, err := PlaceAfter([]*Task{a, b, c}, a, []*Task{b})
+	if err != nil {
+		t.Fatalf("PlaceAfter: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("got %+v, want no placements", got)
+	}
+}
+
+func TestPlaceFrontStillPlacesMoversGivenOutOfOrder(t *testing.T) {
+	a, b, c := mkTask("a", "a"), mkTask("b", "b"), mkTask("c", "c")
+
+	got, err := PlaceFront([]*Task{a, b, c}, []*Task{b, a})
+	if err != nil {
+		t.Fatalf("PlaceFront: %v", err)
+	}
+	if len(got) == 0 {
+		t.Fatal("got no placements, want the movers re-keyed to b, a")
+	}
+	// Applied, the order is b, a, c: movers first, in the order given.
+	for _, p := range got {
+		p.Task.Ord = p.Ord
+	}
+	order := []*Task{a, b, c}
+	sort.Slice(order, func(i, j int) bool { return order[i].Ord < order[j].Ord })
+	if order[0] != b || order[1] != a || order[2] != c {
+		t.Errorf("order = %s %s %s, want b a c", order[0].ID, order[1].ID, order[2].ID)
 	}
 }

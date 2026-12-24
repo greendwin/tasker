@@ -9,6 +9,7 @@ import (
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -91,6 +92,33 @@ func TestSetLabelsRefusesSameLabelBothWays(t *testing.T) {
 	})
 }
 
+func TestSetLabelsReadBackFailureReportsTheChange(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		if _, err := a.SetLabels(id, []string{"x"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		a.SetReloadForTest(func(func() error) error { return errDiskFull })
+
+		// Board and repo both hold x, so adding it is a no-op.
+		changed, err := a.SetLabels(id, []string{"x"}, nil)
+		if !errors.Is(err, app.ErrReadBack) || changed {
+			t.Fatalf("add x = %v, %v; want false, ErrReadBack", changed, err)
+		}
+		changed, err = a.SetLabels(id, []string{"x", "y"}, nil)
+		if !errors.Is(err, app.ErrReadBack) || !changed {
+			t.Fatalf("add y = %v, %v; want true, ErrReadBack", changed, err)
+		}
+		changed, err = a.SetLabels(id, nil, []string{"x"})
+		if !errors.Is(err, app.ErrReadBack) || !changed {
+			t.Fatalf("remove x = %v, %v; want true, ErrReadBack", changed, err)
+		}
+	})
+}
+
 // A label git-bug accepts but tasker would refuse to add (an imported "good
 // first issue") can still be removed.
 func TestSetLabelsRemovesLabelWithSpace(t *testing.T) {
@@ -126,6 +154,46 @@ func TestSetLabelsRemovesLabelWithSpace(t *testing.T) {
 		}
 		if _, err := a.SetLabels(id, []string{"a b"}, nil); !errors.Is(err, task.ErrBadLabel) {
 			t.Errorf("add with space = %v, want ErrBadLabel", err)
+		}
+	})
+}
+
+func TestCheckLabelsRefusesTodoAll(t *testing.T) {
+	t.Parallel()
+
+	a := &app.App{}
+	all := task.TodoScope(task.TodoAll)
+	err := a.CheckLabels([]string{all}, nil)
+	if !errors.Is(err, task.ErrBadLabel) || !strings.Contains(err.Error(), "todo/all") || !strings.Contains(err.Error(), "reserved") {
+		t.Errorf("add: err = %v, want ErrBadLabel naming todo/all as reserved", err)
+	}
+	if err := a.CheckLabels(nil, []string{all}); err != nil {
+		t.Errorf("remove: err = %v, want nil", err)
+	}
+}
+
+// todo/all cannot be added, but one that arrived with an import can be removed.
+func TestSetLabelsRemovesAnExistingTodoAll(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	all := task.TodoScope(task.TodoAll)
+	ticket := gitbugtest.Ticket(t, dir, "Imported", "")
+	gitbugtest.Label(t, dir, ticket, all)
+	if _, err := app.Import(dir, gitbug.ImportCopy); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+
+	withApp(t, dir, func(a *app.App) {
+		if !slices.Contains(a.Board().Tasks[ticket].Labels, all) {
+			t.Fatalf("Labels = %v, want %s from the import", a.Board().Tasks[ticket].Labels, all)
+		}
+		changed, err := a.SetLabels(ticket, nil, []string{all})
+		if err != nil || !changed {
+			t.Fatalf("remove %s = %v, %v; want true, nil", all, changed, err)
+		}
+		if got := a.Board().Tasks[ticket].Labels; slices.Contains(got, all) {
+			t.Errorf("Labels = %v, still has %s", got, all)
 		}
 	})
 }

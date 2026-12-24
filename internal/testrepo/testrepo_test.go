@@ -1,6 +1,7 @@
 package testrepo
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -17,5 +18,39 @@ func TestNewReturnsThePathGitPrints(t *testing.T) {
 		t.Fatalf("New returned %q, git prints %q: if this is a Windows short name, "+
 			"filepath.EvalSymlinks no longer expands 8.3 names and NewBare must "+
 			"resolve them itself (GetLongPathName)", dir, got)
+	}
+}
+
+// A deep temp path plus git's own folders can pass Windows' 260 characters.
+func TestReposAllowLongPaths(t *testing.T) {
+	t.Parallel()
+
+	for name, dir := range map[string]string{"New": New(t), "NewBare": NewBare(t)} {
+		if got := output(t, dir, "config", "--local", "core.longpaths"); got != "true" {
+			t.Errorf("%s: core.longpaths = %q, want true", name, got)
+		}
+	}
+}
+
+func TestRemoveAllRemovesAReadOnlyTree(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "tree")
+	ro := filepath.Join(root, "sub", "ro")
+	if err := os.MkdirAll(ro, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ro, "f"), []byte("x"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{ro, filepath.Dir(ro)} {
+		if err := os.Chmod(d, 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	removeAll(root)
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Errorf("tree still there: %v", err)
 	}
 }

@@ -513,3 +513,19 @@ func TestMoveModeEndsWithANoticeWhenMoversVanish(t *testing.T) {
 		t.Errorf("msg %q", m.msg)
 	}
 }
+
+// i8, TUI side only: the fake source reports unchanged, so this pins how move
+// mode reports it (nothing moved, marks kept); the app tests pin when a real
+// move is a no-op.
+func TestMoveModeRootToWhereItIsSaysNothingMoved(t *testing.T) {
+	src := source(standardBoard(t), standardBoard(t))
+	src.unchanged = true
+	m := sized(New(src, Options{}), 80, 16)
+	cursorTo(t, m, idAF9, "")
+	send(m, "space", "m")
+	aim(t, m, spot{kind: spotFirstStory, cat: "legacy:tooling"})
+	send(m, "enter")
+	if m.mode != modeNormal || m.msg != "nothing moved" || !m.marked[idAF9] {
+		t.Errorf("mode %v msg %q marks %v", m.mode, m.msg, m.marked)
+	}
+}

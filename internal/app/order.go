@@ -40,15 +40,35 @@ func (e *AnchorIsMovingError) Is(target error) bool {
 	return target == ErrAnchorIsMoving
 }
 
+// ErrNotPlaced is the errors.Is target for an order that failed in its
+// pull-back, before the first placement: whatever the tasks it names, none was
+// moved or re-keyed. An order that fails later does not match it, so a caller
+// reading a failed order reads it as "the placements began" without having to
+// infer that from which tasks came back written.
+var ErrNotPlaced = errors.New("tasker: nothing was placed")
+
+// notPlacedError is an order's pull-back failure, matching ErrNotPlaced. It
+// wraps one error, not a join, so it does not read as a write failure joined
+// to a failed read-back.
+type notPlacedError struct{ err error }
+
+func (e *notPlacedError) Error() string { return e.err.Error() }
+func (e *notPlacedError) Unwrap() error { return e.err }
+func (e *notPlacedError) Is(target error) bool {
+	return target == ErrNotPlaced
+}
+
 // Order groups movedRefs, in the order given, directly after the task named
 // by anchorRef among its siblings.
 //
 // A moved task that is not already a sibling of the anchor is reparented
 // under the anchor's own parent first — under the same cycle rule CheckMove
 // applies, dropping the category of a story that is no longer a root, and
-// taking the anchor's category when it is pulled out to the root — folded into the one SetLabels call that also carries its
-// new order key, so a task pulled in from another parent costs tasker one
-// operation, not two.
+// taking the anchor's category when it is pulled out to the root. A root story
+// of another category joins the anchor's too (the uncategorised group
+// included). The change is folded into the one SetLabels call that also
+// carries its new order key, so a task pulled in from another parent costs
+// tasker one operation, not two.
 //
 // It returns every task it wrote, read off the board as it stands
 // afterward, in the order it wrote them. An order that already holds —
@@ -80,12 +100,12 @@ func (a *App) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) 
 		anchorParent = a.board.Tasks[anchor.ParentID]
 	}
 
-	reparenting, err := a.checkReparenting(moving, anchor.ParentID, anchorParent)
+	reparenting, err := a.checkReparenting(moving, anchor.ParentID, anchorParent, anchor.CatToWrite())
 	if err != nil {
 		return nil, err
 	}
 
-	siblings := siblingsWith(a.board, anchor.ParentID, moving)
+	siblings := siblingsWith(a.board, anchor.ParentID, anchor.CatToWrite(), moving)
 	placements, err := task.PlaceAfter(siblings, anchor, moving)
 	if err != nil {
 		return nil, err
@@ -129,12 +149,12 @@ func (a *App) OrderFront(refs []string) ([]*task.Task, error) {
 		leadParent = a.board.Tasks[lead.ParentID]
 	}
 
-	reparenting, err := a.checkReparenting(moving, lead.ParentID, leadParent)
+	reparenting, err := a.checkReparenting(moving, lead.ParentID, leadParent, lead.CatToWrite())
 	if err != nil {
 		return nil, err
 	}
 
-	siblings := siblingsWith(a.board, lead.ParentID, moving)
+	siblings := siblingsWith(a.board, lead.ParentID, lead.CatToWrite(), moving)
 	placements, err := task.PlaceFront(siblings, moving)
 	if err != nil {
 		return nil, err
@@ -175,8 +195,10 @@ func (a *App) resolveAll(refs []string) ([]*task.Task, error) {
 // exactly checkMove's rules — whether or not it actually needs to move,
 // since a task already there passes trivially — and reports which of them
 // do, keyed by id, so the caller knows which Placement to fold a parent
-// change into.
-func (a *App) checkReparenting(moving []*task.Task, newParentID string, newParent *task.Task) (map[string]bool, error) {
+// change into. At the root (newParentID == "") a root mover of another
+// category than cat (Task.CatToWrite, "" for the uncategorised group) is
+// reparenting too: it joins cat's group.
+func (a *App) checkReparenting(moving []*task.Task, newParentID string, newParent *task.Task, cat string) (map[string]bool, error) {
 	reparenting := make(map[string]bool, len(moving))
 	for _, m := range moving {
 		if newParent != nil && newParent.Unreadable != nil && m.ParentID != newParentID {
@@ -187,7 +209,7 @@ func (a *App) checkReparenting(moving []*task.Task, newParentID string, newParen
 		if err := a.checkMove(m, newParent); err != nil {
 			return nil, err
 		}
-		if m.ParentID != newParentID {
+		if m.ParentID != newParentID || (newParentID == "" && m.CatToWrite() != cat) {
 			reparenting[m.ID] = true
 		}
 	}
@@ -202,10 +224,20 @@ func (a *App) checkReparenting(moving []*task.Task, newParentID string, newParen
 // the siblings they are given; a task pulled in from elsewhere earns that
 // membership here, rather than being refused as ErrNotSibling for the very
 // reason this command exists.
-func siblingsWith(b *task.Board, parentID string, moving []*task.Task) []*task.Task {
-	real := b.Roots
-	if parentID != "" {
-		real = b.Children[parentID]
+//
+// For roots, the set is only those of category cat (Task.CatToWrite, "" for
+// the uncategorised group): the board lists a category's stories together, so
+// an order is judged within its group, and one that already holds there
+// writes nothing whatever stories of other categories sit between.
+func siblingsWith(b *task.Board, parentID, cat string, moving []*task.Task) []*task.Task {
+	real := b.Children[parentID]
+	if parentID == "" {
+		real = nil
+		for _, t := range b.Roots {
+			if t.CatToWrite() == cat {
+				real = append(real, t)
+			}
+		}
 	}
 
 	out := make([]*task.Task, 0, len(real)+len(moving))
@@ -280,10 +312,20 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 				// under another task no longer qualifies for the one it had.
 				e.remove = append(e.remove, task.CatPrefix+m.Cat)
 			}
-		} else if rootCat != "" {
-			// Pulled out to the root beside a story, a task joins that
-			// story's category, or it would leave the group it was placed in.
-			e.add = append(e.add, task.CatPrefix+rootCat)
+		} else {
+			// A root story moving to another group leaves its own category;
+			// a task pulled out to the root has none to leave.
+			// A stray label of the very category it joins stays as it is:
+			// removing and adding one label would drop the add and keep the
+			// remove.
+			if m.Cat != "" && m.Cat != rootCat {
+				e.remove = append(e.remove, task.CatPrefix+m.Cat)
+			}
+			if rootCat != "" && m.Cat != rootCat {
+				// Placed beside a story, a task joins that story's category,
+				// or it would leave the group it was placed in.
+				e.add = append(e.add, task.CatPrefix+rootCat)
+			}
 		}
 	}
 
@@ -322,7 +364,7 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 	}
 	pulled, err := a.pullBackUnder(newParentID, reparented)
 	if err != nil {
-		return pulled, err
+		return pulled, &notPlacedError{err}
 	}
 
 	var writtenIDs []string

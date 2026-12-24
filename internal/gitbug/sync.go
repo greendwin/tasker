@@ -205,6 +205,16 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	return s.rounds(ctx)
 }
 
+// interrupted is the error of a sync the context stopped: ErrSyncInterrupted,
+// joined with the merge failure err holds so its failed tasks are not lost.
+func interrupted(err error) error {
+	var m *MergeFailedError
+	if errors.As(err, &m) {
+		return errors.Join(ErrSyncInterrupted, m)
+	}
+	return ErrSyncInterrupted
+}
+
 // rounds runs the sync's rounds until one finishes, fails or the context
 // stops them.
 func (s *syncer) rounds(ctx context.Context) (SyncResult, error) {
@@ -214,7 +224,7 @@ func (s *syncer) rounds(ctx context.Context) (SyncResult, error) {
 		}
 		res, done, err := s.round(ctx, round)
 		if err != nil && ctx.Err() != nil {
-			return SyncResult{}, ErrSyncInterrupted
+			return SyncResult{}, interrupted(err)
 		}
 		if err != nil || done {
 			return res, err

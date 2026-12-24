@@ -318,7 +318,8 @@ not just a tag on a story. It is made explicitly with `tasker cat new`; a
 mistyped name on `new --cat` is refused rather than creating one. A category
 keeps its place when it is reordered and survives being empty, and it goes away
 only through `tasker cat rm`, which refuses while any story, open or closed,
-still uses it.
+still uses it. Ordering a root story next to an anchor in another category moves
+it into the anchor's category.
 
 Wherever a command takes a category, it resolves by exact name or by a unique
 prefix of at least three characters. Where a ref could be either a task or a
@@ -433,10 +434,10 @@ backend                                                  1 story
       k5: Key rotation
 
 $ tasker done p7
-Task p7 has open subtasks
-Finish its open subtasks first, or use --force
+Task p7 has unfinished subtasks
+Finish its unfinished subtasks first, or use --force
 
-Open subtasks:
+Unfinished subtasks:
   k5: [ ] Key rotation
 
 $ tasker edit p7 --desc "Tokens expire after an hour."
@@ -477,8 +478,8 @@ subtasks)` says how many subtasks expanding the row would show.
 | `tasker cat rm <cat>` | delete a category; refused while any story uses it |
 | `tasker cat list` | print the categories in order with their story counts |
 | `tasker move <ref>... --parent <ref> \| --root \| --cat <cat> \| --no-cat \| --delete [--force]` | reparent one or more tasks, or make them root stories in a category or in none; `--parent` also takes a category. `--delete` removes a task created by accident from this clone (`--force` takes its subtasks too); it is refused once a remote holds the task — cancel it instead — and is CLI only |
-| `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories |
-| `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional); `done`, `review` and `cancel` refuse a task with open subtasks unless `--force` carries them along |
+| `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories; a root story ordered next to an anchor in another category moves into that category |
+| `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional); `done`, `review` and `cancel` refuse a task with unfinished subtasks (open ones, for `review`) unless `--force` carries them along |
 | `tasker sync [--remote <name>] [-v]` | send, receive and merge the board with one remote (see [Sharing the board](#sharing-the-board)) |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 | `tasker upgrade [--copy\|--move]` | import git-bug tickets, mcp-tasker's `.tasker/`, and superpowers specs and plans onto the board (see [tasker upgrade](#tasker-upgrade)) |
@@ -497,8 +498,9 @@ terminal or worktree.
 
 A key that changes tasks acts on the marked rows, or on the task under the
 cursor when nothing is marked. Marks are dropped for rows that leave the view,
-and `esc` clears them. Closing or reviewing a task that has open subtasks asks first,
-unless those subtasks are marked too.
+and `esc` clears them. Closing a task that has unfinished subtasks, or
+reviewing one that has open subtasks, asks first, unless those subtasks are
+marked too.
 
 | keys | what they do |
 | --- | --- |
@@ -538,11 +540,13 @@ A task you finish keeps its row until you quit. The status bar names the
 mode on its left (`EDIT`, `MOVE`, or the number of marks) and lists the keys
 of the row under the cursor.
 
-In a prompt and in the edit box, `enter` accepts and `esc` cancels. The text
-is edited with `←` `→` (a character), `alt+b` `alt+f` (a word), `home`
-`ctrl+a` / `end`, `backspace` / `delete`, `ctrl+w` (the word before the
-cursor), `ctrl+k` (to the end) and `ctrl+u` (the whole line); a paste goes in
-at the cursor.
+In a prompt and in the edit box, `enter` accepts and `esc` cancels. When the
+text changed, the first `esc` or `ctrl+c` keeps it and the status bar reads
+`esc again to discard`; a second one discards it, and any other key between
+the two cancels the pending discard. The text is edited with `←`
+`→` (a character), `alt+b` `alt+f` (a word), `home` `ctrl+a` / `end`,
+`backspace` / `delete`, `ctrl+w` (the word before the cursor), `ctrl+k` (to the
+end) and `ctrl+u` (the whole line); a paste goes in at the cursor.
 
 The detail panel is what `tasker view` prints for the task under the cursor.
 It sits beside the tree, or replaces it in a window narrower than 60 columns.
