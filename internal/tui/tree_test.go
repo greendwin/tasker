@@ -336,3 +336,60 @@ func TestPageUpOntoABlankRowLandsOnTheLineAboveIt(t *testing.T) {
 		t.Errorf("pgup from line %d: cursor on line %d, want %d", start, m.cursor, want)
 	}
 }
+
+func TestCtrlDownFromATaskRowLandsOnTheNextHeader(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 20)
+	cursorTo(t, m, idAD7, "")
+	send(m, "ctrl+down")
+	// tooling's header comes right after backend's last row.
+	if want := m.lineOf(idAF9) + 1; m.cursor != want || !m.isHeader(m.cursorLine()) {
+		t.Errorf("cursor %d (header %t), want the header at %d", m.cursor, m.isHeader(m.cursorLine()), want)
+	}
+}
+
+func TestCtrlArrowsJumpAFoldedCategory(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 20)
+	var headers []int
+	for i, l := range m.lines {
+		if m.isHeader(l) {
+			headers = append(headers, i)
+		}
+	}
+	m.moveTo(headers[0])
+	send(m, "left")
+	if len(m.folded) != 1 {
+		t.Fatalf("folded = %v, want the first category folded", m.folded)
+	}
+	var after []int
+	for i, l := range m.lines {
+		if m.isHeader(l) {
+			after = append(after, i)
+		}
+	}
+	if len(after) != len(headers) || after[1] != after[0]+1 {
+		t.Fatalf("headers %v after folding, want the folded one right before the next", after)
+	}
+	send(m, "ctrl+down")
+	if m.cursor != after[1] {
+		t.Errorf("ctrl+down over the folded category: cursor %d, want %d", m.cursor, after[1])
+	}
+	send(m, "ctrl+up")
+	if m.cursor != after[0] {
+		t.Errorf("ctrl+up back onto the folded header: cursor %d, want %d", m.cursor, after[0])
+	}
+}
+
+func TestCtrlArrowsOnAnEmptyBoard(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(task.NewBoard(nil)), Options{}), 80, 20)
+	cur := m.cursor
+	for _, k := range []string{"ctrl+up", "ctrl+down"} {
+		send(m, k)
+		if m.cursor != cur {
+			t.Errorf("%s moved the cursor from %d to %d", k, cur, m.cursor)
+		}
+	}
+	m.screen()
+}

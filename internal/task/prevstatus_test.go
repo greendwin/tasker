@@ -68,3 +68,22 @@ func TestPrevStatusPairWindow(t *testing.T) {
 		}
 	}
 }
+
+// NewBoardWith wires a snapshot's StatusSteps into Task.PrevStatus.
+func TestNewBoardWithWiresPrevStatus(t *testing.T) {
+	t.Parallel()
+	b := NewBoardWith([]Snapshot{{
+		ID: "a", Title: "t", Closed: true,
+		Labels:      []string{AliasPrefix + "a1", OrdPrefix + "a"},
+		StatusSteps: []StatusStep{label("in-review", 0), label("", 10), state(true, "", 10)},
+	}, {
+		ID: "b", Title: "u",
+		Labels: []string{AliasPrefix + "b1", OrdPrefix + "b"},
+	}}, nil)
+	if got := b.Tasks["a"].PrevStatus; got != StatusInReview {
+		t.Errorf("PrevStatus = %v, want %v", got, StatusInReview)
+	}
+	if got := b.Tasks["b"].PrevStatus; got != StatusPending {
+		t.Errorf("PrevStatus without steps = %v, want pending", got)
+	}
+}

@@ -342,3 +342,33 @@ func TestCreateWithEmptyTitleSaysSo(t *testing.T) {
 		t.Errorf("status row = %q", row)
 	}
 }
+
+// A reload that moves the parent elsewhere keeps the create row with it, and
+// enter still creates under that parent.
+func TestCreateRowFollowsAParentThatMoved(t *testing.T) {
+	t.Parallel()
+	var moved []taskSpec
+	for _, s := range standardSpecs() {
+		if s.id == idAE2 {
+			s.parent = idCJ5
+		}
+		moved = append(moved, s)
+	}
+	src := watched(standardBoard(t), board(t, moved...))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idAE2, "")
+	send(m, "C", "x")
+	m.Update(changedMsg{})
+	if m.mode != modeEdit {
+		t.Fatalf("mode = %v after the reload", m.mode)
+	}
+	// ae2 is now a subtask of cj5, its own subtree (af9) still follows it.
+	if i, j := m.lineOf(idAE2), m.lineOf(idCJ5); i != j+1 {
+		t.Fatalf("ae2 at line %d, cj5 at %d: the board did not move", i, j)
+	}
+	if row := screenAfter(t, m, idAF9); !strings.Contains(row, "x") || createRowAt(row, 6) {
+		t.Errorf("row after af9 = %q, want the create row with its text", row)
+	}
+	send(m, "enter")
+	wantCalls(t, src, `Create "x" parent="`+idAE2+`" cat="" desc=""`)
+}
