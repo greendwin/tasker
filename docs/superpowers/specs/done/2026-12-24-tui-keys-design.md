@@ -117,11 +117,13 @@ beats squeezing each new key in.
 ### Navigation and move mode
 
 - **`ctrl+up` / `ctrl+down` (m4)** jump to the previous / next category header.
-- **Move mode starts before the selection (p2).** `m` puts the placeholder in the gap just
-  before the first moved row, not after the cursor, at the level in that gap that leaves
-  the moved tasks where they are (`internal/tui/movemode.go` lists a gap's spots deepest
-  first, so level 0 there would nest under the row above). `enter` straight away moves
-  nothing. `j`/`k` skip every gap where *every* spot would leave every moved task where it
+- **Move mode starts before the selection (p2).** For one task, or for siblings that sit
+  together, `m` puts the placeholder in the gap just before the first moved row, not after
+  the cursor, at the level in that gap that leaves the moved tasks where they are
+  (`internal/tui/movemode.go` lists a gap's spots deepest first, so level 0 there would
+  nest under the row above). `enter` straight away moves nothing. With marks spread apart,
+  or when the first mover sits behind a hidden closed sibling, no spot keeps them in place,
+  and the placeholder opens below the cursor. `j`/`k` skip every gap where *every* spot would leave every moved task where it
   is; a gap with at least one real spot stays reachable. For marked rows that are not
   adjacent, few gaps qualify, and that is fine. (Planner's call: the ticket asks only
   that stepping skip the selected rows; this reading never hides a real spot.)
