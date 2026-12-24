@@ -8,23 +8,32 @@ import (
 
 const keyWindowClose = "esc / ? / q close"
 
-// keyWindowGroups is the table's items per group, in groupNames order and
-// table order within a group; each item is {show, help}.
-func keyWindowGroups() [][][2]string {
-	groups := make([][][2]string, len(groupNames))
-	for _, b := range keyTable() {
-		groups[b.group] = append(groups[b.group], [2]string{b.show, b.help})
-	}
-	return groups
+// keyWindowItem is one line of the key window: its key text and wording,
+// and the bindings it stands for (the first, then any joined to it).
+type keyWindowItem struct {
+	keys, help string
+	of         []*binding
 }
 
-// keyWindowItems is {show, help} of every binding, group by group.
-func keyWindowItems() [][2]string {
-	var out [][2]string
-	for _, g := range keyWindowGroups() {
-		out = append(out, g...)
+// keyWindowGroups is the window's items per group, in groupNames order and
+// table order within a group. A joined binding goes on the item above it.
+func keyWindowGroups() [][]keyWindowItem {
+	groups := make([][]keyWindowItem, len(groupNames))
+	table := keyTable()
+	for i := range table {
+		b := &table[i]
+		g := groups[b.group]
+		if b.joined && len(g) > 0 {
+			g[len(g)-1].of = append(g[len(g)-1].of, b)
+			continue
+		}
+		keys := b.win
+		if keys == "" {
+			keys = b.show
+		}
+		groups[b.group] = append(g, keyWindowItem{keys: keys, help: b.help, of: []*binding{b}})
 	}
-	return out
+	return groups
 }
 
 // keysHints is the status bar while the key window is open.
@@ -33,58 +42,185 @@ const keysHints = "esc ? q close"
 // keyWindowMore is the last body row of a window cut short.
 const keyWindowMore = "… more on a taller terminal"
 
-// keyWindowLines is the key window: a box titled "keys", one row group per
-// binding group (the heading on the left, its items flowing to the right and
-// wrapping), ending in how to close it. No line is wider than w and there are
-// at most h of them; a window cut to fit says so on its last body row.
-func (m *Model) keyWindowLines(w, h int) []string {
-	st := m.styles()
-	groups := keyWindowGroups()
-	avail := max(w-4, 0)
-	hw := 0
-	for gi, g := range groups {
-		if len(g) > 0 {
-			hw = max(hw, ansi.StringWidth(groupNames[gi]))
+// keyWindowCols is how many columns of groups the window tries at width w.
+func keyWindowCols(w int) int {
+	switch {
+	case w >= 120:
+		return 3
+	case w >= 80:
+		return 2
+	}
+	return 1
+}
+
+// Gaps in the key window: between columns, between an item's key column and
+// its text, and between the items of a flowing group.
+const (
+	keyColGap  = "   "
+	keyHelpGap = "  "
+	keyFlowGap = "  "
+)
+
+// keyGroupHeight is the window lines group g takes: its heading and items.
+func keyGroupHeight(g int, items []keyWindowItem) int {
+	if len(items) == 0 {
+		return 0
+	}
+	if f := groupFlow[g]; f > 0 {
+		return 1 + (len(items)+f-1)/f
+	}
+	return 1 + len(items)
+}
+
+// splitGroups stacks the groups, whole and in order, into at most n columns
+// as even in height as can be; each column is a list of group indexes.
+func splitGroups(heights []int, n int) [][]int {
+	var gs []int
+	for g, h := range heights {
+		if h > 0 {
+			gs = append(gs, g)
 		}
 	}
-	const gap = "  "
-	var body []string
-	for gi, g := range groups {
-		if len(g) == 0 {
+	// best(i, k) is the lowest tallest column for gs[i:] in k columns, and
+	// those columns.
+	var best func(i, k int) (int, [][]int)
+	best = func(i, k int) (int, [][]int) {
+		if k == 1 || len(gs)-i <= 1 {
+			sum := 0
+			for _, g := range gs[i:] {
+				sum += heights[g]
+			}
+			return sum, [][]int{gs[i:]}
+		}
+		tall, cols := -1, [][]int(nil)
+		sum := 0
+		for j := i + 1; j < len(gs); j++ {
+			sum += heights[gs[j-1]]
+			rest, restCols := best(j, k-1)
+			if t := max(sum, rest); tall < 0 || t < tall {
+				tall, cols = t, append([][]int{gs[i:j]}, restCols...)
+			}
+		}
+		return tall, cols
+	}
+	_, cols := best(0, n)
+	return cols
+}
+
+// keyColumnLines is one column of the window: each group's heading and its
+// items, the key texts of the one-per-line items padded to one width.
+func (m *Model) keyColumnLines(groups [][]keyWindowItem, col []int) []string {
+	st := m.styles()
+	kw := 0
+	for _, g := range col {
+		if groupFlow[g] == 0 {
+			for _, it := range groups[g] {
+				kw = max(kw, ansi.StringWidth(it.keys))
+			}
+		}
+	}
+	var out []string
+	for _, g := range col {
+		head := st.Section(groupNames[g])
+		if groupNote[g] != "" {
+			head += "  " + st.Count(groupNote[g])
+		}
+		out = append(out, head)
+		items := groups[g]
+		f := groupFlow[g]
+		if f == 0 {
+			for _, it := range items {
+				out = append(out, "  "+pad(st.Command(it.keys), kw)+keyHelpGap+it.help)
+			}
 			continue
 		}
-		var rows []string
-		var cur string
-		curW := 0
-		for _, it := range g {
-			cell := st.Command(it[0]) + " " + it[1]
-			cw := ansi.StringWidth(it[0]) + 1 + ansi.StringWidth(it[1])
-			if curW > 0 && hw+1+curW+len(gap)+cw > avail {
-				rows = append(rows, cur)
-				cur, curW = "", 0
-			}
-			if curW > 0 {
-				cur += gap
-				curW += len(gap)
-			}
-			cur += cell
-			curW += cw
+		// A flowing group: f items a line, each in a column as wide as
+		// its widest item.
+		cw := make([]int, f)
+		for i, it := range items {
+			cw[i%f] = max(cw[i%f], ansi.StringWidth(it.keys)+1+ansi.StringWidth(it.help))
 		}
-		rows = append(rows, cur)
-		for r, row := range rows {
-			head := ""
-			if r == 0 {
-				head = st.Section(groupNames[gi])
+		for i := 0; i < len(items); i += f {
+			row := items[i:min(i+f, len(items))]
+			line := "  "
+			for j, it := range row {
+				cell := st.Command(it.keys) + " " + it.help
+				if j < len(row)-1 {
+					cell = pad(cell, cw[j]) + keyFlowGap
+				}
+				line += cell
 			}
-			body = append(body, pad(head, hw)+" "+row)
+			out = append(out, line)
 		}
 	}
+	return out
+}
+
+// keyWindowBody is the window's rows above its close line: the groups in
+// as many columns as the width allows (see keyWindowCols) and fit in avail
+// cells, fewer when they do not.
+func (m *Model) keyWindowBody(w, avail int) []string {
+	groups := keyWindowGroups()
+	heights := make([]int, len(groups))
+	for g, items := range groups {
+		heights[g] = keyGroupHeight(g, items)
+	}
+	for n := keyWindowCols(w); ; n-- {
+		cols := splitGroups(heights, n)
+		lines := make([][]string, len(cols))
+		widths := make([]int, len(cols))
+		total := (len(cols) - 1) * len(keyColGap)
+		for c, col := range cols {
+			lines[c] = m.keyColumnLines(groups, col)
+			for _, l := range lines[c] {
+				widths[c] = max(widths[c], ansi.StringWidth(l))
+			}
+			total += widths[c]
+		}
+		if total <= avail || n == 1 {
+			return sideBySide(lines, widths)
+		}
+	}
+}
+
+// sideBySide joins columns of lines row by row, each column padded to its
+// width and followed by keyColGap.
+func sideBySide(cols [][]string, widths []int) []string {
+	rows := 0
+	for _, c := range cols {
+		rows = max(rows, len(c))
+	}
+	out := make([]string, rows)
+	for r := range out {
+		for c, col := range cols {
+			cell := ""
+			if r < len(col) {
+				cell = col[r]
+			}
+			if c < len(cols)-1 {
+				cell = pad(cell, widths[c]) + keyColGap
+			}
+			out[r] += cell
+		}
+	}
+	return out
+}
+
+// keyWindowLines is the key window: a box titled "keys" holding the groups,
+// each a heading over its items (see keyWindowBody), ending in how to close
+// it. No line is wider than w and there are at most h of them; a window cut
+// to fit says so on its last body row.
+func (m *Model) keyWindowLines(w, h int) []string {
+	st := m.styles()
+	avail := max(w-4, 0)
+	body := m.keyWindowBody(w, avail)
 	inner := 0
 	for _, l := range body {
 		inner = max(inner, ansi.StringWidth(l))
 	}
 	inner = max(min(max(inner, ansi.StringWidth(keyWindowClose)), avail), 0)
 	closeRow := st.Count(keyWindowClose)
+	closeRow = strings.Repeat(" ", max(inner-ansi.StringWidth(keyWindowClose), 0)) + closeRow
 
 	// Rows above the close line; a cut window gives one to the marker.
 	room := h - 3

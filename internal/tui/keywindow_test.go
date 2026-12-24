@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -8,40 +9,81 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// Every binding is drawn on exactly one window line: its own, or, joined,
+// the line of the binding above it in its group. A line's key text is its
+// first binding's win (show when empty) and its text that binding's help.
 func TestKeyWindowItemsFollowTheTable(t *testing.T) {
 	t.Parallel()
-	var want [][2]string
-	for gi := range groupNames {
-		for _, b := range keyTable() {
-			if int(b.group) == gi {
-				want = append(want, [2]string{b.show, b.help})
+	covered := map[*binding]int{}
+	groups := keyWindowGroups()
+	if len(groups) != len(groupNames) {
+		t.Fatalf("%d groups, want %d", len(groups), len(groupNames))
+	}
+	for gi, g := range groups {
+		for _, it := range g {
+			first := it.of[0]
+			if int(first.group) != gi || first.joined {
+				t.Errorf("item %q starts with %q (group %d, joined %v)", it.keys, first.show, first.group, first.joined)
+			}
+			want := first.win
+			if want == "" {
+				want = first.show
+			}
+			if it.keys != want || it.help != first.help || it.help == "" {
+				t.Errorf("item %q %q, want %q %q", it.keys, it.help, want, first.help)
+			}
+			for _, b := range it.of[1:] {
+				if !b.joined || int(b.group) != gi || b.help != "" || b.win != "" {
+					t.Errorf("item %q holds %q, which is not a joined binding of its group without help", it.keys, b.show)
+				}
+			}
+			for _, b := range it.of {
+				covered[b]++
 			}
 		}
 	}
-	got := keyWindowItems()
-	if len(got) != len(keyTable()) || len(got) != len(want) {
-		t.Fatalf("%d items, %d bindings", len(got), len(keyTable()))
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("item %d = %q, want %q", i, got[i], want[i])
+	table := keyTable()
+	for i := range table {
+		if n := covered[&table[i]]; n != 1 {
+			t.Errorf("binding %q is on %d window lines", table[i].show, n)
 		}
 	}
 }
 
-// onScreen fails for each item whose show and help are not on one window row,
-// and for each group heading that is missing.
-func onScreen(t *testing.T, m *Model) {
-	t.Helper()
-	screen := strings.Join(plainScreen(m), "\n")
-	for _, g := range groupNames {
-		if !strings.Contains(screen, g) {
-			t.Errorf("window lacks group %q", g)
+// itemRe matches a window item: its key text, spaces, its text, with the key
+// text starting the row's content or following a space.
+func itemRe(it keyWindowItem) *regexp.Regexp {
+	return regexp.MustCompile(`(?:^|[\s│])(` + regexp.QuoteMeta(it.keys) + `) +(` + regexp.QuoteMeta(it.help) + `)(?:$|\s)`)
+}
+
+// itemAt is the screen row of it and the cells before its key text and before
+// its text, or row -1.
+func itemAt(screen []string, it keyWindowItem) (row, keyX, helpX int) {
+	re := itemRe(it)
+	for r, l := range screen {
+		if loc := re.FindStringSubmatchIndex(l); loc != nil {
+			return r, ansi.StringWidth(l[:loc[2]]), ansi.StringWidth(l[:loc[4]])
 		}
 	}
-	for _, it := range keyWindowItems() {
-		if !strings.Contains(screen, it[0]+" "+it[1]) {
-			t.Errorf("window lacks %q", it[0]+" "+it[1])
+	return -1, 0, 0
+}
+
+// onScreen fails for each item whose key text and text are not on one window
+// row, and for each group heading that is missing.
+func onScreen(t *testing.T, m *Model) {
+	t.Helper()
+	screen := plainScreen(m)
+	all := strings.Join(screen, "\n")
+	for gi, g := range groupNames {
+		if !strings.Contains(all, g) || !strings.Contains(all, groupNote[gi]) {
+			t.Errorf("window lacks group %q %q", g, groupNote[gi])
+		}
+	}
+	for _, g := range keyWindowGroups() {
+		for _, it := range g {
+			if r, _, _ := itemAt(screen, it); r < 0 {
+				t.Errorf("window lacks %q %q", it.keys, it.help)
+			}
 		}
 	}
 }
@@ -54,6 +96,75 @@ func TestKeyWindowShowsEveryKeyAt80x24(t *testing.T) {
 		onScreen(t, m)
 		if strings.Contains(strings.Join(plainScreen(m), "\n"), keyWindowMore) {
 			t.Errorf("%v: window says it is cut", size)
+		}
+	}
+}
+
+// headingXs is the distinct cells, inside the window's box, before each
+// group heading on screen.
+func headingXs(screen []string) map[int]bool {
+	xs := map[int]bool{}
+	for _, l := range screen {
+		i, j := strings.Index(l, "│"), strings.LastIndex(l, "│")
+		if i < 0 || j <= i {
+			continue
+		}
+		in := " " + l[i+len("│"):j]
+		for _, g := range groupNames {
+			if k := strings.Index(in, "  "+g); k >= 0 {
+				xs[ansi.StringWidth(in[:k])+2] = true
+			}
+		}
+	}
+	return xs
+}
+
+// The groups stand in 1 column below 80 cells, 2 from 80 and 3 from 120.
+func TestKeyWindowColumns(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ w, h, cols int }{{70, 60, 1}, {80, 24, 2}, {119, 60, 2}, {120, 60, 3}} {
+		m := sized(New(source(standardBoard(t)), Options{}), c.w, c.h)
+		send(m, "?")
+		screen := plainScreen(m)
+		if xs := headingXs(screen); len(xs) != c.cols {
+			t.Errorf("%dx%d: headings at %v, want %d columns:\n%s", c.w, c.h, xs, c.cols, strings.Join(screen, "\n"))
+		}
+		onScreen(t, m)
+	}
+}
+
+// Within a column, the texts of the one-per-line items start at one cell.
+func TestKeyWindowKeyColumnAligned(t *testing.T) {
+	t.Parallel()
+	for _, size := range [][2]int{{70, 60}, {80, 24}, {120, 60}} {
+		m := sized(New(source(standardBoard(t)), Options{}), size[0], size[1])
+		send(m, "?")
+		screen := plainScreen(m)
+		helpX := map[int]int{} // key x (one per column) -> text x
+		for gi, g := range keyWindowGroups() {
+			if groupFlow[gi] > 0 {
+				continue
+			}
+			for _, it := range g {
+				_, kx, hx := itemAt(screen, it)
+				if x, ok := helpX[kx]; ok && x != hx {
+					t.Errorf("%v: %q text at %d, its column's at %d", size, it.keys, hx, x)
+				}
+				helpX[kx] = hx
+			}
+		}
+	}
+}
+
+func TestKeyWindowFitsTheWidth(t *testing.T) {
+	t.Parallel()
+	for _, w := range []int{60, 80, 120} {
+		m := sized(New(source(standardBoard(t)), Options{}), w, 24)
+		send(m, "?")
+		for _, l := range plainScreen(m) {
+			if lw := ansi.StringWidth(l); lw > w {
+				t.Errorf("%d wide: line %q is %d cells", w, l, lw)
+			}
 		}
 	}
 }
@@ -112,7 +223,8 @@ func TestKeyWindowShape(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 80, 30)
 	send(m, "?")
 	s := strings.Join(plainScreen(m), "\n")
-	for _, want := range []string{"keys", "J K", "move down / up in the list", "start / back", "marking and moving", "esc / ? / q close"} {
+	for _, want := range []string{"keys", "status  (press again to go back)", "s start", "R reset",
+		"J K", "order down / up", "enter e", "edit the title", "ctrl+d u", "marking and moving", "esc / ? / q close"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("window lacks %q", want)
 		}

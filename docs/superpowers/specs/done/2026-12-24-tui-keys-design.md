@@ -101,18 +101,41 @@ beats squeezing each new key in.
   group's heading. `esc`, `?` or `q` closes it; other keys do nothing while it is open,
   except `ctrl+c`, which quits.
 - It comes from the key table, so it cannot list a key that does not exist or miss one
-  that does. Statuses read generically here (`s start / back`).
+  that does. Its key texts and wording are window-only fields of the table, short enough
+  for two columns at 80 cells; the status-bar hints and the README's tables keep theirs.
+- Each group is a heading over its keys, one binding a line, the key texts in a column
+  aligned within the window column. Related keys share a line (`k j`, `g G`,
+  `pgup pgdn`, `h l`, `enter e`, `c C`, `m M`, `J K`, `ctrl+d u`, `a A`): the first of
+  a pair names both, its partner is drawn on its line and not again.
+- The status keys flow side by side under one heading that says they toggle:
+  `status  (press again to go back)`, then `s start`, `r review`, ... without a
+  `/ back` on each.
+- Groups, whole and in table order, stack into columns of even height: 3 from 120 cells
+  wide, 2 from 80, 1 below, and fewer when the chosen count does not fit. Every key fits
+  uncut at 80x24. A window too tall for the terminal ends in
+  `… more on a taller terminal`; it does not scroll.
 - Whether keys that do not apply at the cursor are dimmed is the builder's call.
 
 ```
-┌─ keys ──────────────────────────────────────────┐
-│ status          s start/back  r review/back     │
-│                 R reset/back  d done  x cancel  │
-│ edit            enter title   E editor  n note  │
-│ move            m move mode   J K order  # cat  │
-│ view            tab detail    a closed  A all   │
-│                               esc / ? / q close │
-└─────────────────────────────────────────────────┘
+┌─ keys ───────────────────────────────────────────────────────────────────────┐
+│ moving around                           labels and comments                  │
+│   k j        up / down                    t         toggle todo              │
+│   ctrl+↑ ↓   previous / next category     L         edit the labels          │
+│   g G        top / bottom                 n         add a comment            │
+│   pgup pgdn  page up / down             marking and moving                   │
+│   h l        fold / unfold                space     mark and go down         │
+│ status  (press again to go back)          esc       clear the marks          │
+│   s start   r review  d done              m M       move / under a parent    │
+│   x cancel  R reset                       J K       order down / up          │
+│ editing                                   #         set the category         │
+│   enter e    edit the title             view                                 │
+│   enter      rename (on a category)       tab       details                  │
+│   E          edit in the editor           ctrl+d u  scroll details down / up │
+│   c C        new task / subtask           a A       closed: subtasks / all   │
+│   N          new category                 ?         keys                     │
+│                                           q         quit                     │
+│                                                            esc / ? / q close │
+└──────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Navigation and move mode

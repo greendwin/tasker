@@ -502,9 +502,10 @@ and `esc` clears them. Closing a task that has unfinished subtasks, or
 reviewing one that has open subtasks, asks first, unless those subtasks are
 marked too.
 
-Press `?` for a window that lists every key, grouped the way this table is;
-`esc`, `?` or `q` closes it, and `ctrl+c` quits. The status bar shows only a handful of
-hints, worded for the row under the cursor, and always ends with `? keys`.
+Press `?` for a window that lists every key, grouped the way these tables are,
+with related keys such as `k j` sharing a line; `esc`, `?` or `q` closes it, and
+`ctrl+c` quits. The status bar shows only a handful of hints, worded for the row
+under the cursor, and always ends with `? keys`.
 
 Moving around:
 
