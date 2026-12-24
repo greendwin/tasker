@@ -234,10 +234,9 @@ func TestHintedKeysNeverRefuse(t *testing.T) {
 	t.Parallel()
 	boards := map[string]func(*testing.T) *task.Board{
 		"standard": standardBoard, "newer": newerBoard, "filed": filedBoard, "under stub": underStubBoard,
+		"damaged": func(t *testing.T) *task.Board { return stubBoard(t, task.Unreadable{ID: idBad}) },
 	}
-	refusal := func(m *Model) bool {
-		return m.msgWarn && (strings.Contains(m.msg, "not a category") || strings.Contains(m.msg, "needs a newer tasker"))
-	}
+	refusal := func(m *Model) bool { return m.msgWarn }
 	for name, mk := range boards {
 		for _, markStub := range []bool{false, true} {
 			setup := func() *Model {
