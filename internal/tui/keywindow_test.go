@@ -111,7 +111,7 @@ func TestKeyWindowShape(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 80, 30)
 	send(m, "?")
 	s := strings.Join(plainScreen(m), "\n")
-	for _, want := range []string{"keys", "J K", "move down / up in the list", "start / back", keyWindowClose} {
+	for _, want := range []string{"keys", "J K", "move down / up in the list", "start / back", "marking and moving", "esc / ? / q close"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("window lacks %q", want)
 		}

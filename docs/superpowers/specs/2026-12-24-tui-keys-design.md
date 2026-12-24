@@ -32,7 +32,7 @@ beats squeezing each new key in.
 - Every normal-mode key is an entry in one table in `internal/tui`. An entry has:
   - its key or keys (`"s"`, `"up", "k"`);
   - its group in the key window (moving around, status, editing, labels and comments,
-    moving tasks, view);
+    marking and moving, view);
   - where it applies: a check on the context (task row, category header, empty board,
     marked rows);
   - a function that words its hint for the row under the cursor (`start`,
@@ -110,7 +110,7 @@ beats squeezing each new key in.
 │ edit            enter title   E editor  n note  │
 │ move            m move mode   J K order  # cat  │
 │ view            tab detail    a closed  A all   │
-│                                   esc / ? close │
+│                               esc / ? / q close │
 └─────────────────────────────────────────────────┘
 ```
 

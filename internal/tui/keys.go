@@ -30,7 +30,7 @@ const (
 	groupView
 )
 
-var groupNames = [...]string{"moving around", "status", "editing", "labels and comments", "moving tasks", "view"}
+var groupNames = [...]string{"moving around", "status", "editing", "labels and comments", "marking and moving", "view"}
 
 // binding is one row of the key table: the keys, how they are shown and what
 // they do.

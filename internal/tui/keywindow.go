@@ -6,7 +6,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const keyWindowClose = "esc / ? close"
+const keyWindowClose = "esc / ? / q close"
 
 // keyWindowGroups is the table's items per group, in groupNames order and
 // table order within a group; each item is {show, help}.
