@@ -362,3 +362,93 @@ Test `internal/gitbug/merge_test.go`.
 ### Task 19: Full suite
 
 - [ ] `go vet ./...` and `go test ./...` — all PASS.
+
+---
+
+## Follow-ups before merge
+
+Spec §Follow-ups before merge. Same Global Constraints. Each ticket stays under its area
+story.
+
+### Task 20: e9 — order moves a root story into the anchor's category (e9/6860e92)
+
+**Files:** Modify `internal/app/order.go` (`checkReparenting`, `writeOrder`); Test
+`internal/app/order_test.go`, `internal/cli/order_test.go`.
+
+**Interfaces:** `checkReparenting(moving, newParentID, newParent, cat string)`: when
+`newParentID == ""` a root mover whose `CatToWrite()` differs from `cat` is reparenting.
+`writeOrder`'s root path (`newParentID == ""`) removes `t:cat:<m.Cat>` when `m.Cat != ""`
+and adds `t:cat:<rootCat>` when `rootCat != ""`.
+
+- [ ] **Step 1:** `TestOrderMovesARootStoryIntoTheAnchorsCategory` (X in "two", S1 in
+  "one": `Order(S1, X)` writes X with category one, placed after S1);
+  `TestOrderFrontMovesARootStoryIntoTheLeadsCategory`; one into the uncategorised group
+  (category dropped); CLI `order X S1` prints a moved line, not `Already after`.
+- [ ] **Step 2:** Run — FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** `go test ./internal/app ./internal/cli ./internal/tui ./internal/mcpserver -run 'Order|Move'` — PASS.
+- [ ] **Step 5:** Commit `order: a root story from another category joins the anchor's (e9/6860e92)`.
+
+### Task 21: h6 — MCP create_task names the reclaimed alias (h6/3f33f54)
+
+**Files:** Modify `internal/mcpserver/server.go` (`Mutation`), `internal/mcpserver/write.go`
+(create_task handler and description); Test `internal/mcpserver/write_test.go`.
+
+**Interfaces:** `Mutation.Reclaimed string` with tag `json:"reclaimed,omitempty"`, set to
+`taskRef(created.ReclaimedFrom)`. On a read-back error the returned error is wrapped so
+its text ends with `render.Reclaimed`'s line (no colour, no trailing newline).
+
+- [ ] **Step 1:** `TestCreateTaskReportsTheReclaimedAlias` (close a task, create one that
+  takes its alias: result's `reclaimed` is the closed task's alias/id) and
+  `TestCreateTaskReadBackFailureNamesTheReclaimedAlias`.
+- [ ] **Step 2:** Run — FAIL.
+- [ ] **Step 3:** Implement; document `reclaimed` in create_task's description only.
+- [ ] **Step 4:** `go test ./internal/mcpserver` — PASS.
+- [ ] **Step 5:** Commit `mcp: create_task names the alias it reclaimed (h6/3f33f54)`.
+
+### Task 22: b2 — a landed partial merge is classified with Ctrl+C held (b2/b75d2f6)
+
+**Files:** Modify `internal/gitbug/merge.go` (`keepPartial`); Test
+`internal/gitbug/sync_test.go` (or the file holding the partial-merge tests).
+
+**Interfaces:** after `board.move` succeeds, `defer interrupt.Hold()()` scope covers
+`s.classify(context.Background(), …)`, as `setTracking` does.
+
+- [ ] **Step 1:** A test that cancels ctx once the partial commit has landed (a seam
+  after `board.move`, e.g. the existing `duringMove` hook or a new `*ForTest` one):
+  Sync returns an error that `errors.As` a `*MergeFailedError` whose result is Landed.
+- [ ] **Step 2:** Run — FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** `go test ./internal/gitbug ./internal/cli -run 'Sync|Merge|Interrupt'` — PASS.
+- [ ] **Step 5:** Commit `sync: a landed partial merge keeps its failed list through ctrl+c (b2/b75d2f6)`.
+
+### Task 23: a8 — cheap tidy-ups (a8/cd9c5d5)
+
+**Files:** as each item names. Items (one commit, or a few grouped by package):
+- `internal/tui`: one helper for f8's arm/clear shared by promptKey and editKey; an armed
+  ctrl+c test in the edit box; a category-rename double-esc test; an edit-mode paste test.
+- `internal/task/place_test.go`: `TestPlaceFrontStillPlacesMoversGivenOutOfOrder` asserts
+  the resulting key order.
+- `internal/cli` move (s3): the test names refs by alias; a test for the non-read-back
+  break path.
+- The label fake source's `werr` passthrough gets a comment; `write.go`
+  openSubtasksError comment rewrapped; the tui fixture fake uses "open" for review.
+- Removing an existing `todo/all` through `SetLabels` and CLI `label --remove`, tested.
+- `gitbug/merge.go` keepPartial doc sentence rewritten.
+- upgrade: the refusal line comes before the heal error; drop the redundant
+  `noTicketHint = true` sets after the early one.
+- editor: the i1 test asserts the hint text names `vi`.
+- Tests: mcp install Long help line; TestUpgradeMoveEndToEnd stops slicing on `.bundle.`;
+  testrepo `removeAll` over a read-only tree.
+- README: any other key between the two escs cancels the pending discard.
+
+Left in a8: CheckCategoryName export, OpenSubtasks' verb coupling, netFailed's guard, the
+50ms timer, the go env file.
+
+- [ ] **Step 1:** New tests first; run — the behaviour ones FAIL (Join order).
+- [ ] **Step 2:** Implement; `go vet ./...`, `go test ./...` — PASS.
+- [ ] **Step 3:** Commit(s) ending `(a8/cd9c5d5)`; comment on a8 with what is left.
+
+### Task 24: Full suite
+
+- [ ] `go vet ./...` and `go test ./...` — all PASS.

@@ -90,6 +90,26 @@ milestones plus kinds.
 - **h6**, **a8** — keep today's behaviour; cancelled with a comment saying so.
 - **j6** — the gap is accepted; cancelled with a comment.
 
+### Follow-ups before merge (lplan, round after the final review)
+
+The wave's own follow-ups with a known fix land on the branch before it merges:
+
+- **e9** — `order` (CLI, MCP `order_tasks`, TUI move mode: all `app.Order`/`OrderFront`)
+  given a root story from another category moves it into the anchor's category: its
+  `t:cat:` label is replaced by the anchor's, or dropped when the anchor is
+  uncategorised. No more false "Already after".
+- **h6** — MCP `create_task`'s result gains `reclaimed` (alias/id of the closed task
+  that lost its alias, omitted when none); on a read-back failure the error text ends
+  with the reclaimed line.
+- **b2** — once a partial merge has landed, sync classifies it with Ctrl+C held
+  (`interrupt.Hold`, under `context.Background()`), so an interrupt cannot drop the
+  failed list.
+- **a8** — the cheap tidy-ups from its list (comments, tests, the f8 arm helper, the
+  upgrade Join order and redundant sets, the README nuance); the CheckCategoryName
+  export, OpenSubtasks' verb coupling, netFailed's guard, the 50ms timer and the go env
+  file stay in a8.
+- **x3** — run once gcc is installed.
+
 ## Non-goals
 
 - o2/w9 (batch Move settling once), e5, o0, g2, i5, y6, h3, p3, f2, z6.
