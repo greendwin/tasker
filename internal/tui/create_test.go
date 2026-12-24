@@ -203,6 +203,10 @@ func TestCreateParentLeftTheView(t *testing.T) {
 	}{
 		"subtask": {idAE2, "C", []string{idAE2, idAF9}},
 		"story":   {idCJ5, "c", []string{idCJ5}},
+		// With the last uncategorised story gone there is no group for the
+		// row, and drawing it after the last category would read as a
+		// story in that category.
+		"uncategorized": {idZZ1, "c", []string{idZZ1}},
 	} {
 		src := watched(standardBoard(t), deletedElsewhere(t, c.gone...))
 		m := sized(New(src, Options{}), 80, 14)

@@ -74,10 +74,11 @@ func (m *Model) createInEditor(parentID, cat, title string) tea.Cmd {
 
 // createAfter is the line the create row is drawn after: the last line of
 // the parent's visible subtree for a subtask; for a story, the last line of
-// its category's group, or the header itself when the group shows no story.
-// An uncategorised story with no group of its own goes where that group
-// would be drawn. It is -1 when the row has no place: the parent or the
-// header left the view, or the tree is empty, where the row is drawn first.
+// its category's group, or the header itself when the group shows no story;
+// in a tree without headers, the last line. It is -1 when the row has no
+// place: the parent or the header left the view (an uncategorised story's
+// group is gone when other groups have headers), or the tree is empty, where
+// the row is drawn first.
 func (m *Model) createAfter() int {
 	c := m.edit.create
 	if c.parentID != "" {
@@ -92,16 +93,12 @@ func (m *Model) createAfter() int {
 	}
 	h := m.find(lineKey{"", c.cat})
 	if h < 0 {
-		if c.cat != "" {
+		if c.cat != "" || m.hasHeaders() {
+			// A missing uncategorised group among headers is gone too: the
+			// row after another group would read as a story in it.
 			return -1
 		}
-		// The uncategorised group comes after the categories and before
-		// the unreadable group.
-		h = len(m.lines)
-		if u := m.find(lineKey{"", task.UnreadableGroup}); u >= 0 {
-			h = u
-		}
-		return h - 1
+		return len(m.lines) - 1 // a tree without headers is one group
 	}
 	i := h
 	for i+1 < len(m.lines) && !m.isHeader(m.lines[i+1]) {
@@ -132,12 +129,20 @@ func (m *Model) createIndent() int {
 		}
 		return 0
 	}
-	for _, l := range m.lines {
-		if m.isHeader(l) {
-			return 2 // headers shift the stories one level right
-		}
+	if m.hasHeaders() {
+		return 2 // headers shift the stories one level right
 	}
 	return 0
+}
+
+// hasHeaders reports whether the tree draws category headers.
+func (m *Model) hasHeaders() bool {
+	for _, l := range m.lines {
+		if m.isHeader(l) {
+			return true
+		}
+	}
+	return false
 }
 
 // createLine is the create row as drawn: the indent, then the edit box over

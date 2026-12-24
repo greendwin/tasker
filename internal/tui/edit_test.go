@@ -142,6 +142,9 @@ func TestCtrlEWithoutAnEditorKeepsTheCreateRow(t *testing.T) {
 	if m.edit == nil || m.edit.line.String() != "Draft!" {
 		t.Errorf("edit after a key = %+v", m.edit)
 	}
+	if row := statusRow(m); strings.Contains(row, "editor failed") {
+		t.Errorf("the editor error outlived a key: %q", row)
+	}
 	send(m, "enter")
 	wantCalls(t, src, `Create "Draft!" parent="`+idAB1+`" cat="" desc=""`)
 }
