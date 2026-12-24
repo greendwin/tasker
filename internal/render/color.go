@@ -13,8 +13,9 @@ type Styles struct {
 	// Ref styles a task's ref up to its alias's digit or, without an alias,
 	// the part of the id that has to be typed (see styleRef).
 	Ref func(string) string
-	// RefRest styles the rest of the ref: Ref's blue, dimmed, so that the two
-	// share a tint in any theme.
+	// RefDigit styles the alias's digit.
+	RefDigit func(string) string
+	// RefRest styles the rest of the ref, a hash: Ref's blue, dimmed.
 	RefRest func(string) string
 	// Pending styles the "[ ]" marker, which is deliberately undecorated.
 	Pending func(string) string
@@ -51,7 +52,7 @@ type Styles struct {
 func NewStyles(enabled bool) Styles {
 	if !enabled {
 		return Styles{
-			Ref: plain, RefRest: plain, Pending: plain, Progress: plain,
+			Ref: plain, RefDigit: plain, RefRest: plain, Pending: plain, Progress: plain,
 			Done: plain, Cancelled: plain, Review: plain, Count: plain,
 			Cat: plain, Mark: plain, Section: plain, Success: plain,
 			Warn: plain, Command: plain,
@@ -60,6 +61,7 @@ func NewStyles(enabled bool) Styles {
 	}
 	return Styles{
 		Ref:       styleFunc(color.FgBlue),
+		RefDigit:  styleFunc(paleBlue...),
 		RefRest:   styleFunc(color.FgBlue, color.Faint),
 		Pending:   plain,
 		Progress:  styleFunc(color.FgHiBlue),
@@ -78,6 +80,10 @@ func NewStyles(enabled bool) Styles {
 		},
 	}
 }
+
+// paleBlue is colour 111 of the 256-colour palette, as SGR parameters:
+// fatih/color has no 256-colour constructor.
+var paleBlue = []color.Attribute{38, 5, 111}
 
 func plain(s string) string { return s }
 

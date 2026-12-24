@@ -107,7 +107,7 @@ func TestAddNestsAFourthLevel(t *testing.T) {
 	}
 	colored := mustRun(t, dir, "list", "--color=always")
 	st := render.NewStyles(true)
-	if !strings.Contains(colored, st.Ref(deep[:1])+st.RefRest(deep[1:])) {
+	if !strings.Contains(colored, st.Ref(deep[:1])+st.RefDigit(deep[1:])) {
 		t.Errorf("the fourth-level ref is not two-tone:\n%q", colored)
 	}
 }

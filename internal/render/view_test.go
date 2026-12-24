@@ -349,10 +349,10 @@ func firstLine(s string) string {
 	return line
 }
 
-func TestViewHeaderRefIsTwoTone(t *testing.T) {
+func TestViewHeaderRefColorsLettersDigitAndHash(t *testing.T) {
 	st := render.NewStyles(true)
 	for _, tc := range []struct{ name, alias, row, header string }{
-		{"tasker's alias", "ab1", st.Ref("ab") + st.RefRest("1") + ": ", st.Ref("ab") + st.RefRest("1/1a1aaaa") + ": "},
+		{"tasker's alias", "ab1", "\x1b[34mab\x1b[0m\x1b[38;5;111m1\x1b[0;25;0m: ", "\x1b[34mab\x1b[0m\x1b[38;5;111m1\x1b[0;25;0m\x1b[34;2m/1a1aaaa\x1b[0;22m: "},
 		// Another client may write an alias without a digit.
 		{"foreign alias", "foo", st.Ref("foo") + ": ", st.Ref("foo") + st.RefRest("/1a1aaaa") + ": "},
 	} {

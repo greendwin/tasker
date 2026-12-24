@@ -502,22 +502,25 @@ func row(t *task.Task, r string, withLabels bool, level int, start int, showPend
 	return annotate(plainText.String(), styled.String(), annots), titleAt
 }
 
-// styleRef is r, the Ref or HeaderRef of t, in two tones: Ref up to the
-// alias's digit, or, without an alias, over the first start characters, which
-// are all that has to be typed; RefRest after that. An alias without a digit,
-// which only another client writes, is Ref to its end. With start 0 nothing
-// shorter is known to work, so an id is Ref as a whole.
+// styleRef is r, the Ref or HeaderRef of t, coloured. An alias is Ref up to
+// its digit and RefDigit from there; one without a digit, which only another
+// client writes, is Ref to its end. Without an alias, Ref covers the first
+// start characters, which are all that has to be typed; with start 0 nothing
+// shorter is known to work, so the id is Ref as a whole. What is left of the
+// hash is RefRest.
 func styleRef(t *task.Task, r string, start int, s Styles) string {
-	cut := start
 	if t.Alias != "" {
 		alias := Ref(t)
-		if cut = strings.IndexAny(alias, "0123456789"); cut < 0 {
+		cut := strings.IndexAny(alias, "0123456789")
+		if cut < 0 {
 			cut = len(alias)
 		}
-	} else if start <= 0 || start > len(r) {
-		cut = len(r)
+		return s.Ref(r[:cut]) + s.RefDigit(r[cut:len(alias)]) + s.RefRest(r[len(alias):])
 	}
-	return s.Ref(r[:cut]) + s.RefRest(r[cut:])
+	if start <= 0 || start > len(r) {
+		start = len(r)
+	}
+	return s.Ref(r[:start]) + s.RefRest(r[start:])
 }
 
 // labelTagStyle styles one tag from labelTags: a cancelled row dims every

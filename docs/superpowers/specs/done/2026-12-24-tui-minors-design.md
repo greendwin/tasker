@@ -58,7 +58,8 @@ Five small things that make the TUI nicer to read and its keys easier to find:
 ### Two-tone refs (k9/a337e2d, q9/9fc358b)
 
 The old tasker's palette: ANSI blue, and `slate_blue3` (256-colour 62). Changed by the user
-after trying it (2026-12-25): "slate" is now the same ANSI blue, dimmed.
+after trying it (2026-12-25): where the table says slate, an alias's digit is now pale blue
+(256-colour 111), and the rest of a hash is the ANSI blue, dimmed.
 
 | ref | blue | slate |
 |---|---|---|
