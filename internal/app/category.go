@@ -89,7 +89,9 @@ func (a *App) liveCategoryNamed(name string, except *task.Category) *task.Catego
 	return nil
 }
 
-// NewCategory creates a category, ordered after every existing one.
+// NewCategory creates a category, ordered after every existing one. When the
+// category landed but the board cannot be read back, it returns a stand-in
+// carrying the stored id and name together with an ErrReadBack error.
 func (a *App) NewCategory(name string) (*task.Category, error) {
 	name, err := CheckCategoryName(name)
 	if err != nil {

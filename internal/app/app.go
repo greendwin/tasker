@@ -38,10 +38,12 @@ type App struct {
 	// snaps is what the board was built from: Heal trims its repairs against
 	// the stored state the board was read from, without reading it again.
 	// Conversions write before the repairs are trimmed, so snaps predates
-	// them; that is sound because a conversion only creates a category bug and
-	// swaps a story's t:cat: slug label for the new id, labels no repair adds
-	// or removes. Repairs are trimmed, conversions are not: a conversion
-	// always writes.
+	// them. That is sound because no repair touches the t:cat:<slug> label a
+	// conversion swaps on the same story: repoint and the deleted-category
+	// pass act on slugs naming a live, closed or loser category, while
+	// conversions cover only slugs no live category claims. netRepairs's trim
+	// against the stored snapshot relies on this. Repairs are trimmed,
+	// conversions are not: a conversion always writes.
 	snaps []task.Snapshot
 }
 

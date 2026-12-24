@@ -62,8 +62,9 @@ func newCatCmd(e *env) *cobra.Command {
 					old := c.Name
 					changed, err := a.RenameCategory(c.ID, args[1])
 					if readBackFailed(err) {
-						// The rename passed the name check, so this is the name
-						// as stored.
+						// The error is dropped on purpose: RenameCategory ran
+						// this same check before writing, so it cannot fail
+						// here; this is the name as stored.
 						now, _ := app.CheckCategoryName(args[1])
 						fmt.Fprintf(e.stdout, "Category %s renamed to %s\n", old, now)
 						return render.Summary{Verb: "cat rename", Words: []string{old, now}}, err
