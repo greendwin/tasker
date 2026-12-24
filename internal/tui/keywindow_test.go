@@ -271,3 +271,55 @@ func TestKeyWindowCtrlCQuits(t *testing.T) {
 		t.Errorf("ctrl+c returned %T, want tea.QuitMsg", cmd())
 	}
 }
+
+// A blank line sets off every group from the one above it in its column; the
+// first group of a column starts on the window's first row.
+func TestKeyWindowBlankLineBetweenGroups(t *testing.T) {
+	t.Parallel()
+	m := &Model{}
+	for _, w := range []int{70, 80, 120} {
+		body := m.keyWindowBody(w, w-4)
+		for gi, name := range groupNames {
+			found := false
+			for r, l := range body {
+				x := headingIndex(ansi.Strip(l), name)
+				if x < 0 {
+					continue
+				}
+				found = true
+				if r == 0 {
+					break
+				}
+				above := []rune(ansi.Strip(body[r-1]))
+				cx := len([]rune(ansi.Strip(l)[:x]))
+				seg := ""
+				if cx < len(above) {
+					seg = string(above[cx:min(cx+len(name), len(above))])
+				}
+				if strings.TrimSpace(seg) != "" {
+					t.Errorf("%d wide: group %d %q has %q right above it, want a blank line", w, gi, name, seg)
+				}
+				break
+			}
+			if !found {
+				t.Errorf("%d wide: group %q missing", w, name)
+			}
+		}
+	}
+}
+
+// headingIndex is where name starts in l as a whole word ("view" but not the
+// one inside "review"), or -1.
+func headingIndex(l, name string) int {
+	for off := 0; ; {
+		i := strings.Index(l[off:], name)
+		if i < 0 {
+			return -1
+		}
+		i += off
+		if i == 0 || l[i-1] == ' ' {
+			return i
+		}
+		off = i + 1
+	}
+}

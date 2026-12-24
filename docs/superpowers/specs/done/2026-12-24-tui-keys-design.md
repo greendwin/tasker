@@ -111,7 +111,8 @@ beats squeezing each new key in.
   `status  (press again to go back)`, then `s start`, `r review`, ... without a
   `/ back` on each.
 - Groups, whole and in table order, stack into columns of even height: 3 from 120 cells
-  wide, 2 from 80, 1 below, and fewer when the chosen count does not fit. Every key fits
+  wide, 2 from 80, 1 below, and fewer when the chosen count does not fit. A blank line
+  sets off each group from the one above it in its column. Every key fits
   uncut at 80x24. A window too tall for the terminal ends in
   `… more on a taller terminal`; it does not scroll.
 - Whether keys that do not apply at the cursor are dimmed is the builder's call.
@@ -122,12 +123,14 @@ beats squeezing each new key in.
 │   k j        up / down                    t         toggle todo              │
 │   ctrl+↑ ↓   previous / next category     L         edit the labels          │
 │   g G        top / bottom                 n         add a comment            │
-│   pgup pgdn  page up / down             marking and moving                   │
-│   h l        fold / unfold                space     mark and go down         │
+│   pgup pgdn  page up / down                                                  │
+│   h l        fold / unfold              marking and moving                   │
+│                                           space     mark and go down         │
 │ status  (press again to go back)          esc       clear the marks          │
 │   s start   r review  d done              m M       move / under a parent    │
 │   x cancel  R reset                       J K       order down / up          │
-│ editing                                   #         set the category         │
+│                                           #         set the category         │
+│ editing                                                                      │
 │   enter e    edit the title             view                                 │
 │   enter      rename (on a category)       tab       details                  │
 │   E          edit in the editor           ctrl+d u  scroll details down / up │

@@ -70,15 +70,18 @@ const (
 	keyFlowGap = "  "
 )
 
-// keyGroupHeight is the window lines group g takes: its heading and items.
+// keyGroupHeight is the window lines group g takes: the blank line above it,
+// its heading and its items. A column's first group has no blank line, so a
+// column is one line shorter than its groups' sum; that is the same for every
+// column, so it does not change how they balance.
 func keyGroupHeight(g int, items []keyWindowItem) int {
 	if len(items) == 0 {
 		return 0
 	}
 	if f := groupFlow[g]; f > 0 {
-		return 1 + (len(items)+f-1)/f
+		return 2 + (len(items)+f-1)/f
 	}
-	return 1 + len(items)
+	return 2 + len(items)
 }
 
 // splitGroups stacks the groups, whole and in order, into at most n columns
@@ -117,7 +120,8 @@ func splitGroups(heights []int, n int) [][]int {
 }
 
 // keyColumnLines is one column of the window: each group's heading and its
-// items, the key texts of the one-per-line items padded to one width.
+// items, a blank line between groups, the key texts of the one-per-line items
+// padded to one width.
 func (m *Model) keyColumnLines(groups [][]keyWindowItem, col []int) []string {
 	st := m.styles()
 	kw := 0
@@ -129,7 +133,10 @@ func (m *Model) keyColumnLines(groups [][]keyWindowItem, col []int) []string {
 		}
 	}
 	var out []string
-	for _, g := range col {
+	for i, g := range col {
+		if i > 0 {
+			out = append(out, "")
+		}
 		head := st.Section(groupNames[g])
 		if groupNote[g] != "" {
 			head += "  " + st.Count(groupNote[g])
