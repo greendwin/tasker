@@ -64,15 +64,94 @@ func (m *Model) startMove() {
 		}
 	}
 	m.move = &moveState{movers: movers}
-	gap, ok := m.nearestGap(m.cursor + 1)
-	if !ok {
-		m.move = nil
-		m.setStatus("nowhere to move to", true)
-		return
+	if !m.startBefore() {
+		gap, ok := m.nearestGap(m.cursor + 1)
+		if !ok {
+			m.move = nil
+			m.setStatus("nowhere to move to", true)
+			return
+		}
+		m.move.gap = gap
 	}
-	m.move.gap = gap
 	m.mode = modeMove
 	m.scroll()
+}
+
+// startBefore puts the placeholder in the gap just before the first mover,
+// at the spot there that leaves the movers where they are, and reports
+// whether that gap has such a spot. It is where the mode opens even when the
+// gap is not useful.
+func (m *Model) startBefore() bool {
+	gap := m.lineOf(m.move.movers[0])
+	if gap < 0 {
+		return false
+	}
+	for l, s := range m.spots(gap) {
+		if m.spotKeeps(s) {
+			m.move.gap, m.move.level = gap, l
+			return true
+		}
+	}
+	return false
+}
+
+// keepingSpot is the one spot that leaves every mover where it is, if any:
+// the movers must be consecutive board siblings in tree order (hidden closed
+// tasks count), and the spot is after the sibling before the first, or, when
+// the first leads, first subtask of their parent or first story of their
+// category.
+func (m *Model) keepingSpot() (spot, bool) {
+	b := m.src.Board()
+	first := b.Tasks[m.move.movers[0]]
+	if first == nil {
+		return spot{}, false
+	}
+	var sibs []*task.Task
+	if first.ParentID != "" {
+		sibs = b.Children[first.ParentID]
+	} else {
+		cat := first.CatToWrite()
+		for _, r := range b.Roots {
+			if r.CatToWrite() == cat {
+				sibs = append(sibs, r)
+			}
+		}
+	}
+	i := slices.IndexFunc(sibs, func(t *task.Task) bool { return t.ID == first.ID })
+	if i < 0 || i+len(m.move.movers) > len(sibs) {
+		return spot{}, false
+	}
+	for k, id := range m.move.movers {
+		if sibs[i+k].ID != id {
+			return spot{}, false
+		}
+	}
+	switch {
+	case i > 0:
+		return spot{kind: spotAfter, anchor: sibs[i-1].ID}, true
+	case first.ParentID != "":
+		return spot{kind: spotAttach, anchor: first.ParentID}, true
+	default:
+		return spot{kind: spotFirstStory, cat: first.CatToWrite()}, true
+	}
+}
+
+// spotKeeps reports whether moving the movers to s leaves every one where
+// it is.
+func (m *Model) spotKeeps(s spot) bool {
+	k, ok := m.keepingSpot()
+	return ok && s == k
+}
+
+// gapUseful reports whether gap has a spot that moves something.
+func (m *Model) gapUseful(gap int) bool {
+	k, ok := m.keepingSpot()
+	for _, s := range m.spots(gap) {
+		if !ok || s != k {
+			return true
+		}
+	}
+	return false
 }
 
 // underAny reports whether id or one of its ancestors is in set.
@@ -212,30 +291,30 @@ func (m *Model) currentSpot() (spot, bool) {
 	return s[clamp(m.move.level, 0, len(s)-1)], true
 }
 
-// nearestGap is from when it has spots, else the nearest gap below it that
-// has, else the nearest above.
+// nearestGap is from when it is useful, else the nearest useful gap below
+// it, else the nearest above.
 func (m *Model) nearestGap(from int) (int, bool) {
 	from = clamp(from, 0, len(m.lines))
 	for g := from; g <= len(m.lines); g++ {
-		if len(m.spots(g)) > 0 {
+		if m.gapUseful(g) {
 			return g, true
 		}
 	}
 	for g := from - 1; g >= 0; g-- {
-		if len(m.spots(g)) > 0 {
+		if m.gapUseful(g) {
 			return g, true
 		}
 	}
 	return 0, false
 }
 
-// stepGap is the next gap with spots from the current one in direction dir
-// (+1 or -1), at least n gaps away; it stops at the last such gap.
+// stepGap is the next useful gap from the current one in direction dir (+1
+// or -1), at least n gaps away; it stops at the last such gap.
 func (m *Model) stepGap(dir, n int) int {
 	cur := m.move.gap
 	best := cur
 	for g := cur + dir; g >= 0 && g <= len(m.lines); g += dir {
-		if len(m.spots(g)) == 0 {
+		if !m.gapUseful(g) {
 			continue
 		}
 		best = g
@@ -268,8 +347,9 @@ func (m *Model) moveKey(k string) tea.Cmd {
 	case "up", "k":
 		setGap(m.stepGap(-1, 1))
 	case "home", "g":
-		g, _ := m.nearestGap(0)
-		setGap(g)
+		if g, ok := m.nearestGap(0); ok {
+			setGap(g)
+		}
 	case "end", "G":
 		setGap(m.stepGap(1, len(m.lines)+1))
 	case "pgdown":
@@ -313,10 +393,15 @@ func (m *Model) moverLine(idx int, gutter string, w int) string {
 // success the mode ends, the marks clear and the cursor goes to the first
 // mover; a failure shows and the mode stays, so another spot can be chosen.
 // A spot that changes nothing ends the mode with "nothing moved" and keeps
-// the marks.
+// the marks; a spot that leaves every mover where it is writes nothing.
 func (m *Model) applyMove() {
 	s, ok := m.currentSpot()
 	if !ok {
+		return
+	}
+	if m.spotKeeps(s) {
+		m.closeMove()
+		m.setStatus("nothing moved", false)
 		return
 	}
 	b := m.src.Board()
@@ -453,7 +538,8 @@ func (m *Model) placeBeforeRebuild() movePlace {
 // replaceAfterRebuild puts the placeholder back after a rebuild: movers
 // that left the view are dropped, and with none left the mode ends. Below
 // the same row, with the same spot when it is still offered; otherwise at
-// the same gap index, clamped, or the nearest gap with spots.
+// the same gap index, clamped, or the nearest useful gap, or, with none, the
+// gap move mode opens at.
 func (m *Model) replaceAfterRebuild(p movePlace) {
 	mv := m.move
 	b := m.src.Board()
@@ -488,7 +574,9 @@ func (m *Model) replaceAfterRebuild(p movePlace) {
 	}
 	g, ok := m.nearestGap(p.gap)
 	if !ok {
-		m.mode, m.move = modeNormal, nil
+		if !m.startBefore() {
+			m.mode, m.move = modeNormal, nil
+		}
 		return
 	}
 	mv.gap, mv.level = g, 0

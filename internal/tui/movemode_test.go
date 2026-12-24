@@ -22,8 +22,8 @@ func placeholder(m *Model) string {
 	return ""
 }
 
-// moverAt starts move mode with zz1 marked and the cursor on af9, so the
-// placeholder starts in the gap below af9.
+// moverAt starts move mode with zz1 marked and the cursor on af9, and puts
+// the placeholder in the gap below af9, at its deepest spot.
 func moverAt(t *testing.T, src *fakeSource) *Model {
 	t.Helper()
 	m := sized(New(src, Options{}), 80, 16)
@@ -34,6 +34,7 @@ func moverAt(t *testing.T, src *fakeSource) *Model {
 	if m.mode != modeMove {
 		t.Fatalf("mode %v, want modeMove", m.mode)
 	}
+	aim(t, m, spot{kind: spotAttach, anchor: idAF9})
 	return m
 }
 
@@ -111,9 +112,6 @@ func TestSpotsForATaskRow(t *testing.T) {
 	want := []spot{{kind: spotAttach, anchor: idAF9}, {kind: spotAfter, anchor: idAF9}, {kind: spotAfter, anchor: idAE2}, {kind: spotAfter, anchor: idAB1}}
 	if got := m.spots(gap); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("spots = %v, want %v", got, want)
-	}
-	if m.move.gap != gap || m.move.level != 0 {
-		t.Errorf("start gap %d level %d, want %d 0", m.move.gap, m.move.level, gap)
 	}
 }
 
@@ -527,5 +525,154 @@ func TestMoveModeRootToWhereItIsSaysNothingMoved(t *testing.T) {
 	send(m, "enter")
 	if m.mode != modeNormal || m.msg != "nothing moved" || !m.marked[idAF9] {
 		t.Errorf("mode %v msg %q marks %v", m.mode, m.msg, m.marked)
+	}
+}
+
+func TestMoveStartsBeforeTheSelection(t *testing.T) {
+	t.Parallel()
+	src := source(standardBoard(t))
+	m := startMoving(t, src, idAE2)
+	if m.move.gap != m.lineOf(idAE2) {
+		t.Errorf("start gap %d, want %d (the line of ae2)", m.move.gap, m.lineOf(idAE2))
+	}
+	if p := placeholder(m); p != `      ── here: after ad7 "Implement JWT tokens"` {
+		t.Errorf("placeholder %q", p)
+	}
+	send(m, "enter")
+	wantCalls(t, src)
+	if src.commands != 0 || m.mode != modeNormal || m.msg != "nothing moved" {
+		t.Errorf("commands %d mode %v msg %q", src.commands, m.mode, m.msg)
+	}
+}
+
+// Board siblings include hidden closed tasks: ad7 follows the hidden ac3, so
+// first subtask of ab1 would move it, and the gap before ad7 has no spot
+// that keeps it where it is.
+func TestMoveBehindAHiddenClosedSibling(t *testing.T) {
+	t.Parallel()
+	m := startMoving(t, source(standardBoard(t)), idAD7)
+	if m.spotKeeps(spot{kind: spotAttach, anchor: idAB1}) {
+		t.Error("first subtask of ab1 keeps ad7 where it is, over the hidden ac3")
+	}
+	if !m.spotKeeps(spot{kind: spotAfter, anchor: idAC3}) {
+		t.Error("after ac3 moves ad7")
+	}
+	if !m.gapUseful(m.lineOf(idAD7)) {
+		t.Error("the gap before ad7 is not useful")
+	}
+	if m.move.gap != m.lineOf(idAD7)+1 {
+		t.Errorf("start gap %d, want %d (below the cursor)", m.move.gap, m.lineOf(idAD7)+1)
+	}
+}
+
+func TestMoveStepsSkipNoOpGaps(t *testing.T) {
+	t.Parallel()
+	// cj5 is tooling's only story: the gap below the tooling header only
+	// offers where it is. The mode opens there all the same.
+	m := startMoving(t, source(standardBoard(t)), idCJ5)
+	start := m.lineOf(idCJ5)
+	if m.move.gap != start || m.gapUseful(start) {
+		t.Fatalf("start gap %d (useful %v), want %d", m.move.gap, m.gapUseful(start), start)
+	}
+	if p := placeholder(m); p != "    ── here: first story in tooling" {
+		t.Errorf("placeholder %q", p)
+	}
+	send(m, "j")
+	if want := m.find(lineKey{"", ""}) + 1; m.move.gap != want {
+		t.Errorf("j: gap %d, want %d (below the uncategorized header)", m.move.gap, want)
+	}
+	send(m, "k")
+	if want := m.lineOf(idAF9) + 1; m.move.gap != want {
+		t.Errorf("k: gap %d, want %d (past the no-op start gap)", m.move.gap, want)
+	}
+	send(m, "j")
+	if want := m.find(lineKey{"", ""}) + 1; m.move.gap != want {
+		t.Errorf("j again: gap %d, want %d", m.move.gap, want)
+	}
+
+	// A start gap with a real spot stays reachable.
+	m = startMoving(t, source(standardBoard(t)), idAE2)
+	start = m.move.gap
+	send(m, "j")
+	if want := m.lineOf(idAF9) + 1; m.move.gap != want {
+		t.Errorf("ae2: j: gap %d, want %d", m.move.gap, want)
+	}
+	send(m, "k")
+	if m.move.gap != start {
+		t.Errorf("ae2: k: gap %d, want the start gap %d", m.move.gap, start)
+	}
+}
+
+func TestMoveWithMarksStartsBeforeTheFirst(t *testing.T) {
+	t.Parallel()
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 16)
+	send(m, "A")
+	for _, id := range []string{idAD7, idAE2} {
+		cursorTo(t, m, id, "")
+		send(m, "space")
+	}
+	send(m, "m")
+	if m.mode != modeMove {
+		t.Fatalf("mode %v", m.mode)
+	}
+	if m.move.gap != m.lineOf(idAD7) {
+		t.Errorf("start gap %d, want %d (the line of ad7)", m.move.gap, m.lineOf(idAD7))
+	}
+	if s, _ := m.currentSpot(); s != (spot{kind: spotAfter, anchor: idAC3}) {
+		t.Errorf("start spot %v, want after ac3", s)
+	}
+	send(m, "enter")
+	wantCalls(t, src)
+	if m.msg != "nothing moved" || !m.marked[idAD7] || !m.marked[idAE2] {
+		t.Errorf("msg %q marks %v", m.msg, m.marked)
+	}
+}
+
+// Marked rows that are not adjacent siblings have no spot that keeps them
+// all where they are: every gap with spots is useful.
+func TestMoveWithSpreadMarksHasNoNoOpGap(t *testing.T) {
+	t.Parallel()
+	m := startMoving(t, source(standardBoard(t)), idAD7, idZZ1)
+	for g := 0; g <= len(m.lines); g++ {
+		if len(m.spots(g)) > 0 && !m.gapUseful(g) {
+			t.Errorf("gap %d is not useful", g)
+		}
+	}
+}
+
+func TestMoveOnASingleStoryBoard(t *testing.T) {
+	t.Parallel()
+	src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a"}))
+	m := sized(New(src, Options{}), 80, 10)
+	send(m, "m")
+	if m.mode != modeMove {
+		t.Fatalf("mode %v", m.mode)
+	}
+	gap := m.move.gap
+	for _, k := range []string{"j", "k", "G", "g", "pgdown", "pgup"} {
+		send(m, k)
+		if m.move.gap != gap {
+			t.Errorf("%s: gap %d, want %d", k, m.move.gap, gap)
+		}
+	}
+	send(m, "enter")
+	wantCalls(t, src)
+	if m.mode != modeNormal || m.msg != "nothing moved" {
+		t.Errorf("mode %v msg %q", m.mode, m.msg)
+	}
+}
+
+// A reload keeps move mode open on a board where every gap is a no-op.
+func TestMoveOnASingleStoryBoardSurvivesAReload(t *testing.T) {
+	t.Parallel()
+	one := taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a"}
+	src := watched(board(t, one), board(t, one))
+	m := sized(New(src, Options{}), 80, 10)
+	send(m, "m")
+	gap := m.move.gap
+	m.Update(changedMsg{})
+	if m.mode != modeMove || m.move.gap != gap {
+		t.Errorf("mode %v move %+v, want move mode at gap %d", m.mode, m.move, gap)
 	}
 }
