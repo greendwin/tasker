@@ -72,3 +72,29 @@ func TestEmptyVerbHasNoMessage(t *testing.T) {
 		t.Errorf("Message = %q, want empty", got)
 	}
 }
+
+// A close that returned a parent to review must not list it as closed (k0);
+// for review itself the two are the same thing.
+func TestAlsoGroupsTellsReturnedParentsFromClosedOnes(t *testing.T) {
+	sub := sumTask("a1", "a100000", "Sub")
+	sub.Status = task.StatusDone
+	parent := sumTask("b2", "b200000", "Parent")
+	parent.Status = task.StatusInReview
+
+	body := func(target task.Status, changed string, also ...*task.Task) string {
+		m := render.Summary{Verb: "x", Also: render.AlsoGroups(target, changed, also)}.Message()
+		_, body, _ := strings.Cut(m, "\n\n")
+		return body
+	}
+	if got, want := body(task.StatusDone, "finished", sub, parent),
+		"also finished: a1/a100000 Sub\nback in review: b2/b200000 Parent\n"; got != want {
+		t.Errorf("done body = %q, want %q", got, want)
+	}
+	if got, want := body(task.StatusInReview, "sent to review", parent),
+		"also sent to review: b2/b200000 Parent\n"; got != want {
+		t.Errorf("review body = %q, want %q", got, want)
+	}
+	if got := render.AlsoGroups(task.StatusDone, "finished", nil); got != nil {
+		t.Errorf("groups of nothing = %v, want none", got)
+	}
+}

@@ -201,9 +201,7 @@ func (s *Server) setStatus(v statusVerb, ref string, force bool) (Mutation, erro
 					also = append(also, w)
 				}
 			}
-			if len(also) > 0 {
-				summary.Also = []render.SummaryGroup{{Label: "also " + v.changed, Tasks: dedupeTasks(also)}}
-			}
+			summary.Also = render.AlsoGroups(v.target, v.changed, dedupeTasks(also))
 			if cur := a.Board().Tasks[prior.ID]; cur != nil && !errors.Is(writeErr, app.ErrReadBack) {
 				out = mutation(cur, dedupeTasks(also))
 			}

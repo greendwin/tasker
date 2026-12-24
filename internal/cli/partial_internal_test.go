@@ -964,3 +964,34 @@ func TestResetForceReadBackFailureHeadlinesASubtaskAsReset(t *testing.T) {
 		t.Errorf("the carried subtask is headlined pulled back:\n%s", out)
 	}
 }
+
+// A story a close returned to review is headlined "back in review" when the
+// read-back fails, never as closed itself (k0).
+func TestStatusReadBackFailureHeadlinesAReturnedParent(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
+		s := mustCreate(t, a, "Story", "")
+		c := mustCreate(t, a, "Child", s.ID)
+		for _, step := range []struct {
+			id string
+			to task.Status
+		}{{c.ID, task.StatusInReview}, {s.ID, task.StatusInReview}, {c.ID, task.StatusInProgress}} {
+			if _, err := a.SetStatuses([]string{step.id}, step.to, false); err != nil {
+				t.Fatalf("SetStatuses: %v", err)
+			}
+		}
+		return []*task.Task{s, c}
+	})
+	story, child := ts[0], ts[1]
+	e, out := testEnv(dir, failReload)
+
+	err := runStatus(e, verbNamed(t, "done"), []string{child.ID}, false, false)
+	if !errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want ErrReadBack", err)
+	}
+	if !strings.Contains(out.String(), "Task "+render.Ref(story)+" back in review") {
+		t.Errorf("no back in review headline for the story:\n%s", out)
+	}
+}

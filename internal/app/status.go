@@ -67,9 +67,12 @@ func (a *App) CheckStatuses(refs []string, s task.Status, force bool) error {
 // counts once.
 //
 // Nothing moves a parent ahead unless it is named or carried by --force under
-// a named task: finishing the last subtask leaves its parent where it is. The
-// one exception is start, which also starts every pending ancestor of what it
-// starts, so no work in progress sits under a pending task.
+// a named task: finishing the last subtask leaves its parent where it is.
+// There are two exceptions. start also starts every pending ancestor of what
+// it starts, so no work in progress sits under a pending task. And review,
+// done and cancel return to review a parent that was in review or closed
+// before it went back to in-progress, once nothing beneath it is open; it is
+// never closed for the user.
 //
 // It returns every task written, in write order, read off the board as it
 // stands afterwards; a command with nothing to change writes nothing and
@@ -106,9 +109,10 @@ func (a *App) SetStatuses(refs []string, s task.Status, force bool) ([]*task.Tas
 // to be written, or the refusal that stops it before any write.
 //
 // The order of the steps is the decision: the targets (the named tasks and
-// what --force carries), then the ancestors the lowered targets pull back and,
-// for start, the pending ancestors it raises, and only then the judge, so that it sees the board as the whole command
-// leaves it — a descendant that is also a target counts at s.
+// what --force carries), then the ancestors the lowered targets pull back, the
+// pending ancestors start raises or the ones review and a close return to
+// review, and only then the judge, so that it sees the board as the whole
+// command leaves it — a descendant that is also a target counts at s.
 func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, error) {
 	named, err := a.resolveAll(refs)
 	if err != nil {
@@ -131,6 +135,9 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 	back = append(back, a.pullBacks(lowered, after)...)
 	if s == task.StatusInProgress {
 		ahead = append(ahead, a.raises(named, targets, after, status)...)
+	}
+	if s.Rank() > 0 {
+		ahead = append(ahead, a.returns(slices.Clone(ahead), after, status)...)
 	}
 
 	if s.Rank() > 0 {
@@ -181,6 +188,35 @@ func (a *App) raises(named []*task.Task, targets []change, after map[string]task
 			}
 			after[anc.ID] = task.StatusInProgress
 			out = append(out, change{task: anc, to: task.StatusInProgress})
+		}
+	}
+	return out
+}
+
+// returns is the changes that put back in review the ancestors of moved, the
+// tasks a review or a close moves ahead: each one in progress whose previous
+// status was in-review or closed, once nothing beneath it is open. Such a
+// parent was pulled back by rework, and the rework is over. It goes to review
+// even when it was closed before: closing it again is the user's to say.
+//
+// Each PullChain is walked nearest first, past the ancestors that are not
+// open, and ends at the first open one that stays. after is updated as it
+// goes, so a parent counts as in review for the one above it, and an ancestor
+// two tasks share is returned once.
+func (a *App) returns(moved []change, after map[string]task.Status, status func(*task.Task) task.Status) []change {
+	open := func(t *task.Task) bool { return status(t).Rank() == 0 }
+	var out []change
+	for _, c := range moved {
+		for _, anc := range a.board.PullChain(c.task.ID) {
+			if !open(anc) {
+				continue
+			}
+			if status(anc) != task.StatusInProgress || anc.PrevStatus.Rank() == 0 ||
+				slices.ContainsFunc(a.board.Descendants(anc.ID), open) {
+				break
+			}
+			after[anc.ID] = task.StatusInReview
+			out = append(out, change{task: anc, to: task.StatusInReview})
 		}
 	}
 	return out

@@ -775,3 +775,40 @@ func TestStartRaisesAPendingStoryAndSaysSo(t *testing.T) {
 		}
 	}
 }
+
+// k0: closing the last rework under a reviewed story returns the story and
+// the parent to review, marks them, and says so in the board commit's body
+// without calling them finished.
+func TestDoneReturnsAReviewedStoryAndSaysSo(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	story, parent, first, _ := seedCommandTree(t, dir)
+	mustRun(t, dir, "review", "--force", story)
+	mustRun(t, dir, "start", first)
+
+	out := mustRun(t, dir, "done", first)
+
+	b := boardOf(t, dir)
+	cmd := exec.Command("git", "log", "-1", "--format=%b", "refs/tasker/data")
+	cmd.Dir = dir
+	body, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git log: %v", err)
+	}
+	for _, ref := range []string{story, parent} {
+		tk := resolveTask(t, b, ref)
+		if tk.Status != task.StatusInReview {
+			t.Errorf("task %s = %v, want in review", ref, tk.Status)
+		}
+		if !strings.Contains(rowOf(t, out, tk.Title), "<<<") {
+			t.Errorf("the row for %q is not marked:\n%s", tk.Title, out)
+		}
+		if want := "back in review: " + render.TaskLine(tk); !strings.Contains(string(body), want) {
+			t.Errorf("commit body lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(string(body), "also ") {
+		t.Errorf("commit body calls a returned parent closed:\n%s", body)
+	}
+}

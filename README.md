@@ -357,16 +357,19 @@ start of its id, and the part that is not dim is how much of it has to be typed.
 `tasker list` hides closed tasks and prints pending ones with no marker;
 `tasker list --all` shows both.
 
-tasker never closes a parent or moves it into review for you: close it, or
-review it, yourself. Starting a task starts every pending task above it too, so
-a story is never left pending above work in progress; `review`, `done` and the
-other commands leave pending parents as they are. A task is never further along than its work, so closing or
-reviewing a task with open work beneath it is refused unless `--force` is given,
-which carries that work along. Work picked back up beneath a closed or reviewed
-parent pulls it back, only as far as needed: to review when the work went to
-review, otherwise to in progress. `add`, and moving or ordering open work under
-such a parent, pull it back the same way. A whole story can be reviewed, and `done --rev` then closes it with
-its tasks. Refs can be given in any order, parents and subtasks mixed.
+tasker never closes a parent for you, and moves one into review only when it was there
+before (see below): close it, or review it, yourself. Starting a task starts every
+pending task above it too, so a story is never left pending above work in progress;
+`review`, `done` and the other commands leave pending parents as they are. A task is
+never further along than its work, so closing or reviewing a task with open work beneath
+it is refused unless `--force` is given, which carries that work along. Work picked back
+up beneath a closed or reviewed parent pulls it back, only as far as needed: to review
+when the work went to review, otherwise to in progress. `add`, and moving or ordering
+open work under such a parent, pull it back the same way. When that work is reviewed,
+done or cancelled and nothing else beneath the parent is open, the parent returns to
+review, also when it was closed before. A whole story can be reviewed, and `done --rev`
+then closes it with its tasks. Refs can be given in any order, parents and subtasks
+mixed.
 
 ## Refs
 

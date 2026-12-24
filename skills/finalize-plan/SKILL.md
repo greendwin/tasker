@@ -64,7 +64,8 @@ the user can cancel a task; a finding that is not filed is lost.
     category - no `--cat`.
 - After the adds, `view` each parent story. If tasker moved it out of the status it had
   (e.g. out of review because of the new pending subtask), report that - never put it back
-  with `review --force`, which would pull the follow-ups into review unread.
+  with `review --force`, which would pull the follow-ups into review unread. tasker returns
+  it to review itself once the last of them is in review or closed.
 - Title: the problem in one line; an open product question starts with `decide:`.
 - Description: `Found by: <reviewer/stage> while doing <alias/id>.` + the finding in full +
   for `decide:`, the options someone raised, or `Options: not discussed yet`.

@@ -111,7 +111,8 @@ func newStatusCmds(e *env) []*cobra.Command {
 		long := v.short + ".\n\n" +
 			"Each <ref> is an alias, a task id, an unambiguous id prefix, or alias/id\n" +
 			"as view prints it. A parent closes only when you close it; work picked\n" +
-			"back up beneath a closed or reviewed parent pulls it back to match."
+			"back up beneath a closed or reviewed parent pulls it back to match, and\n" +
+			"the parent returns to review once nothing beneath it is open."
 		if v.forcible {
 			long += "\n\n" + v.forceLong
 		}
@@ -264,15 +265,14 @@ func statusRun(e *env, a *app.App, v verb, refs []string, force, rev bool) (rend
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
 	}
 	summary := render.Summary{Verb: v.name, Named: dedupe(namedTasks)}
-	if also := notNamed(a.Board(), changed, ids); len(also) > 0 {
-		summary.Also = []render.SummaryGroup{{Label: "also " + v.changed, Tasks: also}}
-	}
+	summary.Also = render.AlsoGroups(v.target, v.changed, notNamed(a.Board(), changed, ids))
 	return summary, writeErr
 }
 
 // printAlsoWritten prints a headline for each written task that was not
 // named, saying what the write did to it: "pulled back" for an ancestor of a
-// named task whose status was lowered, the verb's own action otherwise (a
+// named task whose status was lowered, "back in review" for one a review or a
+// close returned to review, the verb's own action otherwise (a
 // subtask --force carried along, up or down; an ancestor start raised). It
 // stands in for the tree when the board could not be read back, so b is the
 // board as it was before the write.
@@ -291,8 +291,11 @@ func printAlsoWritten(e *env, b *task.Board, v verb, written []*task.Task, named
 		action := v.changed
 		if prior := b.Tasks[t.ID]; prior != nil {
 			action = v.action(prior.Status)
-			if above[t.ID] && t.Status.Rank() < prior.Status.Rank() {
+			switch {
+			case above[t.ID] && t.Status.Rank() < prior.Status.Rank():
 				action = "pulled back"
+			case above[t.ID] && t.Status == task.StatusInReview:
+				action = "back in review"
 			}
 		}
 		fmt.Fprint(e.stdout, render.Headline(b, t, action, o))

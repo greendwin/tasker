@@ -30,7 +30,7 @@ An ancestor already in review or closed is passed over; the walk stops at the fi
 ## Review Focus
 
 - A sibling that is still open keeps the parent in progress.
-- An unreadable subtask counts as open.
+- The walk ends at an unreadable parent. An unreadable subtask cannot be counted: its parent is unreadable too, so the board shows it as a root.
 - A command that lowers a task (`review` on a done one) returns nothing through that task.
 - `done` that returns a parent must not report that parent as finished.
 
@@ -48,17 +48,17 @@ An ancestor already in review or closed is passed over; the walk stops at the fi
 - Produces: `func (a *App) returns(moved []change, after map[string]task.Status, status func(*task.Task) task.Status) []change`
 - Produces: `func render.AlsoGroups(target task.Status, changed string, also []*task.Task) []render.SummaryGroup`: tasks at in-review under a closing `target` go in the group `back in review`, the rest in `also <changed>`; empty groups are left out.
 
-- [ ] **Step 1: Write the failing tests** in `internal/app/returns_test.go`, over `seedTree` (story > parent > first, second):
+- [x] **Step 1: Write the failing tests** in `internal/app/returns_test.go`, over `seedTree` (story > parent > first, second):
   - review all, `start first`, `review first`: `SetStatuses` returns first, parent, story in that order, all in review.
   - the same with `done first`: parent and story in review, not done.
   - done all, `start first`, `done first`: parent and story in review.
   - review all, start both, `review first`: only first changes.
   - review only the subtasks and the parent, with the story in progress and never reviewed: rework returns the parent and leaves the story.
-  - an unreadable subtask under the parent keeps it in progress.
-- [ ] **Step 2: Run** `go test ./internal/app -run Return`. Expected: FAIL, the parents stay in progress.
-- [ ] **Step 3: Implement `returns`** and call it in `planStatuses` when `s.Rank() > 0`, with the targets that were not lowered, appending to `ahead`.
-- [ ] **Step 4: Run** `go test ./internal/app`. Expected: PASS, `TestFinishingTheLastSubtaskLeavesTheParentsOpen` included.
-- [ ] **Step 5: Test and implement `render.AlsoGroups`**, use it in the three summaries, and give the CLI's read-back headline `back in review` for a returned ancestor.
-- [ ] **Step 6: Update the docs**: README's status rule, help texts, CHANGELOG, and one line in finalize-plan.
-- [ ] **Step 7: Run** `go vet ./... && go test ./...`. Expected: PASS.
-- [ ] **Step 8: Commit** `status: a parent pulled back by rework returns to review (k0/c08b675)`.
+  - an unreadable parent stops the walk: the story above it stays in progress.
+- [x] **Step 2: Run** `go test ./internal/app -run Return`. Expected: FAIL, the parents stay in progress.
+- [x] **Step 3: Implement `returns`** and call it in `planStatuses` when `s.Rank() > 0`, with the targets that were not lowered, appending to `ahead`.
+- [x] **Step 4: Run** `go test ./internal/app`. Expected: PASS, `TestFinishingTheLastSubtaskLeavesTheParentsOpen` included.
+- [x] **Step 5: Test and implement `render.AlsoGroups`**, use it in the three summaries, and give the CLI's read-back headline `back in review` for a returned ancestor.
+- [x] **Step 6: Update the docs**: README's status rule, help texts, CHANGELOG, and one line in finalize-plan.
+- [x] **Step 7: Run** `go vet ./... && go test ./...`. Expected: PASS.
+- [x] **Step 8: Commit** `status: a parent pulled back by rework returns to review (k0/c08b675)`.

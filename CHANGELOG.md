@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Changed:** a parent that rework pulled back out of review, or out of done or cancelled, returns to review once nothing beneath it is open, in the CLI, the MCP server and the TUI; it used to stay in progress. It is never closed for you, and a parent that was never in review stays where it is.
 - **Changed:** task refs have two colours: an alias's letters are blue and its digit is steel blue. A task without an alias, shown by the start of its id, has in full blue the part that has to be typed, and the rest is dim. Subtask refs look the same and are no longer dim.
 - TUI: the key window (`?`) shows the running version on its bottom edge.
 - TUI: the row a new task is typed on starts with `**: `, so it reads as a task.
