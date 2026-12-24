@@ -454,6 +454,21 @@ func send(m *Model, keys ...string) tea.Cmd {
 	return cmd
 }
 
+// shiftDown and shiftUp are Shift alone going down and up, as a terminal with
+// the kitty keyboard protocol reports it; sendShifted is a key typed between.
+func shiftDown(m *Model) {
+	m.Update(tea.KeyPressMsg{Code: tea.KeyLeftShift, Mod: tea.ModShift})
+}
+
+func shiftUp(m *Model) { m.Update(tea.KeyReleaseMsg{Code: tea.KeyLeftShift}) }
+
+func sendShifted(m *Model, k string) tea.Cmd {
+	msg := press(k)
+	msg.Mod |= tea.ModShift
+	_, cmd := m.Update(msg)
+	return cmd
+}
+
 func sized(m *Model, w, h int) *Model {
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	return m

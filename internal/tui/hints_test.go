@@ -234,6 +234,17 @@ func TestHintsWithAMarkedStub(t *testing.T) {
 // fresh model and must not answer with a refusal.
 func TestHintedKeysNeverRefuse(t *testing.T) {
 	t.Parallel()
+	hintedKeysNeverRefuse(t, false)
+}
+
+// The same for the hints Shift shows, each key pressed with Shift held.
+func TestShiftHintsNeverRefuse(t *testing.T) {
+	t.Parallel()
+	hintedKeysNeverRefuse(t, true)
+}
+
+func hintedKeysNeverRefuse(t *testing.T, shift bool) {
+	t.Helper()
 	boards := map[string]func(*testing.T) *task.Board{
 		"standard": standardBoard, "newer": newerBoard, "filed": filedBoard, "under stub": underStubBoard,
 		"damaged": func(t *testing.T) *task.Board { return stubBoard(t, task.Unreadable{ID: idBad}) },
@@ -242,7 +253,7 @@ func TestHintedKeysNeverRefuse(t *testing.T) {
 	for name, mk := range boards {
 		for _, markStub := range []bool{false, true} {
 			setup := func() *Model {
-				m := sized(New(source(mk(t)), Options{}), 200, 40)
+				m := sized(editorModel(t, source(mk(t)), &fakeEditor{}), 200, 40)
 				if markStub {
 					for i, l := range m.lines {
 						if tk := m.src.Board().Tasks[l.TaskID]; tk != nil && tk.Unreadable != nil {
@@ -258,10 +269,13 @@ func TestHintedKeysNeverRefuse(t *testing.T) {
 			for i := 0; i < n; i++ {
 				m := setup()
 				m.moveTo(i)
+				if shift {
+					shiftDown(m)
+				}
 				for _, e := range m.hintEntries() {
 					var keys []string
 					for _, b := range keyTable() {
-						if b.hint != nil && e.key == b.show {
+						if (b.hint != nil || b.shiftHint != nil) && e.key == b.show {
 							keys = b.keys
 						}
 					}
@@ -271,7 +285,14 @@ func TestHintedKeysNeverRefuse(t *testing.T) {
 					for _, k := range keys {
 						f := setup()
 						f.moveTo(i)
-						send(f, k)
+						if shift {
+							shiftDown(f)
+							if cmd := sendShifted(f, k); cmd != nil {
+								f.Update(cmd())
+							}
+						} else {
+							send(f, k)
+						}
 						if refusal(f) {
 							t.Errorf("%s marks=%t line %d: hinted %q refuses: %q", name, markStub, i, e, f.msg)
 						}

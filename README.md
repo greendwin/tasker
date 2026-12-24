@@ -510,7 +510,9 @@ Press `?` for a window that lists every key, grouped the way these tables are,
 with related keys such as `k j` sharing a line; `esc`, `?` or `q` closes it, and
 `ctrl+c` quits. The window's bottom edge carries tasker's version. The
 status bar shows only a handful of hints, worded for the row under the cursor,
-and always ends with `? keys`.
+and always ends with `? keys`. While `Shift` is held it shows what the capital
+keys do there instead, in terminals with the kitty keyboard protocol (Ghostty and
+kitty, for example); in other terminals the bar does not change.
 
 Moving around:
 
