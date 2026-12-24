@@ -73,8 +73,17 @@ func TestUpgradeMoveEndToEnd(t *testing.T) {
 	if err != nil || len(backups) != 1 {
 		t.Fatalf("backups = %v, %v; want one", backups, err)
 	}
-	want := "Imported 1 ticket and 1 identity.\n" +
-		"Deleted refs/bugs and refs/identities; backup in " + backups[0] + ".\n" +
+	const lead = "Deleted refs/bugs and refs/identities; backup in "
+	i := strings.Index(out, lead)
+	j := strings.Index(out, ".bundle.\n")
+	if i < 0 || j < i {
+		t.Fatalf("out = %q, want a backup line", out)
+	}
+	printed := out[i+len(lead) : j+len(".bundle")]
+	if realPath(t, printed) != realPath(t, backups[0]) {
+		t.Errorf("backup printed as %q, want %q", printed, backups[0])
+	}
+	want := "Imported 1 ticket and 1 identity.\n" + lead + printed + ".\n" +
 		"No .tasker/ to import.\nNo superpowers specs or plans.\n"
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
@@ -692,7 +701,25 @@ func TestUpgradeMoveNamesEarlierBackups(t *testing.T) {
 	}
 
 	out := mustRun(t, dir, "upgrade", "--move")
-	if want := "Earlier backups beside it: " + earlier + "\n"; !strings.Contains(out, want) {
-		t.Errorf("out = %q, want a line %q", out, want)
+	const lead = "Earlier backups beside it: "
+	var printed string
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, lead) {
+			printed = strings.TrimPrefix(line, lead)
+		}
 	}
+	if printed == "" || realPath(t, printed) != realPath(t, earlier) {
+		t.Errorf("out = %q, want a line %q", out, lead+earlier)
+	}
+}
+
+// realPath is p with symlinks (macOS /var, Windows 8.3 names) resolved and
+// cleaned, so two spellings of one file compare equal.
+func realPath(t *testing.T, p string) string {
+	t.Helper()
+	r, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Clean(r)
 }

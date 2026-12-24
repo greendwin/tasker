@@ -114,6 +114,41 @@ func TestMcpInstallColor(t *testing.T) {
 	}
 }
 
+// The warning goes to stderr, so whether it is painted is stderr's question:
+// a terminal stdout leaves a redirected stderr plain, and the other way round.
+func TestMcpInstallColorPerStream(t *testing.T) {
+	clearNoColor(t)
+	self := tempFile(t, "tasker")
+	stubTasker(t, "", exec.ErrNotFound, self)
+
+	run := func(terminal func(out, errOut *bytes.Buffer) *bytes.Buffer) (string, string) {
+		e, out := testEnv(t.TempDir(), nil)
+		e.colorMode = ""
+		errOut := e.stderr.(*bytes.Buffer)
+		asTerminal(t, terminal(out, errOut))
+		if code := runEnv(e, []string{"mcp", "install"}, nil); code != 0 {
+			t.Fatalf("exit %d, stderr %q", code, errOut)
+		}
+		return out.String(), errOut.String()
+	}
+
+	out, errOut := run(func(_, errOut *bytes.Buffer) *bytes.Buffer { return errOut })
+	if strings.Contains(out, "\x1b") {
+		t.Errorf("stdout is painted though it is not a terminal:\n%q", out)
+	}
+	if want := "\x1b[93mtasker: warning:"; !strings.Contains(errOut, want) {
+		t.Errorf("stderr lacks %q:\n%q", want, errOut)
+	}
+
+	out, errOut = run(func(out, _ *bytes.Buffer) *bytes.Buffer { return out })
+	if !strings.Contains(out, "\x1b[") {
+		t.Errorf("stdout is not painted though it is a terminal:\n%q", out)
+	}
+	if strings.Contains(errOut, "\x1b") {
+		t.Errorf("stderr is painted though it is not a terminal:\n%q", errOut)
+	}
+}
+
 func TestMcpInstallPathCheck(t *testing.T) {
 	self := tempFile(t, "tasker")
 	other := tempFile(t, "tasker")

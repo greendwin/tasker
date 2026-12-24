@@ -19,3 +19,14 @@ func TestNewReturnsThePathGitPrints(t *testing.T) {
 			"resolve them itself (GetLongPathName)", dir, got)
 	}
 }
+
+// A deep temp path plus git's own folders can pass Windows' 260 characters.
+func TestReposAllowLongPaths(t *testing.T) {
+	t.Parallel()
+
+	for name, dir := range map[string]string{"New": New(t), "NewBare": NewBare(t)} {
+		if got := output(t, dir, "config", "--local", "core.longpaths"); got != "true" {
+			t.Errorf("%s: core.longpaths = %q, want true", name, got)
+		}
+	}
+}

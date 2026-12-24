@@ -85,6 +85,9 @@ func NewBare(t *testing.T) string {
 		t.Fatal(err)
 	}
 	git(t, dir, "init", "--quiet")
+	// Windows' 260-character limit: a deep temp path plus git's loose objects
+	// and the board's folders can go past it.
+	git(t, dir, "config", "core.longpaths", "true")
 	return dir
 }
 

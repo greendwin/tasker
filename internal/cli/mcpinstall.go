@@ -57,7 +57,9 @@ func newMcpInstallCmd(e *env) *cobra.Command {
 			"scope: every project, this project for you alone, and this project for everyone\n" +
 			"through its .mcp.json. Nothing is installed: run the one you want yourself.\n\n" +
 			"The commands name tasker as found on PATH. When that is not this binary, or\n" +
-			"tasker is not on PATH, a warning says so.",
+			"tasker is not on PATH, a warning says so.\n\n" +
+			"A server registered for every project (user scope) refuses calls made outside a\n" +
+			"git repository.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			runMcpInstall(e)
