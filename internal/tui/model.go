@@ -218,86 +218,8 @@ func (m *Model) key(k string) tea.Cmd {
 	if m.mode == modeMove {
 		return m.moveKey(k)
 	}
-	switch k {
-	case "q", "ctrl+c":
-		return tea.Quit
-	case "up", "k":
-		m.moveTo(m.cursor - 1)
-	case "down", "j":
-		m.moveTo(m.cursor + 1)
-	case "home", "g":
-		m.moveTo(0)
-	case "end", "G":
-		m.moveTo(len(m.lines) - 1)
-	case "pgup":
-		m.moveTo(m.lineAtRow(m.displayRow(m.cursor)-max(m.treeHeight(), 1), false))
-	case "pgdown":
-		m.moveTo(m.lineAtRow(m.displayRow(m.cursor)+max(m.treeHeight(), 1), true))
-	case "enter":
-		if l := m.cursorLine(); m.isHeader(l) {
-			m.fold(l.Cat, !m.folded[l.Cat])
-		} else if len(m.lines) > 0 {
-			m.detail = true
-		}
-	case "tab":
-		m.detail = !m.detail
-	case "ctrl+d":
-		m.scrollDetail(m.treeHeight() / 2)
-	case "ctrl+u":
-		m.scrollDetail(-m.treeHeight() / 2)
-	case "left", "h":
-		if l := m.cursorLine(); m.isHeader(l) {
-			m.fold(l.Cat, true)
-		}
-	case "right", "l":
-		if l := m.cursorLine(); m.isHeader(l) {
-			m.fold(l.Cat, false)
-		}
-	case "space":
-		m.toggleMark()
-		m.moveTo(m.cursor + 1)
-	case "esc":
-		clear(m.marked)
-	case "s":
-		m.applyStatus(task.StatusInProgress)
-	case "r":
-		m.applyStatus(task.StatusInReview)
-	case "d":
-		m.applyStatus(task.StatusDone)
-	case "x":
-		m.applyStatus(task.StatusCancelled)
-	case "o":
-		m.applyStatus(task.StatusPending)
-	case "c":
-		m.create(false)
-	case "C":
-		m.create(true)
-	case "N":
-		m.newCategory()
-	case "e":
-		m.startEdit(m.cursorLine())
-	case "E":
-		return m.editTask()
-	case "t":
-		m.toggleTodo()
-	case "L":
-		m.editLabels()
-	case "n":
-		return m.addComment()
-	case "#":
-		m.setCategory()
-	case "m":
-		m.startMove()
-	case "M":
-		m.reparent()
-	case "J":
-		m.reorder(true)
-	case "K":
-		m.reorder(false)
-	case "a":
-		m.toggleShown(m.cursorLine())
-	case "A":
-		m.toggleAll()
+	if b := m.bindingFor(k, m.keyCtx()); b != nil {
+		return b.run(m, k)
 	}
 	return nil
 }
