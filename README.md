@@ -436,7 +436,7 @@ $ tasker done p7
 Task p7 has unfinished subtasks
 Finish its unfinished subtasks first, or use --force
 
-Open subtasks:
+Unfinished subtasks:
   k5: [ ] Key rotation
 
 $ tasker edit p7 --desc "Tokens expire after an hour."
@@ -539,11 +539,12 @@ A task you finish keeps its row until you quit. The status bar names the
 mode on its left (`EDIT`, `MOVE`, or the number of marks) and lists the keys
 of the row under the cursor.
 
-In a prompt and in the edit box, `enter` accepts and `esc` cancels. The text
-is edited with `←` `→` (a character), `alt+b` `alt+f` (a word), `home`
-`ctrl+a` / `end`, `backspace` / `delete`, `ctrl+w` (the word before the
-cursor), `ctrl+k` (to the end) and `ctrl+u` (the whole line); a paste goes in
-at the cursor.
+In a prompt and in the edit box, `enter` accepts and `esc` cancels. When the
+text changed, the first `esc` or `ctrl+c` keeps it and the status bar reads
+`esc again to discard`; a second one discards it. The text is edited with `←`
+`→` (a character), `alt+b` `alt+f` (a word), `home` `ctrl+a` / `end`,
+`backspace` / `delete`, `ctrl+w` (the word before the cursor), `ctrl+k` (to the
+end) and `ctrl+u` (the whole line); a paste goes in at the cursor.
 
 The detail panel is what `tasker view` prints for the task under the cursor.
 It sits beside the tree, or replaces it in a window narrower than 60 columns.
