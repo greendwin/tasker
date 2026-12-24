@@ -100,6 +100,7 @@ func NewBoardWith(snaps []Snapshot, unreadable []Unreadable) *Board {
 			Title:       s.Title,
 			Description: s.Description,
 			Status:      DeriveStatus(s.Closed, m.Status),
+			PrevStatus:  PrevStatus(s.StatusSteps),
 			ParentID:    m.Parent,
 			Ord:         m.Ord,
 			Cat:         m.Cat,
