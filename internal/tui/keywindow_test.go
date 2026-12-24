@@ -32,6 +32,14 @@ func TestKeyWindowItemsFollowTheTable(t *testing.T) {
 			if it.keys != want || it.help != first.help || it.help == "" {
 				t.Errorf("item %q %q, want %q %q", it.keys, it.help, want, first.help)
 			}
+			// A pair's window key names each of its bindings, the first
+			// as it shows.
+			if len(it.of) > 1 {
+				words := strings.Fields(first.win)
+				if first.win == "" || len(words) != len(it.of) || words[0] != first.show {
+					t.Errorf("item %q of %d bindings: win %q does not name them, starting with %q", it.keys, len(it.of), first.win, first.show)
+				}
+			}
 			for _, b := range it.of[1:] {
 				if !b.joined || int(b.group) != gi || b.help != "" || b.win != "" {
 					t.Errorf("item %q holds %q, which is not a joined binding of its group without help", it.keys, b.show)
@@ -146,13 +154,32 @@ func TestKeyWindowKeyColumnAligned(t *testing.T) {
 				continue
 			}
 			for _, it := range g {
-				_, kx, hx := itemAt(screen, it)
+				r, kx, hx := itemAt(screen, it)
+				if r < 0 {
+					t.Errorf("%v: window lacks %q %q", size, it.keys, it.help)
+					continue
+				}
 				if x, ok := helpX[kx]; ok && x != hx {
 					t.Errorf("%v: %q text at %d, its column's at %d", size, it.keys, hx, x)
 				}
 				helpX[kx] = hx
 			}
 		}
+	}
+}
+
+// Groups that do not fit in the columns the width asks for go in fewer.
+func TestKeyWindowFewerColumnsWhenNarrow(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 120, 60)
+	wide, narrow := m.keyWindowBody(120, 116), m.keyWindowBody(120, 80)
+	for _, l := range narrow {
+		if w := ansi.StringWidth(l); w > 80 {
+			t.Errorf("line %q is %d cells, want 80 at most", l, w)
+		}
+	}
+	if len(narrow) <= len(wide) {
+		t.Errorf("%d rows in 80 cells, %d in 116: want fewer columns, so more rows", len(narrow), len(wide))
 	}
 }
 

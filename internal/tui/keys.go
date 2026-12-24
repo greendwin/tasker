@@ -44,7 +44,7 @@ var groupFlow = [len(groupNames)]int{groupStatus: 3}
 // they do.
 type binding struct {
 	keys   []string              // as tea.KeyPressMsg.String() spells them
-	show   string                // how the bar and the window print the key: "s", "J K"
+	show   string                // how the bar, and the window unless win is set, print the key: "s", "J K"
 	win    string                // the key window's key text when it is not show: a pair, "k j"
 	joined bool                  // drawn on the key window line of the binding above it, which names it in win
 	group  keyGroup              //

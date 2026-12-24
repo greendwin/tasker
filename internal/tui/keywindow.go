@@ -16,7 +16,10 @@ type keyWindowItem struct {
 }
 
 // keyWindowGroups is the window's items per group, in groupNames order and
-// table order within a group. A joined binding goes on the item above it.
+// table order within a group. A joined binding goes on the item of the table
+// row right above it, when that row has a win to name it; otherwise it is an
+// item of its own, without wording, which TestKeyWindowItemsFollowTheTable
+// fails.
 func keyWindowGroups() [][]keyWindowItem {
 	groups := make([][]keyWindowItem, len(groupNames))
 	table := keyTable()
@@ -24,8 +27,11 @@ func keyWindowGroups() [][]keyWindowItem {
 		b := &table[i]
 		g := groups[b.group]
 		if b.joined && len(g) > 0 {
-			g[len(g)-1].of = append(g[len(g)-1].of, b)
-			continue
+			last := &g[len(g)-1]
+			if last.of[0].win != "" && last.of[len(last.of)-1] == &table[i-1] {
+				last.of = append(last.of, b)
+				continue
+			}
 		}
 		keys := b.win
 		if keys == "" {
@@ -43,6 +49,9 @@ const keysHints = "esc ? q close"
 const keyWindowMore = "… more on a taller terminal"
 
 // keyWindowCols is how many columns of groups the window tries at width w.
+// Two columns at 80 wide use all 76 inner cells, so a longer window text in
+// keyTable drops 80 wide to one column (TestKeyWindowShowsEveryKeyAt80x24
+// guards this).
 func keyWindowCols(w int) int {
 	switch {
 	case w >= 120:
