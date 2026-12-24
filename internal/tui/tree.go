@@ -72,17 +72,15 @@ func (m *Model) hintText(w int) string {
 // a hint, in rank order.
 func (m *Model) hintEntries() []string {
 	ctx := m.keyCtx()
-	// On a stub row the keys that write refuse; only marking still acts.
-	stub := false
-	if ctx&(ctxTask|ctxMarked) == ctxTask {
-		t := m.src.Board().Tasks[m.cursorLine().TaskID]
-		stub = t != nil && t.Unreadable != nil
-	}
+	// With a stub among the targets (the marks, else the cursor's task) the
+	// keys that write refuse, by the check refuseStubs makes; only marking
+	// and clearing the marks still act.
+	stub := stubAmong(m.targets()...) != nil
 	var bs []*binding
 	table := keyTable()
 	for i := range table {
 		b := &table[i]
-		if b.hint != nil && b.when&ctx != 0 && (!stub || b.show == "space") {
+		if b.hint != nil && b.when&ctx != 0 && (!stub || b.show == "space" || b.show == "esc") {
 			bs = append(bs, b)
 		}
 	}

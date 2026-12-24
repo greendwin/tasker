@@ -205,6 +205,9 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"R"}, show: "R", group: groupStatus, when: ctxAny, help: "reset / back", rank: 6, hint: markedOnly("reset"), run: setStatus(task.StatusPending)},
 		{keys: []string{"c"}, show: "c", group: groupEdit, when: ctxAny, help: "create a task", rank: 9,
 			hint: func(m *Model) string {
+				if _, refuse := m.createSpot(false); refuse != nil {
+					return ""
+				}
 				if m.keyCtx()&ctxTask != 0 {
 					return unmarked("new")(m)
 				}
@@ -242,7 +245,13 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act((*Model).startMove)},
 		{keys: []string{"M"}, show: "M", group: groupMove, when: ctxAny, help: "move under a parent",
 			run: act((*Model).reparent)},
-		{keys: []string{"J", "K"}, show: "J K", group: groupMove, when: ctxAny, help: "move down / up in the list", rank: 14, hint: headerOnly("order"),
+		{keys: []string{"J", "K"}, show: "J K", group: groupMove, when: ctxAny, help: "move down / up in the list", rank: 14,
+			hint: func(m *Model) string {
+				if notACategoryMsg(m.cursorLine().Cat) != "" {
+					return "" // reorderCategory refuses the virtual groups
+				}
+				return headerOnly("order")(m)
+			},
 			run: func(m *Model, k string) tea.Cmd { m.reorder(k == "J"); return nil }},
 		{keys: []string{"a"}, show: "a", group: groupView, when: ctxAny, help: "show or hide its closed subtasks",
 			run: act(func(m *Model) { m.toggleShown(m.cursorLine()) })},

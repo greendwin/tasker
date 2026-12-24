@@ -155,3 +155,128 @@ func TestHintsOnStubRow(t *testing.T) {
 		t.Errorf("status bar = %q", got)
 	}
 }
+
+// On (uncategorized) J and K refuse, while c makes an uncategorised story.
+func TestHintsOnUncategorizedHeaderSkipOrder(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
+	cursorTo(t, m, "", "")
+	if got := statusLine(m); !strings.HasPrefix(got, "h fold  c new story  N new category  ? keys") {
+		t.Errorf("status bar = %q", got)
+	}
+}
+
+// On the needs-a-newer-tasker header c, J and K refuse like enter.
+func TestHintsOnUnreadableHeader(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(newerBoard(t)), Options{}), 200, 20)
+	cursorTo(t, m, "", task.UnreadableGroup)
+	if got := statusLine(m); !strings.HasPrefix(got, "h fold  N new category  ? keys") {
+		t.Errorf("status bar = %q", got)
+	}
+}
+
+// underStubBoard is the standard stories plus stub N1 and its readable child.
+func underStubBoard(t *testing.T) *task.Board {
+	t.Helper()
+	var snaps []task.Snapshot
+	for _, s := range standardSpecs() {
+		snaps = append(snaps, task.Snapshot{ID: s.id, Title: s.title,
+			Labels: []string{task.AliasPrefix + s.alias, task.OrdPrefix + s.ord}})
+	}
+	snaps = append(snaps, task.Snapshot{ID: idChildOfStub, Title: "child",
+		Labels: []string{task.AliasPrefix + "c1", task.OrdPrefix + "m", task.ParentPrefix + idNewer}})
+	b := task.NewBoardWith(snaps, []task.Unreadable{{ID: idNewer, Newer: true}})
+	if len(b.Repairs) != 0 {
+		t.Fatalf("fixture board needed repairs: %v", b.Repairs)
+	}
+	return b
+}
+
+const idChildOfStub = "7ch0000000000000000000000000000000000ch0"
+
+// c beside a task under a stub, or a story filed under one, is refused.
+func TestHintsSkipCreateBesideAStub(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		b  func(*testing.T) *task.Board
+		id string
+	}{
+		"parent is a stub":   {underStubBoard, idChildOfStub},
+		"category is a stub": {filedBoard, idAF9[:36] + "f001"},
+	} {
+		m := sized(New(source(c.b(t)), Options{}), 200, 30)
+		cursorTo(t, m, c.id, "")
+		if got := statusLine(m); strings.Contains(got, "c new") {
+			t.Errorf("%s: status bar = %q offers c", name, got)
+		}
+	}
+}
+
+// Marks holding a stub refuse every batch key; only esc still acts.
+func TestHintsWithAMarkedStub(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(newerBoard(t)), Options{}), 200, 20)
+	cursorTo(t, m, idAB1, "")
+	send(m, "space")
+	cursorTo(t, m, idNewer, "")
+	send(m, "space")
+	cursorTo(t, m, idAB1, "")
+	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  ? keys") {
+		t.Errorf("status bar = %q", got)
+	}
+}
+
+// No hinted key refuses: on every line of boards with stubs and virtual
+// groups, with and without marks, each key the bar offers is pressed on a
+// fresh model and must not answer with a refusal.
+func TestHintedKeysNeverRefuse(t *testing.T) {
+	t.Parallel()
+	boards := map[string]func(*testing.T) *task.Board{
+		"standard": standardBoard, "newer": newerBoard, "filed": filedBoard, "under stub": underStubBoard,
+	}
+	refusal := func(m *Model) bool {
+		return m.msgWarn && (strings.Contains(m.msg, "not a category") || strings.Contains(m.msg, "needs a newer tasker"))
+	}
+	for name, mk := range boards {
+		for _, markStub := range []bool{false, true} {
+			setup := func() *Model {
+				m := sized(New(source(mk(t)), Options{}), 200, 40)
+				if markStub {
+					for i, l := range m.lines {
+						if tk := m.src.Board().Tasks[l.TaskID]; tk != nil && tk.Unreadable != nil {
+							m.moveTo(i)
+							send(m, "space")
+							break
+						}
+					}
+				}
+				return m
+			}
+			n := len(setup().lines)
+			for i := 0; i < n; i++ {
+				m := setup()
+				m.moveTo(i)
+				for _, e := range m.hintEntries() {
+					var keys []string
+					for _, b := range keyTable() {
+						if b.hint != nil && strings.HasPrefix(e, b.show+" ") {
+							keys = b.keys
+						}
+					}
+					if keys == nil {
+						t.Fatalf("no binding for hint %q", e)
+					}
+					for _, k := range keys {
+						f := setup()
+						f.moveTo(i)
+						send(f, k)
+						if refusal(f) {
+							t.Errorf("%s marks=%t line %d: hinted %q refuses: %q", name, markStub, i, e, f.msg)
+						}
+					}
+				}
+			}
+		}
+	}
+}

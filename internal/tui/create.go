@@ -23,37 +23,48 @@ import (
 // on the needs-a-newer-tasker header with the one every category action
 // gives.
 func (m *Model) create(child bool) {
+	row, refuse := m.createSpot(child)
+	if refuse != nil {
+		refuse()
+		return
+	}
+	if row.parentID == "" && m.folded[row.cat] {
+		m.fold(row.cat, false)
+	}
+	m.mode = modeEdit
+	m.edit = &inlineEdit{create: &row, line: newLineEdit("")}
+	m.scroll()
+}
+
+// createSpot is where c (or C, with child) would put the new task. When the
+// key does nothing there, refuse is not nil: it says why (or nothing, for C
+// off a task). The c hint asks the same question, so it never offers a create
+// that refuses.
+func (m *Model) createSpot(child bool) (row newRow, refuse func()) {
 	l := m.cursorLine()
 	b := m.src.Board()
 	t := b.Tasks[l.TaskID]
-	if m.refuseStubs(t) {
-		return
+	if stubAmong(t) != nil {
+		return newRow{}, func() { m.refuseStubs(t) }
 	}
-	var parentID, cat string
 	switch {
 	case child && t == nil:
-		return
+		return newRow{}, func() {}
 	case child:
-		parentID = t.ID
+		row.parentID = t.ID
 	case t != nil && t.ParentID != "":
-		parentID = t.ParentID
+		row.parentID = t.ParentID
 	case t != nil:
-		cat = t.CatToWrite()
+		row.cat = t.CatToWrite()
 	case l.Cat == task.UnreadableGroup:
-		m.setStatus(groupNotACategory, true)
-		return
+		return newRow{}, func() { m.setStatus(groupNotACategory, true) }
 	default:
-		cat = l.Cat // a header's category; "" on an empty tree
+		row.cat = l.Cat // a header's category; "" on an empty tree
 	}
-	if m.refuseStubs(b.Tasks[parentID], b.Tasks[cat]) {
-		return
+	if p, c := b.Tasks[row.parentID], b.Tasks[row.cat]; stubAmong(p, c) != nil {
+		return newRow{}, func() { m.refuseStubs(p, c) }
 	}
-	if parentID == "" && m.folded[cat] {
-		m.fold(cat, false)
-	}
-	m.mode = modeEdit
-	m.edit = &inlineEdit{create: &newRow{parentID: parentID, cat: cat}, line: newLineEdit("")}
-	m.scroll()
+	return row, nil
 }
 
 // createInEditor opens the editor on title, for a new task under parentID
