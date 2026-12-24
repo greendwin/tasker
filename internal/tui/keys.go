@@ -264,12 +264,13 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"M"}, show: "M", joined: true, group: groupMove, when: ctxAny,
 			run: act((*Model).reparent)},
 		// Marks win, as for every key that acts on marks: with rows marked,
-		// J K order them even on a category header (see reorder), so the
-		// header's hint stays and names them.
+		// J K order them on any row, a category header too (see reorder), so
+		// the hint shows wherever the marks are siblings. Without marks only
+		// a header hints them: on a task row they are left to the key window.
 		{keys: []string{"J", "K"}, show: "J K", group: groupMove, when: ctxAny, help: "order down / up", rank: 14,
 			hint: func(m *Model) string {
 				if len(m.marked) > 0 {
-					if m.keyCtx()&ctxHeader == 0 || !m.siblingTargets(m.targets()) {
+					if !m.siblingTargets(m.targets()) {
 						return ""
 					}
 					return "order"

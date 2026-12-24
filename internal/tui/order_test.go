@@ -211,6 +211,24 @@ func TestJOnAHeaderWithMarksOrdersTheMarks(t *testing.T) {
 	}
 }
 
+// On a task row too, sibling marks are what J K order, and the bar says so:
+// on a row of its own siblings or anywhere else.
+func TestJKHintedOnTaskRowsWithSiblingMarks(t *testing.T) {
+	t.Parallel()
+	for _, at := range []string{idAD7, idCJ5} {
+		m, _ := orderModel(t, false)
+		for _, id := range []string{idAD7, idAE2} {
+			cursorTo(t, m, id, "")
+			send(m, "space")
+		}
+		cursorTo(t, m, at, "")
+		sized(m, 200, 20)
+		if got := statusLine(m); !strings.Contains(got, "J K order") {
+			t.Errorf("on %s: status bar = %q, want J K hinted", at, got)
+		}
+	}
+}
+
 // Marks that are not siblings refuse J K, so the bar does not offer them.
 func TestNoOrderHintForMarksThatAreNotSiblings(t *testing.T) {
 	t.Parallel()
@@ -219,8 +237,12 @@ func TestNoOrderHintForMarksThatAreNotSiblings(t *testing.T) {
 		cursorTo(t, m, id, "")
 		send(m, "space")
 	}
-	cursorTo(t, m, "", "legacy:backend")
+	cursorTo(t, m, idAE2, "")
 	sized(m, 200, 20)
+	if got := statusLine(m); strings.Contains(got, "J K") {
+		t.Errorf("on a task: status bar = %q offers J K", got)
+	}
+	cursorTo(t, m, "", "legacy:backend")
 	if got := statusLine(m); strings.Contains(got, "J K") {
 		t.Errorf("status bar = %q offers J K", got)
 	}
