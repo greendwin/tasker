@@ -27,6 +27,10 @@ const netWaitDelay = time.Second
 type netIO struct {
 	Stdin  io.Reader
 	Stderr io.Writer
+	// NoPrompt makes git fail where it would ask, with SSHCommand ("" for
+	// git's own choice) as GIT_SSH_COMMAND; Stdin is then ignored.
+	NoPrompt   bool
+	SSHCommand string
 }
 
 // locationVars are the variables that point git at a repository other than
@@ -65,12 +69,18 @@ type netError struct {
 	// failure, when it has a kind, is what git said went wrong; the text of
 	// an error that names its remote is then failure's line.
 	failure netFailure
-	err     error
+	// noPrompt is set when git was not let to ask: asking may be all it takes.
+	noPrompt bool
+	err      error
 }
 
 func (e *netError) Error() string {
 	if e.remote != "" && e.failure.kind != failNone {
-		return "tasker: " + e.failure.line(e.remote)
+		line := "tasker: " + e.failure.line(e.remote)
+		if e.noPrompt && (e.failure.kind == failCredentials || e.failure.kind == failHostKey) {
+			line += "; run tasker sync in a terminal"
+		}
+		return line
 	}
 	if e.remote != "" {
 		return "tasker: " + e.cmd + " " + e.remote + ": " + e.reason
@@ -94,8 +104,12 @@ func netFailed(remote string, err error) error {
 	return fmt.Errorf("tasker: %w", err)
 }
 
-// shortDuration formats d without trailing zero units: 10m0s is 10m.
+// shortDuration formats d without trailing zero units: 10m0s is 10m, and one
+// minute is 60s.
 func shortDuration(d time.Duration) string {
+	if d == time.Minute {
+		return "60s"
+	}
 	s := d.String()
 	if strings.HasSuffix(s, "m0s") {
 		s = strings.TrimSuffix(s, "0s")
@@ -106,15 +120,24 @@ func shortDuration(d time.Duration) string {
 	return s
 }
 
-// gitNet runs git on gitDir for at most netTimeout, returning its standard
-// output. A failure is a *netError wrapping the *exec.ExitError.
+// gitNet runs git on gitDir for at most netTimeout (quietNetTimeout in
+// no-prompt mode), returning its standard output. A failure is a *netError wrapping the *exec.ExitError.
 func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, netTimeout)
+	limit := netTimeout
+	if io.NoPrompt {
+		limit = quietNetTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--git-dir=" + gitDir}, args...)...)
 	cmd.Env = gitEnv()
 	cmd.WaitDelay = netWaitDelay
-	cmd.Stdin = io.Stdin
+	if io.NoPrompt {
+		cmd.Env = append(cmd.Env, noPromptEnv(io.SSHCommand)...)
+		ownSession(cmd)
+	} else {
+		cmd.Stdin = io.Stdin
+	}
 	filter := newStderrFilter(io.Stderr)
 	cmd.Stderr = filter
 	var stdout bytes.Buffer
@@ -123,7 +146,7 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil // git succeeded; only a child it left behind held its output
 	}
-	failure, _ := filter.finish(err != nil)
+	failure, lastError := filter.finish(err != nil)
 	if err != nil {
 		reason := err.Error()
 		var ee *exec.ExitError
@@ -132,14 +155,17 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 		case errors.As(err, &xe):
 			return stdout.String(), fmt.Errorf("tasker: cannot run git: %w", xe.Err)
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
-			reason = "timed out after " + shortDuration(netTimeout)
+			reason = "timed out after " + shortDuration(limit)
 			failure = netFailure{failUnreachable, reason}
 		case errors.As(err, &ee) && ee.ExitCode() >= 0:
 			reason = fmt.Sprintf("exited %d", ee.ExitCode())
+			if io.NoPrompt && lastError != "" {
+				reason = lastError // nobody sees git's own output
+			}
 		case errors.As(err, &ee):
 			reason = "killed by signal"
 		}
-		return stdout.String(), &netError{cmd: "git " + args[0], reason: reason, failure: failure, err: err}
+		return stdout.String(), &netError{cmd: "git " + args[0], reason: reason, failure: failure, noPrompt: io.NoPrompt, err: err}
 	}
 	return stdout.String(), nil
 }

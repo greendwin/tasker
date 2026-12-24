@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 
@@ -32,6 +33,10 @@ type SyncOptions struct {
 	// Progress shows a push's progress on Stderr; git cannot tell by itself
 	// whether that is a terminal.
 	Progress bool
+	// NoPrompt makes git, its helpers and ssh fail where they would ask, and
+	// gives each network command a minute. Stdin is ignored; an error says
+	// what git said, so Stderr may be nil.
+	NoPrompt bool
 	// Context, when done, stops the sync: a running network git command is
 	// killed and the sync returns ErrSyncInterrupted. nil never stops it.
 	Context context.Context
@@ -199,7 +204,11 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return SyncResult{}, fmt.Errorf("tasker: choosing scratch refs: %w", err)
 	}
-	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, progress: o.Progress, io: netIO{Stdin: o.Stdin, Stderr: o.Stderr},
+	io := netIO{Stdin: o.Stdin, Stderr: o.Stderr, NoPrompt: o.NoPrompt}
+	if o.NoPrompt {
+		io.SSHCommand = noPromptSSH(os.Getenv, cfg)
+	}
+	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, io: io, progress: o.Progress,
 		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}}
 	ctx := o.Context
 	if ctx == nil {
