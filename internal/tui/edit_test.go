@@ -121,9 +121,9 @@ func TestNoEditorSaysWhy(t *testing.T) {
 	}
 }
 
-// ctrl+e with no editor keeps the prompt open with what was typed, so the
-// title is not lost; the error shows until the next key.
-func TestCtrlEWithoutAnEditorKeepsThePrompt(t *testing.T) {
+// ctrl+e with no editor keeps the create row open with what was typed, so
+// the title is not lost; the error shows until the next key.
+func TestCtrlEWithoutAnEditorKeepsTheCreateRow(t *testing.T) {
 	src := afterCreate(t, newSpec(idAB1, ""))
 	m := sized(New(src, Options{EditorErr: errors.New("tasker: cannot find an editor: x")}), 80, 14)
 	cursorTo(t, m, idAD7, "")
@@ -132,38 +132,18 @@ func TestCtrlEWithoutAnEditorKeepsThePrompt(t *testing.T) {
 	if cmd := send(m, "ctrl+e"); cmd != nil {
 		t.Error("ctrl+e ran something without an editor")
 	}
-	if m.mode != modePrompt || m.prompt.line.String() != "Draft" {
-		t.Fatalf("mode %v, prompt %+v: the prompt should stay open", m.mode, m.prompt)
+	if m.mode != modeEdit || m.edit.line.String() != "Draft" {
+		t.Fatalf("mode %v, edit %+v: the create row should stay open", m.mode, m.edit)
 	}
-	if row := statusRow(m); row != "editor failed: cannot find an editor: x" {
+	if row := statusRow(m); !strings.HasSuffix(row, "editor failed: cannot find an editor: x") {
 		t.Errorf("status = %q", row)
 	}
 	send(m, "!")
-	if row := statusRow(m); !strings.HasSuffix(row, ": Draft!") {
-		t.Errorf("status after a key = %q", row)
+	if m.edit == nil || m.edit.line.String() != "Draft!" {
+		t.Errorf("edit after a key = %+v", m.edit)
 	}
 	send(m, "enter")
 	wantCalls(t, src, `Create "Draft!" parent="`+idAB1+`" cat="" desc=""`)
-}
-
-func TestCreateInEditor(t *testing.T) {
-	src := afterCreate(t, newSpec(idAB1, ""))
-	f := &fakeEditor{saved: "# Real title\n\n\nBody line\n"}
-	m := editorModel(t, src, f)
-	cursorTo(t, m, idAD7, "")
-	send(m, "c", "D", "r", "a", "f", "t")
-	cmd := send(m, "ctrl+e")
-	if m.mode != modeNormal {
-		t.Errorf("mode = %v, the prompt should be closed", m.mode)
-	}
-	edited(t, m, cmd)
-	if f.before != "# Draft\n\n" {
-		t.Errorf("file held %q", f.before)
-	}
-	wantCalls(t, src, `Create "Real title" parent="`+idAB1+`" cat="" desc="Body line"`)
-	if _, err := os.Stat(f.path); !os.IsNotExist(err) {
-		t.Errorf("temp file still there: %v", err)
-	}
 }
 
 // The blank lines between title and description go, but the description's
@@ -201,7 +181,7 @@ func TestCtrlEEditorNotFoundSaysHowToSetOne(t *testing.T) {
 	typeText(m, "Draft")
 	send(m, "ctrl+e")
 	want := `editor "vi" not found; set one with git config --global core.editor "<command>" or the EDITOR variable`
-	if row := statusRow(m); row != want {
-		t.Errorf("status = %q, want %q", row, want)
+	if row := statusRow(m); !strings.HasSuffix(row, want) {
+		t.Errorf("status = %q, want it to end in %q", row, want)
 	}
 }

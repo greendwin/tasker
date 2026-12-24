@@ -343,14 +343,30 @@ func (m *Model) find(k lineKey) int {
 // treeHeight is the number of tree lines: the screen less the status bar.
 func (m *Model) treeHeight() int { return max(m.height-1, 0) }
 
+// createRow stands in displayRows for the row a create is typed on.
+const createRow = -3
+
+// creating reports whether a create row is open and has a place in the tree.
+func (m *Model) creating() bool {
+	return m.edit != nil && m.edit.create != nil && !m.edit.gone
+}
+
 // displayRows maps each row of the tree pane to the index of its line, or -1
 // for the blank row that precedes every header but the first. Blank rows are
-// drawn only; they are not lines, so the cursor never stops on one.
+// drawn only; they are not lines, so the cursor never stops on one. The move
+// placeholder and the create row are drawn rows too.
 func (m *Model) displayRows() []int {
-	rows := make([]int, 0, len(m.lines)*2+1)
+	rows := make([]int, 0, len(m.lines)*2+2)
 	gap := -1
 	if m.move != nil {
 		gap = m.move.gap
+	}
+	after := -2
+	if m.creating() {
+		after = m.createAfter()
+	}
+	if after == -1 && len(m.lines) == 0 {
+		rows = append(rows, createRow)
 	}
 	for i, l := range m.lines {
 		if i == gap {
@@ -360,6 +376,9 @@ func (m *Model) displayRows() []int {
 			rows = append(rows, -1)
 		}
 		rows = append(rows, i)
+		if i == after {
+			rows = append(rows, createRow)
+		}
 	}
 	if gap == len(m.lines) {
 		rows = append(rows, placeholderRow)
@@ -407,6 +426,9 @@ func (m *Model) scroll() {
 	row := m.displayRow(m.cursor)
 	if m.move != nil {
 		row = m.displayRow(placeholderRow)
+	}
+	if m.creating() {
+		row = m.displayRow(createRow)
 	}
 	if row < m.top {
 		m.top = row

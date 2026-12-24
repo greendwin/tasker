@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -24,21 +25,83 @@ func newSpec(parent, cat string) taskSpec {
 	return taskSpec{id: idNW1, alias: "nw1", title: "New story", parent: parent, ord: "z", cat: cat, status: task.StatusPending}
 }
 
+// screenAfter is the raw screen row drawn just after the row of task id.
+func screenAfter(t *testing.T, m *Model, id string) string {
+	t.Helper()
+	i := m.lineOf(id)
+	if i < 0 {
+		t.Fatalf("no line for %s", id)
+	}
+	rows := strings.Split(m.screen(), "\n")
+	r := m.displayRow(i) - m.top + 1
+	if r >= len(rows)-1 {
+		t.Fatalf("no screen row after %s", id)
+	}
+	return rows[r]
+}
+
+// createRowAt reports whether row is the empty create row: reverse video,
+// the gutter and indent spaces, then the box's cursor cell.
+func createRowAt(row string, indent int) bool {
+	return strings.HasPrefix(row, reverseOn+gutterPlain+strings.Repeat(" ", indent)+reverseOff+" "+reverseOn)
+}
+
+func TestCreateOpensARowWhereTheTaskLands(t *testing.T) {
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idAB1, "")
+	send(m, "C")
+	if m.mode != modeEdit {
+		t.Fatalf("C: mode = %v", m.mode)
+	}
+	// ab1's visible subtasks are ad7 and ae2, which holds af9: the row
+	// follows the subtree, indented as a subtask of ab1.
+	if row := screenAfter(t, m, idAF9); !createRowAt(row, 4) {
+		t.Errorf("row after the subtasks = %q", row)
+	}
+	if row := statusRow(m); row != "[EDIT]  enter create  esc cancel  ctrl+e editor" {
+		t.Errorf("status row = %q", row)
+	}
+	send(m, "esc")
+
+	cursorTo(t, m, idAB1, "")
+	send(m, "c")
+	if row := screenAfter(t, m, idAF9); !createRowAt(row, 2) {
+		t.Errorf("row after backend's last story = %q", row)
+	}
+	send(m, "esc")
+
+	cursorTo(t, m, idAF9, "")
+	send(m, "c")
+	if row := screenAfter(t, m, idAF9); !createRowAt(row, 6) {
+		t.Errorf("c on af9: row after it = %q", row)
+	}
+}
+
+func TestCreateEnterCreates(t *testing.T) {
+	src := afterCreate(t, newSpec(idAB1, ""))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idAB1, "")
+	send(m, "C", "F", "i", "x", "enter")
+	wantCalls(t, src, `Create "Fix" parent="`+idAB1+`" cat="" desc=""`)
+	if m.cursorLine().TaskID != idNW1 {
+		t.Errorf("cursor on %+v, want the created task", m.cursorLine())
+	}
+	if m.mode != modeNormal || m.edit != nil {
+		t.Errorf("mode = %v", m.mode)
+	}
+}
+
 func TestCreateSiblingStoryKeepsTheCategory(t *testing.T) {
 	src := afterCreate(t, newSpec("", "backend"))
 	m := sized(New(src, Options{}), 80, 14)
 	cursorTo(t, m, idAB1, "")
 	send(m, "c")
-	if row := statusRow(m); row != "new story:" {
-		t.Errorf("prompt = %q", row)
-	}
-	send(m, "N", "e", "w", " ", "s", "t", "o", "r", "y", "enter")
+	typeText(m, "New story")
+	send(m, "enter")
 	wantCalls(t, src, `Create "New story" parent="" cat="legacy:backend" desc=""`)
 	if m.cursorLine().TaskID != idNW1 {
 		t.Errorf("cursor on %+v, want the created task", m.cursorLine())
-	}
-	if m.mode != modeNormal {
-		t.Errorf("mode = %v", m.mode)
 	}
 }
 
@@ -46,7 +109,11 @@ func TestCreateOnAHeaderUsesItsCategory(t *testing.T) {
 	src := afterCreate(t, newSpec("", "tooling"))
 	m := sized(New(src, Options{}), 80, 14)
 	cursorTo(t, m, "", "legacy:tooling")
-	send(m, "c", "t", "enter")
+	send(m, "c")
+	if row := screenAfter(t, m, idCJ5); !createRowAt(row, 2) {
+		t.Errorf("row after tooling's story = %q", row)
+	}
+	send(m, "t", "enter")
 	wantCalls(t, src, `Create "t" parent="" cat="legacy:tooling" desc=""`)
 }
 
@@ -55,8 +122,8 @@ func TestCreateSiblingTask(t *testing.T) {
 	m := sized(New(src, Options{}), 80, 14)
 	cursorTo(t, m, idAD7, "")
 	send(m, "c")
-	if row := statusRow(m); row != "new task under ab1:" {
-		t.Errorf("prompt = %q", row)
+	if row := screenAfter(t, m, idAF9); !createRowAt(row, 4) {
+		t.Errorf("row after ab1's subtasks = %q", row)
 	}
 	send(m, "t", "enter")
 	wantCalls(t, src, `Create "t" parent="`+idAB1+`" cat="" desc=""`)
@@ -69,35 +136,100 @@ func TestCreateChild(t *testing.T) {
 	src := afterCreate(t, newSpec(idAE2, ""))
 	m := sized(New(src, Options{}), 80, 14)
 	cursorTo(t, m, idAE2, "")
-	send(m, "C")
-	if row := statusRow(m); row != "new task under ae2:" {
-		t.Errorf("prompt = %q", row)
-	}
-	send(m, "t", "enter")
+	send(m, "C", "t", "enter")
 	wantCalls(t, src, `Create "t" parent="`+idAE2+`" cat="" desc=""`)
 }
 
 func TestCreateOnEmptyTree(t *testing.T) {
 	src := source(board(t))
 	m := sized(New(src, Options{}), 80, 6)
-	send(m, "c", "t", "enter")
+	send(m, "c")
+	if row := strings.Split(m.screen(), "\n")[0]; !strings.HasPrefix(row, reverseOn+gutterPlain+reverseOff+" "+reverseOn) {
+		t.Errorf("first row = %q, want the create row", row)
+	}
+	send(m, "t", "enter")
 	wantCalls(t, src, `Create "t" parent="" cat="" desc=""`)
 	src = source(board(t))
 	m = sized(New(src, Options{}), 80, 6)
 	send(m, "C")
 	if m.mode != modeNormal {
-		t.Errorf("C on an empty tree opened a prompt")
+		t.Errorf("C on an empty tree opened a create row")
 	}
 }
 
-func TestCreateWithAnEmptyTitleWritesNothing(t *testing.T) {
+func TestCreateEmptyTitleCreatesNothing(t *testing.T) {
+	for _, keys := range [][]string{{"c", "enter"}, {"c", " ", "enter"}} {
+		src := source(standardBoard(t))
+		m := sized(New(src, Options{}), 80, 14)
+		send(m, keys...)
+		wantCalls(t, src)
+		if m.mode != modeNormal {
+			t.Errorf("%q: mode = %v", keys, m.mode)
+		}
+	}
+}
+
+func TestCreateEscKeepsTypedTitle(t *testing.T) {
 	src := source(standardBoard(t))
 	m := sized(New(src, Options{}), 80, 14)
-	send(m, "c", " ", "enter")
+	cursorTo(t, m, idAB1, "")
+	send(m, "C", "a", "esc")
+	if m.mode != modeEdit {
+		t.Fatalf("mode = %v, want the row kept", m.mode)
+	}
+	if row := statusRow(m); !strings.HasSuffix(row, discardHint) {
+		t.Errorf("status row = %q", row)
+	}
+	send(m, "esc")
+	if m.mode != modeNormal {
+		t.Errorf("second esc: mode = %v", m.mode)
+	}
+	wantCalls(t, src)
+	if m.cursorLine().TaskID != idAB1 {
+		t.Errorf("cursor on %+v, want ab1", m.cursorLine())
+	}
+
+	send(m, "C", "esc")
+	if m.mode != modeNormal {
+		t.Errorf("esc on an empty row: mode = %v", m.mode)
+	}
 	wantCalls(t, src)
 }
 
-func TestCreateUnfoldsAFoldedCategory(t *testing.T) {
+func TestCreateParentLeftTheView(t *testing.T) {
+	for name, c := range map[string]struct {
+		cursor, key string
+		gone        []string
+	}{
+		"subtask": {idAE2, "C", []string{idAE2, idAF9}},
+		"story":   {idCJ5, "c", []string{idCJ5}},
+	} {
+		src := watched(standardBoard(t), deletedElsewhere(t, c.gone...))
+		m := sized(New(src, Options{}), 80, 14)
+		cursorTo(t, m, c.cursor, "")
+		send(m, c.key, "x")
+		m.Update(changedMsg{})
+		if row := statusRow(m); !strings.HasSuffix(row, createLeft) {
+			t.Errorf("%s: status row = %q", name, row)
+		}
+		for _, row := range strings.Split(m.screen(), "\n") {
+			if strings.Contains(row, reverseOff+" "+reverseOn) {
+				t.Errorf("%s: the create row is still drawn: %q", name, row)
+			}
+		}
+		send(m, "y")
+		if row := statusRow(m); !strings.HasSuffix(row, createLeft) {
+			t.Errorf("%s: status row after a key = %q", name, row)
+		}
+		send(m, "enter")
+		if m.mode != modeNormal {
+			t.Errorf("%s: mode = %v after enter", name, m.mode)
+		}
+		wantCalls(t, src)
+	}
+}
+
+func TestCreateInFoldedCategoryUnfoldsIt(t *testing.T) {
 	src := afterCreate(t, newSpec("", "backend"))
 	m := sized(New(src, Options{}), 80, 14)
 	cursorTo(t, m, "", "legacy:backend")
@@ -105,12 +237,36 @@ func TestCreateUnfoldsAFoldedCategory(t *testing.T) {
 	if !m.folded["legacy:backend"] {
 		t.Fatal("backend did not fold")
 	}
-	send(m, "c", "t", "enter")
+	send(m, "c")
 	if m.folded["legacy:backend"] {
 		t.Error("backend is still folded")
 	}
+	if row := screenAfter(t, m, idAF9); !createRowAt(row, 2) {
+		t.Errorf("row after backend's last story = %q", row)
+	}
+	send(m, "t", "enter")
 	if m.cursorLine().TaskID != idNW1 {
 		t.Errorf("cursor on %+v, want the created task", m.cursorLine())
+	}
+}
+
+func TestCreateCtrlEOpensEditorWithTitle(t *testing.T) {
+	src := afterCreate(t, newSpec(idAB1, ""))
+	f := &fakeEditor{saved: "# Real title\n\n\nBody line\n"}
+	m := editorModel(t, src, f)
+	cursorTo(t, m, idAD7, "")
+	send(m, "c", "D", "r", "a", "f", "t")
+	cmd := send(m, "ctrl+e")
+	if m.mode != modeNormal || m.edit != nil {
+		t.Errorf("mode = %v, the create row should be closed", m.mode)
+	}
+	edited(t, m, cmd)
+	if f.before != "# Draft\n\n" {
+		t.Errorf("file held %q", f.before)
+	}
+	wantCalls(t, src, `Create "Real title" parent="`+idAB1+`" cat="" desc="Body line"`)
+	if _, err := os.Stat(f.path); !os.IsNotExist(err) {
+		t.Errorf("temp file still there: %v", err)
 	}
 }
 

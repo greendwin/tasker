@@ -10,10 +10,13 @@ import (
 	"github.com/greendwin/tasker/internal/render"
 )
 
-// inlineEdit is a title, or a category name, being edited on its own row.
-// Exactly one of id (a task) and cat (a category header) is set.
+// inlineEdit is a title, or a category name, being edited on its own row,
+// or the title of a task being created on an empty row of its own. Exactly
+// one of id (a task), cat (a category header) and create is set; a create
+// opens with an empty orig.
 type inlineEdit struct {
 	id, cat string
+	create  *newRow
 	line    lineEdit
 	orig    string
 	// gone is set when the row left the view: the mode stays, swallowing
@@ -25,10 +28,15 @@ type inlineEdit struct {
 	armed bool
 }
 
+// newRow is where a create row's task will be made: under parentID, or, as
+// a story, in cat ("" for uncategorised).
+type newRow struct{ parentID, cat string }
+
 const (
 	emptyTitle   = "a task title cannot be empty"
 	taskLeft     = "nothing saved: the task left the view"
 	categoryLeft = "nothing saved: the category left the view"
+	createLeft   = "nothing created: the parent left the view"
 )
 
 // startEdit opens the edit box on l: a task's title, or a category's name on
@@ -57,16 +65,26 @@ func (m *Model) startEdit(l render.Line) {
 	m.mode, m.edit = modeEdit, e
 }
 
-// closeEdit returns to normal keys.
+// closeEdit returns to normal keys, with the cursor back in view: a create
+// row may have scrolled it off.
 func (m *Model) closeEdit() {
 	m.mode, m.edit = modeNormal, nil
+	m.scroll()
 }
 
 // editLine is the index of the line being edited, or -1 when it has left
-// the view.
+// the view. For a create it is the line the create row follows, or -1 when
+// its parent or header left the view; on the empty tree, where the row is
+// drawn first, an uncategorised create is at 0.
 func (m *Model) editLine() int {
 	if m.edit == nil {
 		return -1
+	}
+	if c := m.edit.create; c != nil {
+		if len(m.lines) == 0 && c.parentID == "" && c.cat == "" {
+			return 0
+		}
+		return m.createAfter()
 	}
 	if m.edit.id != "" {
 		return m.lineOf(m.edit.id)
@@ -85,6 +103,9 @@ func (m *Model) dropVanishedEdit() {
 }
 
 func (m *Model) goneMsg() string {
+	if m.edit.create != nil {
+		return createLeft
+	}
 	if m.edit.id == "" {
 		return categoryLeft
 	}
@@ -114,6 +135,15 @@ func (m *Model) editKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		return m.saveEdit()
 	case "ctrl+e":
+		if c := e.create; c != nil {
+			// The row closes only once the editor is on its way; when it
+			// cannot start, the row stays with what was typed.
+			cmd := m.createInEditor(c.parentID, c.cat, e.line.String())
+			if cmd != nil {
+				m.closeEdit()
+			}
+			return cmd
+		}
 		if e.id == "" {
 			return nil
 		}
@@ -139,10 +169,17 @@ func (m *Model) editKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // saveEdit writes the edit box: nothing when the text is unchanged, a
 // refusal for an empty title (the box stays open), else the edit or the
-// rename.
+// rename. A create row makes its task, or nothing for a blank title.
 func (m *Model) saveEdit() tea.Cmd {
 	e := m.edit
 	text := e.line.String()
+	if c := e.create; c != nil {
+		m.closeEdit()
+		if title := strings.TrimSpace(text); title != "" {
+			m.finishCreate(c.parentID, c.cat, title, "")
+		}
+		return nil
+	}
 	if e.id != "" && strings.TrimSpace(text) == "" {
 		m.setStatus(emptyTitle, true)
 		return nil

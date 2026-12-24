@@ -14,6 +14,7 @@ import (
 // key table (see hintText).
 const (
 	editHints     = "  enter save  esc cancel  ctrl+e editor"
+	createHints   = "  enter create  esc cancel  ctrl+e editor"
 	goneEditHints = "  enter esc close"
 	moveHints     = "  j k place  h l level  enter move  esc cancel  q quit"
 )
@@ -54,6 +55,9 @@ func (m *Model) hintText(w int) string {
 		if m.edit != nil && m.edit.gone {
 			// The row left the view: enter only closes the box now.
 			return goneEditHints
+		}
+		if m.edit != nil && m.edit.create != nil {
+			return createHints
 		}
 		return editHints
 	case modeMove:
@@ -143,7 +147,11 @@ func (m *Model) treeLines(w int) []string {
 	th := m.treeHeight()
 	out := make([]string, th)
 	if len(m.lines) == 0 {
-		if th > 0 {
+		switch {
+		case th == 0:
+		case m.creating():
+			out[0] = m.createLine(gutterPlain, w)
+		default:
 			out[0] = render.NewStyles(m.opts.Color).Count(ansi.Truncate(emptyBoard, w, "…"))
 		}
 		return out
@@ -159,6 +167,10 @@ func (m *Model) treeLines(w int) []string {
 			out[i] = m.placeholderLine(gutterPlain, w)
 			continue
 		}
+		if idx == createRow {
+			out[i] = m.createLine(gutterPlain, w)
+			continue
+		}
 		if idx < 0 {
 			continue // the blank row between groups
 		}
@@ -170,9 +182,9 @@ func (m *Model) treeLines(w int) []string {
 			out[i] = m.moverLine(idx, gutter, w)
 		} else if m.mode == modeMove {
 			out[i] = ansi.Truncate(gutter+ansi.Truncate(m.lines[idx].Text, rw, "…"), w, "")
-		} else if m.edit != nil && idx == m.editLine() {
+		} else if m.edit != nil && m.edit.create == nil && idx == m.editLine() {
 			out[i] = m.inlineRow(idx, gutter, w)
-		} else if idx == m.cursor {
+		} else if idx == m.cursor && !m.creating() {
 			row := ansi.Truncate(gutter+ansi.Truncate(m.plain[idx].Text, rw, "…"), w, "")
 			out[i] = reverseOn + pad(row, w) + reverseOff
 		} else {
