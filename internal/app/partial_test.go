@@ -3,6 +3,7 @@ package app_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -246,6 +247,30 @@ func TestCreateReadBackFailureReturnsACopy(t *testing.T) {
 		}
 		if c.ReclaimedFrom != nil {
 			t.Fatalf("ReclaimedFrom = %v, want nil", c.ReclaimedFrom)
+		}
+	})
+}
+
+// A read-back that succeeds but does not show the new task is a failed
+// read-back all the same: the task was written, so it is reported as written,
+// and the caller does not write it again.
+func TestCreateMissingFromTheReadBackReturnsACopy(t *testing.T) {
+	t.Parallel()
+
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		// The reload is skipped: the board read back is the one from before
+		// the write.
+		a.SetReloadForTest(func(func() error) error { return nil })
+
+		c, err := a.Create("New", "", "", "")
+		if !errors.Is(err, app.ErrReadBack) {
+			t.Fatalf("err = %v, want ErrReadBack", err)
+		}
+		if c == nil || c.Task == nil || c.Task.Title != "New" || c.Task.ID == "" {
+			t.Fatalf("Creation = %+v, want the task as written", c)
+		}
+		if !strings.Contains(err.Error(), "is not in the repository it was written to") {
+			t.Errorf("err = %v, want it to say the task is missing", err)
 		}
 	})
 }
