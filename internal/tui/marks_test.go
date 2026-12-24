@@ -124,7 +124,7 @@ func TestMarksOutsideTheTreeAreDropped(t *testing.T) {
 func TestHintsShowTheMarkCount(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 100, 12)
 	send(m, "space", "space")
-	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s r R d x status") {
+	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s start  r review") {
 		t.Errorf("status bar = %q", got)
 	}
 }

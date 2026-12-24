@@ -56,6 +56,77 @@ func setStatus(s task.Status) func(m *Model, k string) tea.Cmd {
 	return act(func(m *Model) { m.applyStatus(m.toggled(s)) })
 }
 
+// unmarked is a hint that shows only while there are no marks.
+func unmarked(word string) func(m *Model) string {
+	return func(m *Model) string {
+		if len(m.marked) > 0 {
+			return ""
+		}
+		return word
+	}
+}
+
+func markedOnly(word string) func(m *Model) string {
+	return func(m *Model) string {
+		if len(m.marked) == 0 {
+			return ""
+		}
+		return word
+	}
+}
+
+func onTask(word string) func(m *Model) string {
+	return func(m *Model) string {
+		if m.keyCtx()&ctxTask == 0 {
+			return ""
+		}
+		return unmarked(word)(m)
+	}
+}
+
+func headerOnly(word string) func(m *Model) string {
+	return func(m *Model) string {
+		if m.keyCtx()&ctxHeader == 0 {
+			return ""
+		}
+		return unmarked(word)(m)
+	}
+}
+
+var hintStatusNames = map[task.Status]string{
+	task.StatusPending:    "pending",
+	task.StatusInProgress: "in progress",
+	task.StatusInReview:   "review",
+	task.StatusDone:       "done",
+	task.StatusCancelled:  "cancelled",
+}
+
+// statusHint is the hint of a status key: the verb for a plain set (always
+// with marks), "back to <status>" when the key toggles, nothing when the
+// toggle would change nothing or the cursor is not on a task.
+func statusHint(s task.Status, verb string) func(m *Model) string {
+	return func(m *Model) string {
+		if len(m.marked) > 0 {
+			return verb
+		}
+		if m.keyCtx()&ctxTask == 0 {
+			return ""
+		}
+		t := m.src.Board().Tasks[m.cursorLine().TaskID]
+		if t == nil {
+			return ""
+		}
+		target := m.toggled(s)
+		switch {
+		case target == t.Status:
+			return ""
+		case t.Status == s:
+			return "back to " + hintStatusNames[target]
+		}
+		return verb
+	}
+}
+
 var keyTable = sync.OnceValue(func() []binding {
 	return []binding{
 		{keys: []string{"q", "ctrl+c"}, show: "q", group: groupView, when: ctxAny, help: "quit",
@@ -76,7 +147,16 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act(func(m *Model) {
 				m.moveTo(m.lineAtRow(m.displayRow(m.cursor)+max(m.treeHeight(), 1), true))
 			})},
-		{keys: []string{"enter"}, show: "enter", group: groupEdit, when: ctxHeader | ctxTask, help: "edit the title",
+		{keys: []string{"enter"}, show: "enter", group: groupEdit, when: ctxTask, help: "edit the title", rank: 7,
+			hint: unmarked("edit"),
+			run:  act(func(m *Model) { m.startEdit(m.cursorLine()) })},
+		{keys: []string{"enter"}, show: "enter", group: groupEdit, when: ctxHeader, help: "rename the category", rank: 7,
+			hint: func(m *Model) string {
+				if notACategoryMsg(m.cursorLine().Cat) != "" {
+					return ""
+				}
+				return unmarked("rename")(m)
+			},
 			run: act(func(m *Model) { m.startEdit(m.cursorLine()) })},
 		{keys: []string{"tab"}, show: "tab", group: groupView, when: ctxAny, help: "show or hide the details",
 			run: act(func(m *Model) { m.detail = !m.detail })},
@@ -84,27 +164,50 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act(func(m *Model) { m.scrollDetail(m.treeHeight() / 2) })},
 		{keys: []string{"ctrl+u"}, show: "ctrl+u", group: groupView, when: ctxAny, help: "scroll the details up",
 			run: act(func(m *Model) { m.scrollDetail(-m.treeHeight() / 2) })},
-		{keys: []string{"left", "h"}, show: "h", group: groupNav, when: ctxHeader, help: "fold the category",
+		{keys: []string{"left", "h"}, show: "h", group: groupNav, when: ctxHeader, help: "fold the category", rank: 8,
+			hint: func(m *Model) string {
+				if m.folded[m.cursorLine().Cat] {
+					return ""
+				}
+				return unmarked("fold")(m)
+			},
 			run: act(func(m *Model) { m.fold(m.cursorLine().Cat, true) })},
-		{keys: []string{"right", "l"}, show: "l", group: groupNav, when: ctxHeader, help: "unfold the category",
+		{keys: []string{"right", "l"}, show: "l", group: groupNav, when: ctxHeader, help: "unfold the category", rank: 8,
+			hint: func(m *Model) string {
+				if !m.folded[m.cursorLine().Cat] {
+					return ""
+				}
+				return unmarked("unfold")(m)
+			},
 			run: act(func(m *Model) { m.fold(m.cursorLine().Cat, false) })},
-		{keys: []string{"space"}, show: "space", group: groupMove, when: ctxAny, help: "mark the task and go down",
+		{keys: []string{"space"}, show: "space", group: groupMove, when: ctxAny, help: "mark the task and go down", rank: 11, hint: onTask("mark"),
 			run: act(func(m *Model) {
 				m.toggleMark()
 				m.moveTo(m.cursor + 1)
 			})},
-		{keys: []string{"esc"}, show: "esc", group: groupMove, when: ctxMarked, help: "clear the marks",
+		{keys: []string{"esc"}, show: "esc", group: groupMove, when: ctxMarked, help: "clear the marks", rank: 1, hint: func(*Model) string { return "clear" },
 			run: act(func(m *Model) { clear(m.marked) })},
-		{keys: []string{"s"}, show: "s", group: groupStatus, when: ctxAny, help: "start", run: setStatus(task.StatusInProgress)},
-		{keys: []string{"r"}, show: "r", group: groupStatus, when: ctxAny, help: "send to review", run: setStatus(task.StatusInReview)},
-		{keys: []string{"d"}, show: "d", group: groupStatus, when: ctxAny, help: "mark done", run: setStatus(task.StatusDone)},
-		{keys: []string{"x"}, show: "x", group: groupStatus, when: ctxAny, help: "cancel", run: setStatus(task.StatusCancelled)},
-		{keys: []string{"R"}, show: "R", group: groupStatus, when: ctxAny, help: "reset to pending", run: setStatus(task.StatusPending)},
-		{keys: []string{"c"}, show: "c", group: groupEdit, when: ctxAny, help: "create a task",
+		{keys: []string{"s"}, show: "s", group: groupStatus, when: ctxAny, help: "start", rank: 2, hint: statusHint(task.StatusInProgress, "start"), run: setStatus(task.StatusInProgress)},
+		{keys: []string{"r"}, show: "r", group: groupStatus, when: ctxAny, help: "send to review", rank: 3, hint: statusHint(task.StatusInReview, "review"), run: setStatus(task.StatusInReview)},
+		{keys: []string{"d"}, show: "d", group: groupStatus, when: ctxAny, help: "mark done", rank: 4, hint: statusHint(task.StatusDone, "done"), run: setStatus(task.StatusDone)},
+		{keys: []string{"x"}, show: "x", group: groupStatus, when: ctxAny, help: "cancel", rank: 5, hint: markedOnly("cancel"), run: setStatus(task.StatusCancelled)},
+		{keys: []string{"R"}, show: "R", group: groupStatus, when: ctxAny, help: "reset to pending", rank: 6, hint: markedOnly("reset"), run: setStatus(task.StatusPending)},
+		{keys: []string{"c"}, show: "c", group: groupEdit, when: ctxAny, help: "create a task", rank: 9,
+			hint: func(m *Model) string {
+				if m.keyCtx()&ctxTask != 0 {
+					return unmarked("new")(m)
+				}
+				return unmarked("new story")(m)
+			},
 			run: act(func(m *Model) { m.create(false) })},
 		{keys: []string{"C"}, show: "C", group: groupEdit, when: ctxAny, help: "create a subtask",
 			run: act(func(m *Model) { m.create(true) })},
-		{keys: []string{"N"}, show: "N", group: groupEdit, when: ctxAny, help: "create a category",
+		{keys: []string{"N"}, show: "N", group: groupEdit, when: ctxAny, help: "create a category", rank: 10, hint: func(m *Model) string {
+			if m.keyCtx()&ctxTask != 0 {
+				return ""
+			}
+			return unmarked("new category")(m)
+		},
 			run: act((*Model).newCategory)},
 		{keys: []string{"e"}, show: "e", group: groupEdit, when: ctxAny, help: "edit the title",
 			run: act(func(m *Model) { m.startEdit(m.cursorLine()) })},
@@ -116,15 +219,21 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act((*Model).editLabels)},
 		{keys: []string{"n"}, show: "n", group: groupNotes, when: ctxAny, help: "add a comment",
 			run: func(m *Model, _ string) tea.Cmd { return m.addComment() }},
-		{keys: []string{"#"}, show: "#", group: groupMove, when: ctxAny, help: "set the category",
+		{keys: []string{"#"}, show: "#", group: groupMove, when: ctxAny, help: "set the category", rank: 13, hint: markedOnly("cat"),
 			run: act((*Model).setCategory)},
-		{keys: []string{"m"}, show: "m", group: groupMove, when: ctxAny, help: "move",
+		{keys: []string{"m"}, show: "m", group: groupMove, when: ctxAny, help: "move", rank: 12,
+			hint: func(m *Model) string {
+				if m.keyCtx()&(ctxTask|ctxMarked) == 0 {
+					return ""
+				}
+				return "move"
+			},
 			run: act((*Model).startMove)},
 		{keys: []string{"M"}, show: "M", group: groupMove, when: ctxAny, help: "move under a parent",
 			run: act((*Model).reparent)},
-		{keys: []string{"J"}, show: "J", group: groupMove, when: ctxAny, help: "move down in the list",
+		{keys: []string{"J"}, show: "J K", group: groupMove, when: ctxAny, help: "move down in the list", rank: 14, hint: headerOnly("order"),
 			run: act(func(m *Model) { m.reorder(true) })},
-		{keys: []string{"K"}, show: "K", group: groupMove, when: ctxAny, help: "move up in the list",
+		{keys: []string{"K"}, show: "K", group: groupMove, when: ctxAny, help: "move up in the list", rank: 15,
 			run: act(func(m *Model) { m.reorder(false) })},
 		{keys: []string{"a"}, show: "a", group: groupView, when: ctxAny, help: "show or hide its closed subtasks",
 			run: act(func(m *Model) { m.toggleShown(m.cursorLine()) })},

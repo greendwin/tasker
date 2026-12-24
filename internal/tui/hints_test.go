@@ -3,32 +3,77 @@ package tui
 import (
 	"strings"
 	"testing"
-)
 
-const (
-	taskHintsWant   = "s r R d x status  c C new  enter e E edit  space mark  m move  J K order  a closed  l h fold  t todo  L labels  n note  # cat  tab detail  A all  q quit"
-	headerHintsWant = "l h fold  enter e rename  J K order  a closed  c new story  N new category  A all  q quit"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/greendwin/tasker/internal/task"
 )
 
 func TestHintsOnTaskRow(t *testing.T) {
+	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
-	if got := statusLine(m); !strings.HasPrefix(got, taskHintsWant) {
+	cursorTo(t, m, idAE2, "")
+	want := "s start  r review  d done  enter edit  c new  space mark  m move  ? keys"
+	if got := statusLine(m); !strings.HasPrefix(got, want) {
 		t.Errorf("status bar = %q", got)
 	}
 }
 
+func TestHintsSayBack(t *testing.T) {
+	t.Parallel()
+	src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusInProgress, prev: task.StatusInReview}))
+	m := sized(New(src, Options{}), 200, 12)
+	if got := statusLine(m); !strings.HasPrefix(got, "s back to review  ") {
+		t.Errorf("status bar = %q", got)
+	}
+}
+
+func TestHintsSkipANoOpToggle(t *testing.T) {
+	t.Parallel()
+	// A done task whose previous status is done too: d would toggle to done.
+	src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusDone, prev: task.StatusDone}))
+	m := sized(New(src, Options{}), 200, 12)
+	if got := statusLine(m); strings.Contains(got, "d done") || strings.Contains(got, "back to done") {
+		t.Errorf("status bar = %q offers a no-op", got)
+	}
+}
+
 func TestHintsOnHeaderRow(t *testing.T) {
+	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	cursorTo(t, m, "", "legacy:backend")
-	if got := statusLine(m); !strings.HasPrefix(got, headerHintsWant) {
+	want := "enter rename  h fold  c new story  N new category  J K order  ? keys"
+	if got := statusLine(m); !strings.HasPrefix(got, want) {
+		t.Errorf("status bar = %q", got)
+	}
+	send(m, "h")
+	if got := statusLine(m); !strings.HasPrefix(got, "enter rename  l unfold  c new story") {
+		t.Errorf("folded status bar = %q", got)
+	}
+}
+
+func TestHintsOnUncategorizedHeader(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
+	cursorTo(t, m, "", "")
+	if got := statusLine(m); strings.Contains(got, "enter rename") || !strings.HasPrefix(got, "h fold  c new story") {
+		t.Errorf("status %q on (uncategorized)", got)
+	}
+}
+
+func TestHintsOnEmptyTree(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(board(t)), Options{}), 200, 12)
+	if got := statusLine(m); !strings.HasPrefix(got, "c new story  N new category  ? keys") {
 		t.Errorf("status bar = %q", got)
 	}
 }
 
 func TestBadgeWithMarks(t *testing.T) {
+	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	send(m, "space", "space")
-	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s r R d") {
+	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s start  r review  d done  x cancel  R reset  m move  # cat  ? keys") {
 		t.Errorf("status bar = %q", got)
 	}
 	c := sized(New(source(standardBoard(t)), Options{Color: true}), 200, 12)
@@ -37,6 +82,37 @@ func TestBadgeWithMarks(t *testing.T) {
 	bar := rows[len(rows)-1]
 	if i, j := strings.Index(bar, reverseOn), strings.Index(bar, "2 MARKED"); i < 0 || j < i {
 		t.Errorf("coloured bar = %q, want reverse video before the badge", bar)
+	}
+}
+
+func TestHintsDropWholeEntriesWhenNarrow(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
+	cursorTo(t, m, idAE2, "")
+	full := strings.Split(strings.TrimSuffix(m.hintText(200), "  "+keysHint), "  ")
+	for w := 10; w <= 80; w++ {
+		got := m.hintText(w)
+		if !strings.HasSuffix(got, keysHint) || len(got) > w {
+			t.Fatalf("w=%d: %q", w, got)
+		}
+		rest := strings.TrimSuffix(strings.TrimSuffix(got, keysHint), "  ")
+		if rest == "" {
+			continue
+		}
+		parts := strings.Split(rest, "  ")
+		for i, p := range parts {
+			if p != full[i] {
+				t.Fatalf("w=%d: entry %q is not %q in %q", w, p, full[i], got)
+			}
+		}
+	}
+}
+
+func TestHintsNarrowerThanKeysHint(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 4, 12)
+	if got := statusLine(m); ansi.StringWidth(got) > 4 {
+		t.Errorf("status bar = %q wider than the window", got)
 	}
 }
 
@@ -64,20 +140,5 @@ func TestBadgeSurvivesANarrowBar(t *testing.T) {
 	send(m, "space", "space")
 	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  ") {
 		t.Errorf("narrow bar = %q", got)
-	}
-}
-
-func TestHintsOnEmptyTree(t *testing.T) {
-	m := sized(New(source(board(t)), Options{}), 200, 12)
-	if got := statusLine(m); !strings.HasPrefix(got, "c new story  N new category  q quit") {
-		t.Errorf("status bar = %q", got)
-	}
-}
-
-func TestHeaderHintsWithoutRenameOnUncategorized(t *testing.T) {
-	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
-	cursorTo(t, m, "", "")
-	if strings.Contains(statusLine(m), "e rename") {
-		t.Errorf("status %q offers rename on (uncategorized)", statusLine(m))
 	}
 }

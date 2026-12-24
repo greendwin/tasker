@@ -42,6 +42,9 @@ func TestEnterNoLongerOpensDetail(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 100, 20)
 	cursorTo(t, m, idAD7, "")
 	send(m, "enter")
+	if m.mode != modeEdit {
+		t.Errorf("enter left mode %v, want modeEdit", m.mode)
+	}
 	send(m, "esc")
 	if m.detail {
 		t.Error("enter opened the details")

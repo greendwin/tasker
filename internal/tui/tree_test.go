@@ -36,7 +36,7 @@ func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
 	if !strings.HasPrefix(want[0].Text, "▾ backend") {
 		t.Errorf("header = %q, want a ▾ glyph", want[0].Text)
 	}
-	if g, w := strings.TrimRight(got[11], " "), strings.TrimRight(ansi.Truncate(taskHintsWant, 120, ""), " "); g != w {
+	if g, w := strings.TrimRight(got[11], " "), strings.TrimRight(ansi.Truncate("s back to pending  r review  d done  enter edit  c new  space mark  m move  ? keys", 120, ""), " "); g != w {
 		t.Errorf("status bar = %q, want %q", g, w)
 	}
 }
