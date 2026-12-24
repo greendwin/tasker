@@ -8,6 +8,9 @@ import (
 
 const keyWindowClose = "esc / ? / q close"
 
+// keyWindowTitle opens the window's top edge.
+const keyWindowTitle = "─ keys "
+
 // keyWindowItem is one line of the key window: its key text and wording,
 // and the bindings it stands for (the first, then any joined to it).
 type keyWindowItem struct {
@@ -238,19 +241,26 @@ func (m *Model) keyWindowLines(w, h int) []string {
 	closeRow := st.Count(keyWindowClose)
 	closeRow = strings.Repeat(" ", max(inner-ansi.StringWidth(keyWindowClose), 0)) + closeRow
 
-	// Rows above the close line; a cut window gives one to the marker.
+	// Rows above the close line; a cut window gives one to the marker, even
+	// when that is the only one.
 	room := h - 3
 	switch {
 	case len(body) <= room:
-	case room >= 2:
+	case room >= 1:
 		body = append(body[:room-1], st.Count(keyWindowMore))
 	default:
 		body = body[:max(room, 0)]
 	}
 	body = append(body, closeRow)
 
-	title := "┌─ keys "
-	lines := []string{title + strings.Repeat("─", max(inner+3-ansi.StringWidth(title), 0)) + "┐"}
+	// The title goes on the top edge when it fits, else the edge is plain.
+	top := keyWindowTitle
+	if n := inner + 2 - ansi.StringWidth(top); n >= 0 {
+		top += strings.Repeat("─", n)
+	} else {
+		top = strings.Repeat("─", inner+2)
+	}
+	lines := []string{"┌" + top + "┐"}
 	for _, l := range body {
 		lines = append(lines, "│ "+pad(ansi.Truncate(l, inner, "…"), inner)+" │")
 	}
@@ -264,7 +274,11 @@ func (m *Model) keyWindowLines(w, h int) []string {
 	return lines
 }
 
-// overlayKeyWindow draws the window, centred, over the tree rows in out.
+// overlayKeyWindow draws the window, centred, over the tree rows in out. A
+// row's styling right of the window holds because ansi.TruncateLeft keeps
+// the escape sequences of the cells it cuts, and ansi.Truncate those after
+// the cut, so the box starts in the row's final state; a styled cursor row
+// keeps its reverse video on both sides (TestKeyWindowKeepsTheCursorRowStyle).
 func (m *Model) overlayKeyWindow(out []string) []string {
 	win := m.keyWindowLines(m.width, len(out))
 	if len(win) == 0 {

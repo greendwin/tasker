@@ -323,3 +323,100 @@ func headingIndex(l, name string) int {
 		off = i + 1
 	}
 }
+
+// At every tiny size the screen keeps to its width and height, and the box,
+// when it has room for its edges, is closed on the right.
+func TestKeyWindowOnTinySizes(t *testing.T) {
+	t.Parallel()
+	for _, color := range []bool{false, true} {
+		for w := 1; w <= 10; w++ {
+			for h := 1; h <= 6; h++ {
+				m := sized(New(source(standardBoard(t)), Options{Color: color}), w, h)
+				send(m, "?")
+				s := plainScreen(m)
+				if len(s) > h {
+					t.Errorf("%dx%d color=%t: %d lines", w, h, color, len(s))
+				}
+				for _, l := range s {
+					if lw := ansi.StringWidth(l); lw > w {
+						t.Errorf("%dx%d color=%t: line %q is %d cells", w, h, color, l, lw)
+					}
+				}
+				win := m.keyWindowLines(w, h)
+				if len(win) > h {
+					t.Errorf("%dx%d: window has %d lines", w, h, len(win))
+				}
+				for _, l := range win {
+					if lw := ansi.StringWidth(l); lw > w {
+						t.Errorf("%dx%d: window line %q is %d cells", w, h, l, lw)
+					}
+				}
+				if w >= 4 && h >= 3 {
+					top, bottom := ansi.Strip(win[0]), ansi.Strip(win[len(win)-1])
+					if !strings.HasSuffix(top, "┐") || ansi.StringWidth(top) != ansi.StringWidth(bottom) {
+						t.Errorf("%dx%d: top %q does not match bottom %q", w, h, top, bottom)
+					}
+				}
+			}
+		}
+	}
+}
+
+// A window cut short says so whenever it has room for a body row.
+func TestKeyWindowCutSaysSoAtAnyHeight(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 24)
+	for h := 4; h <= 8; h++ {
+		win := strings.Join(m.keyWindowLines(80, h), "\n")
+		if !strings.Contains(ansi.Strip(win), keyWindowMore) {
+			t.Errorf("height %d: cut window lacks %q:\n%s", h, keyWindowMore, win)
+		}
+	}
+}
+
+// reversed is, for each cell of line, whether reverse video is on there.
+func reversed(line string) []bool {
+	var out []bool
+	on := false
+	for _, part := range sgrRe.Split(line, -1) {
+		out = append(out, make([]bool, ansi.StringWidth(part))...)
+		for i := len(out) - ansi.StringWidth(part); i < len(out); i++ {
+			out[i] = on
+		}
+		line = line[len(part):]
+		if m := sgrRe.FindString(line); m != "" {
+			line = line[len(m):]
+			for _, p := range strings.Split(strings.TrimSuffix(strings.TrimPrefix(m, "\x1b["), "m"), ";") {
+				switch p {
+				case "7":
+					on = true
+				case "27", "0", "":
+					on = false
+				}
+			}
+		}
+	}
+	return out
+}
+
+var sgrRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
+// The cursor row keeps its reverse video right of the window, colour on.
+func TestKeyWindowKeepsTheCursorRowStyle(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{Color: true}), 200, 14)
+	send(m, "?")
+	win := m.keyWindowLines(m.width, m.treeHeight())
+	ww := ansi.StringWidth(win[0])
+	x, y := (m.width-ww)/2, (m.treeHeight()-len(win))/2
+	row := m.displayRow(m.cursor) - m.top
+	if row < y || row >= y+len(win) {
+		t.Fatalf("cursor row %d is not under the window (rows %d..%d)", row, y, y+len(win)-1)
+	}
+	cells := reversed(strings.Split(m.screen(), "\n")[row])
+	for i, rev := range cells {
+		if inBox := i >= x && i < x+ww; rev == inBox {
+			t.Fatalf("cell %d of the cursor row: reverse %t, in the window %t\n%q", i, rev, inBox, strings.Split(m.screen(), "\n")[row])
+		}
+	}
+}
