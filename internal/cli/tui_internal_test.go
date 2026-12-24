@@ -22,9 +22,10 @@ func TestTUIHeldSignalLeavesQuittingToTheTUI(t *testing.T) {
 		name     string
 		tuiErr   error
 		wantCode func(int) bool
+		wantErr  string
 	}{
-		{"returns", nil, func(c int) bool { return c == 0 }},
-		{"fails to start", errors.New("tui failed"), func(c int) bool { return c != 0 }},
+		{"returns", nil, func(c int) bool { return c == 0 }, ""},
+		{"fails to start", errors.New("tui failed"), func(c int) bool { return c != 0 }, "tui failed"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -48,6 +49,9 @@ func TestTUIHeldSignalLeavesQuittingToTheTUI(t *testing.T) {
 			asTerminal(t, &out)
 			if code := Run([]string{"--color", "never", "tui"}, &out, &errOut, dir); !tc.wantCode(code) {
 				t.Fatalf("exit %d, stderr %q", code, errOut.String())
+			}
+			if !strings.Contains(errOut.String(), tc.wantErr) {
+				t.Errorf("stderr = %q, want %q", errOut.String(), tc.wantErr)
 			}
 			if len(exits) != 0 {
 				t.Errorf("exits during the TUI = %v, want none", exits)

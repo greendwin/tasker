@@ -347,3 +347,37 @@ func TestKeyWindowBarWithMarks(t *testing.T) {
 		t.Errorf("status bar = %q", got)
 	}
 }
+
+// TestNarrowBarDropsHintsButKeepsTheRightSide: a width where the hints lose
+// whole entries to make room for a message, which is shown whole.
+func TestNarrowBarDropsHintsButKeepsTheRightSide(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
+	cursorTo(t, m, idAE2, "")
+	const msg = "start: ok"
+	m.msg = msg
+	keys := hintLine(render.NewStyles(false), []hint{keysHint})
+	full := strings.Split(strings.TrimSuffix(m.hintText(200), "  "+keys), "  ")
+	const w = 50
+	m.width = w
+	bar := ansi.Strip(m.statusBar())
+	if got := ansi.StringWidth(bar); got != w {
+		t.Fatalf("bar width = %d, want %d: %q", got, w, bar)
+	}
+	if !strings.HasSuffix(bar, msg) || strings.Contains(bar, "…") {
+		t.Fatalf("right side cut: %q", bar)
+	}
+	left := strings.TrimRight(strings.TrimSuffix(bar, msg), " ")
+	if !strings.HasSuffix(left, keys) {
+		t.Fatalf("keys hint lost: %q", bar)
+	}
+	parts := strings.Split(strings.TrimSuffix(strings.TrimSuffix(left, keys), "  "), "  ")
+	if len(parts) == 0 || len(parts) >= len(full) {
+		t.Fatalf("hints kept %d of %d entries: %q", len(parts), len(full), bar)
+	}
+	for i, p := range parts {
+		if p != full[i] {
+			t.Errorf("entry %q is not %q in %q", p, full[i], bar)
+		}
+	}
+}
