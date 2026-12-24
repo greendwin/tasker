@@ -318,7 +318,8 @@ not just a tag on a story. It is made explicitly with `tasker cat new`; a
 mistyped name on `new --cat` is refused rather than creating one. A category
 keeps its place when it is reordered and survives being empty, and it goes away
 only through `tasker cat rm`, which refuses while any story, open or closed,
-still uses it.
+still uses it. Ordering a root story next to an anchor in another category moves
+it into the anchor's category.
 
 Wherever a command takes a category, it resolves by exact name or by a unique
 prefix of at least three characters. Where a ref could be either a task or a
@@ -477,7 +478,7 @@ subtasks)` says how many subtasks expanding the row would show.
 | `tasker cat rm <cat>` | delete a category; refused while any story uses it |
 | `tasker cat list` | print the categories in order with their story counts |
 | `tasker move <ref>... --parent <ref> \| --root \| --cat <cat> \| --no-cat \| --delete [--force]` | reparent one or more tasks, or make them root stories in a category or in none; `--parent` also takes a category. `--delete` removes a task created by accident from this clone (`--force` takes its subtasks too); it is refused once a remote holds the task — cancel it instead — and is CLI only |
-| `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories |
+| `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories; a root story ordered next to an anchor in another category moves into that category |
 | `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional); `done`, `review` and `cancel` refuse a task with unfinished subtasks (open ones, for `review`) unless `--force` carries them along |
 | `tasker sync [--remote <name>] [-v]` | send, receive and merge the board with one remote (see [Sharing the board](#sharing-the-board)) |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |

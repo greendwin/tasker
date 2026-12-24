@@ -885,3 +885,45 @@ func TestOrderMixedMoversOnlyMovesTheOtherCategory(t *testing.T) {
 		t.Errorf("roots in one = %v, want %v", inOne, want)
 	}
 }
+
+// A subtask can carry a stray category label (one clone sets the category
+// while another moves the story under a parent). Ordered out to the root
+// beside a story of that same category, it keeps the label.
+func TestOrderStrayCategorySubtaskToRootKeepsItsCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var catID, anchor, child string
+	withApp(t, dir, func(a *app.App) {
+		catID = newCat(t, a, "features")
+		anchor = mustCreateCat(t, a, "Anchor", "features")
+		parent := mustCreate(t, a, "Parent", "")
+		child = mustCreate(t, a, "Child", parent)
+	})
+	setRawLabels(t, dir, child, []string{task.CatPrefix + catID}, nil)
+
+	withApp(t, dir, func(a *app.App) {
+		if got := a.Board().Tasks[child].Cat; got != catID {
+			t.Fatalf("test setup: child's category = %q, want the stray %q", got, catID)
+		}
+		if _, err := a.Order(anchor, []string{child}); err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+	})
+
+	b := boardOf(t, dir)
+	c := b.Tasks[child]
+	if c.ParentID != "" || c.Cat != catID {
+		t.Errorf("ParentID = %q, Cat = %q; want a root in %q", c.ParentID, c.Cat, catID)
+	}
+	var inCat []string
+	for _, r := range b.Roots {
+		if r.CatToWrite() == c.CatToWrite() {
+			inCat = append(inCat, r.ID)
+		}
+	}
+	if want := []string{anchor, child}; !slices.Equal(inCat, want) {
+		t.Errorf("roots in features = %v, want %v", inCat, want)
+	}
+}

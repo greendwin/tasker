@@ -254,6 +254,34 @@ func TestMoveRootToItsOwnCategoryKeepsItsPlace(t *testing.T) {
 	}
 }
 
+// A subtask with a stray category label moved to the root in that very
+// category keeps it: the label is neither removed nor re-added.
+func TestMoveStrayCategorySubtaskToItsOwnCategoryKeepsIt(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	var catID, child string
+	withApp(t, dir, func(a *app.App) {
+		catID = newCat(t, a, "Features")
+		parent := mustCreate(t, a, "parent", "")
+		child = mustCreate(t, a, "child", parent)
+	})
+	setRawLabels(t, dir, child, []string{task.CatPrefix + catID}, nil)
+
+	withApp(t, dir, func(a *app.App) {
+		if got := a.Board().Tasks[child].Cat; got != catID {
+			t.Fatalf("test setup: child's category = %q, want the stray %q", got, catID)
+		}
+		if changed, err := a.MoveToCategory(child, "Features"); err != nil || !changed {
+			t.Fatalf("MoveToCategory = %v, %v", changed, err)
+		}
+	})
+	c := boardOf(t, dir).Tasks[child]
+	if c.ParentID != "" || c.Cat != catID {
+		t.Errorf("ParentID=%q Cat=%q, want root in %q", c.ParentID, c.Cat, catID)
+	}
+}
+
 func equalIDs(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

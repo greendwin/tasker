@@ -315,10 +315,13 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 		} else {
 			// A root story moving to another group leaves its own category;
 			// a task pulled out to the root has none to leave.
-			if m.Cat != "" {
+			// A stray label of the very category it joins stays as it is:
+			// removing and adding one label would drop the add and keep the
+			// remove.
+			if m.Cat != "" && m.Cat != rootCat {
 				e.remove = append(e.remove, task.CatPrefix+m.Cat)
 			}
-			if rootCat != "" {
+			if rootCat != "" && m.Cat != rootCat {
 				// Placed beside a story, a task joins that story's category,
 				// or it would leave the group it was placed in.
 				e.add = append(e.add, task.CatPrefix+rootCat)

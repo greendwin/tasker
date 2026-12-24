@@ -346,6 +346,7 @@ func (s *Server) registerOrganize() {
 		Name: "order_tasks",
 		Description: "Group tasks directly after an anchor among its siblings: task_refs is the anchor first, then " +
 			"the tasks to place after it, in order. A task from another parent is moved under the anchor's parent. " +
+			"A root story ordered next to an anchor in another category moves into the anchor's category. " +
 			"The result is text: one compact line per task, anchor first, in the new order. " + lineFormat,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in orderArgs) (*mcp.CallToolResult, any, error) {
 		var text string

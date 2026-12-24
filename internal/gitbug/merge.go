@@ -152,9 +152,9 @@ func (s *syncer) heal(ctx context.Context, merged, remoteTip repository.Hash, se
 // board at scratchTip with root tree, becomes a commit whose only parent is
 // local, so the boards stay diverged and the next sync merges what is left.
 // Nothing is pushed; the error is a *MergeFailedError naming failed. When
-// the scratch board is still at local and the root tree is local's, so
-// nothing merged and nothing changed, the board does not move. A merge where no entity merged still lands the remote's top-level
-// entries.
+// the scratch board is still at local and the tree is local's, the board
+// does not move. A merge where no entity merged but the root tree differs
+// still lands the remote's top-level entries.
 func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remoteTip, scratchTip, localTree, tree repository.Hash,
 	warnings []string, who commitIdentity, failed []MergeFailure) (SyncResult, bool, error) {
 	if scratchTip != local || tree != localTree {
