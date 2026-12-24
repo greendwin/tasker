@@ -349,6 +349,10 @@ the commands below.
 
 Labels show after the title as `#label`, at most three, then `+N`.
 
+With colour on, a task's ref is blue with a slate digit (`k9`: `k` blue, `9`
+slate). A task without an alias is shown by the start of its id, and the blue
+part is how much of it has to be typed.
+
 `tasker list` hides closed tasks and prints pending ones with no marker;
 `tasker list --all` shows both.
 

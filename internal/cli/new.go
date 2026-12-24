@@ -133,7 +133,7 @@ func createRun(e *env, a *app.App, parentRef, title, desc, cat, verb string, edi
 		// they are drawn marked, with no headline for a task that is not there.
 		o := render.Options{Color: e.color(), Highlight: setOf(idsOf(created.Pulled))}
 		if readBackFailed(err) {
-			printPulledBack(e, created.Pulled, o)
+			printPulledBack(e, a.Board(), created.Pulled, o)
 			return render.Summary{}, err
 		}
 		fmt.Fprint(e.stdout, render.Context(a.Board(), created.Pulled, o))
@@ -145,11 +145,11 @@ func createRun(e *env, a *app.App, parentRef, title, desc, cat, verb string, edi
 		// The board is as it was before the write: the task cannot be found
 		// to edit or to draw, and is reported by the copy Create returned.
 		o := render.Options{Color: e.color()}
-		fmt.Fprint(e.stdout, render.Headline(created.Task, verb, o))
+		fmt.Fprint(e.stdout, render.Headline(a.Board(), created.Task, verb, o))
 		if created.ReclaimedFrom != nil {
 			fmt.Fprint(e.stdout, render.Reclaimed(created.Task.Alias, created.ReclaimedFrom, o))
 		}
-		printPulledBack(e, created.Pulled, o)
+		printPulledBack(e, a.Board(), created.Pulled, o)
 		return createSummary(created, target), err
 	}
 	if err == nil && edit {
@@ -163,7 +163,7 @@ func createRun(e *env, a *app.App, parentRef, title, desc, cat, verb string, edi
 	// with it in context.
 	highlight := setOf(append([]string{created.Task.ID}, idsOf(created.Pulled)...))
 	o := render.Options{Color: e.color(), Highlight: highlight}
-	fmt.Fprint(e.stdout, render.Headline(created.Task, verb, o))
+	fmt.Fprint(e.stdout, render.Headline(a.Board(), created.Task, verb, o))
 	if created.ReclaimedFrom != nil {
 		fmt.Fprint(e.stdout, render.Reclaimed(created.Task.Alias, created.ReclaimedFrom, o))
 	}

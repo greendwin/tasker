@@ -118,6 +118,57 @@ func (b *Board) lookupID(ref string) (*Task, error) {
 	}
 }
 
+// uniqueStartMax is the longest start UniqueStarts reports: the length of an
+// id as tasks without an alias are shown.
+const uniqueStartMax = 7
+
+// UniqueStarts is, for every task by id, the length of the shortest prefix of
+// its id that Lookup resolves to that very task. A task whose first seven
+// characters are not enough has no entry. The ids are sorted once for the
+// whole board, so a caller that draws many tasks asks once.
+func (b *Board) UniqueStarts() map[string]int {
+	ids := make([]string, 0, len(b.Tasks))
+	holder := make(map[string]string, len(b.Tasks)) // alias to its task
+	for id, t := range b.Tasks {
+		ids = append(ids, id)
+		if t.Alias != "" {
+			holder[t.Alias] = id
+		}
+	}
+	sort.Strings(ids)
+
+	starts := make(map[string]int, len(ids))
+	for i, id := range ids {
+		n := 1
+		if i > 0 {
+			n = max(n, commonPrefix(ids[i-1], id)+1)
+		}
+		if i+1 < len(ids) {
+			n = max(n, commonPrefix(id, ids[i+1])+1)
+		}
+		// Lookup tries aliases first, so a prefix that is one names its holder.
+		for n <= min(uniqueStartMax, len(id)) {
+			if other, ok := holder[id[:n]]; !ok || other == id {
+				break
+			}
+			n++
+		}
+		if n <= min(uniqueStartMax, len(id)) {
+			starts[id] = n
+		}
+	}
+	return starts
+}
+
+// commonPrefix is the length of the longest prefix a and b share.
+func commonPrefix(a, b string) int {
+	n := 0
+	for n < len(a) && n < len(b) && a[n] == b[n] {
+		n++
+	}
+	return n
+}
+
 // refuseStub returns t, or an *UnreadableError when t is a stub.
 func refuseStub(t *Task) (*Task, error) {
 	if t.Unreadable != nil {

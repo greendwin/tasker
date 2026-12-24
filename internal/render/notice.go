@@ -10,10 +10,15 @@ import (
 // Headline is the line a mutating command opens with: "Task ab1 created".
 // The verb is the command's own — "created", "added", "started", and so on.
 // The task is named exactly as a row names it, so the ref printed here is the
-// ref the reader can type back.
-func Headline(t *task.Task, verb string, o Options) string {
+// ref the reader can type back. b is the board the ref is typed against; t may
+// have left it already.
+func Headline(b *task.Board, t *task.Task, verb string, o Options) string {
 	st := NewStyles(o.Color)
-	return st.Success("Task ") + st.Ref(Ref(t)) + st.Success(" "+verb) + "\n"
+	start := 0
+	if t.Alias == "" {
+		start = b.UniqueStarts()[t.ID]
+	}
+	return st.Success("Task ") + styleRef(t, Ref(t), start, st) + st.Success(" "+verb) + "\n"
 }
 
 // OpenSubtasks is the refusal a closing verb prints when the task it names
@@ -42,8 +47,9 @@ func OpenSubtasks(b *task.Board, t *task.Task, open []*task.Task, verb string, o
 	out.WriteString(verb + " its " + word + " subtasks first, or use --force\n")
 	out.WriteString("\n")
 	out.WriteString(st.Section(heading) + "\n")
+	starts := b.UniqueStarts()
 	for _, sub := range open {
-		out.WriteString(Row(sub, 1, isSubtask(b, sub), true, nil, st) + "\n")
+		out.WriteString(Row(sub, 1, starts[sub.ID], true, nil, st) + "\n")
 	}
 	return out.String()
 }

@@ -89,7 +89,7 @@ func TestAddCreatesChildrenInOrder(t *testing.T) {
 	}
 }
 
-// i5: a fourth level nests like any other, and its ref is dimmed as a subtask.
+// i5: a fourth level nests like any other, and its ref looks like any other.
 func TestAddNestsAFourthLevel(t *testing.T) {
 	t.Parallel()
 
@@ -107,8 +107,8 @@ func TestAddNestsAFourthLevel(t *testing.T) {
 	}
 	colored := mustRun(t, dir, "list", "--color=always")
 	st := render.NewStyles(true)
-	if !strings.Contains(colored, st.RefDeep(deep)) {
-		t.Errorf("the fourth-level ref is not styled as a subtask:\n%q", colored)
+	if !strings.Contains(colored, st.Ref(deep[:1])+st.RefRest(deep[1:])) {
+		t.Errorf("the fourth-level ref is not two-tone:\n%q", colored)
 	}
 }
 

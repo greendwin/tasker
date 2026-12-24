@@ -77,7 +77,7 @@ func commentRun(e *env, a *app.App, stdin io.Reader, ref string, message *string
 
 	err = a.AddComment(id, body)
 	if readBackFailed(err) {
-		fmt.Fprint(e.stdout, render.Headline(named, "commented", render.Options{Color: e.color()}))
+		fmt.Fprint(e.stdout, render.Headline(a.Board(), named, "commented", render.Options{Color: e.color()}))
 		return summary, err
 	}
 	if err != nil {

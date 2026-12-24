@@ -110,7 +110,7 @@ func labelEach(e *env, a *app.App, verb string, refs []string, words labelVerbs,
 			changed[i] = c
 			for j, t := range named[:i+1] {
 				if changed[j] {
-					fmt.Fprint(e.stdout, render.Headline(t, words.done, render.Options{Color: e.color()}))
+					fmt.Fprint(e.stdout, render.Headline(a.Board(), t, words.done, render.Options{Color: e.color()}))
 				}
 			}
 			return summary, err

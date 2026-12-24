@@ -183,6 +183,7 @@ func lines(b *task.Board, vis map[string]bool, keep Filter, showPending bool, em
 		}
 	}
 
+	starts := b.UniqueStarts()
 	var out []Line
 	for _, g := range groups {
 		level := 0
@@ -201,14 +202,14 @@ func lines(b *task.Board, vis map[string]bool, keep Filter, showPending bool, em
 			continue
 		}
 		for _, root := range g.roots {
-			out = appendTree(out, b, root, g.cat, level, vis, keep, showPending, o, st)
+			out = appendTree(out, b, root, g.cat, level, vis, keep, showPending, starts, o, st)
 		}
 	}
 	return out
 }
 
 // appendTree appends t and its visible descendants in board order.
-func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, vis map[string]bool, keep Filter, showPending bool, o Options, st Styles) []Line {
+func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, vis map[string]bool, keep Filter, showPending bool, starts map[string]int, o Options, st Styles) []Line {
 	if !vis[t.ID] {
 		return out
 	}
@@ -216,7 +217,7 @@ func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, 
 	if t.Unreadable != nil {
 		text = stubRow(t, level, annotations(b, t, vis, keep, o, st), st)
 	} else {
-		text, at = row(t, Ref(t), true, level, isSubtask(b, t), showPending, annotations(b, t, vis, keep, o, st), st)
+		text, at = row(t, Ref(t), true, level, starts[t.ID], showPending, annotations(b, t, vis, keep, o, st), st)
 	}
 	out = append(out, Line{TaskID: t.ID, Cat: cat, Text: text, TitleAt: at})
 	kids := b.Children[t.ID]
@@ -226,7 +227,7 @@ func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, 
 		kids = append(append([]*task.Task(nil), kids...), b.FiledUnder[t.ID]...)
 	}
 	for _, c := range kids {
-		out = appendTree(out, b, c, cat, level+1, vis, keep, showPending, o, st)
+		out = appendTree(out, b, c, cat, level+1, vis, keep, showPending, starts, o, st)
 	}
 	return out
 }
@@ -397,11 +398,6 @@ func subtaskCount(n int, st Styles) string {
 	return st.Count(fmt.Sprintf("(+%d subtasks)", n))
 }
 
-// isSubtask reports whether a task's ref is dimmed: board depth 3 or deeper.
-// It reads the board, never the indentation, so the same task renders the
-// same way in a list row and in a view.
-func isSubtask(b *task.Board, t *task.Task) bool { return b.Depth(t.ID) >= 3 }
-
 // expandCount is what a row's "(+N subtasks)" says: how many of its direct
 // subtasks expanding it would show under the listing's filter keep, and only
 // when at least one of them is not drawn already. A row none of whose
@@ -439,15 +435,15 @@ func expandCount(b *task.Board, t *task.Task, vis map[string]bool, keep Filter) 
 // level is pure indentation — two spaces per level — and is independent of
 // the task's depth on the board: view prints its header task at level 0 and
 // its subtasks at level 1, and category headers push everything one level
-// right. deep carries the one thing indentation cannot: whether the task is
-// a subtask (board depth 3 or deeper), which dims its ref.
+// right. start is the task's entry in Board.UniqueStarts, 0 when it has none;
+// it colours the ref of a task without an alias (see styleRef).
 //
 // showPending mirrors --all: with it false a pending task has no marker at
-// all, and its title follows the ref directly. annots are placed in the annotation column in the order given,
-// separated by one space, already styled by the caller; with none the row
-// has no trailing whitespace.
-func Row(t *task.Task, level int, deep bool, showPending bool, annots []string, s Styles) string {
-	text, _ := row(t, Ref(t), true, level, deep, showPending, annots, s)
+// all, and its title follows the ref directly. annots are placed in the
+// annotation column in the order given, separated by one space, already
+// styled by the caller; with none the row has no trailing whitespace.
+func Row(t *task.Task, level int, start int, showPending bool, annots []string, s Styles) string {
+	text, _ := row(t, Ref(t), true, level, start, showPending, annots, s)
 	return text
 }
 
@@ -455,11 +451,8 @@ func Row(t *task.Task, level int, deep bool, showPending bool, annots []string, 
 // passes HeaderRef. A view's header passes withLabels false: the view has
 // its own "Labels:" line. Everything else about the line is the same. It
 // also returns the column the title starts at.
-func row(t *task.Task, r string, withLabels bool, level int, deep bool, showPending bool, annots []string, s Styles) (string, int) {
-	refStyle := s.Ref
-	if deep {
-		refStyle = s.RefDeep
-	}
+func row(t *task.Task, r string, withLabels bool, level int, start int, showPending bool, annots []string, s Styles) (string, int) {
+	ref := styleRef(t, r, start, s)
 	titleStyle := plain
 	markStyle := s.Pending
 	switch t.Status {
@@ -468,7 +461,7 @@ func row(t *task.Task, r string, withLabels bool, level int, deep bool, showPend
 	case task.StatusDone:
 		markStyle, titleStyle = s.Done, s.Done
 	case task.StatusCancelled:
-		refStyle, markStyle, titleStyle = s.Cancelled, s.Cancelled, s.Cancelled
+		ref, markStyle, titleStyle = s.Cancelled(r), s.Cancelled, s.Cancelled
 	}
 
 	var plainText, styled strings.Builder
@@ -480,7 +473,7 @@ func row(t *task.Task, r string, withLabels bool, level int, deep bool, showPend
 	indent := strings.Repeat("  ", level)
 	add(indent, indent)
 
-	add(r, refStyle(r))
+	add(r, ref)
 	add(": ", ": ")
 
 	if mark := marker(t.Status, showPending); mark != "" {
@@ -507,6 +500,24 @@ func row(t *task.Task, r string, withLabels bool, level int, deep bool, showPend
 	}
 
 	return annotate(plainText.String(), styled.String(), annots), titleAt
+}
+
+// styleRef is r, the Ref or HeaderRef of t, in two tones: Ref up to the
+// alias's digit, or, without an alias, over the first start characters, which
+// are all that has to be typed; RefRest after that. An alias without a digit,
+// which only another client writes, is Ref to its end. With start 0 nothing
+// shorter is known to work, so an id is Ref as a whole.
+func styleRef(t *task.Task, r string, start int, s Styles) string {
+	cut := start
+	if t.Alias != "" {
+		alias := Ref(t)
+		if cut = strings.IndexAny(alias, "0123456789"); cut < 0 {
+			cut = len(alias)
+		}
+	} else if start <= 0 || start > len(r) {
+		cut = len(r)
+	}
+	return s.Ref(r[:cut]) + s.RefRest(r[cut:])
 }
 
 // labelTagStyle styles one tag from labelTags: a cancelled row dims every

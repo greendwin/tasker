@@ -11,7 +11,7 @@ import (
 func TestHeadlineNamesTheTaskAndTheVerb(t *testing.T) {
 	b := fixtureBoard(t)
 
-	if got, want := render.Headline(mustResolve(t, b, "ab1"), "created", render.Options{}),
+	if got, want := render.Headline(b, mustResolve(t, b, "ab1"), "created", render.Options{}),
 		"Task ab1 created\n"; got != want {
 		t.Errorf("Headline = %q, want %q", got, want)
 	}
@@ -24,19 +24,19 @@ func TestHeadlineOfATaskWithoutAnAlias(t *testing.T) {
 	const orphan = "1f3c9ab0000000000000000000000000000000ff"
 	b := board(t, taskSpec{id: orphan, title: "Lost alias", ord: "a", status: task.StatusDone})
 
-	if got, want := render.Headline(mustResolve(t, b, orphan), "added", render.Options{}),
+	if got, want := render.Headline(b, mustResolve(t, b, orphan), "added", render.Options{}),
 		"Task 1f3c9ab added\n"; got != want {
 		t.Errorf("Headline = %q, want %q", got, want)
 	}
 }
 
-// TestHeadlineColorsTheLineGreenAndTheRefBlue pins the mockup's palette for
+// TestHeadlineColorsTheLineGreenAndTheRefTwoTone pins the mockup's palette for
 // the one line every mutating command opens with.
-func TestHeadlineColorsTheLineGreenAndTheRefBlue(t *testing.T) {
+func TestHeadlineColorsTheLineGreenAndTheRefTwoTone(t *testing.T) {
 	b := fixtureBoard(t)
-	got := render.Headline(mustResolve(t, b, "ab1"), "created", render.Options{Color: true})
+	got := render.Headline(b, mustResolve(t, b, "ab1"), "created", render.Options{Color: true})
 
-	for _, want := range []string{"\x1b[32mTask", "\x1b[34mab1", "\x1b[32m created"} {
+	for _, want := range []string{"\x1b[32mTask", "\x1b[34mab", "\x1b[38;5;62m1", "\x1b[32m created"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q not found in %q", want, got)
 		}
@@ -139,5 +139,22 @@ func TestReclaimedIsDimmed(t *testing.T) {
 	got := render.Reclaimed("a4", mustResolve(t, b, orphan), render.Options{Color: true})
 	if !strings.HasPrefix(got, "\x1b[2m") {
 		t.Errorf("Reclaimed = %q, want it dimmed", got)
+	}
+}
+
+// A ref without an alias shows how much of the id has to be typed; once the
+// task has left the board nothing resolves to it, and the ref is one colour.
+func TestHeadlineOfATaskWithoutAnAliasShowsItsUniqueStart(t *testing.T) {
+	ab1 := taskSpec{id: idAB1, alias: "ab1", title: "Story", ord: "a", status: task.StatusPending}
+	b := board(t, ab1, taskSpec{id: idOrphan, title: "Lost alias", ord: "b", status: task.StatusDone})
+	orphan := mustResolve(t, b, idOrphan)
+	st := render.NewStyles(true)
+	o := render.Options{Color: true}
+
+	if got, want := render.Headline(b, orphan, "added", o), st.Ref("1f")+st.RefRest("3c9ab"); !strings.Contains(got, want) {
+		t.Errorf("Headline = %q, want %q in it", got, want)
+	}
+	if got, want := render.Headline(board(t, ab1), orphan, "deleted", o), st.Ref("1f3c9ab"); !strings.Contains(got, want) {
+		t.Errorf("Headline of a task off the board = %q, want %q in it", got, want)
 	}
 }

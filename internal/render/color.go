@@ -10,10 +10,11 @@ import "github.com/fatih/color"
 // function returns its argument unchanged, so the output is byte-for-byte
 // the plain rendering.
 type Styles struct {
-	// Ref styles a task's alias or id prefix.
+	// Ref styles a task's ref up to its alias's digit or, without an alias,
+	// the part of the id that has to be typed (see styleRef).
 	Ref func(string) string
-	// RefDeep styles the ref of a subtask (board depth 3 or deeper).
-	RefDeep func(string) string
+	// RefRest styles the rest of the ref.
+	RefRest func(string) string
 	// Pending styles the "[ ]" marker, which is deliberately undecorated.
 	Pending func(string) string
 	// Progress styles the "[~]" marker of in-progress and in-review tasks.
@@ -49,7 +50,7 @@ type Styles struct {
 func NewStyles(enabled bool) Styles {
 	if !enabled {
 		return Styles{
-			Ref: plain, RefDeep: plain, Pending: plain, Progress: plain,
+			Ref: plain, RefRest: plain, Pending: plain, Progress: plain,
 			Done: plain, Cancelled: plain, Review: plain, Count: plain,
 			Cat: plain, Mark: plain, Section: plain, Success: plain,
 			Warn: plain, Command: plain,
@@ -58,7 +59,7 @@ func NewStyles(enabled bool) Styles {
 	}
 	return Styles{
 		Ref:       styleFunc(color.FgBlue),
-		RefDeep:   styleFunc(color.Faint),
+		RefRest:   styleFunc(slate...),
 		Pending:   plain,
 		Progress:  styleFunc(color.FgHiBlue),
 		Done:      styleFunc(color.FgGreen),
@@ -76,6 +77,10 @@ func NewStyles(enabled bool) Styles {
 		},
 	}
 }
+
+// slate is colour 62 of the 256-colour palette ("slate_blue3"), as SGR
+// parameters: fatih/color has no 256-colour constructor.
+var slate = []color.Attribute{38, 5, 62}
 
 func plain(s string) string { return s }
 
