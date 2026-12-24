@@ -41,6 +41,18 @@ type moveState struct {
 	gap int
 	// level indexes spots(gap): 0 is the deepest.
 	level int
+	// keeps is set while the placeholder stands on the spot that leaves the
+	// movers where they are, as on the board it was put there on (see
+	// noteKeeps): a reload has already swapped the board when it asks.
+	keeps bool
+}
+
+// noteKeeps records whether the placeholder stands on the spot that moves
+// nothing. It runs whenever the placeholder is put somewhere, while the
+// board is the one it was put there on.
+func (m *Model) noteKeeps() {
+	s, ok := m.currentSpot()
+	m.move.keeps = ok && m.spotKeeps(s)
 }
 
 const placeholderRow = -2
@@ -74,6 +86,7 @@ func (m *Model) startMove() {
 		m.move.gap = gap
 	}
 	m.mode = modeMove
+	m.noteKeeps()
 	m.scroll()
 }
 
@@ -361,6 +374,9 @@ func (m *Model) moveKey(k string) tea.Cmd {
 	case "right", "l":
 		mv.level = max(mv.level-1, 0)
 	}
+	if m.move != nil {
+		m.noteKeeps()
+	}
 	return nil
 }
 
@@ -521,12 +537,14 @@ const moversLeft = "nothing moved: the tasks left the view"
 const nowhereLeft = "nothing moved: nowhere left to move to"
 
 // movePlace is where the placeholder was before a rebuild: the row above
-// its gap (when there is one) and the spot it stood for.
+// its gap (when there is one), the spot it stood for, and whether that spot
+// left the movers where they are.
 type movePlace struct {
 	above    lineKey
 	hasAbove bool
 	gap      int
 	spot     spot
+	keeps    bool
 }
 
 // placeBeforeRebuild remembers where the placeholder is.
@@ -536,15 +554,17 @@ func (m *Model) placeBeforeRebuild() movePlace {
 		p.above, p.hasAbove = keyOf(m.lines[g-1]), true
 	}
 	p.spot, _ = m.currentSpot()
+	p.keeps = m.move.keeps
 	return p
 }
 
 // replaceAfterRebuild puts the placeholder back after a rebuild: movers
-// that left the view are dropped, and with none left the mode ends. Below
-// the same row, with the same spot when it is still offered, when that gap
-// is useful; otherwise at the same gap index, clamped, or the nearest useful
-// gap, or, with none, the gap move mode opens at. With not even that, the
-// mode ends and says so.
+// that left the view are dropped, and with none left the mode ends. A
+// placeholder on the spot that moves nothing, as move mode opens, goes back
+// to that spot. Otherwise below the same row, with the same spot when it is
+// still offered, when that gap is still useful; else at the same gap index,
+// clamped, or the nearest useful gap, or, with none, the gap move mode opens
+// at. With not even that, the mode ends and says so.
 func (m *Model) replaceAfterRebuild(p movePlace) {
 	mv := m.move
 	b := m.src.Board()
@@ -564,6 +584,9 @@ func (m *Model) replaceAfterRebuild(p movePlace) {
 	if len(movers) == 0 {
 		m.mode, m.move = modeNormal, nil
 		m.setStatus(moversLeft, true)
+		return
+	}
+	if p.keeps && m.startBefore() {
 		return
 	}
 	if p.hasAbove {

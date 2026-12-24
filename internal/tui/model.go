@@ -299,6 +299,9 @@ func (m *Model) rebuild() {
 	if m.move != nil {
 		m.replaceAfterRebuild(place)
 	}
+	if m.move != nil {
+		m.noteKeeps()
+	}
 
 	switch {
 	case !m.built:

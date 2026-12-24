@@ -282,6 +282,7 @@ func aim(t *testing.T, m *Model, s spot) {
 		for i, x := range m.spots(g) {
 			if x == s {
 				m.move.gap, m.move.level = g, i
+				m.noteKeeps() // as the keys that move it do
 				return
 			}
 		}
@@ -709,16 +710,50 @@ func TestMoveModeReloadWithNowhereLeftSaysSo(t *testing.T) {
 	}
 }
 
-// Below the same row after a reload, the placeholder stays only in a gap
-// where something would move; else it goes to the nearest such gap.
-func TestMoveModeReloadLeavesANoOpGap(t *testing.T) {
+// A reload that changes nothing keeps the placeholder in the gap move mode
+// opened at, though nothing moves from there: enter still moves nothing.
+func TestMoveModeReloadKeepsTheStartGap(t *testing.T) {
 	t.Parallel()
 	src := watched(standardBoard(t), standardBoard(t))
 	m := startMoving(t, src, idCJ5)
-	if m.gapUseful(m.move.gap) {
-		t.Fatalf("start gap %d is useful", m.move.gap)
+	start := m.move.gap
+	if m.gapUseful(start) {
+		t.Fatalf("start gap %d is useful", start)
 	}
 	m.Update(changedMsg{})
+	if m.mode != modeMove || m.move.gap != start {
+		t.Fatalf("mode %v gap %d, want move mode at the start gap %d", m.mode, m.move.gap, start)
+	}
+	send(m, "enter")
+	wantCalls(t, src)
+	if m.mode != modeNormal || m.msg != "nothing moved" {
+		t.Errorf("mode %v msg %q", m.mode, m.msg)
+	}
+}
+
+// A useful gap that a reload turns into a no-op gives the placeholder up to
+// the nearest useful gap.
+func TestMoveModeReloadLeavesAGapThatBecameANoOp(t *testing.T) {
+	t.Parallel()
+	specs := standardSpecs()
+	for i := range specs {
+		if specs[i].id == idZZ1 {
+			// zz1 lands in tooling, first: below the tooling header is now
+			// where it already is.
+			specs[i].cat, specs[i].ord = "tooling", "a5"
+		}
+	}
+	src := watched(standardBoard(t), board(t, specs...))
+	m := startMoving(t, src, idZZ1)
+	aim(t, m, spot{kind: spotFirstStory, cat: "legacy:tooling"})
+	gap := m.move.gap
+	if !m.gapUseful(gap) {
+		t.Fatalf("gap %d below tooling is not useful", gap)
+	}
+	m.Update(changedMsg{})
+	if i := m.find(lineKey{"", "legacy:tooling"}); i < 0 || m.gapUseful(i+1) {
+		t.Fatalf("after the reload the gap below tooling (line %d) is still useful", i)
+	}
 	if m.mode != modeMove || !m.gapUseful(m.move.gap) {
 		t.Errorf("mode %v gap %d (useful %t), want a useful gap", m.mode, m.move.gap, m.gapUseful(m.move.gap))
 	}
