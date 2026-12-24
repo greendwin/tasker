@@ -214,7 +214,7 @@ func TestKeyWindowStatusBar(t *testing.T) {
 	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 80, 24)
 	send(m, "?")
-	if got := statusLine(m); !strings.HasPrefix(got, keysHints) {
+	if got := statusLine(m); !strings.HasPrefix(got, "esc ? q close") {
 		t.Errorf("status bar = %q", got)
 	}
 }

@@ -43,7 +43,7 @@ func keyWindowGroups() [][]keyWindowItem {
 }
 
 // keysHints is the status bar while the key window is open.
-const keysHints = "esc ? q close"
+var keysHints = []hint{{"esc ? q", "close"}}
 
 // keyWindowMore is the last body row of a window cut short.
 const keyWindowMore = "… more on a taller terminal"

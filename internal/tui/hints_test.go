@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -89,13 +90,14 @@ func TestHintsDropWholeEntriesWhenNarrow(t *testing.T) {
 	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	cursorTo(t, m, idAE2, "")
-	full := strings.Split(strings.TrimSuffix(m.hintText(200), "  "+keysHint), "  ")
+	keys := hintLine(render.NewStyles(false), []hint{keysHint})
+	full := strings.Split(strings.TrimSuffix(m.hintText(200), "  "+keys), "  ")
 	for w := 10; w <= 80; w++ {
 		got := m.hintText(w)
-		if !strings.HasSuffix(got, keysHint) || len(got) > w {
+		if !strings.HasSuffix(got, keys) || len(got) > w {
 			t.Fatalf("w=%d: %q", w, got)
 		}
-		rest := strings.TrimSuffix(strings.TrimSuffix(got, keysHint), "  ")
+		rest := strings.TrimSuffix(strings.TrimSuffix(got, keys), "  ")
 		if rest == "" {
 			continue
 		}
@@ -259,7 +261,7 @@ func TestHintedKeysNeverRefuse(t *testing.T) {
 				for _, e := range m.hintEntries() {
 					var keys []string
 					for _, b := range keyTable() {
-						if b.hint != nil && strings.HasPrefix(e, b.show+" ") {
+						if b.hint != nil && e.key == b.show {
 							keys = b.keys
 						}
 					}
@@ -277,5 +279,71 @@ func TestHintedKeysNeverRefuse(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// With colour on every key of the status bar is in the Command style and
+// its word is plain, in every mode.
+func TestStatusBarKeysInColour(t *testing.T) {
+	t.Parallel()
+	st := render.NewStyles(true)
+	for name, c := range map[string]struct {
+		setup func(m *Model)
+		pairs [][2]string
+	}{
+		"task row": {func(m *Model) { cursorTo(t, m, idAE2, "") },
+			[][2]string{{"s", "start"}, {"enter", "edit"}, {"space", "mark"}, {"?", "keys"}}},
+		"header": {func(m *Model) { cursorTo(t, m, "", "legacy:backend") },
+			[][2]string{{"enter", "rename"}, {"J K", "order"}, {"?", "keys"}}},
+		"marks": {func(m *Model) { send(m, "space") },
+			[][2]string{{"esc", "clear"}, {"#", "cat"}, {"?", "keys"}}},
+		"edit": {func(m *Model) { cursorTo(t, m, idAE2, ""); send(m, "e") },
+			[][2]string{{"enter", "save"}, {"esc", "cancel"}, {"ctrl+e", "editor"}}},
+		"create": {func(m *Model) { cursorTo(t, m, idAE2, ""); send(m, "c") },
+			[][2]string{{"enter", "create"}, {"esc", "cancel"}, {"ctrl+e", "editor"}}},
+		"gone edit": {func(m *Model) { cursorTo(t, m, idAE2, ""); send(m, "e"); m.edit.gone = true },
+			[][2]string{{"enter esc", "close"}}},
+		"move": {func(m *Model) { cursorTo(t, m, idAE2, ""); send(m, "m") },
+			[][2]string{{"j k", "place"}, {"h l", "level"}, {"enter", "move"}, {"esc", "cancel"}, {"q", "quit"}}},
+		"keys": {func(m *Model) { send(m, "?") },
+			[][2]string{{"esc ? q", "close"}}},
+	} {
+		m := sized(New(source(standardBoard(t)), Options{Color: true}), 200, 12)
+		c.setup(m)
+		rows := strings.Split(m.screen(), "\n")
+		bar := rows[len(rows)-1]
+		for _, p := range c.pairs {
+			key, word := p[0], p[1]
+			if want := st.Command(key) + " " + word; !strings.Contains(bar, want) {
+				t.Errorf("%s: bar %q lacks %q", name, bar, want)
+			}
+		}
+	}
+}
+
+// With colour off the bar of every fixed mode reads as before.
+func TestFixedHintsPlain(t *testing.T) {
+	t.Parallel()
+	st := render.NewStyles(false)
+	for got, want := range map[string]string{
+		hintLine(st, editHints):     "enter save  esc cancel  ctrl+e editor",
+		hintLine(st, createHints):   "enter create  esc cancel  ctrl+e editor",
+		hintLine(st, goneEditHints): "enter esc close",
+		hintLine(st, moveHints):     "j k place  h l level  enter move  esc cancel  q quit",
+		hintLine(st, keysHints):     "esc ? q close",
+	} {
+		if got != want {
+			t.Errorf("hints %q, want %q", got, want)
+		}
+	}
+}
+
+// The key window opened over marks keeps the gap between badge and hints.
+func TestKeyWindowBarWithMarks(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 200, 30)
+	send(m, "space", "?")
+	if got := statusLine(m); !strings.HasPrefix(got, "[1 MARKED]  esc ? q close") {
+		t.Errorf("status bar = %q", got)
 	}
 }

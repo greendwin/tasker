@@ -190,8 +190,8 @@ func TestEditTargetVanishes(t *testing.T) {
 	if m.mode != modeEdit || m.msg != "nothing saved: the task left the view" {
 		t.Errorf("mode %v msg %q while keys were swallowed", m.mode, m.msg)
 	}
-	if got := m.hintText(200); got != goneEditHints {
-		t.Errorf("hints %q after the row left, want %q", got, goneEditHints)
+	if got, want := m.hintText(200), "enter esc close"; got != want {
+		t.Errorf("hints %q after the row left, want %q", got, want)
 	}
 	send(m, "enter")
 	wantCalls(t, src)
