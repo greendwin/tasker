@@ -1,6 +1,8 @@
 ---
 name: prepare-release
 description: Prepare a new tasker release or, with --rc, a release candidate (vX.Y.Z-rc.N) - pick the next version from commits since the last tag, write its CHANGELOG.md section, sync README drift, run go vet and go test, commit the release and create its tag locally. Never pushes. Use when the user says "prepare a release", "cut a release", "bump the version", or invokes /prepare-release.
+metadata:
+  internal: true
 ---
 
 # prepare-release
