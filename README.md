@@ -529,7 +529,7 @@ Editing:
 
 | keys | what they do |
 | --- | --- |
-| `enter` `e` | edit the title in place; on a category header, rename the category (`ctrl+e` in the box opens the editor) |
+| `enter` `e` | edit the title in place; on a category header, rename the category (refused on `(uncategorized)`, which is not a category; `ctrl+e` in the box opens the editor) |
 | `E` | edit the title and description (the editor) |
 | `c` / `C` | new task / new subtask: an empty edit row opens where the task will land; `enter` creates it, `ctrl+e` opens the editor with the title as typed |
 | `N` | new category |
@@ -547,7 +547,7 @@ Marking and moving:
 | keys | what they do |
 | --- | --- |
 | `space` | mark or unmark the task, then move down a line |
-| `esc` | clear the marks |
+| `esc` | clear the marks, while rows are marked |
 | `#` | set the category of the story (empty ungroups it) |
 | `m` | move mode: place the task, or the marked tasks, with a placeholder row |
 | `M` | move under a parent named by ref (empty makes it a story) |
@@ -564,8 +564,7 @@ View:
 | `?` | list every key |
 | `q` `ctrl+c` | quit |
 
-An empty title creates nothing, and the status bar says so. When a new row has text typed, the first `esc`
-keeps it and a second one discards it.
+An empty title creates nothing, and the status bar says so.
 
 In move mode the tasks being moved are dimmed and a `── here:` row stands
 where they would go. For one task, or for siblings that sit together, it
@@ -583,7 +582,7 @@ A task you finish keeps its row until you quit. The status bar names the
 mode on its left (`EDIT`, `MOVE`, or the number of marks) and lists the keys
 of the row under the cursor.
 
-In a prompt and in the edit box, `enter` accepts and `esc` cancels. When the
+In a prompt, in the edit box and on a new row, `enter` accepts and `esc` cancels. When the
 text changed, the first `esc` or `ctrl+c` keeps it and the status bar reads
 `esc again to discard`; a second one discards it, and any other key between
 the two cancels the pending discard. The text is edited with `←`
