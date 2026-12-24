@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1 — 2026-12-24
+
+- **Changed:** releases no longer carry macOS binaries, only Linux and Windows ones; on macOS install with `go install github.com/greendwin/tasker/cmd/tasker@latest`. `/setup-tasker` does the same, and asks for Go when it is missing.
+- The first release with binaries since 0.6.1: 0.7.0 was tagged, but its release build failed, so it can only be had through `go install`. Its changes are in this release too: see 0.7.0 in the [changelog](https://github.com/greendwin/tasker/blob/v0.7.1/CHANGELOG.md).
+
 ## 0.7.0 — 2026-12-24
 
 - **Changed:** TUI: `o` is removed; reset to pending is `R`.
