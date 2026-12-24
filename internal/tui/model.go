@@ -290,7 +290,7 @@ func (m *Model) rebuild() {
 		place = m.placeBeforeRebuild()
 	}
 	b := m.src.Board()
-	v := render.Visibility{All: m.all, Folded: m.folded, Shown: m.shown, Kept: m.kept}
+	v := render.Visibility{All: m.all, TUI: true, Folded: m.folded, Shown: m.shown, Kept: m.kept}
 	m.lines = render.Lines(b, v, render.Options{Color: m.opts.Color})
 	m.plain = render.Lines(b, v, render.Options{})
 	m.recordKept()
@@ -298,6 +298,9 @@ func (m *Model) rebuild() {
 	m.dropVanishedEdit()
 	if m.move != nil {
 		m.replaceAfterRebuild(place)
+	}
+	if m.move != nil {
+		m.noteKeeps()
 	}
 
 	switch {
@@ -389,14 +392,15 @@ func (m *Model) displayRows() []int {
 	return rows
 }
 
-// displayRow is the pane row that line i is drawn on.
+// displayRow is the pane row that line i is drawn on, or -1 if it is not
+// drawn.
 func (m *Model) displayRow(i int) int {
 	for r, idx := range m.displayRows() {
 		if idx == i {
 			return r
 		}
 	}
-	return 0
+	return -1
 }
 
 // lineAtRow is the line drawn on display row r, clamped to the tree. A blank
@@ -432,6 +436,9 @@ func (m *Model) scroll() {
 	}
 	if m.creating() {
 		row = m.displayRow(createRow)
+	}
+	if row < 0 {
+		return
 	}
 	if row < m.top {
 		m.top = row

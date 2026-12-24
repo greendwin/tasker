@@ -282,6 +282,7 @@ func aim(t *testing.T, m *Model, s spot) {
 		for i, x := range m.spots(g) {
 			if x == s {
 				m.move.gap, m.move.level = g, i
+				m.noteKeeps() // as the keys that move it do
 				return
 			}
 		}
@@ -674,5 +675,86 @@ func TestMoveOnASingleStoryBoardSurvivesAReload(t *testing.T) {
 	m.Update(changedMsg{})
 	if m.mode != modeMove || m.move.gap != gap {
 		t.Errorf("mode %v move %+v, want move mode at gap %d", m.mode, m.move, gap)
+	}
+}
+
+// loneChildOfStub holds only stub N1 and its readable child: no gap offers
+// the child a spot.
+func loneChildOfStub(t *testing.T) *task.Board {
+	t.Helper()
+	b := task.NewBoardWith([]task.Snapshot{{ID: idChildOfStub, Title: "child",
+		Labels: []string{task.AliasPrefix + "c1", task.OrdPrefix + "m", task.ParentPrefix + idNewer}}},
+		[]task.Unreadable{{ID: idNewer, Newer: true}})
+	if len(b.Repairs) != 0 {
+		t.Fatalf("fixture board needed repairs: %v", b.Repairs)
+	}
+	return b
+}
+
+// A reload that leaves the movers nowhere to go ends move mode and says why.
+func TestMoveModeReloadWithNowhereLeftSaysSo(t *testing.T) {
+	t.Parallel()
+	src := watched(underStubBoard(t), loneChildOfStub(t))
+	m := sized(New(src, Options{}), 80, 30)
+	cursorTo(t, m, idChildOfStub, "")
+	send(m, "m")
+	if m.mode != modeMove {
+		t.Fatalf("mode %v", m.mode)
+	}
+	m.Update(changedMsg{})
+	if m.mode != modeNormal || m.move != nil {
+		t.Fatalf("mode %v move %+v, want move mode ended", m.mode, m.move)
+	}
+	if m.msg != nowhereLeft || !m.msgWarn {
+		t.Errorf("msg %q warn %t, want %q", m.msg, m.msgWarn, nowhereLeft)
+	}
+}
+
+// A reload that changes nothing keeps the placeholder in the gap move mode
+// opened at, though nothing moves from there: enter still moves nothing.
+func TestMoveModeReloadKeepsTheStartGap(t *testing.T) {
+	t.Parallel()
+	src := watched(standardBoard(t), standardBoard(t))
+	m := startMoving(t, src, idCJ5)
+	start := m.move.gap
+	if m.gapUseful(start) {
+		t.Fatalf("start gap %d is useful", start)
+	}
+	m.Update(changedMsg{})
+	if m.mode != modeMove || m.move.gap != start {
+		t.Fatalf("mode %v gap %d, want move mode at the start gap %d", m.mode, m.move.gap, start)
+	}
+	send(m, "enter")
+	wantCalls(t, src)
+	if m.mode != modeNormal || m.msg != "nothing moved" {
+		t.Errorf("mode %v msg %q", m.mode, m.msg)
+	}
+}
+
+// A useful gap that a reload turns into a no-op gives the placeholder up to
+// the nearest useful gap.
+func TestMoveModeReloadLeavesAGapThatBecameANoOp(t *testing.T) {
+	t.Parallel()
+	specs := standardSpecs()
+	for i := range specs {
+		if specs[i].id == idZZ1 {
+			// zz1 lands in tooling, first: below the tooling header is now
+			// where it already is.
+			specs[i].cat, specs[i].ord = "tooling", "a5"
+		}
+	}
+	src := watched(standardBoard(t), board(t, specs...))
+	m := startMoving(t, src, idZZ1)
+	aim(t, m, spot{kind: spotFirstStory, cat: "legacy:tooling"})
+	gap := m.move.gap
+	if !m.gapUseful(gap) {
+		t.Fatalf("gap %d below tooling is not useful", gap)
+	}
+	m.Update(changedMsg{})
+	if i := m.find(lineKey{"", "legacy:tooling"}); i < 0 || m.gapUseful(i+1) {
+		t.Fatalf("after the reload the gap below tooling (line %d) is still useful", i)
+	}
+	if m.mode != modeMove || !m.gapUseful(m.move.gap) {
+		t.Errorf("mode %v gap %d (useful %t), want a useful gap", m.mode, m.move.gap, m.gapUseful(m.move.gap))
 	}
 }

@@ -73,8 +73,11 @@ type Line struct {
 type Visibility struct {
 	// All shows every task, with pending markers: list --all.
 	All bool
-	// Folded names the categories whose rows are left out. Nil means the
-	// headers carry no disclosure glyph at all.
+	// TUI draws the TUI's tree: every header carries a disclosure glyph
+	// and the TUI's header style.
+	TUI bool
+	// Folded names the categories whose rows are left out. Only a TUI
+	// tree has any.
 	Folded map[string]bool
 	// Shown names the stories (root ids) whose closed tasks are drawn and
 	// counted as if open.
@@ -104,12 +107,12 @@ func StoryOf(b *task.Board, id string) string {
 // without the blank lines between category groups: the TUI's cursor walks
 // these lines, and a blank one would be a row it could land on. Unlike the
 // CLI's list, Lines also draws a header for every empty category. v.Folded
-// names the categories whose rows are left out; with it nil the headers
-// carry no disclosure glyph, and with it non-nil every header starts with
-// "▾ " or, when folded, "▸ ". The zero Visibility is List's tree, All is
+// names the categories whose rows are left out; without v.TUI the headers
+// carry no disclosure glyph, and with it every header starts with "▾ " or,
+// when folded, "▸ ". The zero Visibility is List's tree, All is
 // ListAll's.
 func Lines(b *task.Board, v Visibility, o Options) []Line {
-	return lines(b, visible(b, v), v.filter(b), v.All, true, v.Folded, o)
+	return lines(b, visible(b, v), v.filter(b), v.All, true, v.TUI, v.Folded, o)
 }
 
 // filter is what a row under v counts beneath it: everything with All,
@@ -155,7 +158,7 @@ func tree(b *task.Board, vis map[string]bool, keep Filter, showPending bool, lea
 	if lead {
 		out.WriteString("\n")
 	}
-	for i, l := range lines(b, vis, keep, showPending, empties, nil, o) {
+	for i, l := range lines(b, vis, keep, showPending, empties, false, nil, o) {
 		if i > 0 && l.TaskID == "" {
 			out.WriteString("\n")
 		}
@@ -166,7 +169,7 @@ func tree(b *task.Board, vis map[string]bool, keep Filter, showPending bool, lea
 }
 
 // lines is tree's content, one Line per output line.
-func lines(b *task.Board, vis map[string]bool, keep Filter, showPending bool, empties bool, folded map[string]bool, o Options) []Line {
+func lines(b *task.Board, vis map[string]bool, keep Filter, showPending bool, empties bool, tui bool, folded map[string]bool, o Options) []Line {
 	st := NewStyles(o.Color)
 
 	groups := groupRoots(b, vis, empties)
@@ -185,13 +188,13 @@ func lines(b *task.Board, vis map[string]bool, keep Filter, showPending bool, em
 		level := 0
 		if headers {
 			glyph := ""
-			if folded != nil {
+			if tui {
 				glyph = "▾ "
 				if folded[g.cat] {
 					glyph = "▸ "
 				}
 			}
-			out = append(out, Line{Cat: g.cat, Text: header(g, glyph, folded != nil, folded[g.cat], st), TitleAt: utf8.RuneCountInString(glyph)})
+			out = append(out, Line{Cat: g.cat, Text: header(g, glyph, tui, folded[g.cat], st), TitleAt: utf8.RuneCountInString(glyph)})
 			level = 1
 		}
 		if folded[g.cat] {

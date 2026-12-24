@@ -58,7 +58,9 @@ type Creation struct {
 // own writes, made before the task is, and returned as Creation.Pulled. If the
 // pull-back or the creation after it fails, the ancestors that landed stay
 // pulled back, which is a valid board, and are returned with the error in a
-// Creation whose Task is nil; with none landed the Creation is nil.
+// Creation whose Task is nil; with none landed the Creation is nil. A task
+// that landed but cannot be read back, or is missing from the board read
+// back, is returned as written with an ErrReadBack error.
 func (a *App) Create(title, parentRef, description, cat string) (*Creation, error) {
 	title, err := checkTitle(title)
 	if err != nil {
@@ -162,9 +164,9 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 	if err != nil {
 		return failed(releasedAliasError(err, alias, reclaimed))
 	}
-	if err := a.reloadAfterWrite(); err != nil {
-		// The task landed but the board cannot say how it reads: report it
-		// as it was written, without the alias's previous holder.
+	// asWritten reports the task as it was written, without the alias's
+	// previous holder, when the board read back cannot say how it reads.
+	asWritten := func(err error) (*Creation, error) {
 		out := &Creation{Task: &task.Task{
 			ID: id, Alias: alias, Title: title, Description: description,
 			ParentID: parentID(parent), Ord: ord, Cat: catID, CatID: catID, Status: task.StatusPending,
@@ -178,10 +180,16 @@ func (a *App) Create(title, parentRef, description, cat string) (*Creation, erro
 		}
 		return out, err
 	}
+	if err := a.reloadAfterWrite(); err != nil {
+		return asWritten(err)
+	}
 
 	created, ok := a.board.Tasks[id]
 	if !ok {
-		return nil, fmt.Errorf("tasker: the new task %s is not in the repository it was written to", id)
+		// The write landed all the same: a failed read-back, so that the
+		// caller reports the task rather than writing it again.
+		return asWritten(fmt.Errorf("%w: the new task %s is not in the repository it was written to",
+			ErrReadBack, shortID(id)))
 	}
 
 	out := &Creation{Task: created, Pulled: a.reread(pulled)}

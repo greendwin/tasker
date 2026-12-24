@@ -124,7 +124,7 @@ func TestLinesKeptDoesNotChangeCounts(t *testing.T) {
 
 func TestLinesTitleAt(t *testing.T) {
 	b := linesBoard(t)
-	for _, v := range []render.Visibility{{All: true}, {All: true, Folded: map[string]bool{}}} {
+	for _, v := range []render.Visibility{{All: true}, {All: true, TUI: true, Folded: map[string]bool{}}} {
 		for _, l := range render.Lines(b, v, render.Options{}) {
 			want := ""
 			switch {

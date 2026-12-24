@@ -168,28 +168,47 @@ func (m *Model) createLine(gutter string, w int) string {
 	return reverseOn + pad(row, w) + reverseOff
 }
 
-// finishCreate writes the task, then puts the cursor on it. The board has
-// reloaded by then; a folded category is unfolded first so that the new task
-// has a line to stand on. A reclaimed alias is a notice, not an error.
+// finishCreate writes the task, then shows it (see showCreate).
 func (m *Model) finishCreate(parentRef, cat, title, description string) {
-	var created, reclaimed *task.Task
-	var pulled []*task.Task
-	err := m.command(func() (render.Summary, error) {
+	m.showCreate(m.writeCreate(parentRef, cat, title, description))
+}
+
+// createResult is what a create write returned: the task made, the closed
+// task its alias came from, the ancestors pulled back, and the error.
+type createResult struct {
+	created, reclaimed *task.Task
+	pulled             []*task.Task
+	err                error
+}
+
+// writeCreate is one create command. created is set when the task was made,
+// even when err says the board could not be read back after.
+func (m *Model) writeCreate(parentRef, cat, title, description string) createResult {
+	var r createResult
+	r.err = m.command(func() (render.Summary, error) {
 		var target string
 		if p := m.src.Board().Tasks[parentRef]; p != nil {
 			target = "under " + render.HeaderRef(p)
 		}
 		var err error
-		created, reclaimed, pulled, err = m.src.Create(title, parentRef, description, cat)
-		if created == nil {
+		r.created, r.reclaimed, r.pulled, err = m.src.Create(title, parentRef, description, cat)
+		if r.created == nil {
 			return render.Summary{}, err
 		}
-		summary := render.Summary{Verb: "new", Named: []*task.Task{created}, Words: []string{strconv.Quote(created.Title)}, Target: target}
-		if len(pulled) > 0 {
-			summary.Also = []render.SummaryGroup{{Label: "pulled back", Tasks: pulled}}
+		summary := render.Summary{Verb: "new", Named: []*task.Task{r.created}, Words: []string{strconv.Quote(r.created.Title)}, Target: target}
+		if len(r.pulled) > 0 {
+			summary.Also = []render.SummaryGroup{{Label: "pulled back", Tasks: r.pulled}}
 		}
 		return summary, err
 	})
+	return r
+}
+
+// showCreate puts the cursor on the task a create made. The board has
+// reloaded by then; a folded category is unfolded first so that the new task
+// has a line to stand on. A reclaimed alias is a notice, not an error.
+func (m *Model) showCreate(r createResult) {
+	created, reclaimed, pulled, err := r.created, r.reclaimed, r.pulled, r.err
 	if err != nil {
 		m.rebuild()
 		m.setError(err)

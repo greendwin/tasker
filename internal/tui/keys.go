@@ -172,11 +172,15 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act(func(m *Model) { m.moveTo(len(m.lines) - 1) })},
 		{keys: []string{"pgup"}, show: "pgup", win: "pgup pgdn", group: groupNav, when: ctxAny, help: "page up / down",
 			run: act(func(m *Model) {
-				m.moveTo(m.lineAtRow(m.displayRow(m.cursor)-max(m.treeHeight(), 1), false))
+				if r := m.displayRow(m.cursor); r >= 0 {
+					m.moveTo(m.lineAtRow(r-max(m.treeHeight(), 1), false))
+				}
 			})},
 		{keys: []string{"pgdown"}, show: "pgdown", joined: true, group: groupNav, when: ctxAny,
 			run: act(func(m *Model) {
-				m.moveTo(m.lineAtRow(m.displayRow(m.cursor)+max(m.treeHeight(), 1), true))
+				if r := m.displayRow(m.cursor); r >= 0 {
+					m.moveTo(m.lineAtRow(r+max(m.treeHeight(), 1), true))
+				}
 			})},
 		{keys: []string{"enter"}, show: "enter", win: "enter e", group: groupEdit, when: ctxTask, help: "edit the title", rank: 7,
 			hint: unmarked("edit"),
@@ -263,8 +267,18 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act((*Model).startMove)},
 		{keys: []string{"M"}, show: "M", joined: true, group: groupMove, when: ctxAny,
 			run: act((*Model).reparent)},
+		// Marks win, as for every key that acts on marks: with rows marked,
+		// J K order them on any row, a category header too (see reorder), so
+		// the hint shows wherever the marks are siblings. Without marks only
+		// a header hints them: on a task row they are left to the key window.
 		{keys: []string{"J", "K"}, show: "J K", group: groupMove, when: ctxAny, help: "order down / up", rank: 14,
 			hint: func(m *Model) string {
+				if len(m.marked) > 0 {
+					if !m.siblingTargets(m.targets()) {
+						return ""
+					}
+					return "order"
+				}
 				if notACategoryMsg(m.cursorLine().Cat) != "" {
 					return "" // reorderCategory refuses the virtual groups
 				}

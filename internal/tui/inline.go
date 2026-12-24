@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
 )
 
 // inlineEdit is a title, or a category name, being edited on its own row,
@@ -179,25 +181,34 @@ func (m *Model) editKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // saveEdit writes the edit box: nothing when the text is unchanged, a
 // refusal for an empty title (the box stays open), else the edit or the
-// rename. A create row makes its task, or nothing for a blank title.
+// rename. A create row makes its task, or nothing for a blank title. The box
+// closes once the write has landed; a write that failed keeps it open with
+// its text and shows the error, so enter can try again.
 func (m *Model) saveEdit() tea.Cmd {
 	e := m.edit
 	text := e.line.String()
 	if c := e.create; c != nil {
-		m.closeEdit()
-		if title := strings.TrimSpace(text); title != "" {
-			m.finishCreate(c.parentID, c.cat, title, "")
-		} else {
+		title := strings.TrimSpace(text)
+		if title == "" {
+			m.closeEdit()
 			m.setStatus(createEmpty, false)
+			return nil
 		}
+		r := m.writeCreate(c.parentID, c.cat, title, "")
+		if r.err == nil || r.created != nil {
+			m.closeEdit()
+		}
+		// With nothing made the row stays, drawn at its place on the board
+		// as it now is, under the error, for enter to try again.
+		m.showCreate(r)
 		return nil
 	}
 	if e.id != "" && strings.TrimSpace(text) == "" {
 		m.setStatus(emptyTitle, true)
 		return nil
 	}
-	m.closeEdit()
 	if text == string(promptText(e.orig)) {
+		m.closeEdit()
 		return nil
 	}
 	var err error
@@ -205,6 +216,10 @@ func (m *Model) saveEdit() tea.Cmd {
 		err = m.writeEdit(e.id, &text, nil)
 	} else {
 		err = m.writeRename(e.cat, text)
+	}
+	if err == nil || errors.Is(err, task.ErrReadBack) {
+		// The write landed, even when the board could not be read back.
+		m.closeEdit()
 	}
 	m.rebuild()
 	if err != nil {

@@ -7,6 +7,8 @@
 - TUI: the status keys `s` `r` `d` `x` `R` toggle: pressed on a task already in that status they go back to its previous status, taken from its history (pending if none). With marked rows they only set.
 - TUI: `?` opens a window listing every key, grouped; `esc`, `?` or `q` closes it. The status bar shows a handful of hints worded for the row, always ending with `? keys`.
 - TUI: `ctrl+up` and `ctrl+down` jump between category headers.
+- **Changed:** TUI: the status bar draws each key in colour and its word plain, in every mode, as the key window does.
+- **Fixed:** TUI: a title edit, a category rename or a new row whose write fails stays open with the text typed, under the error, so `enter` tries again; it used to close and lose the text. A new task that was written but is missing from the board read back is reported as written, with the read-back error, and its row closes, so `enter` does not make a second one.
 - TUI: `c` and `C` create inline: an empty edit row opens where the task will land; `enter` creates it, `ctrl+e` opens the editor with the title as typed, an empty title creates nothing, and `esc` with typed text needs a second `esc`.
 - TUI: move mode starts in the gap before the first moved row when the moved tasks sit together, so `enter` straight away moves nothing (marks spread apart start it after the cursor), and `j` `k` skip gaps where nothing would move.
 
