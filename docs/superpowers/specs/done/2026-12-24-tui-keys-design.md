@@ -98,7 +98,8 @@ beats squeezing each new key in.
 ### The key window
 
 - `?` opens a window drawn over the tree listing every normal-mode key, grouped, with each
-  group's heading. `esc`, `?` or `q` closes it; other keys do nothing while it is open, except `ctrl+c`, which quits.
+  group's heading. `esc`, `?` or `q` closes it; other keys do nothing while it is open,
+  except `ctrl+c`, which quits.
 - It comes from the key table, so it cannot list a key that does not exist or miss one
   that does. Statuses read generically here (`s start / back`).
 - Whether keys that do not apply at the cursor are dimmed is the builder's call.
@@ -123,10 +124,11 @@ beats squeezing each new key in.
   (`internal/tui/movemode.go` lists a gap's spots deepest first, so level 0 there would
   nest under the row above). `enter` straight away moves nothing. With marks spread apart,
   or when the first mover sits behind a hidden closed sibling, no spot keeps them in place,
-  and the placeholder opens below the cursor. `j`/`k` skip every gap where *every* spot would leave every moved task where it
-  is; a gap with at least one real spot stays reachable. For marked rows that are not
-  adjacent, few gaps qualify, and that is fine. (Planner's call: the ticket asks only
-  that stepping skip the selected rows; this reading never hides a real spot.)
+  and the placeholder opens below the cursor. `j`/`k` skip every gap where *every* spot
+  would leave every moved task where it is; a gap with at least one real spot stays
+  reachable. For marked rows that are not adjacent, few gaps qualify, and that is fine.
+  (Planner's call: the ticket asks only that stepping skip the selected rows; this reading
+  never hides a real spot.)
 
 ## Non-goals
 
