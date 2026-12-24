@@ -61,7 +61,7 @@ func NewStyles(enabled bool) Styles {
 	}
 	return Styles{
 		Ref:       styleFunc(color.FgBlue),
-		RefDigit:  styleFunc(paleBlue...),
+		RefDigit:  styleFunc(steelBlue...),
 		RefRest:   styleFunc(color.FgBlue, color.Faint),
 		Pending:   plain,
 		Progress:  styleFunc(color.FgHiBlue),
@@ -81,9 +81,9 @@ func NewStyles(enabled bool) Styles {
 	}
 }
 
-// paleBlue is colour 111 of the 256-colour palette, as SGR parameters:
+// steelBlue is colour 68 of the 256-colour palette, as SGR parameters:
 // fatih/color has no 256-colour constructor.
-var paleBlue = []color.Attribute{38, 5, 111}
+var steelBlue = []color.Attribute{38, 5, 68}
 
 func plain(s string) string { return s }
 

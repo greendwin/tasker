@@ -349,8 +349,8 @@ the commands below.
 
 Labels show after the title as `#label`, at most three, then `+N`.
 
-With colour on, a task's ref is blue with a pale blue digit (`k9`: `k` blue, `9`
-pale blue), and a hash after it is dim. A task without an alias is shown by the
+With colour on, a task's ref is blue with a steel blue digit (`k9`: `k` blue, `9`
+steel blue), and a hash after it is dim. A task without an alias is shown by the
 start of its id, and the part that is not dim is how much of it has to be typed.
 
 `tasker list` hides closed tasks and prints pending ones with no marker;
