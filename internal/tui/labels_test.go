@@ -86,7 +86,10 @@ func TestLabelPromptPrefilledWithCursorLabels(t *testing.T) {
 	if got := m.prompt.line.String(); got != "plan spec" {
 		t.Fatalf("prefill = %q", got)
 	}
-	send(m, "backspace", "backspace", "backspace", "backspace", "backspace", "backspace", "backspace", "backspace", "backspace")
+	send(m, "ctrl+u")
+	if got := m.prompt.line.String(); got != "" {
+		t.Fatalf("after ctrl+u = %q", got)
+	}
 	for _, r := range "spec ui" {
 		send(m, string(r))
 	}
@@ -161,6 +164,20 @@ func TestCommentKeyAddsComment(t *testing.T) {
 	m = labelModel(t, src, &fakeEditor{saved: "  \n\t\n"})
 	cursorTo(t, m, idAD7, "")
 	edited(t, m, send(m, "n"))
+	wantCalls(t, src)
+}
+
+func TestCommentKeyOnACategoryHeaderDoesNothing(t *testing.T) {
+	src := source(board(t, labelBoardSpecs()...))
+	f := &fakeEditor{saved: "note"}
+	m := labelModel(t, src, f)
+	cursorTo(t, m, "", "legacy:backend")
+	if cmd := send(m, "n"); cmd != nil {
+		t.Error("n on a header started an editor")
+	}
+	if m.mode != modeNormal || f.args != nil {
+		t.Errorf("mode = %v, editor args = %v", m.mode, f.args)
+	}
 	wantCalls(t, src)
 }
 

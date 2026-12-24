@@ -68,6 +68,9 @@ func TestRowCancelledDimsLabels(t *testing.T) {
 	if strings.Contains(got, "\x1b[33m") {
 		t.Errorf("cancelled tag kept its colour: %q", got)
 	}
+	if want := render.NewStyles(true).Cancelled("#todo"); !strings.Contains(got, want) {
+		t.Errorf("cancelled tag not drawn dim: want %q in %q", want, got)
+	}
 }
 
 func TestRowLabelsCountTowardAnnotationPadding(t *testing.T) {
