@@ -1,6 +1,6 @@
-# go vet and go test on every branch push and fork pull request, on Linux,
-# Windows and macOS. release.yml calls this workflow to test a tag before
-# anything is published.
+# go vet and go test on every branch push and fork pull request, on Linux
+# and Windows. release.yml calls this workflow to test a tag before anything
+# is published.
 name: ci
 
 on:
@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

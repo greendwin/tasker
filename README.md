@@ -13,15 +13,16 @@ With Go:
 go install github.com/greendwin/tasker/cmd/tasker@latest
 ```
 
-Without Go, download a release binary from the
+On macOS this is the only way: releases have no macOS binary.
+
+On Linux and Windows without Go, download a release binary from the
 [releases page](https://github.com/greendwin/tasker/releases): the archive
-`tasker_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) for `linux`, `darwin` or
+`tasker_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) for `linux` or
 `windows` on `amd64` or `arm64`, and the release's `checksums.txt`. Check the archive
 before you unpack it:
 
 ```
 sha256sum -c --ignore-missing checksums.txt          # Linux
-shasum -a 256 -c --ignore-missing checksums.txt      # macOS
 (Get-FileHash tasker_<version>_windows_amd64.zip).Hash   # Windows: compare with its line in checksums.txt
 ```
 

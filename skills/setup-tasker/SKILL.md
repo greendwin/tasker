@@ -58,15 +58,18 @@ the one there.
 **Install.** With `go` on PATH:
 `go install github.com/greendwin/tasker/cmd/tasker@latest`.
 
-Without Go (or when the latest release can't be read, only `go install` works), download a release archive. `<version>` is the latest tag without its `v`;
-`<os>` is `linux`, `darwin` or `windows`; `<arch>` is `amd64` (from `x86_64`/`AMD64`) or
+On macOS without Go, stop here: releases have no macOS binary. Report under needs-you that
+the user installs Go (https://go.dev/dl/), then runs `/setup-tasker` again. A tasker at
+0.6.0 or later stays instead: say so under needs-you and go on with it.
+
+On Linux or Windows without Go (or when the latest release can't be read, only `go install` works), download a release archive. `<version>` is the latest tag without its `v`;
+`<os>` is `linux` or `windows`; `<arch>` is `amd64` (from `x86_64`/`AMD64`) or
 `arm64` (from `aarch64`/`arm64`). From
 `https://github.com/greendwin/tasker/releases/download/v<version>/` fetch
 `tasker_<version>_<os>_<arch>.tar.gz` (`tasker_<version>_windows_<arch>.zip` on Windows)
 and `checksums.txt` into a new temporary folder. Check the archive before extracting:
 
 - Linux: `sha256sum -c --ignore-missing checksums.txt`
-- macOS: `shasum -a 256 -c --ignore-missing checksums.txt`
 - Windows: `(Get-FileHash <archive> -Algorithm SHA256).Hash`, compared (case ignored)
   with the archive's line in `checksums.txt`
 
