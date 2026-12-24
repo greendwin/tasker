@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -366,14 +368,11 @@ func TestSyncUnreachableRemoteChangesNothing(t *testing.T) {
 	before := refsUnder(t, b, "refs/")
 	var stderr bytes.Buffer
 	_, err := Sync(b, SyncOptions{Stderr: &stderr})
-	if err == nil || !strings.HasPrefix(err.Error(), "tasker: ") {
-		t.Fatalf("err = %v, want a tasker: error", err)
+	if err == nil || err.Error() != "tasker: origin was not found, or you have no access to it" {
+		t.Fatalf("err = %v, want one clear line", err)
 	}
-	if !strings.Contains(err.Error(), "git fetch origin:") {
-		t.Errorf("err = %v, want git fetch origin:", err)
-	}
-	if !strings.Contains(stderr.String(), "fatal:") {
-		t.Errorf("stderr = %q, want git's message", stderr.String())
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q, want nothing beside the error", stderr.String())
 	}
 	if after := refsUnder(t, b, "refs/"); after != before {
 		t.Errorf("refs changed:\nbefore %s\nafter  %s", before, after)
@@ -849,5 +848,49 @@ func TestInterruptedKeepsAMergeFailure(t *testing.T) {
 	var got *MergeFailedError
 	if !errors.Is(err, ErrSyncInterrupted) || !errors.As(err, &got) || got != m {
 		t.Errorf("err = %v, want ErrSyncInterrupted joined with the merge failure", err)
+	}
+}
+
+// Serial: it sets the environment. An ssh ControlPersist master outlives git
+// and keeps its standard error open: the fetch still succeeded.
+func TestGitNetIgnoresAChildThatKeepsStderrOpen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell script as ssh")
+	}
+	remote := newRemote(t)
+	script := filepath.Join(t.TempDir(), "ssh")
+	body := "#!/bin/sh\nsleep 30 </dev/null >/dev/null &\necho $! >> \"$PIDS\"\nfor last; do :; done\nexec sh -c \"$last\"\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pids := filepath.Join(t.TempDir(), "pids")
+	t.Setenv("PIDS", pids)
+	t.Setenv("GIT_SSH_COMMAND", script)
+	t.Setenv("GIT_SSH_VARIANT", "ssh")
+	t.Cleanup(func() {
+		b, _ := os.ReadFile(pids)
+		for _, pid := range strings.Fields(string(b)) {
+			_ = exec.Command("kill", pid).Run()
+		}
+	})
+	a := newClone(t, "ssh://h.invalid"+remote)
+	writeTask(t, a, "A")
+	if res := syncOK(t, a); len(res.Sent) != 1 {
+		t.Errorf("Sent = %v, want the task", res.Sent)
+	}
+}
+
+// Git's standard error is a pipe, so git shows progress only when asked to.
+func TestSyncShowsPushProgress(t *testing.T) {
+	t.Parallel()
+
+	a := newClone(t, newRemote(t))
+	writeTask(t, a, "A")
+	var stderr bytes.Buffer
+	if _, err := Sync(a, SyncOptions{Stderr: &stderr, Progress: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stderr.String(), "Writing objects") {
+		t.Errorf("stderr = %q, want git's progress", stderr.String())
 	}
 }

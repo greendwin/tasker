@@ -95,7 +95,8 @@ func newSyncCmd(e *env) *cobra.Command {
 			defer interrupt.CallerExits()()
 			ctx, got, stop := syncSignals()
 			res, err := syncBoard(e.dir, gitbug.SyncOptions{
-				Remote: remote, Stdin: cmd.InOrStdin(), Stderr: e.stderr, Context: ctx,
+				Remote: remote, Stdin: cmd.InOrStdin(), Stderr: e.stderr,
+				Progress: isTerminal(e.stderr), Context: ctx,
 			})
 			stop()
 			sig := got()

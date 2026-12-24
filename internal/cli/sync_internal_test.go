@@ -374,3 +374,27 @@ func TestSyncInterruptedErrorWithoutSignalListsTheFailures(t *testing.T) {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }
+
+// Push progress is asked for only where someone can watch it.
+func TestSyncProgressOnlyInATerminal(t *testing.T) {
+	for _, terminal := range []bool{true, false} {
+		dir := testrepo.New(t)
+		e, _ := testEnv(dir, nil)
+		if terminal {
+			asTerminal(t, e.stderr)
+		}
+		old := syncBoard
+		t.Cleanup(func() { syncBoard = old })
+		var got gitbug.SyncOptions
+		syncBoard = func(_ string, o gitbug.SyncOptions) (gitbug.SyncResult, error) {
+			got = o
+			return gitbug.SyncResult{Remote: "origin"}, nil
+		}
+		if code := runEnv(e, []string{"sync"}, nil); code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+		if got.Progress != terminal {
+			t.Errorf("Progress = %v with a terminal %v", got.Progress, terminal)
+		}
+	}
+}

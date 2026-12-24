@@ -29,6 +29,9 @@ type SyncOptions struct {
 	Remote string
 	Stdin  io.Reader
 	Stderr io.Writer
+	// Progress shows a push's progress on Stderr; git cannot tell by itself
+	// whether that is a terminal.
+	Progress bool
 	// Context, when done, stops the sync: a running network git command is
 	// killed and the sync returns ErrSyncInterrupted. nil never stops it.
 	Context context.Context
@@ -196,7 +199,7 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return SyncResult{}, fmt.Errorf("tasker: choosing scratch refs: %w", err)
 	}
-	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, io: netIO{Stdin: o.Stdin, Stderr: o.Stderr},
+	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, progress: o.Progress, io: netIO{Stdin: o.Stdin, Stderr: o.Stderr},
 		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}}
 	ctx := o.Context
 	if ctx == nil {
@@ -238,6 +241,8 @@ type syncer struct {
 	objs   repoObjects
 	remote string
 	io     netIO
+	// progress is SyncOptions.Progress.
+	progress bool
 	// scratch is this sync's own scratch namespace, without the refs/ prefix.
 	scratch string
 	// res is what the sync's rounds have done so far.
@@ -377,8 +382,12 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 // send pushes local to the remote, records sent in the sync's result once
 // git accepts it, and then sets the tracking ref from tracking to local.
 func (s *syncer) send(ctx context.Context, local, tracking repository.Hash, sent SyncResult) (SyncResult, bool, error) {
-	out, err := gitNet(ctx, s.objs.gitDir, s.io, "push", "--porcelain", "--no-verify",
-		"--end-of-options", s.remote, local.String()+":"+boardRefName)
+	args := []string{"push", "--porcelain", "--no-verify"}
+	if s.progress {
+		args = append(args, "--progress")
+	}
+	args = append(args, "--end-of-options", s.remote, local.String()+":"+boardRefName)
+	out, err := gitNet(ctx, s.objs.gitDir, s.io, args...)
 	if pushLost(out) {
 		return SyncResult{}, false, nil
 	}

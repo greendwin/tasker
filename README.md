@@ -299,6 +299,19 @@ tracking board `refs/tasker/remotes/<remote>/data`, which nothing else writes.
 Once a remote holds a task, `tasker move --delete` refuses it, so cancel it
 instead.
 
+Common failures are one line, naming the remote:
+
+```
+tasker: cannot reach origin: could not resolve host
+tasker: origin refused your credentials
+tasker: origin's ssh host key is not trusted
+tasker: origin was not found, or you have no access to it
+```
+
+For any other failure git's own messages are shown, then the command that failed
+and its exit code. One git command may take 10 minutes; after that sync
+says `cannot reach origin: timed out after 10m`.
+
 Ctrl+C or SIGTERM stops a sync, killing the git command it is waiting on, and
 exits (130 or 143) with `tasker: interrupted`; a sync whose push already landed
 first prints its `Sent ...` line. A signal that comes while sync records what it

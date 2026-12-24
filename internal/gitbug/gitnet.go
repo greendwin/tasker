@@ -17,8 +17,13 @@ import (
 // netTimeout bounds one network git command.
 var netTimeout = 10 * time.Minute
 
+// netWaitDelay is how long a network git command that ended waits for others
+// to close its output: a killed git's helpers, or an ssh connection master.
+const netWaitDelay = time.Second
+
 // netIO is the standard input and error of a network git command; nil fields
-// mean no input and discarded error output.
+// mean no input and discarded error output. Stderr gets what stderrFilter
+// passes on.
 type netIO struct {
 	Stdin  io.Reader
 	Stderr io.Writer
@@ -57,10 +62,16 @@ type netError struct {
 	cmd    string
 	remote string // set by netFailed; the text then names it and leads with "tasker:"
 	reason string
-	err    error
+	// failure, when it has a kind, is what git said went wrong; the text of
+	// an error that names its remote is then failure's line.
+	failure netFailure
+	err     error
 }
 
 func (e *netError) Error() string {
+	if e.remote != "" && e.failure.kind != failNone {
+		return "tasker: " + e.failure.line(e.remote)
+	}
 	if e.remote != "" {
 		return "tasker: " + e.cmd + " " + e.remote + ": " + e.reason
 	}
@@ -69,11 +80,13 @@ func (e *netError) Error() string {
 func (e *netError) Unwrap() error { return e.err }
 
 // netFailed is the error of a failed git command on remote: "tasker: git
-// <command> <remote>: <reason>".
+// <command> <remote>: <reason>", or the one line of a recognised failure.
 func netFailed(remote string, err error) error {
 	var ne *netError
 	if errors.As(err, &ne) {
-		return &netError{cmd: ne.cmd, remote: remote, reason: ne.reason, err: ne.err}
+		named := *ne
+		named.remote = remote
+		return &named
 	}
 	if strings.HasPrefix(err.Error(), "tasker:") {
 		return err
@@ -100,12 +113,18 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--git-dir=" + gitDir}, args...)...)
 	cmd.Env = gitEnv()
-	cmd.WaitDelay = 5 * time.Second
+	cmd.WaitDelay = netWaitDelay
 	cmd.Stdin = io.Stdin
-	cmd.Stderr = io.Stderr
+	filter := newStderrFilter(io.Stderr)
+	cmd.Stderr = filter
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // git succeeded; only a child it left behind held its output
+	}
+	failure, _ := filter.finish(err != nil)
+	if err != nil {
 		reason := err.Error()
 		var ee *exec.ExitError
 		var xe *exec.Error
@@ -114,12 +133,13 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 			return stdout.String(), fmt.Errorf("tasker: cannot run git: %w", xe.Err)
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
 			reason = "timed out after " + shortDuration(netTimeout)
+			failure = netFailure{failUnreachable, reason}
 		case errors.As(err, &ee) && ee.ExitCode() >= 0:
 			reason = fmt.Sprintf("exited %d", ee.ExitCode())
 		case errors.As(err, &ee):
 			reason = "killed by signal"
 		}
-		return stdout.String(), &netError{cmd: "git " + args[0], reason: reason, err: err}
+		return stdout.String(), &netError{cmd: "git " + args[0], reason: reason, failure: failure, err: err}
 	}
 	return stdout.String(), nil
 }
