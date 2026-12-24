@@ -503,7 +503,7 @@ reviewing one that has open subtasks, asks first, unless those subtasks are
 marked too.
 
 Press `?` for a window that lists every key, grouped the way this table is;
-`esc`, `?` or `q` closes it. The status bar shows only a handful of hints,
+`esc`, `?` or `q` closes it, and `ctrl+c` quits. The status bar shows only a handful of hints,
 worded for the row under the cursor, and always ends with `? keys`.
 
 Moving around:

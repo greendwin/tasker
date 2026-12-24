@@ -213,8 +213,11 @@ func (m *Model) View() tea.View {
 func (m *Model) key(k string) tea.Cmd {
 	m.clearMsg()
 	if m.mode == modeKeys {
-		if k == "esc" || k == "?" || k == "q" {
+		switch k {
+		case "esc", "?", "q":
 			m.mode = modeNormal
+		case "ctrl+c":
+			return tea.Quit
 		}
 		return nil
 	}

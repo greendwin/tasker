@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -115,5 +116,19 @@ func TestKeyWindowShape(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Errorf("window lacks %q", want)
 		}
+	}
+}
+
+// ctrl+c quits from the key window, as it does everywhere else.
+func TestKeyWindowCtrlCQuits(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 120, 60)
+	send(m, "?")
+	cmd := send(m, "ctrl+c")
+	if cmd == nil {
+		t.Fatal("ctrl+c with the window open returned no command")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Errorf("ctrl+c returned %T, want tea.QuitMsg", cmd())
 	}
 }

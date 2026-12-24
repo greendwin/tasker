@@ -98,7 +98,7 @@ beats squeezing each new key in.
 ### The key window
 
 - `?` opens a window drawn over the tree listing every normal-mode key, grouped, with each
-  group's heading. `esc`, `?` or `q` closes it; other keys do nothing while it is open.
+  group's heading. `esc`, `?` or `q` closes it; other keys do nothing while it is open, except `ctrl+c`, which quits.
 - It comes from the key table, so it cannot list a key that does not exist or miss one
   that does. Statuses read generically here (`s start / back`).
 - Whether keys that do not apply at the cursor are dimmed is the builder's call.

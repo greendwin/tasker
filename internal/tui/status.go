@@ -24,7 +24,7 @@ const (
 	// a badge naming the mode.
 	modeEdit
 	modeMove
-	// modeKeys shows the key window; esc, ? and q close it.
+	// modeKeys shows the key window; esc, ? and q close it and ctrl+c quits.
 	modeKeys
 )
 
