@@ -8,7 +8,7 @@
 - TUI: `?` opens a window listing every key, grouped; `esc`, `?` or `q` closes it. The status bar shows a handful of hints worded for the row, always ending with `? keys`.
 - TUI: `ctrl+up` and `ctrl+down` jump between category headers.
 - TUI: `c` and `C` create inline: an empty edit row opens where the task will land; `enter` creates it, `ctrl+e` opens the editor with the title as typed, an empty title creates nothing, and `esc` with typed text needs a second `esc`.
-- TUI: move mode starts in the gap before the first moved row, so `enter` straight away moves nothing, and `j` `k` skip gaps where nothing would move.
+- TUI: move mode starts in the gap before the first moved row when the moved tasks sit together, so `enter` straight away moves nothing (marks spread apart start it after the cursor), and `j` `k` skip gaps where nothing would move.
 
 ## 0.6.1 — 2026-12-23
 

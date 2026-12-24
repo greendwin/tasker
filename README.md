@@ -542,7 +542,7 @@ Labels and comments:
 | `L` | edit labels (a prompt; with marks, the labels they all share) |
 | `n` | add a comment (the editor) |
 
-Marking and moving tasks:
+Marking and moving:
 
 | keys | what they do |
 | --- | --- |
@@ -564,12 +564,14 @@ View:
 | `?` | list every key |
 | `q` `ctrl+c` | quit |
 
-An empty title creates nothing. When a new row has text typed, the first `esc`
+An empty title creates nothing, and the status bar says so. When a new row has text typed, the first `esc`
 keeps it and a second one discards it.
 
 In move mode the tasks being moved are dimmed and a `── here:` row stands
-where they would go, starting in the gap before the first moved row (so `enter`
-straight away moves nothing): `j` `k` move it from gap to gap, skipping gaps
+where they would go. For one task, or for siblings that sit together, it
+starts in the gap before the first moved row, so `enter` straight away moves
+nothing; marks spread apart, or a task right after a hidden closed sibling,
+have no such gap, and the row starts after the cursor. `j` `k` move it from gap to gap, skipping gaps
 where nothing would move, `h` `l` change its level
 (the first subtask of the row above, after that row, after its parent, up to
 story level), `enter` moves them there in one commit and `esc` cancels,
@@ -600,7 +602,8 @@ a blank line, then the description; deleting the `# ` line keeps the title,
 and `## ` is description, not a title. With `E`, an editor that fails, or leaves the text as it was,
 changes nothing. With `ctrl+e` on a new task, the task is made from what the
 editor leaves, so a title left as typed is still created; an editor that fails
-creates nothing, and with no editor at all the prompt stays open.
+creates nothing, and with no editor at all the create row stays open with the
+title as typed.
 
 ## Tasks tasker did not write
 
