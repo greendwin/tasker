@@ -67,6 +67,7 @@ checked out by accident, never pushed by accident, and easy to filter out.
   unsynced count needs. (Superseded: the tracking ref is updated only by `tasker sync`;
   see the note in §Intent.)
 - The TUI shows how many tasks are unsynced, syncs on F5 and optionally on a timer.
+  (Superseded: no timer; see `2026-12-25-sync-completion-design.md`.)
 - Existing boards migrate with every id, alias, parent link, status and order intact.
 
 ## Non-goals
@@ -302,7 +303,8 @@ on) the tracking ref's board. Local only; kept current by sync and by any plain 
 (Superseded: only sync updates the tracking ref; see the note in §Intent.)
 
 **TUI**: unsynced count in the status bar; F5 runs a sync in the background;
-`tasker.sync.interval` (git duration string, unset = off) syncs on a timer. Sync never
+`tasker.sync.interval` (git duration string, unset = off) syncs on a timer (superseded: the
+timer and this setting are dropped, see `2026-12-25-sync-completion-design.md`). Sync never
 blocks the UI and failures show in the status bar, never a modal (as the parent spec).
 
 **u1/b215855 answered**: a task counts as pushed if its entity exists on the tracking ref's board
@@ -399,7 +401,7 @@ the board with git-bug's merge, and deletes them.
 2. **Migration** — the storage step of `tasker upgrade`; legacy detection on open.
 3. **Sync** — `RepoRemote`, `tasker sync` with the merge commit, remote and branch choice,
    u1/b215855's pushed check.
-4. **TUI sync** — unsynced count, F5, timer.
+4. **TUI sync** — unsynced count, F5, timer (superseded: no timer).
 5. **Journal** — as in the parent spec.
 
 ## Left to the builder
