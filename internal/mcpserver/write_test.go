@@ -1,8 +1,14 @@
 package mcpserver
 
 import (
+	"context"
+	"errors"
+	"math/rand"
+
 	"encoding/json"
 	"fmt"
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"os/exec"
 	"strings"
 	"sync"
@@ -377,5 +383,93 @@ func TestStartReportsRaisedAncestors(t *testing.T) {
 	}
 	if n := atoi(commits(t, dir)) - atoi(before); n != 1 {
 		t.Errorf("%d commits, want 1", n)
+	}
+}
+
+// seedReclaim fills every two-character alias, closes the first task and
+// returns it as it was when it still held its alias.
+func seedReclaim(t *testing.T, dir string) *task.Task {
+	t.Helper()
+	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first *task.Task
+	if _, err := a.Command(func() (render.Summary, error) {
+		for i := range task.AliasSpace2 {
+			c, err := a.Create(fmt.Sprintf("Story %d", i), "", "", "")
+			if err != nil {
+				return render.Summary{}, err
+			}
+			if i == 0 {
+				first = c.Task
+			}
+		}
+		return render.Summary{Verb: "new"}, nil
+	}); err != nil {
+		t.Fatalf("seeding: %v", err)
+	}
+	if _, err := a.SetStatuses([]string{first.ID}, task.StatusDone, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return first
+}
+
+func TestCreateTaskReportsTheReclaimedAlias(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	closed := seedReclaim(t, dir)
+	cs := connect(t, dir)
+	out, isErr := callText(t, cs, "create_task", map[string]any{"title": "after the last alias"})
+	m, _ := decode(t, out, isErr)
+	if m.Alias != closed.Alias {
+		t.Errorf("alias = %q, want the reclaimed %q", m.Alias, closed.Alias)
+	}
+	// The closed task has lost its alias: it is named by its id prefix.
+	if want := closed.ID[:7]; m.Reclaimed != want {
+		t.Errorf("reclaimed = %q, want %q: %s", m.Reclaimed, want, out)
+	}
+}
+
+func TestCreateTaskReadBackFailureNamesTheReclaimedAlias(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	closed := seedReclaim(t, dir)
+	a, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ct, st := mcp.NewInMemoryTransports()
+	done := make(chan error, 1)
+	go func() { done <- New(a, "test").Run(ctx, st) }()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cs.Close()
+		cancel()
+		<-done
+		_ = a.Close()
+	})
+	a.SetReloadForTest(func(func() error) error { return errors.New("disk full") })
+
+	out, isErr := callText(t, cs, "create_task", map[string]any{"title": "after the last alias"})
+	if !isErr {
+		t.Fatalf("no tool error: %s", out)
+	}
+	want := fmt.Sprintf("reclaimed from %s (%s)", closed.ID[:7], closed.Title)
+	if !strings.HasSuffix(out, want) || strings.Contains(out, "\x1b") {
+		t.Errorf("error %q does not end with %q", out, want)
+	}
+	if !strings.Contains(out, "disk full") {
+		t.Errorf("error %q lost the cause", out)
 	}
 }

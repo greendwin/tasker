@@ -77,7 +77,9 @@ func (s *Server) registerWrite() {
 	mcp.AddTool(s.srv, &mcp.Tool{
 		Name: "create_task",
 		Description: "Create a task. With parent it is a subtask of that task, and any ancestor that is ahead of " +
-			"the new open task is pulled back. Without it, it is a root story, filed under category when given." +
+			"the new open task is pulled back. Without it, it is a root story, filed under category when given. " +
+			"When every two-character alias is held, the new task takes one from a closed task, and the result's " +
+			"`reclaimed` names that task, by its id prefix since it no longer has an alias." +
 			mutationText,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in createArgs) (*mcp.CallToolResult, Mutation, error) {
 		var out Mutation
@@ -99,6 +101,15 @@ func (s *Server) registerWrite() {
 					created.Task = t
 				}
 				out = mutation(created.Task, created.Pulled)
+				if from := created.ReclaimedFrom; from != nil {
+					out.Reclaimed = taskRef(from)
+					if errors.Is(err, app.ErrReadBack) {
+						// An error carries no JSON result: the notice the
+						// CLI prints goes with the error text.
+						notice := strings.TrimSpace(render.Reclaimed(created.Task.Alias, from, render.Options{}))
+						err = fmt.Errorf("%w; %s", err, notice)
+					}
+				}
 				summary := render.Summary{
 					Verb:   "new",
 					Named:  []*task.Task{created.Task},
