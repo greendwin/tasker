@@ -807,4 +807,81 @@ func TestOrderMovesARootStoryIntoTheUncategorisedGroup(t *testing.T) {
 	if c := b.Tasks[x]; c.Cat != "" || c.CatToWrite() != "" {
 		t.Errorf("X category = %q, want none", c.Cat)
 	}
+	var uncategorised []string
+	for _, r := range b.Roots {
+		if r.CatToWrite() == "" {
+			uncategorised = append(uncategorised, r.ID)
+		}
+	}
+	if want := []string{u1, x}; !slices.Equal(uncategorised, want) {
+		t.Errorf("uncategorised roots = %v, want %v", uncategorised, want)
+	}
+}
+
+// A stub is never written to: ordering one into another category is refused.
+func TestOrderRefusesAStubMovedIntoAnotherCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var stub, s1 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		stub = mustCreate(t, a, "Stub", "")
+		s1 = mustCreateCat(t, a, "S1", "one")
+	})
+	before := operationCount(t, dir, stub)
+	restore := testrepo.MakeNewer(t, dir, stub)
+
+	withApp(t, dir, func(a *app.App) {
+		_, err := a.Order(s1, []string{stub})
+		var ue *task.UnreadableError
+		if !errors.As(err, &ue) {
+			t.Fatalf("Order error = %v, want an UnreadableError", err)
+		}
+	})
+
+	restore()
+	if got := operationCount(t, dir, stub); got != before {
+		t.Errorf("the stub took %d operations, want 0", got-before)
+	}
+}
+
+// One mover already in the anchor's category stays put; the other joins it.
+func TestOrderMixedMoversOnlyMovesTheOtherCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var s1, m1, x string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		newCat(t, a, "two")
+		s1 = mustCreateCat(t, a, "S1", "one")
+		x = mustCreateCat(t, a, "X", "two")
+		m1 = mustCreateCat(t, a, "M1", "one")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.Order(s1, []string{x, m1}); err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+	})
+
+	b := boardOf(t, dir)
+	if got := catNameOf(b, b.Tasks[x]); got != "one" {
+		t.Errorf("X category = %q, want one", got)
+	}
+	if got := catNameOf(b, b.Tasks[m1]); got != "one" {
+		t.Errorf("M1 category = %q, want one", got)
+	}
+	var inOne []string
+	for _, r := range b.Roots {
+		if r.CatToWrite() == b.Tasks[s1].CatToWrite() {
+			inOne = append(inOne, r.ID)
+		}
+	}
+	if want := []string{s1, x, m1}; !slices.Equal(inOne, want) {
+		t.Errorf("roots in one = %v, want %v", inOne, want)
+	}
 }

@@ -64,9 +64,11 @@ func (e *notPlacedError) Is(target error) bool {
 // A moved task that is not already a sibling of the anchor is reparented
 // under the anchor's own parent first — under the same cycle rule CheckMove
 // applies, dropping the category of a story that is no longer a root, and
-// taking the anchor's category when it is pulled out to the root — folded into the one SetLabels call that also carries its
-// new order key, so a task pulled in from another parent costs tasker one
-// operation, not two.
+// taking the anchor's category when it is pulled out to the root. A root story
+// of another category joins the anchor's too (the uncategorised group
+// included). The change is folded into the one SetLabels call that also
+// carries its new order key, so a task pulled in from another parent costs
+// tasker one operation, not two.
 //
 // It returns every task it wrote, read off the board as it stands
 // afterward, in the order it wrote them. An order that already holds —
