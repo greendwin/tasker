@@ -1,0 +1,1 @@
+{"author":{"id":"36e8eab7e8d24e6fd32fac8e28ca413500e1e3ec26d123cbf856a596923e45a9"},"ops":[{"type":3,"timestamp":1798105066,"nonce":"JV391G2FlEzwNqZ/W1niXzomBoQ=","message":"Done in 2b9d4998 and 8033b766 (fixes wave Task 23). Still open here: CheckCategoryName export, OpenSubtasks verb coupling, netFailed guard, the 50ms timer, the go env file.","files":null}]}
