@@ -1,6 +1,9 @@
 package task
 
-import "testing"
+import (
+	"sort"
+	"testing"
+)
 
 // mkTask builds a bare *Task carrying only the fields place.go cares about:
 // its id, which is both its identity and the sortSiblings tiebreaker, and
@@ -296,5 +299,14 @@ func TestPlaceFrontStillPlacesMoversGivenOutOfOrder(t *testing.T) {
 	}
 	if len(got) == 0 {
 		t.Fatal("got no placements, want the movers re-keyed to b, a")
+	}
+	// Applied, the order is b, a, c: movers first, in the order given.
+	for _, p := range got {
+		p.Task.Ord = p.Ord
+	}
+	order := []*Task{a, b, c}
+	sort.Slice(order, func(i, j int) bool { return order[i].Ord < order[j].Ord })
+	if order[0] != b || order[1] != a || order[2] != c {
+		t.Errorf("order = %s %s %s, want b a c", order[0].ID, order[1].ID, order[2].ID)
 	}
 }

@@ -321,3 +321,57 @@ func TestEditEscAfterTypingArmsAgainAndUnchangedClosesAtOnce(t *testing.T) {
 	}
 	wantCalls(t, src)
 }
+
+func TestEditPasteClearsThePendingDiscard(t *testing.T) {
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idAD7, "")
+	send(m, "e", "x", "esc")
+	if got := statusRow(m); !strings.HasSuffix(got, discardHint) {
+		t.Fatalf("status %q, want %q", got, discardHint)
+	}
+	m.Update(tea.PasteMsg{Content: "y"})
+	if got := statusRow(m); strings.HasSuffix(got, discardHint) {
+		t.Error("the paste left the discard hint up")
+	}
+	send(m, "esc")
+	if m.mode != modeEdit {
+		t.Error("a single esc after the paste discarded; it should only arm again")
+	}
+	send(m, "esc")
+	if m.mode != modeNormal {
+		t.Error("the second esc did not discard")
+	}
+}
+
+func TestEditCtrlCArmsThenDiscards(t *testing.T) {
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idAD7, "")
+	send(m, "e", "x", "ctrl+c")
+	if m.mode != modeEdit || !strings.HasSuffix(m.edit.line.String(), "x") {
+		t.Fatalf("mode %v, text %q: want the box open with its text", m.mode, m.edit.line.String())
+	}
+	if got := statusRow(m); !strings.HasSuffix(got, discardHint) {
+		t.Errorf("status %q, want %q", got, discardHint)
+	}
+	send(m, "ctrl+c")
+	if m.mode != modeNormal {
+		t.Error("the second ctrl+c did not close the box")
+	}
+}
+
+func TestRenameCategoryDoubleEscDiscards(t *testing.T) {
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, "", "legacy:backend")
+	send(m, "e", "x", "esc")
+	if m.mode != modeEdit || !strings.HasSuffix(statusRow(m), discardHint) {
+		t.Fatalf("mode %v, status %q: want the box open and armed", m.mode, statusRow(m))
+	}
+	send(m, "esc")
+	if m.mode != modeNormal {
+		t.Error("the second esc did not close the box")
+	}
+	wantCalls(t, src)
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -169,4 +170,30 @@ func TestCheckLabelsRefusesTodoAll(t *testing.T) {
 	if err := a.CheckLabels(nil, []string{all}); err != nil {
 		t.Errorf("remove: err = %v, want nil", err)
 	}
+}
+
+// todo/all cannot be added, but one that arrived with an import can be removed.
+func TestSetLabelsRemovesAnExistingTodoAll(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	all := task.TodoScope(task.TodoAll)
+	ticket := gitbugtest.Ticket(t, dir, "Imported", "")
+	gitbugtest.Label(t, dir, ticket, all)
+	if _, err := app.Import(dir, gitbug.ImportCopy); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+
+	withApp(t, dir, func(a *app.App) {
+		if !slices.Contains(a.Board().Tasks[ticket].Labels, all) {
+			t.Fatalf("Labels = %v, want %s from the import", a.Board().Tasks[ticket].Labels, all)
+		}
+		changed, err := a.SetLabels(ticket, nil, []string{all})
+		if err != nil || !changed {
+			t.Fatalf("remove %s = %v, %v; want true, nil", all, changed, err)
+		}
+		if got := a.Board().Tasks[ticket].Labels; slices.Contains(got, all) {
+			t.Errorf("Labels = %v, still has %s", got, all)
+		}
+	})
 }
