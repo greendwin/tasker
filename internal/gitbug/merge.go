@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/greendwin/tasker/internal/interrupt"
 	"slices"
 	"strings"
 
@@ -26,6 +27,10 @@ const mergeRefKey = "merge"
 // duringMerge, when set, is called after the entity merge and before the
 // board moves. Tests only.
 var duringMerge func()
+
+// afterPartial, when set, is called once keepPartial's commit has landed,
+// before it is classified. Tests only.
+var afterPartial func()
 
 // merge merges the diverged boards local and remoteTip, moves the board to
 // the merge and pushes it. done is false, with no error, when the board moved
@@ -163,7 +168,7 @@ func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remote
 		if err != nil {
 			return SyncResult{}, false, fmt.Errorf("tasker: moving %s: %w", boardRefName, err)
 		}
-		moved, err := s.classify(ctx, local, remoteTip, partial, false)
+		moved, err := s.classifyHeld(local, remoteTip, partial)
 		if err != nil {
 			return SyncResult{}, false, err
 		}
@@ -173,6 +178,17 @@ func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remote
 		s.add(SyncResult{Warnings: warnings})
 	}
 	return SyncResult{}, false, &MergeFailedError{Remote: s.remote, Failed: failed, Merged: s.res}
+}
+
+// classifyHeld classifies a partial merge that has landed, with Ctrl+C held
+// and on its own context: a cancel now must not cost the caller the
+// MergeFailedError, which is what tells the user what failed.
+func (s *syncer) classifyHeld(local, remoteTip, partial repository.Hash) (SyncResult, error) {
+	defer interrupt.Hold()()
+	if afterPartial != nil {
+		afterPartial()
+	}
+	return s.classify(context.Background(), local, remoteTip, partial, false)
 }
 
 // refuseNewer refuses a fetched remote board holding an identity or a task

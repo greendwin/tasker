@@ -16,6 +16,13 @@ func SetDuringMoveForTest(t testing.TB, f func()) {
 	t.Cleanup(func() { duringMove = nil })
 }
 
+// SetAfterPartialForTest makes a sync call f once a partial merge has landed,
+// until the test ends.
+func SetAfterPartialForTest(t testing.TB, f func()) {
+	afterPartial = f
+	t.Cleanup(func() { afterPartial = nil })
+}
+
 // SetBeforeSquashForTest makes End call f just before it writes the squash
 // commit, until the test ends.
 func SetBeforeSquashForTest(t testing.TB, f func()) {

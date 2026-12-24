@@ -746,3 +746,29 @@ func TestMergeFailedSummary(t *testing.T) {
 		}
 	}
 }
+
+// A Ctrl+C that arrives once the partial merge has landed must not cost the
+// failed list: the landed merge is still classified, and the error is the
+// MergeFailedError, joined with the interrupt.
+func TestSyncInterruptAfterPartialLandsKeepsFailedList(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	writeTask(t, a, "A")
+	tbad := writeTask(t, a, "bad")
+	corruptTask(t, a, tbad)
+	writeTask(t, b, "B")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	SetAfterPartialForTest(t, cancel)
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}, Context: ctx})
+	m := wantMergeFailed(t, err, tbad)
+	if !m.Merged.Landed {
+		t.Errorf("Merged = %+v, want Landed", m.Merged)
+	}
+	if !errors.Is(err, ErrSyncInterrupted) {
+		t.Errorf("err = %v, want it joined with ErrSyncInterrupted", err)
+	}
+}
