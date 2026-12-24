@@ -350,6 +350,10 @@ the commands below.
 
 Labels show after the title as `#label`, at most three, then `+N`.
 
+With colour on, a task's ref is blue with a steel blue digit (`k9`: `k` blue, `9`
+steel blue), and a hash after it is dim. A task without an alias is shown by the
+start of its id, and the part that is not dim is how much of it has to be typed.
+
 `tasker list` hides closed tasks and prints pending ones with no marker;
 `tasker list --all` shows both.
 
@@ -505,8 +509,11 @@ marked too.
 
 Press `?` for a window that lists every key, grouped the way these tables are,
 with related keys such as `k j` sharing a line; `esc`, `?` or `q` closes it, and
-`ctrl+c` quits. The status bar shows only a handful of hints, worded for the row
-under the cursor, and always ends with `? keys`.
+`ctrl+c` quits. The window's bottom edge carries tasker's version. The
+status bar shows only a handful of hints, worded for the row under the cursor,
+and always ends with `? keys`. While `Shift` is held it shows what the capital
+keys do there instead, in terminals with the kitty keyboard protocol (Ghostty and
+kitty, for example); in other terminals the bar does not change.
 
 Moving around:
 
@@ -533,7 +540,7 @@ Editing:
 | --- | --- |
 | `enter` `e` | edit the title in place; on a category header, rename the category (refused on `(uncategorized)`, which is not a category; `ctrl+e` in the box opens the editor) |
 | `E` | edit the title and description (the editor) |
-| `c` / `C` | new task / new subtask: an empty edit row opens where the task will land; `enter` creates it, `ctrl+e` opens the editor with the title as typed |
+| `c` / `C` | new task / new subtask: an empty row, `**: ` and an edit box, opens where the task will land; `enter` creates it, `ctrl+e` opens the editor with the title as typed |
 | `N` | new category |
 
 Labels and comments:

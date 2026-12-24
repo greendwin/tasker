@@ -420,3 +420,73 @@ func TestKeyWindowKeepsTheCursorRowStyle(t *testing.T) {
 		}
 	}
 }
+
+// bottomEdges is the screen rows that hold the window's bottom edge.
+func bottomEdges(screen []string) []string {
+	var out []string
+	for _, l := range screen {
+		if strings.Contains(l, "└") {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func keyWindowScreen(t *testing.T, version string, w, h int) []string {
+	t.Helper()
+	m := sized(New(source(standardBoard(t)), Options{Version: version}), w, h)
+	send(m, "?")
+	return plainScreen(m)
+}
+
+func TestKeyWindowCarriesTheVersion(t *testing.T) {
+	t.Parallel()
+	with, without := keyWindowScreen(t, "0.7.0", 80, 30), keyWindowScreen(t, "", 80, 30)
+	got, plain := bottomEdges(with), bottomEdges(without)
+	if len(got) != 1 || !strings.Contains(got[0], "└─") || !strings.Contains(got[0], "─ 0.7.0 ─┘") {
+		t.Fatalf("bottom edge = %q, want the version near its right corner", got)
+	}
+	if len(plain) != 1 || !strings.Contains(plain[0], "───┘") {
+		t.Fatalf("bottom edge without a version = %q", plain)
+	}
+	// The version takes no row and no column: only the edge's text differs.
+	for i := range without {
+		if without[i] == plain[0] {
+			if a, b := ansi.StringWidth(with[i]), ansi.StringWidth(without[i]); a != b {
+				t.Errorf("edge is %d cells wide, %d without the version", a, b)
+			}
+			continue
+		}
+		if with[i] != without[i] {
+			t.Errorf("row %d = %q, want %q", i, with[i], without[i])
+		}
+	}
+
+	m := sized(New(source(standardBoard(t)), Options{Color: true, Version: "0.7.0"}), 80, 30)
+	send(m, "?")
+	if want := m.styles().Count(" 0.7.0 "); !strings.Contains(m.screen(), want) {
+		t.Errorf("the version is not dim: %q not on screen", want)
+	}
+}
+
+func TestKeyWindowVersionThatDoesNotFit(t *testing.T) {
+	t.Parallel()
+	const long = "v0.7.1-0.20261224101010-f6c2c04babcd+dirty"
+	fits := 0
+	for w := 10; w <= 100; w++ {
+		with, without := keyWindowScreen(t, long, w, 30), keyWindowScreen(t, "", w, 30)
+		for i, l := range with {
+			if ansi.StringWidth(l) > w {
+				t.Errorf("width %d: row %q is wider than the window", w, l)
+			}
+			if strings.Contains(l, "─ "+long+" ─┘") {
+				fits++
+			} else if l != without[i] {
+				t.Errorf("width %d: row = %q, want %q", w, l, without[i])
+			}
+		}
+	}
+	if fits == 0 || fits == 91 {
+		t.Errorf("the version fits at %d of 91 widths, want some and not all", fits)
+	}
+}

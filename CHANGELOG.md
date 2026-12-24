@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Changed:** task refs have two colours: an alias's letters are blue and its digit is steel blue. A task without an alias, shown by the start of its id, has in full blue the part that has to be typed, and the rest is dim. Subtask refs look the same and are no longer dim.
+- TUI: the key window (`?`) shows the running version on its bottom edge.
+- TUI: the row a new task is typed on starts with `**: `, so it reads as a task.
+- TUI: while `Shift` is held the status bar shows the capital keys that act on the row, in terminals with the kitty keyboard protocol such as Ghostty and kitty. Elsewhere it stays as it was.
+
 ## 0.7.1 — 2026-12-24
 
 - **Changed:** releases no longer carry macOS binaries, only Linux and Windows ones; on macOS install with `go install github.com/greendwin/tasker/cmd/tasker@latest`. `/setup-tasker` does the same, and asks for Go when it is missing.

@@ -72,3 +72,25 @@ func TestTUIHeldSignalLeavesQuittingToTheTUI(t *testing.T) {
 		})
 	}
 }
+
+// The key window shows the version `tasker --version` prints.
+func TestTUIGetsTheVersion(t *testing.T) {
+	dir := testrepo.New(t)
+	prev, prevVersion := runTUIProgram, version
+	t.Cleanup(func() { runTUIProgram, version = prev, prevVersion })
+	version = "v1.2.3"
+	var got string
+	runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
+		got = o.Version
+		return nil
+	}
+
+	var out, errOut bytes.Buffer
+	asTerminal(t, &out)
+	if code := Run([]string{"tui"}, &out, &errOut, dir); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	if got != "1.2.3" {
+		t.Errorf("Options.Version = %q, want 1.2.3", got)
+	}
+}

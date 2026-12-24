@@ -35,6 +35,7 @@ func (m *Model) editExternally(text string, done func(text string)) tea.Cmd {
 		m.setError(editorFailed(err))
 		return nil
 	}
+	m.shift = false // the editor takes the keyboard, and the release with it
 	return m.exec(f.Cmd(m.opts.Editor), func(err error) tea.Msg {
 		return editedMsg{file: f, err: err, done: done}
 	})

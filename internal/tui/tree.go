@@ -85,19 +85,27 @@ func (m *Model) hintText(w int) string {
 }
 
 // hintEntries is the hint of each binding that acts at the cursor and has a
-// hint, in rank order.
+// hint, in rank order; while Shift is held, the hints of the capital keys.
 func (m *Model) hintEntries() []hint {
 	ctx := m.keyCtx()
 	// With a stub among the targets (the marks, else the cursor's task) the
-	// keys that write refuse, by the check refuseStubs makes; only marking
-	// and clearing the marks still act.
+	// keys that write refuse, by the check refuseStubs makes; only marking,
+	// clearing the marks and A still act.
 	stub := stubAmong(m.targets()...) != nil
+	table := hintTable()
+	if m.shift {
+		table = shiftHintTable()
+	}
 	var out []hint
-	for _, b := range hintTable() {
-		if b.when&ctx == 0 || (stub && b.show != "space" && b.show != "esc") {
+	for _, b := range table {
+		if b.when&ctx == 0 || (stub && b.show != "space" && b.show != "esc" && b.show != "A") {
 			continue
 		}
-		if h := b.hint(m); h != "" {
+		word := b.hint
+		if m.shift {
+			word = b.shiftHint
+		}
+		if h := word(m); h != "" {
 			out = append(out, hint{b.show, h})
 		}
 	}

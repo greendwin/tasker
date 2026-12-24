@@ -84,7 +84,7 @@ func editRun(e *env, a *app.App, ref string, title, desc *string) (render.Summar
 	if readBackFailed(err) {
 		// The edit landed but the board was not read back: the headline says
 		// so, and no tree is drawn off the board as it was.
-		fmt.Fprint(e.stdout, render.Headline(named, "updated", render.Options{Color: e.color()}))
+		fmt.Fprint(e.stdout, render.Headline(a.Board(), named, "updated", render.Options{Color: e.color()}))
 		return summary, err
 	}
 	if err != nil {
@@ -147,7 +147,7 @@ func printUpdated(e *env, a *app.App, id string, changed bool, done, unchanged s
 		o.Highlight = map[string]bool{id: true}
 	}
 
-	fmt.Fprint(e.stdout, render.Headline(edited, verb, o))
+	fmt.Fprint(e.stdout, render.Headline(a.Board(), edited, verb, o))
 	fmt.Fprint(e.stdout, render.Context(a.Board(), []*task.Task{edited}, o))
 	return nil
 }

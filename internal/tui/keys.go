@@ -52,7 +52,11 @@ type binding struct {
 	help   string                // the key window's wording of its line; "" when joined
 	hint   func(m *Model) string // the bar's wording at the cursor; nil or "" keeps it out
 	rank   int                   // order in the bar, lower first
-	run    func(m *Model, k string) tea.Cmd
+	// shiftHint and shiftRank are hint and rank for the bar shown while Shift
+	// is held.
+	shiftHint func(m *Model) string
+	shiftRank int
+	run       func(m *Model, k string) tea.Cmd
 }
 
 // act wraps a key that only changes the model.
@@ -91,6 +95,17 @@ func onTask(word string) func(m *Model) string {
 			return ""
 		}
 		return unmarked(word)(m)
+	}
+}
+
+// onTargets is a hint that shows where there is something to act on: a task
+// row, or marks anywhere.
+func onTargets(word string) func(m *Model) string {
+	return func(m *Model) string {
+		if m.keyCtx()&(ctxTask|ctxMarked) == 0 {
+			return ""
+		}
+		return word
 	}
 }
 
@@ -137,19 +152,60 @@ func statusHint(s task.Status, verb string) func(m *Model) string {
 	}
 }
 
-// hintTable is the bindings that show a hint, in rank order; it points into
-// keyTable's slice.
-var hintTable = sync.OnceValue(func() []*binding {
+// newCategoryHint is N's hint, in both bars.
+func newCategoryHint(m *Model) string {
+	if m.keyCtx()&ctxTask != 0 {
+		return ""
+	}
+	return unmarked("new category")(m)
+}
+
+// orderHint is J K's hint in the usual bar. Marks win, as for every key that
+// acts on marks: with rows marked, J K order them on any row, a category
+// header too (see reorder), so the hint shows wherever the marks are siblings.
+// Without marks only a header hints them: on a task row they are left to the
+// key window and to Shift's bar.
+func orderHint(m *Model) string {
+	if len(m.marked) > 0 {
+		if !m.siblingTargets(m.targets()) {
+			return ""
+		}
+		return "order"
+	}
+	if notACategoryMsg(m.cursorLine().Cat) != "" {
+		return "" // reorderCategory refuses the virtual groups
+	}
+	return headerOnly("order")(m)
+}
+
+// tableOf is the bindings with a hint, in rank order, where of picks which of
+// a binding's hints and ranks is meant; it points into keyTable's slice.
+func tableOf(of func(b *binding) (hint func(m *Model) string, rank int)) []*binding {
 	table := keyTable()
 	var bs []*binding
 	for i := range table {
-		if table[i].hint != nil {
+		if h, _ := of(&table[i]); h != nil {
 			bs = append(bs, &table[i])
 		}
 	}
-	sort.SliceStable(bs, func(i, j int) bool { return bs[i].rank < bs[j].rank })
+	sort.SliceStable(bs, func(i, j int) bool {
+		_, a := of(bs[i])
+		_, b := of(bs[j])
+		return a < b
+	})
 	return bs
-})
+}
+
+// hintTable is the bindings of the usual bar, and shiftHintTable those of the
+// bar shown while Shift is held.
+var (
+	hintTable = sync.OnceValue(func() []*binding {
+		return tableOf(func(b *binding) (func(m *Model) string, int) { return b.hint, b.rank })
+	})
+	shiftHintTable = sync.OnceValue(func() []*binding {
+		return tableOf(func(b *binding) (func(m *Model) string, int) { return b.shiftHint, b.shiftRank })
+	})
+)
 
 var keyTable = sync.OnceValue(func() []binding {
 	return []binding{
@@ -196,6 +252,7 @@ var keyTable = sync.OnceValue(func() []binding {
 			},
 			run: act(func(m *Model) { m.startEdit(m.cursorLine()) })},
 		{keys: []string{"E"}, show: "E", group: groupEdit, when: ctxAny, help: "edit in the editor",
+			shiftRank: 2, shiftHint: onTask("editor"),
 			run: func(m *Model, _ string) tea.Cmd { return m.editTask() }},
 		{keys: []string{"c"}, show: "c", win: "c C", group: groupEdit, when: ctxAny, help: "new task / subtask", rank: 9,
 			hint: func(m *Model) string {
@@ -209,13 +266,15 @@ var keyTable = sync.OnceValue(func() []binding {
 			},
 			run: act(func(m *Model) { m.create(false) })},
 		{keys: []string{"C"}, show: "C", joined: true, group: groupEdit, when: ctxAny,
+			shiftRank: 1, shiftHint: func(m *Model) string {
+				if _, refuse := m.createSpot(true); refuse != nil {
+					return ""
+				}
+				return onTask("new subtask")(m)
+			},
 			run: act(func(m *Model) { m.create(true) })},
-		{keys: []string{"N"}, show: "N", group: groupEdit, when: ctxAny, help: "new category", rank: 10, hint: func(m *Model) string {
-			if m.keyCtx()&ctxTask != 0 {
-				return ""
-			}
-			return unmarked("new category")(m)
-		},
+		{keys: []string{"N"}, show: "N", group: groupEdit, when: ctxAny, help: "new category", rank: 10, hint: newCategoryHint,
+			shiftRank: 3, shiftHint: newCategoryHint,
 			run: act((*Model).newCategory)},
 		{keys: []string{"tab"}, show: "tab", group: groupView, when: ctxAny, help: "details",
 			run: act(func(m *Model) { m.detail = !m.detail })},
@@ -250,39 +309,29 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"r"}, show: "r", group: groupStatus, when: ctxAny, help: "review", rank: 3, hint: statusHint(task.StatusInReview, "review"), run: setStatus(task.StatusInReview)},
 		{keys: []string{"d"}, show: "d", group: groupStatus, when: ctxAny, help: "done", rank: 4, hint: statusHint(task.StatusDone, "done"), run: setStatus(task.StatusDone)},
 		{keys: []string{"x"}, show: "x", group: groupStatus, when: ctxAny, help: "cancel", rank: 5, hint: markedOnly("cancel"), run: setStatus(task.StatusCancelled)},
-		{keys: []string{"R"}, show: "R", group: groupStatus, when: ctxAny, help: "reset", rank: 6, hint: markedOnly("reset"), run: setStatus(task.StatusPending)},
+		{keys: []string{"R"}, show: "R", group: groupStatus, when: ctxAny, help: "reset", rank: 6, hint: markedOnly("reset"),
+			shiftRank: 7, shiftHint: statusHint(task.StatusPending, "reset"),
+			run: setStatus(task.StatusPending)},
 		{keys: []string{"t"}, show: "t", group: groupNotes, when: ctxAny, help: "toggle todo",
 			run: act((*Model).toggleTodo)},
 		{keys: []string{"L"}, show: "L", group: groupNotes, when: ctxAny, help: "edit the labels",
+			shiftRank: 4, shiftHint: onTargets("labels"),
 			run: act((*Model).editLabels)},
 		{keys: []string{"n"}, show: "n", group: groupNotes, when: ctxAny, help: "add a comment",
 			run: func(m *Model, _ string) tea.Cmd { return m.addComment() }},
 		{keys: []string{"m"}, show: "m", win: "m M", group: groupMove, when: ctxAny, help: "move / under a parent", rank: 12,
-			hint: func(m *Model) string {
-				if m.keyCtx()&(ctxTask|ctxMarked) == 0 {
-					return ""
-				}
-				return "move"
-			},
-			run: act((*Model).startMove)},
+			hint: onTargets("move"),
+			run:  act((*Model).startMove)},
 		{keys: []string{"M"}, show: "M", joined: true, group: groupMove, when: ctxAny,
+			shiftRank: 5, shiftHint: onTargets("move under"),
 			run: act((*Model).reparent)},
-		// Marks win, as for every key that acts on marks: with rows marked,
-		// J K order them on any row, a category header too (see reorder), so
-		// the hint shows wherever the marks are siblings. Without marks only
-		// a header hints them: on a task row they are left to the key window.
 		{keys: []string{"J", "K"}, show: "J K", group: groupMove, when: ctxAny, help: "order down / up", rank: 14,
-			hint: func(m *Model) string {
-				if len(m.marked) > 0 {
-					if !m.siblingTargets(m.targets()) {
-						return ""
-					}
-					return "order"
+			hint: orderHint, shiftRank: 6,
+			shiftHint: func(m *Model) string {
+				if h := onTask("order")(m); h != "" {
+					return h
 				}
-				if notACategoryMsg(m.cursorLine().Cat) != "" {
-					return "" // reorderCategory refuses the virtual groups
-				}
-				return headerOnly("order")(m)
+				return orderHint(m)
 			},
 			run: func(m *Model, k string) tea.Cmd { m.reorder(k == "J"); return nil }},
 		{keys: []string{"#"}, show: "#", group: groupMove, when: ctxAny, help: "set the category", rank: 13, hint: markedOnly("cat"),
@@ -290,6 +339,12 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"a"}, show: "a", win: "a A", group: groupView, when: ctxAny, help: "closed: subtasks / all",
 			run: act(func(m *Model) { m.toggleShown(m.cursorLine()) })},
 		{keys: []string{"A"}, show: "A", joined: true, group: groupView, when: ctxAny,
+			shiftRank: 8, shiftHint: func(m *Model) string {
+				if m.all {
+					return unmarked("hide closed")(m)
+				}
+				return unmarked("show closed")(m)
+			},
 			run: act((*Model).toggleAll)},
 		{keys: []string{"?"}, show: "?", group: groupView, when: ctxAny, help: "keys",
 			run: act(func(m *Model) { m.mode = modeKeys })},

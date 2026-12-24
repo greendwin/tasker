@@ -69,6 +69,9 @@ type Source interface {
 type Options struct {
 	// Color turns the palette on, as it does for the CLI's output.
 	Color bool
+	// Version is the running tasker's version, shown on the key window's
+	// bottom edge; empty leaves the edge plain.
+	Version string
 	// Editor is the editor argv from editor.Command; nil when it could not be
 	// resolved, and EditorErr says why.
 	Editor    []string
@@ -133,6 +136,10 @@ type Model struct {
 	question string
 	pending  func() tea.Cmd
 
+	// shift is whether Shift is held, as far as the terminal reports it: the
+	// status bar then hints the capital keys. It is only set in normal mode.
+	shift bool
+
 	// prompt is the open line prompt, while mode is modePrompt.
 	prompt *prompt
 	// edit is the title or category name being edited in place, while mode
@@ -168,24 +175,49 @@ func (m *Model) Init() tea.Cmd {
 
 // Update handles one message.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	cmd := m.update(msg)
+	if m.mode != modeNormal {
+		// The release will not be reported there (see View).
+		m.shift = false
+	}
+	return m, cmd
+}
+
+func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.scroll()
 	case changedMsg:
-		return m, m.reload()
+		return m.reload()
 	case editedMsg:
 		m.edited(msg)
+	case tea.KeyReleaseMsg:
+		if isShift(msg.Code) {
+			m.shift = false
+		}
 	case tea.KeyPressMsg:
+		if bareModifier(msg.Code) {
+			if isShift(msg.Code) {
+				m.shift = true
+			}
+			return nil
+		}
+		if msg.Mod&tea.ModShift == 0 {
+			// A release that never came, as when the window lost focus. The
+			// reverse does not hold: every terminal sends ModShift with a
+			// capital, and most never report the release.
+			m.shift = false
+		}
 		if m.mode == modePrompt {
 			m.clearMsg()
-			return m, m.promptKey(msg)
+			return m.promptKey(msg)
 		}
 		if m.mode == modeEdit {
 			m.clearMsg()
-			return m, m.editKey(msg)
+			return m.editKey(msg)
 		}
-		return m, m.key(msg.String())
+		return m.key(msg.String())
 	case tea.PasteMsg:
 		switch m.mode {
 		case modePrompt:
@@ -195,17 +227,44 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.edit.line.insert(msg.Content)
 			m.edit.armed = false
 		default:
-			return m, nil
+			return nil
 		}
 		m.clearMsg()
 	}
-	return m, nil
+	return nil
 }
 
-// View is the whole screen, in the alternate buffer.
+func isShift(code rune) bool { return code == tea.KeyLeftShift || code == tea.KeyRightShift }
+
+// bareModifier reports whether code is a modifier or lock key pressed alone.
+// Terminals report those only while View asks for every key; none is a key of
+// the TUI.
+func bareModifier(code rune) bool {
+	switch code {
+	case tea.KeyLeftShift, tea.KeyRightShift, tea.KeyLeftAlt, tea.KeyRightAlt,
+		tea.KeyLeftCtrl, tea.KeyRightCtrl, tea.KeyLeftSuper, tea.KeyRightSuper,
+		tea.KeyLeftHyper, tea.KeyRightHyper, tea.KeyLeftMeta, tea.KeyRightMeta,
+		tea.KeyIsoLevel3Shift, tea.KeyIsoLevel5Shift,
+		tea.KeyCapsLock, tea.KeyNumLock, tea.KeyScrollLock:
+		return true
+	}
+	return false
+}
+
+// View is the whole screen, in the alternate buffer. In normal mode it asks
+// for every key press and release, so that Shift alone is seen; a terminal
+// without the kitty keyboard protocol ignores that. Alternate keys are not
+// asked for: with them a ctrl+ key is named by the US layout.
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.screen())
 	v.AltScreen = true
+	if m.mode == modeNormal {
+		v.KeyboardEnhancements = tea.KeyboardEnhancements{
+			ReportEventTypes:           true,
+			ReportAllKeysAsEscapeCodes: true,
+			ReportAssociatedText:       true,
+		}
+	}
 	return v
 }
 
@@ -226,6 +285,9 @@ func (m *Model) key(k string) tea.Cmd {
 	}
 	if m.mode == modeMove {
 		return m.moveKey(k)
+	}
+	if k == "shift+space" {
+		k = "space" // as terminals that do not report every key send it
 	}
 	if b := m.bindingFor(k, m.keyCtx()); b != nil {
 		return b.run(m, k)

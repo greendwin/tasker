@@ -308,8 +308,9 @@ func TestListColorsEachElement(t *testing.T) {
 		all  bool // read from ListAll rather than List
 		want string
 	}{
-		{"ref blue", true, "\x1b[34mab1"},
-		{"deep ref dim", true, "\x1b[2mae2"},
+		{"alias letters blue", true, "\x1b[34mab"},
+		{"alias digit steel blue", true, "\x1b[38;5;68m1"},
+		{"subtask ref the same", true, "\x1b[34mae"},
 		{"in-progress marker bright blue", true, "\x1b[94m[~]"},
 		{"done marker green", true, "\x1b[32m[x]"},
 		{"done title green", true, "\x1b[32mDesign login flow"},
@@ -418,16 +419,14 @@ func TestRowIsSharedWithViewAndContext(t *testing.T) {
 	ad7 := mustResolve(t, b, "ad7")
 
 	// view's header line sits at level 0 even though ad7 is at depth 2.
-	if got, want := render.Row(ad7, 0, false, true, nil, st),
+	if got, want := render.Row(ad7, 0, 0, true, nil, st),
 		"ad7: [~] Implement JWT tokens"; got != want {
 		t.Errorf("Row(level 0) = %q, want %q", got, want)
 	}
-	// Indentation and the deep-ref flag are independent: a level-1 row can
-	// still be a depth-3 subtask.
 	ae2 := mustResolve(t, b, "ae2")
-	if got, want := render.Row(ae2, 1, true, false, []string{"<<<"}, st),
+	if got, want := render.Row(ae2, 1, 0, false, []string{"<<<"}, st),
 		pad("  ae2: [~] **review** RS256 signing", "<<<"); got != want {
-		t.Errorf("Row(level 1, deep) = %q, want %q", got, want)
+		t.Errorf("Row(level 1) = %q, want %q", got, want)
 	}
 }
 
@@ -449,7 +448,7 @@ func TestEveryStoredFieldOnARowIsFilteredOfControlCharacters(t *testing.T) {
 
 	for name, out := range map[string]string{
 		"List":     render.List(b, render.Options{}),
-		"Headline": render.Headline(ab1, "created", render.Options{}),
+		"Headline": render.Headline(b, ab1, "created", render.Options{}),
 		"Context":  render.Context(b, []*task.Task{ab1}, render.Options{}),
 		"View":     render.View(b, ab1, render.Options{}),
 	} {
@@ -472,7 +471,7 @@ func TestEveryStoredFieldOnARowIsFilteredOfControlCharacters(t *testing.T) {
 func TestRowPushesAnnotationsPastALongTitle(t *testing.T) {
 	long := strings.Repeat("x", 60)
 	b := board(t, taskSpec{id: idAB1, alias: "ab1", title: long, ord: "a", status: task.StatusPending})
-	row := render.Row(mustResolve(t, b, "ab1"), 0, false, false, []string{"<<<"}, render.NewStyles(false))
+	row := render.Row(mustResolve(t, b, "ab1"), 0, 0, false, []string{"<<<"}, render.NewStyles(false))
 
 	want := "ab1: " + long + " <<<"
 	if row != want {
@@ -610,7 +609,7 @@ func TestLinesHasNoBlankLines(t *testing.T) {
 func rowOf(t *testing.T, s task.Status, showPending bool, annots []string) string {
 	t.Helper()
 	b := board(t, taskSpec{id: idAB1, alias: "x5", title: "title", ord: "a", status: s})
-	return render.Row(mustResolve(t, b, "x5"), 0, false, showPending, annots, render.NewStyles(false))
+	return render.Row(mustResolve(t, b, "x5"), 0, 0, showPending, annots, render.NewStyles(false))
 }
 
 func TestPendingRowHasNoMarkerGap(t *testing.T) {
@@ -823,5 +822,39 @@ func TestFilterForPicksEveryOrOpen(t *testing.T) {
 	}
 	if !render.FilterFor(false)(pending) {
 		t.Error("FilterFor(false) dropped a pending task")
+	}
+}
+
+// idOrphan shares its first character with idAB1. Only a closed task can be
+// without an alias: the board gives an open one a new alias.
+const idOrphan = "1f3c9ab0000000000000000000000000000000ff"
+
+func TestRefWithoutAnAliasShowsItsUniqueStart(t *testing.T) {
+	specs := func(s task.Status) []taskSpec {
+		return []taskSpec{
+			{id: idAB1, alias: "ab1", title: "Story", ord: "a", status: task.StatusPending},
+			{id: idOrphan, title: "Lost alias", ord: "b", parent: idAB1, status: s},
+		}
+	}
+	st := render.NewStyles(true)
+	o := render.Options{Color: true}
+	b := board(t, specs(task.StatusDone)...)
+	twoTone := st.Ref("1f") + st.RefRest("3c9ab") + ": "
+
+	if got := render.ListAll(b, o); !strings.Contains(got, twoTone) {
+		t.Errorf("list: %q not found in %q", twoTone, got)
+	}
+	if got := render.View(b, mustResolve(t, b, idAB1), o); !strings.Contains(got, twoTone) {
+		t.Errorf("view's subtasks: %q not found in %q", twoTone, got)
+	}
+	if got := render.OpenSubtasks(b, mustResolve(t, b, idAB1), []*task.Task{mustResolve(t, b, idOrphan)}, "Finish", o); !strings.Contains(got, twoTone) {
+		t.Errorf("open subtasks: %q not found in %q", twoTone, got)
+	}
+	// No unique start known: one colour.
+	if got, want := render.Row(mustResolve(t, b, idOrphan), 0, 0, false, nil, st), st.Ref("1f3c9ab")+": "; !strings.HasPrefix(got, want) {
+		t.Errorf("Row = %q, want prefix %q", got, want)
+	}
+	if got, want := render.ListAll(board(t, specs(task.StatusCancelled)...), o), st.Cancelled("1f3c9ab"); !strings.Contains(got, want) {
+		t.Errorf("cancelled: %q not found in %q", want, got)
 	}
 }

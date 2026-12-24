@@ -249,7 +249,7 @@ func statusRun(e *env, a *app.App, v verb, refs []string, force, rev bool) (rend
 			action = "subtasks " + v.changed
 		}
 		named = append(named, id)
-		fmt.Fprint(e.stdout, render.Headline(&prior, action, o))
+		fmt.Fprint(e.stdout, render.Headline(a.Board(), &prior, action, o))
 	}
 	if readBackFailed(writeErr) {
 		printAlsoWritten(e, a.Board(), v, written, named, o)
@@ -295,7 +295,7 @@ func printAlsoWritten(e *env, b *task.Board, v verb, written []*task.Task, named
 				action = "pulled back"
 			}
 		}
-		fmt.Fprint(e.stdout, render.Headline(t, action, o))
+		fmt.Fprint(e.stdout, render.Headline(b, t, action, o))
 	}
 }
 
@@ -403,8 +403,8 @@ func writeFailedToo(err error) bool {
 }
 
 // printPulledBack prints a headline for each ancestor a write pulled back.
-func printPulledBack(e *env, pulled []*task.Task, o render.Options) {
+func printPulledBack(e *env, b *task.Board, pulled []*task.Task, o render.Options) {
 	for _, p := range dedupe(pulled) {
-		fmt.Fprint(e.stdout, render.Headline(p, "pulled back", o))
+		fmt.Fprint(e.stdout, render.Headline(b, p, "pulled back", o))
 	}
 }

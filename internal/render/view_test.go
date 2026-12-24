@@ -328,16 +328,6 @@ func TestViewHeaderWithoutAliasShowsShortIDOnce(t *testing.T) {
 	}
 }
 
-func TestViewHeaderColoredRefIsOneToken(t *testing.T) {
-	b := board(t, viewSpecs()...)
-
-	got := firstLine(render.View(b, mustResolve(t, b, "ad7"), render.Options{Color: true}))
-
-	if want := "ad7/" + idAD7[:7]; !strings.Contains(got, want) {
-		t.Fatalf("colored header = %q, want %q uninterrupted", got, want)
-	}
-}
-
 func TestListRowsKeepTheBareAlias(t *testing.T) {
 	b := board(t, viewSpecs()...)
 
@@ -357,4 +347,22 @@ func TestListRowsKeepTheBareAlias(t *testing.T) {
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	return line
+}
+
+func TestViewHeaderRefColorsLettersDigitAndHash(t *testing.T) {
+	st := render.NewStyles(true)
+	for _, tc := range []struct{ name, alias, row, header string }{
+		{"tasker's alias", "ab1", "\x1b[34mab\x1b[0m\x1b[38;5;68m1\x1b[0;25;0m: ", "\x1b[34mab\x1b[0m\x1b[38;5;68m1\x1b[0;25;0m\x1b[34;2m/1a1aaaa\x1b[0;22m: "},
+		// Another client may write an alias without a digit.
+		{"foreign alias", "foo", st.Ref("foo") + ": ", st.Ref("foo") + st.RefRest("/1a1aaaa") + ": "},
+	} {
+		b := board(t, taskSpec{id: idAB1, alias: tc.alias, title: "Story", ord: "a", status: task.StatusPending})
+		tk := mustResolve(t, b, idAB1)
+		if got := render.View(b, tk, render.Options{Color: true}); !strings.HasPrefix(got, tc.header) {
+			t.Errorf("%s: view = %q, want prefix %q", tc.name, got, tc.header)
+		}
+		if got := render.Row(tk, 0, 0, false, nil, st); !strings.HasPrefix(got, tc.row) {
+			t.Errorf("%s: row = %q, want prefix %q", tc.name, got, tc.row)
+		}
+	}
 }

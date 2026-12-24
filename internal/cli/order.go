@@ -120,7 +120,7 @@ func orderRun(e *env, a *app.App, args []string, front bool) (render.Summary, er
 		if len(landed) > 0 {
 			fmt.Fprintf(e.stdout, "Grouping after %s: %s\n", render.Ref(anchor), strings.Join(refsOf(landed), ", "))
 		}
-		printPulledBack(e, notChildrenOf(notIn(written, ids), anchor.ParentID), o)
+		printPulledBack(e, a.Board(), notChildrenOf(notIn(written, ids), anchor.ParentID), o)
 		return render.Summary{Verb: "order", Named: landed, Target: "after " + render.HeaderRef(anchor)}, werr
 	}
 	if werr != nil {
@@ -323,7 +323,7 @@ func runOrderFront(e *env, a *app.App, args []string, o render.Options) (render.
 		if len(landed) > 0 {
 			fmt.Fprintf(e.stdout, "Moved to the front: %s\n", strings.Join(refsOf(landed), ", "))
 		}
-		printPulledBack(e, notChildrenOf(notIn(written, ids), lead.ParentID), o)
+		printPulledBack(e, a.Board(), notChildrenOf(notIn(written, ids), lead.ParentID), o)
 		return render.Summary{Verb: "order", Named: landed, Target: "first"}, werr
 	}
 	if werr != nil {

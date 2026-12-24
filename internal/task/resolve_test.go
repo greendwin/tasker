@@ -125,3 +125,38 @@ func TestResolveAliasSlashIDAmbiguous(t *testing.T) {
 func TestResolveSlashWithoutAnAliasIsNotATaskRef(t *testing.T) {
 	wantNotFound(t, slashBoard(), "ops/abc123d")
 }
+
+// The unique start is the shortest prefix Lookup resolves to the task itself:
+// closed tasks and stubs count, and so does an alias that shadows a prefix.
+func TestUniqueStarts(t *testing.T) {
+	b := NewBoardWith([]Snapshot{
+		{ID: "abc123def", Title: "one"},
+		{ID: "abc999fff", Title: "closed", Closed: true},
+		{ID: "k1000000a", Title: "k1 is another task's alias"},
+		{ID: "k2000000b", Title: "two"},
+		{ID: "ccccccccc", Title: "holder", Labels: []string{"t:alias:k1"}},
+		{ID: "ddddddd01", Title: "same seven"},
+		{ID: "ddddddd02", Title: "same seven"},
+		{ID: "e10000000", Title: "shares e with a stub"},
+		{ID: "f10000000", Title: "its own alias is a prefix", Labels: []string{"t:alias:f1"}},
+		{ID: "f20000000", Title: "next to it"},
+	}, []Unreadable{{ID: "e20000000", Newer: true}})
+	got := b.UniqueStarts()
+	for id, want := range map[string]int{
+		"abc123def": 4, "abc999fff": 4, "k1000000a": 3, "k2000000b": 2,
+		"ddddddd01": 0, "ddddddd02": 0, "e10000000": 2, "e20000000": 2,
+		"f10000000": 2, "f20000000": 2,
+	} {
+		if got[id] != want {
+			t.Errorf("start of %s = %d, want %d", id, got[id], want)
+		}
+		if want > 0 {
+			if f, err := b.Lookup(id[:want]); err != nil || f.ID != id {
+				t.Errorf("Lookup(%q) = %v, %v", id[:want], f, err)
+			}
+			if f, err := b.Lookup(id[:want-1]); err == nil && f.ID == id {
+				t.Errorf("%q already resolves to %s", id[:want-1], id)
+			}
+		}
+	}
+}

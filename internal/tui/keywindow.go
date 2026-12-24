@@ -264,7 +264,14 @@ func (m *Model) keyWindowLines(w, h int) []string {
 	for _, l := range body {
 		lines = append(lines, "│ "+pad(ansi.Truncate(l, inner, "…"), inner)+" │")
 	}
-	lines = append(lines, "└"+strings.Repeat("─", inner+2)+"┘")
+	// So does the version on the bottom edge, near its right corner.
+	bottom := strings.Repeat("─", inner+2)
+	if v := " " + m.opts.Version + " "; m.opts.Version != "" {
+		if n := inner + 2 - ansi.StringWidth(v) - 1; n >= 1 {
+			bottom = strings.Repeat("─", n) + st.Count(v) + "─"
+		}
+	}
+	lines = append(lines, "└"+bottom+"┘")
 	if len(lines) > h { // too small for a box: its top and bottom edges go
 		lines = lines[:max(h, 0)]
 	}

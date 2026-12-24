@@ -33,6 +33,7 @@ func View(b *task.Board, t *task.Task, o Options) string {
 // reader such as the TUI that reports the repairs somewhere else.
 func Detail(b *task.Board, t *task.Task, o Options) string {
 	st := NewStyles(o.Color)
+	starts := b.UniqueStarts()
 
 	var out strings.Builder
 	// Pending markers are shown here, unlike in a list row: on a single
@@ -41,7 +42,7 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 	if t.Unreadable != nil {
 		out.WriteString(stubHeadline(t))
 	} else {
-		head, _ := row(t, HeaderRef(t), false, 0, isSubtask(b, t), true, nil, st)
+		head, _ := row(t, HeaderRef(t), false, 0, starts[t.ID], true, nil, st)
 		out.WriteString(head)
 	}
 	out.WriteString("\n")
@@ -69,7 +70,7 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 			// Closed children are listed too — this is the one place that
 			// shows a task's whole contents — but their pending siblings
 			// keep the quiet marker a list row gives them.
-			out.WriteString(Row(c, 1, isSubtask(b, c), false, childAnnotations(b, c, st), st))
+			out.WriteString(Row(c, 1, starts[c.ID], false, childAnnotations(b, c, st), st))
 			out.WriteString("\n")
 		}
 	}

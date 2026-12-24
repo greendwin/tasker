@@ -210,7 +210,7 @@ func moveRun(e *env, a *app.App, refs []string, dest moveDest) (render.Summary, 
 		}
 		named = append(named, id)
 		namedTasks = append(namedTasks, before)
-		fmt.Fprint(e.stdout, render.Headline(before, verb(before, moved), o))
+		fmt.Fprint(e.stdout, render.Headline(a.Board(), before, verb(before, moved), o))
 		if merr != nil {
 			writeErr = untried(merr)
 			break
@@ -218,7 +218,7 @@ func moveRun(e *env, a *app.App, refs []string, dest moveDest) (render.Summary, 
 	}
 
 	if readBackFailed(writeErr) {
-		printPulledBack(e, pulledBack, o)
+		printPulledBack(e, a.Board(), pulledBack, o)
 	} else if len(named)+len(changed) > 0 {
 		o.Highlight = setOf(changed)
 		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
@@ -264,7 +264,7 @@ func runDelete(e *env, a *app.App, refs []string, force bool) (render.Summary, e
 	headline := func(t *task.Task) {
 		if gone[t.ID] && !reported[t.ID] {
 			reported[t.ID] = true
-			fmt.Fprint(e.stdout, render.Headline(t, "deleted", o))
+			fmt.Fprint(e.stdout, render.Headline(a.Board(), t, "deleted", o))
 		}
 	}
 	// report names the named tasks that went. A run that failed part-way

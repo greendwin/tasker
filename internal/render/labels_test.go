@@ -11,7 +11,7 @@ import (
 func labelRow(t *testing.T, s render.Styles, labels ...string) string {
 	t.Helper()
 	b := board(t, taskSpec{id: idAB1, alias: "ab1", title: "Title", ord: "a", labels: labels})
-	return render.Row(mustResolve(t, b, "ab1"), 0, false, false, nil, s)
+	return render.Row(mustResolve(t, b, "ab1"), 0, 0, false, nil, s)
 }
 
 func TestRowShowsLabels(t *testing.T) {
@@ -64,7 +64,7 @@ func TestRowLabelColorsStable(t *testing.T) {
 
 func TestRowCancelledDimsLabels(t *testing.T) {
 	b := board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusCancelled, labels: []string{"todo"}})
-	got := render.Row(mustResolve(t, b, "ab1"), 0, false, false, nil, render.NewStyles(true))
+	got := render.Row(mustResolve(t, b, "ab1"), 0, 0, false, nil, render.NewStyles(true))
 	if strings.Contains(got, "\x1b[33m") {
 		t.Errorf("cancelled tag kept its colour: %q", got)
 	}
@@ -75,7 +75,7 @@ func TestRowCancelledDimsLabels(t *testing.T) {
 
 func TestRowLabelsCountTowardAnnotationPadding(t *testing.T) {
 	b := board(t, taskSpec{id: idAB1, alias: "ab1", title: "Title", ord: "a", labels: []string{"a"}})
-	got := render.Row(mustResolve(t, b, "ab1"), 0, false, false, []string{"N"}, render.NewStyles(false))
+	got := render.Row(mustResolve(t, b, "ab1"), 0, 0, false, []string{"N"}, render.NewStyles(false))
 	if want := pad("ab1: Title #a", "N"); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
