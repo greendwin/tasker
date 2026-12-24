@@ -10,7 +10,9 @@ package gitbug
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/git-bug/git-bug/entities/common"
 	"github.com/git-bug/git-bug/entities/identity"
 	"github.com/git-bug/git-bug/entity"
+	"github.com/git-bug/git-bug/entity/dag"
 	"github.com/git-bug/git-bug/repository"
 
 	"github.com/greendwin/tasker/internal/task"
@@ -208,6 +211,7 @@ func toTaskSnapshot(snap *bug.Snapshot) task.Snapshot {
 	}
 
 	out.Labels = labelsInAdditionOrder(snap)
+	out.StatusSteps = statusSteps(snap)
 
 	// A Comment does not expose its own timestamp; the matching timeline item
 	// does, keyed by the same combined id.
@@ -267,6 +271,63 @@ func labelsInAdditionOrder(snap *bug.Snapshot) []string {
 		return ai < aj
 	})
 	return labels
+}
+
+// statusSteps lists the operations that touched snap's status, oldest first:
+// each open/close and each label change that adds or removes a t:status:
+// label. Every step carries the state after it, so the t:status: value held
+// is replayed in addition order (the current one is the last still held).
+func statusSteps(snap *bug.Snapshot) []task.StatusStep {
+	var held []string // t:status: labels held, in addition order
+	closed := false
+	var steps []task.StatusStep
+
+	label := func() string {
+		if len(held) == 0 {
+			return ""
+		}
+		return strings.TrimPrefix(held[len(held)-1], task.StatusPrefix)
+	}
+	step := func(op dag.Operation, state bool) {
+		steps = append(steps, task.StatusStep{
+			State:  state,
+			Closed: closed,
+			Label:  label(),
+			Author: op.Author().Id().String(),
+			At:     op.Time(),
+		})
+	}
+
+	for _, op := range snap.Operations {
+		switch o := op.(type) {
+		case *bug.SetStatusOperation:
+			closed = o.Status == common.ClosedStatus
+			step(op, true)
+		case *bug.LabelChangeOperation:
+			touched := false
+			for _, l := range o.Removed {
+				name := l.String()
+				if !strings.HasPrefix(name, task.StatusPrefix) {
+					continue
+				}
+				touched = true
+				held = slices.DeleteFunc(held, func(h string) bool { return h == name })
+			}
+			for _, l := range o.Added {
+				name := l.String()
+				if !strings.HasPrefix(name, task.StatusPrefix) {
+					continue
+				}
+				touched = true
+				held = slices.DeleteFunc(held, func(h string) bool { return h == name })
+				held = append(held, name)
+			}
+			if touched {
+				step(op, false)
+			}
+		}
+	}
+	return steps
 }
 
 func commentTimes(snap *bug.Snapshot) map[entity.CombinedId]time.Time {
