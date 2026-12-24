@@ -241,6 +241,17 @@ func (m *Model) fold(cat string, folded bool) {
 	m.rebuild()
 }
 
+// headerStep is the line of the previous (-1) or next (+1) header from the
+// cursor, or the cursor when there is none.
+func (m *Model) headerStep(dir int) int {
+	for i := m.cursor + dir; i >= 0 && i < len(m.lines); i += dir {
+		if m.isHeader(m.lines[i]) {
+			return i
+		}
+	}
+	return m.cursor
+}
+
 // moveTo puts the cursor on line i, clamped to the tree.
 func (m *Model) moveTo(i int) {
 	m.cursor = clamp(i, 0, len(m.lines)-1)

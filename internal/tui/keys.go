@@ -137,6 +137,15 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act(func(m *Model) { m.moveTo(m.cursor - 1) })},
 		{keys: []string{"down", "j"}, show: "j", group: groupNav, when: ctxAny, help: "move down",
 			run: act(func(m *Model) { m.moveTo(m.cursor + 1) })},
+		{keys: []string{"ctrl+up", "ctrl+down"}, show: "ctrl+↑ ↓", group: groupNav, when: ctxAny, help: "previous / next category",
+			run: func(m *Model, k string) tea.Cmd {
+				dir := 1
+				if k == "ctrl+up" {
+					dir = -1
+				}
+				m.moveTo(m.headerStep(dir))
+				return nil
+			}},
 		{keys: []string{"home", "g"}, show: "g", group: groupNav, when: ctxAny, help: "go to the top",
 			run: act(func(m *Model) { m.moveTo(0) })},
 		{keys: []string{"end", "G"}, show: "G", group: groupNav, when: ctxAny, help: "go to the bottom",

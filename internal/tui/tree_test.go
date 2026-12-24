@@ -82,6 +82,40 @@ func TestCursorMovesAndStopsAtTheEnds(t *testing.T) {
 	}
 }
 
+func TestCtrlArrowsJumpBetweenCategories(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 20)
+	var headers []int
+	for i, l := range m.lines {
+		if m.isHeader(l) {
+			headers = append(headers, i)
+		}
+	}
+	if len(headers) < 2 {
+		t.Fatalf("standard board has %d headers, want at least 2", len(headers))
+	}
+	first, second, last := headers[0], headers[1], headers[len(headers)-1]
+	m.moveTo(second + 1)
+	for _, step := range []struct {
+		key  string
+		want int
+	}{{"ctrl+up", second}, {"ctrl+up", first}, {"ctrl+up", first}} {
+		send(m, step.key)
+		if m.cursor != step.want {
+			t.Fatalf("%s: cursor %d, want %d", step.key, m.cursor, step.want)
+		}
+	}
+	send(m, "ctrl+down")
+	if m.cursor != second {
+		t.Errorf("ctrl+down from the first header: cursor %d, want %d", m.cursor, second)
+	}
+	m.moveTo(last)
+	send(m, "ctrl+down")
+	if m.cursor != last {
+		t.Errorf("ctrl+down on the last header: cursor %d, want %d", m.cursor, last)
+	}
+}
+
 func TestCursorRowIsReverseVideo(t *testing.T) {
 	for _, color := range []bool{false, true} {
 		m := sized(New(source(standardBoard(t)), Options{Color: color}), 80, 12)
