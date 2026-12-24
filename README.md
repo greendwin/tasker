@@ -586,7 +586,9 @@ of the row under the cursor.
 In a prompt, in the edit box and on a new row, `enter` accepts and `esc` cancels. When the
 text changed, the first `esc` or `ctrl+c` keeps it and the status bar reads
 `esc again to discard`; a second one discards it, and any other key between
-the two cancels the pending discard. The text is edited with `←`
+the two cancels the pending discard. When saving the edit box or a new row
+fails, it stays open with the text and the status bar shows the error, so
+`enter` can try again. The text is edited with `←`
 `→` (a character), `alt+b` `alt+f` (a word), `home` `ctrl+a` / `end`,
 `backspace` / `delete`, `ctrl+w` (the word before the cursor), `ctrl+k` (to the
 end) and `ctrl+u` (the whole line); a paste goes in at the cursor.

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -371,4 +373,87 @@ func TestCreateRowFollowsAParentThatMoved(t *testing.T) {
 	}
 	send(m, "enter")
 	wantCalls(t, src, `Create "x" parent="`+idAE2+`" cat="" desc=""`)
+}
+
+// A create that fails keeps its row open with the typed text, at its place,
+// and shows the error; enter tries again.
+func TestFailedCreateKeepsTheRow(t *testing.T) {
+	t.Parallel()
+	src := afterCreate(t, newSpec(idAF9, ""))
+	src.writeErr = errors.New("tasker: disk full")
+	m := sized(New(src, Options{}), 100, 14)
+	cursorTo(t, m, idAF9, "")
+	send(m, "C", "t", "x", "left", "enter")
+	if m.mode != modeEdit || m.edit == nil || m.edit.create == nil || m.edit.line.String() != "tx" {
+		t.Fatalf("mode %v edit %+v, want the create row open with its text", m.mode, m.edit)
+	}
+	if m.edit.line.pos != 1 {
+		t.Errorf("box cursor at %d, want 1", m.edit.line.pos)
+	}
+	if row := statusRow(m); !strings.Contains(row, "disk full") {
+		t.Errorf("status row = %q", row)
+	}
+	if row := ansi.Strip(screenAfter(t, m, idAF9)); !strings.Contains(row, "tx") {
+		t.Errorf("row after af9 = %q, want the create row", row)
+	}
+	send(m, "enter")
+	wantCalls(t, src,
+		`Create "tx" parent="`+idAF9+`" cat="" desc=""`,
+		`Create "tx" parent="`+idAF9+`" cat="" desc=""`)
+	if m.mode != modeNormal || m.edit != nil || m.cursorLine().TaskID != idNW1 {
+		t.Errorf("mode %v, cursor on %q after the retry", m.mode, m.cursorLine().TaskID)
+	}
+}
+
+// A create whose task landed though the read-back failed closes its row:
+// enter again would make a second task.
+func TestCreateThatLandedClosesTheRow(t *testing.T) {
+	t.Parallel()
+	src := source(standardBoard(t))
+	src.createdOnFail = &task.Task{ID: idNW1, Alias: "nw1", Title: "t"}
+	src.writeErr = errReadBack
+	m := sized(New(src, Options{}), 160, 16)
+	cursorTo(t, m, idAD7, "")
+	send(m, "C", "t", "enter")
+	if m.mode != modeNormal || m.edit != nil {
+		t.Errorf("mode %v, want the row closed", m.mode)
+	}
+}
+
+// A title edit or a rename that fails keeps the box open with the typed
+// text; enter tries again, esc twice gives it up.
+func TestFailedEditKeepsTheBox(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		id, cat, call string
+	}{
+		"title":  {id: idAD7, call: `Edit ` + idAD7 + ` title="JWT"`},
+		"rename": {cat: "legacy:tooling", call: `RenameCategory legacy:tooling "JWT"`},
+	} {
+		src := source(standardBoard(t), standardBoard(t))
+		src.writeErr = errors.New("tasker: disk full")
+		m := sized(New(src, Options{}), 100, 14)
+		cursorTo(t, m, c.id, c.cat)
+		send(m, "e", "ctrl+u", "J", "W", "T", "enter")
+		if m.mode != modeEdit || m.edit == nil || m.edit.line.String() != "JWT" {
+			t.Fatalf("%s: mode %v edit %+v, want the box open with its text", name, m.mode, m.edit)
+		}
+		if row := statusRow(m); !strings.Contains(row, "disk full") {
+			t.Errorf("%s: status row = %q", name, row)
+		}
+		send(m, "enter")
+		wantCalls(t, src, c.call, c.call)
+		if m.mode != modeNormal || m.edit != nil {
+			t.Errorf("%s: mode %v after the retry", name, m.mode)
+		}
+
+		src = source(standardBoard(t))
+		src.writeErr = errors.New("tasker: disk full")
+		m = sized(New(src, Options{}), 100, 14)
+		cursorTo(t, m, c.id, c.cat)
+		send(m, "e", "ctrl+u", "J", "enter", "esc", "esc")
+		if m.mode != modeNormal || m.edit != nil {
+			t.Errorf("%s: mode %v after esc esc", name, m.mode)
+		}
+	}
 }
