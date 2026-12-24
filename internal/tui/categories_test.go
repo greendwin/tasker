@@ -223,3 +223,79 @@ func TestCategoryActionsOnUncategorizedSayWhy(t *testing.T) {
 		}
 	}
 }
+
+func TestFoldedEmptyHeaderStaysAnEmptyHeader(t *testing.T) {
+	t.Parallel()
+	src := source(catBoard(t, false, [2]string{catFeatures, "Features"}, [2]string{catOps, "-Ops"}))
+	m := sized(New(src, Options{}), 80, 20)
+	cursorTo(t, m, "", catOps)
+	send(m, "left")
+	if !m.folded[catOps] {
+		t.Fatalf("Ops did not fold: %v", m.folded)
+	}
+	if l := m.cursorLine(); l.TaskID != "" || l.Cat != catOps {
+		t.Errorf("cursor on %+v, want the folded header", l)
+	}
+	var row string
+	for _, r := range plainScreen(m) {
+		if strings.Contains(r, "Ops") {
+			row = strings.TrimSpace(r)
+		}
+	}
+	if !strings.HasPrefix(row, "▸ Ops") || !strings.HasSuffix(row, "empty") || strings.Contains(row, "stor") {
+		t.Errorf("folded empty header = %q", row)
+	}
+	send(m, "up", "down")
+	if l := m.cursorLine(); l.Cat != catOps || l.TaskID != "" {
+		t.Errorf("cursor on %+v after up/down, want Ops", l)
+	}
+	send(m, "right")
+	if m.folded[catOps] {
+		t.Error("Ops still folded")
+	}
+}
+
+func TestCategoryWithOnlyClosedTasksIsAnEmptyHeader(t *testing.T) {
+	t.Parallel()
+	snaps := []task.Snapshot{
+		{ID: catFeatures, Title: "Features", Labels: []string{"t:kind:category", "t:ord:a"}},
+		{ID: "story-a", Title: "Story a", Closed: true,
+			Labels: []string{"t:ord:a", task.CatPrefix + catFeatures, task.AliasPrefix + "s0"}},
+	}
+	b := task.NewBoard(snaps)
+	if len(b.Repairs) != 0 {
+		t.Fatalf("repairs: %v", b.Repairs)
+	}
+	m := sized(New(source(b), Options{}), 80, 10)
+	if len(m.lines) != 1 {
+		t.Fatalf("lines = %v, want the header alone", m.plain)
+	}
+	if row := strings.TrimSpace(plainScreen(m)[0]); !strings.HasPrefix(row, "▾ Features") || !strings.HasSuffix(row, "empty") {
+		t.Errorf("header = %q", row)
+	}
+	if l := m.cursorLine(); l.TaskID != "" || l.Cat != catFeatures {
+		t.Errorf("cursor on %+v", l)
+	}
+}
+
+func TestNewCategoryWhileTheCursorCategoryIsFolded(t *testing.T) {
+	t.Parallel()
+	b1 := catBoard(t, false, [2]string{catFeatures, "Features"}, [2]string{catOps, "Ops"})
+	b2 := catBoard(t, false, [2]string{catFeatures, "Features"}, [2]string{catOps, "Ops"}, [2]string{catDocs, "-Docs"})
+	src := source(b1, b2)
+	src.newCategory = b2.CategoryByID[catDocs]
+	m := sized(New(src, Options{}), 80, 20)
+	cursorTo(t, m, "", catFeatures)
+	send(m, "left")
+	if !m.folded[catFeatures] {
+		t.Fatal("Features did not fold")
+	}
+	send(m, "N", "D", "o", "c", "s", "enter")
+	wantCalls(t, src, `NewCategory "Docs"`)
+	if l := m.cursorLine(); l.TaskID != "" || l.Cat != catDocs {
+		t.Errorf("cursor on %+v, want the new category", l)
+	}
+	if !m.folded[catFeatures] {
+		t.Error("Features unfolded by the new category")
+	}
+}
