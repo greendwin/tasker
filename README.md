@@ -508,8 +508,9 @@ marked too.
 
 Press `?` for a window that lists every key, grouped the way these tables are,
 with related keys such as `k j` sharing a line; `esc`, `?` or `q` closes it, and
-`ctrl+c` quits. The status bar shows only a handful of hints, worded for the row
-under the cursor, and always ends with `? keys`.
+`ctrl+c` quits. The window's bottom edge carries tasker's version. The
+status bar shows only a handful of hints, worded for the row under the cursor,
+and always ends with `? keys`.
 
 Moving around:
 

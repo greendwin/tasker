@@ -69,6 +69,9 @@ type Source interface {
 type Options struct {
 	// Color turns the palette on, as it does for the CLI's output.
 	Color bool
+	// Version is the running tasker's version, shown on the key window's
+	// bottom edge; empty leaves the edge plain.
+	Version string
 	// Editor is the editor argv from editor.Command; nil when it could not be
 	// resolved, and EditorErr says why.
 	Editor    []string

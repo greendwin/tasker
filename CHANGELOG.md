@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Changed:** task refs have two colours: an alias's letters are blue and its digit is slate. A task without an alias, shown by the start of its id, has in blue the part that has to be typed. Subtask refs look the same and are no longer dim.
+- TUI: the key window (`?`) shows the running version on its bottom edge.
 
 ## 0.7.0 — 2026-12-24
 
