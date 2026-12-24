@@ -21,7 +21,7 @@ func (a *App) CheckLabels(add, remove []string) error {
 			return err
 		}
 		if l == task.TodoScope(task.TodoAll) {
-			return fmt.Errorf("%w: %q is reserved: --todo=all means every scope", task.ErrBadLabel, l)
+			return fmt.Errorf("%w: %q is reserved: the scope \"all\" means every scope", task.ErrBadLabel, l)
 		}
 	}
 	for _, l := range remove {

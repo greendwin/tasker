@@ -134,8 +134,8 @@ func (b *boardRef) commitParents(ctx context.Context, tree repository.Hash, pare
 // is held while the ref moves, so it never leaves the ref's lock file behind.
 // A rename Windows refuses while another process reads the ref is tried
 // again for up to renameRetryWindow: UpdateRef removes its lock on failure
-// and compares old afresh under a new one, so a retry is safe. A cancelled ctx ends the wait and is
-// returned as ctx.Err().
+// and compares old afresh under a new one, so a retry is safe. A cancelled
+// ctx ends the wait and is returned as ctx.Err().
 func (b *boardRef) move(ctx context.Context, old, next repository.Hash) error {
 	defer interrupt.Hold()()
 	if duringMove != nil {
