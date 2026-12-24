@@ -66,11 +66,17 @@ func (m *Model) hintText(w int) string {
 // a hint, in rank order.
 func (m *Model) hintEntries() []string {
 	ctx := m.keyCtx()
+	// On a stub row the keys that write refuse; only marking still acts.
+	stub := false
+	if ctx&(ctxTask|ctxMarked) == ctxTask {
+		t := m.src.Board().Tasks[m.cursorLine().TaskID]
+		stub = t != nil && t.Unreadable != nil
+	}
 	var bs []*binding
 	table := keyTable()
 	for i := range table {
 		b := &table[i]
-		if b.hint != nil && b.when&ctx != 0 {
+		if b.hint != nil && b.when&ctx != 0 && (!stub || b.show == "space") {
 			bs = append(bs, b)
 		}
 	}

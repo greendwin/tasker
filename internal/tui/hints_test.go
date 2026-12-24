@@ -117,6 +117,7 @@ func TestHintsNarrowerThanKeysHint(t *testing.T) {
 }
 
 func TestNoBadgeInNormalMode(t *testing.T) {
+	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	if got := statusLine(m); strings.HasPrefix(got, "[") {
 		t.Errorf("status bar = %q", got)
@@ -124,6 +125,7 @@ func TestNoBadgeInNormalMode(t *testing.T) {
 }
 
 func TestBadgeForModes(t *testing.T) {
+	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	m.mode = modeMove
 	if got := statusLine(m); !strings.HasPrefix(got, "[MOVE]  j k place  h l level  enter move  esc cancel  q quit") {
@@ -136,9 +138,20 @@ func TestBadgeForModes(t *testing.T) {
 }
 
 func TestBadgeSurvivesANarrowBar(t *testing.T) {
+	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 30, 12)
 	send(m, "space", "space")
 	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  ") {
 		t.Errorf("narrow bar = %q", got)
+	}
+}
+
+// A stub row refuses every writing key, so the bar hints only what acts.
+func TestHintsOnStubRow(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(newerBoard(t)), Options{}), 200, 12)
+	cursorTo(t, m, idNewer, "")
+	if got := statusLine(m); !strings.HasPrefix(got, "space mark  ? keys") {
+		t.Errorf("status bar = %q", got)
 	}
 }
