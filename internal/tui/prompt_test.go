@@ -133,3 +133,16 @@ func TestPromptUnchangedClosesOnFirstEsc(t *testing.T) {
 		t.Errorf("prefilled prompt left as is: mode %v", m.mode)
 	}
 }
+
+func TestPromptPasteClearsTheDiscardHint(t *testing.T) {
+	m, got := asked(t, 40)
+	send(m, "a", "esc")
+	m.Update(tea.PasteMsg{Content: "b"})
+	if m.msg != "" {
+		t.Errorf("msg = %q, want the hint cleared", m.msg)
+	}
+	send(m, "enter")
+	if *got != "ab" {
+		t.Errorf("submitted %q, want ab", *got)
+	}
+}

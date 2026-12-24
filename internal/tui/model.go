@@ -190,10 +190,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.mode == modePrompt {
 			m.prompt.line.insert(msg.Content)
 			m.prompt.armed = false
+			m.clearMsg()
 		}
 		if m.mode == modeEdit {
 			m.edit.line.insert(msg.Content)
 			m.edit.armed = false
+			m.clearMsg()
 		}
 	}
 	return m, nil
