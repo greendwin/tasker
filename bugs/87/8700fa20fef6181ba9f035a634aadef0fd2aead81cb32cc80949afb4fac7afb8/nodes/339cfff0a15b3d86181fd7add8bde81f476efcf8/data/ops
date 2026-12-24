@@ -1,0 +1,1 @@
+{"author":{"id":"36e8eab7e8d24e6fd32fac8e28ca413500e1e3ec26d123cbf856a596923e45a9"},"ops":[{"type":3,"timestamp":1798104113,"nonce":"HAbRXdKdOsd7+L6CJ++z5GUcu+c=","message":"Race run: CGO_ENABLED=1 go test -race -timeout 30m ./internal/cli at 5a4f7d33 (code as 3a142fbe): ok in 52.9s, no DATA RACE reports.","files":null}]}
