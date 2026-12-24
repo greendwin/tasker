@@ -156,12 +156,18 @@ func (m *Model) hasHeaders() bool {
 	return false
 }
 
-// createLine is the create row as drawn: the indent, then the edit box over
-// the rest of the w cells, in reverse video like the cursor row. On a narrow
-// row the indent is cut so that the box keeps at least half of it.
+// createMark stands where the new task's alias will be.
+const createMark = "**: "
+
+// createLine is the create row as drawn: the indent and createMark, then the
+// edit box over the rest of the w cells, in reverse video like the cursor
+// row. On a narrow row the box keeps at least half of it: the indent is cut
+// first, then the mark.
 func (m *Model) createLine(gutter string, w int) string {
 	rw := max(w-ansi.StringWidth(gutter), 0)
-	head := strings.Repeat(" ", max(min(m.createIndent(), rw-(rw+1)/2), 0))
+	room := rw - (rw+1)/2
+	mark := createMark[:min(len(createMark), room)]
+	head := strings.Repeat(" ", min(m.createIndent(), room-len(mark))) + mark
 	box := m.edit.line.view(rw - len(head))
 	box = strings.NewReplacer(reverseOn, reverseOff, reverseOff, reverseOn).Replace(box)
 	row := ansi.Truncate(gutter+head, w, "") + box

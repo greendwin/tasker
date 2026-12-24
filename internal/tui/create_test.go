@@ -43,9 +43,9 @@ func screenAfter(t *testing.T, m *Model, id string) string {
 }
 
 // createRowAt reports whether row is the empty create row: reverse video,
-// the gutter and indent spaces, then the box's cursor cell.
+// the gutter, indent spaces and the mark, then the box's cursor cell.
 func createRowAt(row string, indent int) bool {
-	return strings.HasPrefix(row, reverseOn+gutterPlain+strings.Repeat(" ", indent)+reverseOff+" "+reverseOn)
+	return strings.HasPrefix(row, reverseOn+gutterPlain+strings.Repeat(" ", indent)+"**: "+reverseOff+" "+reverseOn)
 }
 
 func TestCreateOpensARowWhereTheTaskLands(t *testing.T) {
@@ -146,7 +146,7 @@ func TestCreateOnEmptyTree(t *testing.T) {
 	src := source(board(t))
 	m := sized(New(src, Options{}), 80, 6)
 	send(m, "c")
-	if row := strings.Split(m.screen(), "\n")[0]; !strings.HasPrefix(row, reverseOn+gutterPlain+reverseOff+" "+reverseOn) {
+	if row := strings.Split(m.screen(), "\n")[0]; !strings.HasPrefix(row, reverseOn+gutterPlain+"**: "+reverseOff+" "+reverseOn) {
 		t.Errorf("first row = %q, want the create row", row)
 	}
 	send(m, "t", "enter")
@@ -454,6 +454,33 @@ func TestFailedEditKeepsTheBox(t *testing.T) {
 		send(m, "e", "ctrl+u", "J", "enter", "esc", "esc")
 		if m.mode != modeNormal || m.edit != nil {
 			t.Errorf("%s: mode %v after esc esc", name, m.mode)
+		}
+	}
+}
+
+// The box keeps at least half of a narrow row: the indent is cut first, then
+// the mark.
+func TestCreateRowOnANarrowWindow(t *testing.T) {
+	open := func(w int) string {
+		m := sized(New(source(standardBoard(t)), Options{}), w, 14)
+		cursorTo(t, m, idAB1, "")
+		send(m, "C", "a", "b", "c")
+		return m.createLine(gutterPlain, w)
+	}
+	for rw, want := range map[int]string{
+		20: "    **: abc",
+		12: "  **: abc",
+		8:  "**: abc",
+		4:  "**",
+	} {
+		line := open(rw + len(gutterPlain))
+		if got := strings.TrimPrefix(ansi.Strip(line), gutterPlain); !strings.HasPrefix(got, want) {
+			t.Errorf("row of %d cells = %q, want prefix %q", rw, got, want)
+		}
+	}
+	for w := 1; w <= 40; w++ {
+		if line := open(w); ansi.StringWidth(line) != w {
+			t.Errorf("window %d wide: row is %d cells: %q", w, ansi.StringWidth(line), line)
 		}
 	}
 }

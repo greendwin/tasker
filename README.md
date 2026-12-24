@@ -537,7 +537,7 @@ Editing:
 | --- | --- |
 | `enter` `e` | edit the title in place; on a category header, rename the category (refused on `(uncategorized)`, which is not a category; `ctrl+e` in the box opens the editor) |
 | `E` | edit the title and description (the editor) |
-| `c` / `C` | new task / new subtask: an empty edit row opens where the task will land; `enter` creates it, `ctrl+e` opens the editor with the title as typed |
+| `c` / `C` | new task / new subtask: an empty row, `**: ` and an edit box, opens where the task will land; `enter` creates it, `ctrl+e` opens the editor with the title as typed |
 | `N` | new category |
 
 Labels and comments:
