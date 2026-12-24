@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-24
 
 - **Changed:** TUI: `o` is removed; reset to pending is `R`.
 - **Changed:** TUI: `enter` edits the title in place on a task row (as `e` does) instead of opening the detail panel, which is `tab` only; on a category header it renames the category instead of folding it (`h` `l` fold).
@@ -11,6 +11,12 @@
 - **Fixed:** TUI: a title edit, a category rename or a new row whose write fails stays open with the text typed, under the error, so `enter` tries again; it used to close and lose the text. A new task that was written but is missing from the board read back is reported as written, with the read-back error, and its row closes, so `enter` does not make a second one.
 - TUI: `c` and `C` create inline: an empty edit row opens where the task will land; `enter` creates it, `ctrl+e` opens the editor with the title as typed, an empty title creates nothing, and `esc` with typed text needs a second `esc`.
 - TUI: move mode starts in the gap before the first moved row when the moved tasks sit together, so `enter` straight away moves nothing (marks spread apart start it after the cursor), and `j` `k` skip gaps where nothing would move.
+- TUI: `esc` in the edit box or a prompt with text typed asks for a second `esc` before it throws the text away.
+- **Changed:** `done` and `cancel` refuse a task over its "unfinished subtasks" (a subtask in review counts), in the CLI, the MCP server and the TUI; they used to say "open". `review` still says "open".
+- **Changed:** `order` beside a root story of another category moves the ordered root stories into that category, and an `order` or move that leaves everything where it was writes nothing.
+- `todo/all` cannot be added as a label anywhere, since `--todo=all` reserves it; the TUI's `L` keeps one a task already carries. `tasker new` and the MCP `create_task` name the alias they reclaimed, even when the board cannot be read back.
+- `/setup-tasker` tells "not registered" apart from other `claude mcp get` failures.
+- Bug fixes: ordering or moving a subtask with a stray category label to the root in that category no longer leaves it uncategorised; a `sync` merge in which no task merged still takes the remote's other changes and reports its warnings; ctrl+C after a failed merge still lists the tasks that failed; when the board cannot be read back after a write, `label` names only the tasks it changed and `move` names the refs it did not try; on Windows `EDITOR=vim` also finds Git for Windows' `vim.exe`; `npx skills add greendwin/tasker` no longer offers the repository's own `prepare-release` skill.
 
 ## 0.6.1 — 2026-12-23
 
