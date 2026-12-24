@@ -96,7 +96,15 @@ func (m *Model) editLabels() {
 				remove = append(remove, l)
 			}
 		}
-		if err := m.src.CheckLabels(want, remove); err != nil {
+		// A label every target already carries is kept, not added, so it is not
+		// checked: a todo/all from before it was reserved must stay editable.
+		var added []string
+		for _, l := range want {
+			if !slices.Contains(shared, l) {
+				added = append(added, l)
+			}
+		}
+		if err := m.src.CheckLabels(added, remove); err != nil {
 			m.setError(err)
 			return nil
 		}

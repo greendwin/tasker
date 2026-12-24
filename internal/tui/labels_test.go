@@ -257,3 +257,20 @@ func TestLabelReadBackFailureListsOnlyChangedTasks(t *testing.T) {
 	send(m, "space", "L", " ", "z", "enter")
 	wantLanded(t, m, src, idAF9)
 }
+
+func TestLabelPromptKeepsAnExistingTodoAll(t *testing.T) {
+	specs := labelBoardSpecs()
+	for i := range specs {
+		if specs[i].id == idAE2 {
+			specs[i].labels = []string{"todo/all", "x"}
+		}
+	}
+	src := source(board(t, specs...))
+	m := labelModel(t, src, &fakeEditor{})
+	cursorTo(t, m, idAE2, "")
+	send(m, "L", " ", "z", "enter")
+	wantCalls(t, src, "SetLabels "+idAE2+" add=[z] remove=[]")
+	if strings.Contains(m.msg, "reserved") {
+		t.Errorf("status = %q", m.msg)
+	}
+}
