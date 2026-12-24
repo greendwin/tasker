@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"slices"
+
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -31,10 +33,27 @@ func (m *Model) visibleSiblings(t *task.Task) []*task.Task {
 	return out
 }
 
+// siblingTargets reports whether every target is a visible sibling of the
+// first (see visibleSiblings), so that reorder can move them.
+func (m *Model) siblingTargets(targets []*task.Task) bool {
+	if len(targets) == 0 {
+		return false
+	}
+	sibs := m.visibleSiblings(targets[0])
+	for _, t := range targets {
+		if !slices.ContainsFunc(sibs, func(s *task.Task) bool { return s.ID == t.ID }) {
+			return false
+		}
+	}
+	return true
+}
+
 // reorder moves the targets one visible sibling down or up with a single
 // Source call. The targets gather into one block, in tree order. Marks are
 // kept, whether the write worked or not, so that the key can be repeated.
-// At an edge nothing is written and nothing is said.
+// At an edge nothing is written and nothing is said. Marks win over the
+// cursor: with rows marked, J and K on a category header order the marked
+// rows, not the category.
 func (m *Model) reorder(down bool) {
 	targets := m.targets()
 	if len(targets) == 0 {
@@ -46,6 +65,10 @@ func (m *Model) reorder(down bool) {
 	if m.refuseStubs(targets...) {
 		return
 	}
+	if !m.siblingTargets(targets) {
+		m.setStatus("marked tasks are not siblings", true)
+		return
+	}
 	sibs := m.visibleSiblings(targets[0])
 	isTarget := make(map[string]bool, len(targets))
 	for _, t := range targets {
@@ -54,12 +77,6 @@ func (m *Model) reorder(down bool) {
 	index := make(map[string]int, len(sibs))
 	for i, s := range sibs {
 		index[s.ID] = i
-	}
-	for _, t := range targets {
-		if _, ok := index[t.ID]; !ok {
-			m.setStatus("marked tasks are not siblings", true)
-			return
-		}
 	}
 	refs := make([]string, len(targets))
 	for i, t := range targets {

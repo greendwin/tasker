@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/task"
@@ -188,5 +189,44 @@ func TestOrderSummarySurvivesAVanishedAnchor(t *testing.T) {
 	send(m, "J")
 	if src.summary.Target != "after "+idAE2[:7] {
 		t.Errorf("target = %q", src.summary.Target)
+	}
+}
+
+// Marks win over the cursor: J on a category header with rows marked orders
+// the marked rows, and the categories stay as they are.
+func TestJOnAHeaderWithMarksOrdersTheMarks(t *testing.T) {
+	t.Parallel()
+	m, src := orderModel(t, false)
+	cursorTo(t, m, idAD7, "")
+	send(m, "space")
+	cursorTo(t, m, "", "legacy:backend")
+	sized(m, 200, 20)
+	if got := statusLine(m); !strings.Contains(got, "J K order") {
+		t.Errorf("status bar = %q, want J K hinted: it acts on the marks", got)
+	}
+	send(m, "J")
+	wantCalls(t, src, "Order "+idAE2+" ["+idAD7+"]")
+	if !m.marked[idAD7] {
+		t.Error("marks dropped")
+	}
+}
+
+// Marks that are not siblings refuse J K, so the bar does not offer them.
+func TestNoOrderHintForMarksThatAreNotSiblings(t *testing.T) {
+	t.Parallel()
+	m, src := orderModel(t, false)
+	for _, id := range []string{idAD7, idZZ1} {
+		cursorTo(t, m, id, "")
+		send(m, "space")
+	}
+	cursorTo(t, m, "", "legacy:backend")
+	sized(m, 200, 20)
+	if got := statusLine(m); strings.Contains(got, "J K") {
+		t.Errorf("status bar = %q offers J K", got)
+	}
+	send(m, "J")
+	wantCalls(t, src)
+	if m.msg != "marked tasks are not siblings" {
+		t.Errorf("msg %q", m.msg)
 	}
 }
