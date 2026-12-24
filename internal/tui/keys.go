@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"sort"
 	"sync"
 
 	tea "charm.land/bubbletea/v2"
@@ -126,6 +127,20 @@ func statusHint(s task.Status, verb string) func(m *Model) string {
 		return verb
 	}
 }
+
+// hintTable is the bindings that show a hint, in rank order; it points into
+// keyTable's slice.
+var hintTable = sync.OnceValue(func() []*binding {
+	table := keyTable()
+	var bs []*binding
+	for i := range table {
+		if table[i].hint != nil {
+			bs = append(bs, &table[i])
+		}
+	}
+	sort.SliceStable(bs, func(i, j int) bool { return bs[i].rank < bs[j].rank })
+	return bs
+})
 
 var keyTable = sync.OnceValue(func() []binding {
 	return []binding{

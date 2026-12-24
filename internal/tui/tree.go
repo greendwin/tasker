@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -76,17 +75,11 @@ func (m *Model) hintEntries() []string {
 	// keys that write refuse, by the check refuseStubs makes; only marking
 	// and clearing the marks still act.
 	stub := stubAmong(m.targets()...) != nil
-	var bs []*binding
-	table := keyTable()
-	for i := range table {
-		b := &table[i]
-		if b.hint != nil && b.when&ctx != 0 && (!stub || b.show == "space" || b.show == "esc") {
-			bs = append(bs, b)
-		}
-	}
-	sort.SliceStable(bs, func(i, j int) bool { return bs[i].rank < bs[j].rank })
 	var out []string
-	for _, b := range bs {
+	for _, b := range hintTable() {
+		if b.when&ctx == 0 || (stub && b.show != "space" && b.show != "esc") {
+			continue
+		}
 		if h := b.hint(m); h != "" {
 			out = append(out, b.show+" "+h)
 		}

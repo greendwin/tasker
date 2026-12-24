@@ -304,30 +304,33 @@ func statusSteps(snap *bug.Snapshot) []task.StatusStep {
 			closed = o.Status == common.ClosedStatus
 			step(op, true)
 		case *bug.LabelChangeOperation:
-			touched := false
-			for _, l := range o.Removed {
-				name := l.String()
-				if !strings.HasPrefix(name, task.StatusPrefix) {
-					continue
-				}
-				touched = true
-				held = slices.DeleteFunc(held, func(h string) bool { return h == name })
-			}
-			for _, l := range o.Added {
-				name := l.String()
-				if !strings.HasPrefix(name, task.StatusPrefix) {
-					continue
-				}
-				touched = true
-				held = slices.DeleteFunc(held, func(h string) bool { return h == name })
-				held = append(held, name)
-			}
+			removed := replayStatusLabels(&held, o.Removed, false)
+			added := replayStatusLabels(&held, o.Added, true)
+			touched := removed || added
 			if touched {
 				step(op, false)
 			}
 		}
 	}
 	return steps
+}
+
+// replayStatusLabels applies the t:status: labels among ls to held, adding
+// them (moved to the end) or removing them, and reports whether there was one.
+func replayStatusLabels(held *[]string, ls []common.Label, add bool) bool {
+	touched := false
+	for _, l := range ls {
+		name := l.String()
+		if !strings.HasPrefix(name, task.StatusPrefix) {
+			continue
+		}
+		touched = true
+		*held = slices.DeleteFunc(*held, func(h string) bool { return h == name })
+		if add {
+			*held = append(*held, name)
+		}
+	}
+	return touched
 }
 
 func commentTimes(snap *bug.Snapshot) map[entity.CombinedId]time.Time {
