@@ -129,6 +129,9 @@ func (m *Model) screen() string {
 		}
 		out = tree
 	}
+	if m.mode == modeKeys {
+		out = m.overlayKeyWindow(out)
+	}
 	out = append(out, m.statusBar())
 	return strings.Join(out, "\n")
 }

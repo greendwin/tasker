@@ -212,6 +212,12 @@ func (m *Model) View() tea.View {
 // key applies one key press.
 func (m *Model) key(k string) tea.Cmd {
 	m.clearMsg()
+	if m.mode == modeKeys {
+		if k == "esc" || k == "?" || k == "q" {
+			m.mode = modeNormal
+		}
+		return nil
+	}
 	if m.mode == modeConfirm {
 		return m.confirmKey(k)
 	}

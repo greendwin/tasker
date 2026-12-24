@@ -24,6 +24,8 @@ const (
 	// a badge naming the mode.
 	modeEdit
 	modeMove
+	// modeKeys shows the key window; esc, ? and q close it.
+	modeKeys
 )
 
 // confirm asks question in the status row. A y runs yes; any other key
