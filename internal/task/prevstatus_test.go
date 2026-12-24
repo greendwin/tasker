@@ -39,3 +39,32 @@ func TestPrevStatus(t *testing.T) {
 		}
 	}
 }
+
+// A label change pairs with the state step that follows within 0..2s: exactly
+// 2s pairs, a nanosecond more does not, and neither does a state step stamped
+// before the label change.
+func TestPrevStatusPairWindow(t *testing.T) {
+	t.Parallel()
+	at := func(s StatusStep, d time.Duration) StatusStep {
+		s.At = prevEpoch.Add(10*time.Second + d)
+		return s
+	}
+	steps := func(gap time.Duration) []StatusStep {
+		return []StatusStep{label("in-progress", 0), at(label("", 0), 0), at(state(true, "", 0), gap)}
+	}
+	cases := []struct {
+		name string
+		gap  time.Duration
+		want Status
+	}{
+		{"same instant", 0, StatusInProgress},
+		{"exactly 2s", 2 * time.Second, StatusInProgress},
+		{"just over 2s", 2*time.Second + time.Nanosecond, StatusPending},
+		{"state step a second earlier", -time.Second, StatusPending},
+	}
+	for _, c := range cases {
+		if got := PrevStatus(steps(c.gap)); got != c.want {
+			t.Errorf("%s: PrevStatus = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

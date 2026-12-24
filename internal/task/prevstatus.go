@@ -12,8 +12,9 @@ type StatusStep struct {
 	At     time.Time
 }
 
-// statusPairWindow is how close a label change and an open/close by one
-// author must be to count as one status write.
+// statusPairWindow is how soon after a label change an open/close by the
+// same author must follow to count as one status write. A state step stamped
+// before the label change never pairs.
 const statusPairWindow = 2 * time.Second
 
 // PrevStatus derives the status a task held before its current one from its
@@ -23,7 +24,7 @@ func PrevStatus(steps []StatusStep) Status {
 	for i, s := range steps {
 		if !s.State && i+1 < len(steps) {
 			n := steps[i+1]
-			if n.State && n.Author == s.Author && n.At.Sub(s.At) <= statusPairWindow {
+			if d := n.At.Sub(s.At); n.State && n.Author == s.Author && d >= 0 && d <= statusPairWindow {
 				continue // the label half of a write whose state step follows
 			}
 		}
