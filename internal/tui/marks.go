@@ -43,13 +43,22 @@ func (m *Model) pruneMarks() {
 // prompts or confirms, so a batch holding a stub is refused whole and the
 // user is never asked for an answer that cannot be written.
 func (m *Model) refuseStubs(ts ...*task.Task) bool {
-	for _, t := range ts {
-		if t != nil && t.Unreadable != nil {
-			m.setError(&task.UnreadableError{Task: t})
-			return true
-		}
+	if t := stubAmong(ts...); t != nil {
+		m.setError(&task.UnreadableError{Task: t})
+		return true
 	}
 	return false
+}
+
+// stubAmong is the first stub among ts, or nil. It is refuseStubs' check
+// without the message, for the hints: a key it refuses is not offered.
+func stubAmong(ts ...*task.Task) *task.Task {
+	for _, t := range ts {
+		if t != nil && t.Unreadable != nil {
+			return t
+		}
+	}
+	return nil
 }
 
 // targets is what a batch key acts on: the marked tasks in tree order, else

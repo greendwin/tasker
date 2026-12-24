@@ -5,68 +5,167 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
 
-// create asks for a title and makes a task: a sibling of the cursor's task
-// (c) or its child (C). A sibling of a root story is a story in the same
-// category; on a header it is a story in that header's category, and on an
-// empty tree an uncategorised one. A child needs a task to hang from.
+// create opens an empty edit row where the new task will land: a sibling of
+// the cursor's task (c) or its child (C). A sibling of a root story is a
+// story in the same category; on a header it is a story in that header's
+// category, and on an empty tree an uncategorised one. A child needs a task
+// to hang from. A folded category is unfolded so that the row has a place.
 //
 // Nothing is made on or under a stub, nor filed under one: such a create is
-// refused before the prompt, with the message the source would give, and on
-// the needs-a-newer-tasker header with the one every category action gives.
+// refused before the row opens, with the message the source would give, and
+// on the needs-a-newer-tasker header with the one every category action
+// gives.
 func (m *Model) create(child bool) {
+	row, refuse := m.createSpot(child)
+	if refuse != nil {
+		refuse()
+		return
+	}
+	if row.parentID == "" && m.folded[row.cat] {
+		m.fold(row.cat, false)
+	}
+	m.mode = modeEdit
+	m.edit = &inlineEdit{create: &row, line: newLineEdit("")}
+	m.scroll()
+}
+
+// createSpot is where c (or C, with child) would put the new task. When the
+// key does nothing there, refuse is not nil: it says why (or nothing, for C
+// off a task). The c hint asks the same question, so it never offers a create
+// that refuses.
+func (m *Model) createSpot(child bool) (row newRow, refuse func()) {
 	l := m.cursorLine()
 	b := m.src.Board()
 	t := b.Tasks[l.TaskID]
-	if m.refuseStubs(t) {
-		return
+	if stubAmong(t) != nil {
+		return newRow{}, func() { m.refuseStubs(t) }
 	}
-	var parentID, cat string
 	switch {
 	case child && t == nil:
-		return
+		return newRow{}, func() {}
 	case child:
-		parentID = t.ID
+		row.parentID = t.ID
 	case t != nil && t.ParentID != "":
-		parentID = t.ParentID
+		row.parentID = t.ParentID
 	case t != nil:
-		cat = t.CatToWrite()
+		row.cat = t.CatToWrite()
 	case l.Cat == task.UnreadableGroup:
-		m.setStatus(groupNotACategory, true)
-		return
+		return newRow{}, func() { m.setStatus(groupNotACategory, true) }
 	default:
-		cat = l.Cat // a header's category; "" on an empty tree
+		row.cat = l.Cat // a header's category; "" on an empty tree
 	}
-	if m.refuseStubs(b.Tasks[parentID], b.Tasks[cat]) {
-		return
+	if p, c := b.Tasks[row.parentID], b.Tasks[row.cat]; stubAmong(p, c) != nil {
+		return newRow{}, func() { m.refuseStubs(p, c) }
 	}
-	label := "new story: "
-	if parentID != "" {
-		label = "new task under " + render.Ref(b.Tasks[parentID]) + ": "
-	}
-	m.ask(prompt{label: label, submit: func(title string) tea.Cmd {
-		if title = strings.TrimSpace(title); title != "" {
-			m.finishCreate(parentID, cat, title, "")
+	return row, nil
+}
+
+// createInEditor opens the editor on title, for a new task under parentID
+// (or a story in cat), and creates it from what is saved. parentID and cat
+// were fixed when c or C was pressed, because the cursor may move while the
+// editor runs. The file is editor.TaskText: "# title", then the description.
+// It is nil when the editor could not start.
+func (m *Model) createInEditor(parentID, cat, title string) tea.Cmd {
+	return m.editExternally(editor.TaskText(title, ""), func(text string) {
+		title, _, description := editor.ParseTaskText(text)
+		if title == "" {
+			m.setStatus(createEmpty, false)
+			return
 		}
-		return nil
-	}, editor: func(title string) tea.Cmd {
-		// parentID and cat were captured when c or C was pressed, because
-		// the cursor may move while the editor runs. The file is
-		// editor.TaskText: "# title", then the description.
-		return m.editExternally(editor.TaskText(title, ""), func(text string) {
-			title, _, description := editor.ParseTaskText(text)
-			if title == "" {
-				m.setStatus("nothing created: the title was empty", false)
-				return
-			}
-			m.finishCreate(parentID, cat, title, description)
-		})
-	}})
+		m.finishCreate(parentID, cat, title, description)
+	})
+}
+
+// createAfter is the line the create row is drawn after: the last line of
+// the parent's visible subtree for a subtask; for a story, the last line of
+// its category's group, or the header itself when the group shows no story;
+// in a tree without headers, the last line. It is -1 when the row has no
+// place: the parent or the header left the view (an uncategorised story's
+// group is gone when other groups have headers), or the tree is empty, where
+// the row is drawn first.
+func (m *Model) createAfter() int {
+	c := m.edit.create
+	if c.parentID != "" {
+		i := m.lineOf(c.parentID)
+		if i < 0 {
+			return -1
+		}
+		for i+1 < len(m.lines) && m.descends(m.lines[i+1].TaskID, c.parentID) {
+			i++
+		}
+		return i
+	}
+	h := m.find(lineKey{"", c.cat})
+	if h < 0 {
+		if c.cat != "" || m.hasHeaders() {
+			// A missing uncategorised group among headers is gone too: the
+			// row after another group would read as a story in it.
+			return -1
+		}
+		return len(m.lines) - 1 // a tree without headers is one group
+	}
+	i := h
+	for i+1 < len(m.lines) && !m.isHeader(m.lines[i+1]) {
+		i++
+	}
+	return i
+}
+
+// descends reports whether task id is below ancestor in the tree.
+func (m *Model) descends(id, ancestor string) bool {
+	b := m.src.Board()
+	for t := b.Tasks[id]; t != nil && t.ParentID != ""; t = b.Tasks[t.ParentID] {
+		if t.ParentID == ancestor {
+			return true
+		}
+	}
+	return false
+}
+
+// createIndent is the create row's indent: its parent's plus one level for a
+// subtask, the stories' for a story.
+func (m *Model) createIndent() int {
+	c := m.edit.create
+	if c.parentID != "" {
+		if i := m.lineOf(c.parentID); i >= 0 {
+			text := m.plain[i].Text
+			return len(text) - len(strings.TrimLeft(text, " ")) + 2
+		}
+		return 0
+	}
+	if m.hasHeaders() {
+		return 2 // headers shift the stories one level right
+	}
+	return 0
+}
+
+// hasHeaders reports whether the tree draws category headers.
+func (m *Model) hasHeaders() bool {
+	for _, l := range m.lines {
+		if m.isHeader(l) {
+			return true
+		}
+	}
+	return false
+}
+
+// createLine is the create row as drawn: the indent, then the edit box over
+// the rest of the w cells, in reverse video like the cursor row. On a narrow
+// row the indent is cut so that the box keeps at least half of it.
+func (m *Model) createLine(gutter string, w int) string {
+	rw := max(w-ansi.StringWidth(gutter), 0)
+	head := strings.Repeat(" ", max(min(m.createIndent(), rw-(rw+1)/2), 0))
+	box := m.edit.line.view(rw - len(head))
+	box = strings.NewReplacer(reverseOn, reverseOff, reverseOff, reverseOn).Replace(box)
+	row := ansi.Truncate(gutter+head, w, "") + box
+	return reverseOn + pad(row, w) + reverseOff
 }
 
 // finishCreate writes the task, then puts the cursor on it. The board has

@@ -29,6 +29,9 @@ type Snapshot struct {
 	Comments []Comment
 	// CreatedAt is the creation time of the task.
 	CreatedAt time.Time
+	// StatusSteps are the operations that touched the task's status, oldest
+	// first. See PrevStatus.
+	StatusSteps []StatusStep
 }
 
 // Comment is a single message added to a task after its creation.

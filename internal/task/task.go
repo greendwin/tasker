@@ -10,8 +10,10 @@ type Task struct {
 	Title       string
 	Description string
 	Status      Status
-	ParentID    string
-	Ord         string
+	// PrevStatus is the status before the current one; StatusPending if none.
+	PrevStatus Status
+	ParentID   string
+	Ord        string
 	// Cat is the raw t:cat: label value (what writes remove); CatID is the
 	// effective category id the story is drawn under, "" if uncategorized.
 	Cat       string

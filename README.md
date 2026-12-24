@@ -502,34 +502,77 @@ and `esc` clears them. Closing a task that has unfinished subtasks, or
 reviewing one that has open subtasks, asks first, unless those subtasks are
 marked too.
 
+Press `?` for a window that lists every key, grouped the way these tables are,
+with related keys such as `k j` sharing a line; `esc`, `?` or `q` closes it, and
+`ctrl+c` quits. The status bar shows only a handful of hints, worded for the row
+under the cursor, and always ends with `? keys`.
+
+Moving around:
+
 | keys | what they do |
 | --- | --- |
 | `↑` `k` / `↓` `j` | move the cursor a line |
+| `ctrl+↑` / `ctrl+↓` | jump to the previous / next category header |
 | `home` `g` / `end` `G` | jump to the first or last line |
 | `pgup` / `pgdown` | move a screenful |
-| `enter` | fold or unfold a category; on a task, open the detail panel |
 | `←` `h` / `→` `l` | fold or unfold the category under the cursor |
-| `tab` | show or hide the detail panel |
-| `ctrl+u` / `ctrl+d` | scroll the detail panel |
-| `a` | show or hide the closed tasks of the story under the cursor; on a category header, of every story in it |
-| `A` | show every closed task, like `list --all`, or go back |
-| `space` | mark or unmark the task, then move down a line |
-| `esc` | clear the marks |
-| `s` `r` `d` `x` `o` | start / review / done / cancel / reset |
-| `c` / `C` | new sibling / new child, asking for a title (`ctrl+e` there: the editor) |
-| `e` / `E` | edit the title in place (on a category header, rename the category; `ctrl+e` in the box opens the editor) / the title and description (the editor) |
+
+Status. Each key sets its status; pressed on a task already in that status, it
+goes back to the task's previous status (from its history; pending if it has
+none). With marked rows the keys only set.
+
+| keys | what they do |
+| --- | --- |
+| `s` `r` `d` `x` | start / review / done / cancel, or back |
+| `R` | reset to pending, or back |
+
+Editing:
+
+| keys | what they do |
+| --- | --- |
+| `enter` `e` | edit the title in place; on a category header, rename the category (refused on `(uncategorized)`, which is not a category; `ctrl+e` in the box opens the editor) |
+| `E` | edit the title and description (the editor) |
+| `c` / `C` | new task / new subtask: an empty edit row opens where the task will land; `enter` creates it, `ctrl+e` opens the editor with the title as typed |
+| `N` | new category |
+
+Labels and comments:
+
+| keys | what they do |
+| --- | --- |
 | `t` | toggle todo on the task, or on the marked tasks |
 | `L` | edit labels (a prompt; with marks, the labels they all share) |
 | `n` | add a comment (the editor) |
-| `N` | new category |
+
+Marking and moving:
+
+| keys | what they do |
+| --- | --- |
+| `space` | mark or unmark the task, then move down a line |
+| `esc` | clear the marks, while rows are marked |
 | `#` | set the category of the story (empty ungroups it) |
 | `m` | move mode: place the task, or the marked tasks, with a placeholder row |
 | `M` | move under a parent named by ref (empty makes it a story) |
 | `J` / `K` | move down / up among the siblings you can see; on a category header, swap the category with the next / previous one |
+
+View:
+
+| keys | what they do |
+| --- | --- |
+| `tab` | show or hide the detail panel |
+| `ctrl+u` / `ctrl+d` | scroll the detail panel |
+| `a` | show or hide the closed tasks of the story under the cursor; on a category header, of every story in it |
+| `A` | show every closed task, like `list --all`, or go back |
+| `?` | list every key |
 | `q` `ctrl+c` | quit |
 
+An empty title creates nothing, and the status bar says so.
+
 In move mode the tasks being moved are dimmed and a `── here:` row stands
-where they would go: `j` `k` move it from gap to gap, `h` `l` change its level
+where they would go. For one task, or for siblings that sit together, it
+starts in the gap before the first moved row, so `enter` straight away moves
+nothing; marks spread apart, or a task right after a hidden closed sibling,
+have no such gap, and the row starts after the cursor. `j` `k` move it from gap to gap, skipping gaps
+where nothing would move, `h` `l` change its level
 (the first subtask of the row above, after that row, after its parent, up to
 story level), `enter` moves them there in one commit and `esc` cancels,
 keeping the marks. Below a category header it means the first story of that
@@ -540,7 +583,7 @@ A task you finish keeps its row until you quit. The status bar names the
 mode on its left (`EDIT`, `MOVE`, or the number of marks) and lists the keys
 of the row under the cursor.
 
-In a prompt and in the edit box, `enter` accepts and `esc` cancels. When the
+In a prompt, in the edit box and on a new row, `enter` accepts and `esc` cancels. When the
 text changed, the first `esc` or `ctrl+c` keeps it and the status bar reads
 `esc again to discard`; a second one discards it, and any other key between
 the two cancels the pending discard. The text is edited with `←`
@@ -559,7 +602,8 @@ a blank line, then the description; deleting the `# ` line keeps the title,
 and `## ` is description, not a title. With `E`, an editor that fails, or leaves the text as it was,
 changes nothing. With `ctrl+e` on a new task, the task is made from what the
 editor leaves, so a title left as typed is still created; an editor that fails
-creates nothing, and with no editor at all the prompt stays open.
+creates nothing, and with no editor at all the create row stays open with the
+title as typed.
 
 ## Tasks tasker did not write
 

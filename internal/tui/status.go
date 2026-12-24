@@ -24,6 +24,8 @@ const (
 	// a badge naming the mode.
 	modeEdit
 	modeMove
+	// modeKeys shows the key window; esc, ? and q close it and ctrl+c quits.
+	modeKeys
 )
 
 // confirm asks question in the status row. A y runs yes; any other key
@@ -72,6 +74,18 @@ func (m *Model) reportLanded(err error, landed []*task.Task) {
 	}
 }
 
+// toggled is the status a status key for s sets: s, except that the cursor
+// task already in s goes back to its previous status. Marks never go back.
+func (m *Model) toggled(s task.Status) task.Status {
+	if len(m.marked) > 0 {
+		return s
+	}
+	if t := m.src.Board().Tasks[m.cursorLine().TaskID]; t != nil && t.Status == s {
+		return t.PrevStatus
+	}
+	return s
+}
+
 // applyStatus sets every target's status in one call, so the source judges
 // the whole batch at once. A close or a review that would also move subtasks
 // which are not targets asks once for the whole batch, and writes with force
@@ -79,6 +93,9 @@ func (m *Model) reportLanded(err error, landed []*task.Task) {
 func (m *Model) applyStatus(s task.Status) {
 	targets := m.targets()
 	if len(targets) == 0 || m.refuseStubs(targets...) {
+		return
+	}
+	if len(m.marked) == 0 && targets[0].Status == s {
 		return
 	}
 	if n := m.subtasksBehind(targets, s); n > 0 {

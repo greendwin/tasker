@@ -212,92 +212,23 @@ func (m *Model) View() tea.View {
 // key applies one key press.
 func (m *Model) key(k string) tea.Cmd {
 	m.clearMsg()
+	if m.mode == modeKeys {
+		switch k {
+		case "esc", "?", "q":
+			m.mode = modeNormal
+		case "ctrl+c":
+			return tea.Quit
+		}
+		return nil
+	}
 	if m.mode == modeConfirm {
 		return m.confirmKey(k)
 	}
 	if m.mode == modeMove {
 		return m.moveKey(k)
 	}
-	switch k {
-	case "q", "ctrl+c":
-		return tea.Quit
-	case "up", "k":
-		m.moveTo(m.cursor - 1)
-	case "down", "j":
-		m.moveTo(m.cursor + 1)
-	case "home", "g":
-		m.moveTo(0)
-	case "end", "G":
-		m.moveTo(len(m.lines) - 1)
-	case "pgup":
-		m.moveTo(m.lineAtRow(m.displayRow(m.cursor)-max(m.treeHeight(), 1), false))
-	case "pgdown":
-		m.moveTo(m.lineAtRow(m.displayRow(m.cursor)+max(m.treeHeight(), 1), true))
-	case "enter":
-		if l := m.cursorLine(); m.isHeader(l) {
-			m.fold(l.Cat, !m.folded[l.Cat])
-		} else if len(m.lines) > 0 {
-			m.detail = true
-		}
-	case "tab":
-		m.detail = !m.detail
-	case "ctrl+d":
-		m.scrollDetail(m.treeHeight() / 2)
-	case "ctrl+u":
-		m.scrollDetail(-m.treeHeight() / 2)
-	case "left", "h":
-		if l := m.cursorLine(); m.isHeader(l) {
-			m.fold(l.Cat, true)
-		}
-	case "right", "l":
-		if l := m.cursorLine(); m.isHeader(l) {
-			m.fold(l.Cat, false)
-		}
-	case "space":
-		m.toggleMark()
-		m.moveTo(m.cursor + 1)
-	case "esc":
-		clear(m.marked)
-	case "s":
-		m.applyStatus(task.StatusInProgress)
-	case "r":
-		m.applyStatus(task.StatusInReview)
-	case "d":
-		m.applyStatus(task.StatusDone)
-	case "x":
-		m.applyStatus(task.StatusCancelled)
-	case "o":
-		m.applyStatus(task.StatusPending)
-	case "c":
-		m.create(false)
-	case "C":
-		m.create(true)
-	case "N":
-		m.newCategory()
-	case "e":
-		m.startEdit(m.cursorLine())
-	case "E":
-		return m.editTask()
-	case "t":
-		m.toggleTodo()
-	case "L":
-		m.editLabels()
-	case "n":
-		return m.addComment()
-	case "#":
-		m.setCategory()
-	case "m":
-		m.startMove()
-	case "M":
-		m.reparent()
-	case "J":
-		m.reorder(true)
-	case "K":
-		m.reorder(false)
-	case "a":
-		m.toggleShown(m.cursorLine())
-	case "A":
-		m.toggleAll()
+	if b := m.bindingFor(k, m.keyCtx()); b != nil {
+		return b.run(m, k)
 	}
 	return nil
 }
@@ -311,6 +242,17 @@ func (m *Model) fold(cat string, folded bool) {
 		delete(m.folded, cat)
 	}
 	m.rebuild()
+}
+
+// headerStep is the line of the previous (-1) or next (+1) header from the
+// cursor, or the cursor when there is none.
+func (m *Model) headerStep(dir int) int {
+	for i := m.cursor + dir; i >= 0 && i < len(m.lines); i += dir {
+		if m.isHeader(m.lines[i]) {
+			return i
+		}
+	}
+	return m.cursor
 }
 
 // moveTo puts the cursor on line i, clamped to the tree.
@@ -404,14 +346,30 @@ func (m *Model) find(k lineKey) int {
 // treeHeight is the number of tree lines: the screen less the status bar.
 func (m *Model) treeHeight() int { return max(m.height-1, 0) }
 
+// createRow stands in displayRows for the row a create is typed on.
+const createRow = -3
+
+// creating reports whether a create row is open and has a place in the tree.
+func (m *Model) creating() bool {
+	return m.edit != nil && m.edit.create != nil && !m.edit.gone
+}
+
 // displayRows maps each row of the tree pane to the index of its line, or -1
 // for the blank row that precedes every header but the first. Blank rows are
-// drawn only; they are not lines, so the cursor never stops on one.
+// drawn only; they are not lines, so the cursor never stops on one. The move
+// placeholder and the create row are drawn rows too.
 func (m *Model) displayRows() []int {
-	rows := make([]int, 0, len(m.lines)*2+1)
+	rows := make([]int, 0, len(m.lines)*2+2)
 	gap := -1
 	if m.move != nil {
 		gap = m.move.gap
+	}
+	after := -2
+	if m.creating() {
+		after = m.createAfter()
+	}
+	if after == -1 && len(m.lines) == 0 {
+		rows = append(rows, createRow)
 	}
 	for i, l := range m.lines {
 		if i == gap {
@@ -421,6 +379,9 @@ func (m *Model) displayRows() []int {
 			rows = append(rows, -1)
 		}
 		rows = append(rows, i)
+		if i == after {
+			rows = append(rows, createRow)
+		}
 	}
 	if gap == len(m.lines) {
 		rows = append(rows, placeholderRow)
@@ -468,6 +429,9 @@ func (m *Model) scroll() {
 	row := m.displayRow(m.cursor)
 	if m.move != nil {
 		row = m.displayRow(placeholderRow)
+	}
+	if m.creating() {
+		row = m.displayRow(createRow)
 	}
 	if row < m.top {
 		m.top = row

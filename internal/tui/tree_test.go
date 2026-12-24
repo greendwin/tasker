@@ -36,7 +36,7 @@ func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
 	if !strings.HasPrefix(want[0].Text, "▾ backend") {
 		t.Errorf("header = %q, want a ▾ glyph", want[0].Text)
 	}
-	if g, w := strings.TrimRight(got[11], " "), ansi.Truncate(taskHintsWant, 120, ""); g != w {
+	if g, w := strings.TrimRight(got[11], " "), strings.TrimRight(ansi.Truncate("s back to pending  r review  d done  enter edit  c new  space mark  m move  ? keys", 120, ""), " "); g != w {
 		t.Errorf("status bar = %q, want %q", g, w)
 	}
 }
@@ -82,6 +82,40 @@ func TestCursorMovesAndStopsAtTheEnds(t *testing.T) {
 	}
 }
 
+func TestCtrlArrowsJumpBetweenCategories(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 20)
+	var headers []int
+	for i, l := range m.lines {
+		if m.isHeader(l) {
+			headers = append(headers, i)
+		}
+	}
+	if len(headers) < 2 {
+		t.Fatalf("standard board has %d headers, want at least 2", len(headers))
+	}
+	first, second, last := headers[0], headers[1], headers[len(headers)-1]
+	m.moveTo(second + 1)
+	for _, step := range []struct {
+		key  string
+		want int
+	}{{"ctrl+up", second}, {"ctrl+up", first}, {"ctrl+up", first}} {
+		send(m, step.key)
+		if m.cursor != step.want {
+			t.Fatalf("%s: cursor %d, want %d", step.key, m.cursor, step.want)
+		}
+	}
+	send(m, "ctrl+down")
+	if m.cursor != second {
+		t.Errorf("ctrl+down from the first header: cursor %d, want %d", m.cursor, second)
+	}
+	m.moveTo(last)
+	send(m, "ctrl+down")
+	if m.cursor != last {
+		t.Errorf("ctrl+down on the last header: cursor %d, want %d", m.cursor, last)
+	}
+}
+
 func TestCursorRowIsReverseVideo(t *testing.T) {
 	for _, color := range []bool{false, true} {
 		m := sized(New(source(standardBoard(t)), Options{Color: color}), 80, 12)
@@ -110,8 +144,8 @@ func shows(m *Model, alias string) bool {
 	return false
 }
 
-func TestEnterOnAHeaderFoldsAndUnfolds(t *testing.T) {
-	for _, keys := range [][2]string{{"enter", "enter"}, {"left", "right"}, {"h", "l"}} {
+func TestHAndLFoldAndUnfoldAHeader(t *testing.T) {
+	for _, keys := range [][2]string{{"left", "right"}, {"h", "l"}} {
 		m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
 		cursorTo(t, m, "", "legacy:backend")
 		send(m, keys[0])
@@ -301,4 +335,61 @@ func TestPageUpOntoABlankRowLandsOnTheLineAboveIt(t *testing.T) {
 	if want := rows[r-1]; m.cursor != want {
 		t.Errorf("pgup from line %d: cursor on line %d, want %d", start, m.cursor, want)
 	}
+}
+
+func TestCtrlDownFromATaskRowLandsOnTheNextHeader(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 20)
+	cursorTo(t, m, idAD7, "")
+	send(m, "ctrl+down")
+	// tooling's header comes right after backend's last row.
+	if want := m.lineOf(idAF9) + 1; m.cursor != want || !m.isHeader(m.cursorLine()) {
+		t.Errorf("cursor %d (header %t), want the header at %d", m.cursor, m.isHeader(m.cursorLine()), want)
+	}
+}
+
+func TestCtrlArrowsJumpAFoldedCategory(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 20)
+	var headers []int
+	for i, l := range m.lines {
+		if m.isHeader(l) {
+			headers = append(headers, i)
+		}
+	}
+	m.moveTo(headers[0])
+	send(m, "left")
+	if len(m.folded) != 1 {
+		t.Fatalf("folded = %v, want the first category folded", m.folded)
+	}
+	var after []int
+	for i, l := range m.lines {
+		if m.isHeader(l) {
+			after = append(after, i)
+		}
+	}
+	if len(after) != len(headers) || after[1] != after[0]+1 {
+		t.Fatalf("headers %v after folding, want the folded one right before the next", after)
+	}
+	send(m, "ctrl+down")
+	if m.cursor != after[1] {
+		t.Errorf("ctrl+down over the folded category: cursor %d, want %d", m.cursor, after[1])
+	}
+	send(m, "ctrl+up")
+	if m.cursor != after[0] {
+		t.Errorf("ctrl+up back onto the folded header: cursor %d, want %d", m.cursor, after[0])
+	}
+}
+
+func TestCtrlArrowsOnAnEmptyBoard(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(task.NewBoard(nil)), Options{}), 80, 20)
+	cur := m.cursor
+	for _, k := range []string{"ctrl+up", "ctrl+down"} {
+		send(m, k)
+		if m.cursor != cur {
+			t.Errorf("%s moved the cursor from %d to %d", k, cur, m.cursor)
+		}
+	}
+	m.screen()
 }

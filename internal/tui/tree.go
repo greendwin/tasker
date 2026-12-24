@@ -9,17 +9,17 @@ import (
 	"github.com/greendwin/tasker/internal/render"
 )
 
-// The key hints of the status bar: what the keys do on a task row, on a
-// category header, on an empty tree, and in the edit and move modes.
+// The fixed key hints of the status bar's modes; normal mode's come from the
+// key table (see hintText).
 const (
-	taskRowHints  = "s r d x o status  c C new  e E edit  space mark  m move  J K order  a closed  t todo  L labels  n note  # cat  tab detail  A all  q quit"
-	headerHints   = "enter fold  e rename  J K order  a closed  c new story  N new category  A all  q quit"
-	emptyHints    = "c new story  N new category  q quit"
 	editHints     = "  enter save  esc cancel  ctrl+e editor"
+	createHints   = "  enter create  esc cancel  ctrl+e editor"
 	goneEditHints = "  enter esc close"
 	moveHints     = "  j k place  h l level  enter move  esc cancel  q quit"
-	clearMarkHint = "  esc clear  "
 )
+
+// keysHint ends every normal-mode bar.
+const keysHint = "? keys"
 
 // badge names the mode on the left of the status bar: MOVE, EDIT, or the
 // mark count, and nothing in normal mode without marks. It is in reverse
@@ -45,34 +45,59 @@ func (m *Model) badge() (string, int) {
 	return reverseOn + style(" "+text+" ") + reverseOff, ansi.StringWidth(text) + 2
 }
 
-// hintText is the status bar's left side after the badge: the hints of the
-// mode, or of the cursor row, with the way out of the marks in front of them
-// while marks exist.
-func (m *Model) hintText() string {
+// hintText is the status bar's left side after the badge: the fixed hints of
+// the mode, or, in normal mode, the hints of the key table at the cursor cut
+// to w cells (see fitHints).
+func (m *Model) hintText(w int) string {
 	switch m.mode {
 	case modeEdit:
 		if m.edit != nil && m.edit.gone {
 			// The row left the view: enter only closes the box now.
 			return goneEditHints
 		}
+		if m.edit != nil && m.edit.create != nil {
+			return createHints
+		}
 		return editHints
 	case modeMove:
 		return moveHints
+	case modeKeys:
+		return keysHints
 	}
-	hints := taskRowHints
-	switch {
-	case len(m.lines) == 0:
-		hints = emptyHints
-	case m.cursorLine().TaskID == "":
-		hints = headerHints
-		if notACategoryMsg(m.cursorLine().Cat) != "" {
-			hints = strings.Replace(hints, "e rename  ", "", 1)
+	return fitHints(m.hintEntries(), w)
+}
+
+// hintEntries is "key word" for each binding that acts at the cursor and has
+// a hint, in rank order.
+func (m *Model) hintEntries() []string {
+	ctx := m.keyCtx()
+	// With a stub among the targets (the marks, else the cursor's task) the
+	// keys that write refuse, by the check refuseStubs makes; only marking
+	// and clearing the marks still act.
+	stub := stubAmong(m.targets()...) != nil
+	var out []string
+	for _, b := range hintTable() {
+		if b.when&ctx == 0 || (stub && b.show != "space" && b.show != "esc") {
+			continue
+		}
+		if h := b.hint(m); h != "" {
+			out = append(out, b.show+" "+h)
 		}
 	}
-	if len(m.marked) > 0 {
-		return clearMarkHint + hints
+	return out
+}
+
+// fitHints joins entries with two spaces and ends them in keysHint. Entries
+// that do not fit in w cells are dropped from the end, whole; keysHint is cut
+// only when w is narrower than it.
+func fitHints(entries []string, w int) string {
+	for n := len(entries); n >= 0; n-- {
+		s := strings.Join(append(append([]string{}, entries[:n]...), keysHint), "  ")
+		if ansi.StringWidth(s) <= w {
+			return s
+		}
 	}
-	return hints
+	return ansi.Truncate(keysHint, w, "")
 }
 
 // Reverse video on and off: the cursor row. It is not a colour, so it shows
@@ -101,6 +126,9 @@ func (m *Model) screen() string {
 		}
 		out = tree
 	}
+	if m.mode == modeKeys {
+		out = m.overlayKeyWindow(out)
+	}
 	out = append(out, m.statusBar())
 	return strings.Join(out, "\n")
 }
@@ -110,7 +138,11 @@ func (m *Model) treeLines(w int) []string {
 	th := m.treeHeight()
 	out := make([]string, th)
 	if len(m.lines) == 0 {
-		if th > 0 {
+		switch {
+		case th == 0:
+		case m.creating():
+			out[0] = m.createLine(gutterPlain, w)
+		default:
 			out[0] = render.NewStyles(m.opts.Color).Count(ansi.Truncate(emptyBoard, w, "…"))
 		}
 		return out
@@ -126,6 +158,10 @@ func (m *Model) treeLines(w int) []string {
 			out[i] = m.placeholderLine(gutterPlain, w)
 			continue
 		}
+		if idx == createRow {
+			out[i] = m.createLine(gutterPlain, w)
+			continue
+		}
 		if idx < 0 {
 			continue // the blank row between groups
 		}
@@ -137,9 +173,9 @@ func (m *Model) treeLines(w int) []string {
 			out[i] = m.moverLine(idx, gutter, w)
 		} else if m.mode == modeMove {
 			out[i] = ansi.Truncate(gutter+ansi.Truncate(m.lines[idx].Text, rw, "…"), w, "")
-		} else if m.edit != nil && idx == m.editLine() {
+		} else if m.edit != nil && m.edit.create == nil && idx == m.editLine() {
 			out[i] = m.inlineRow(idx, gutter, w)
-		} else if idx == m.cursor {
+		} else if idx == m.cursor && !m.creating() {
 			row := ansi.Truncate(gutter+ansi.Truncate(m.plain[idx].Text, rw, "…"), w, "")
 			out[i] = reverseOn + pad(row, w) + reverseOff
 		} else {
@@ -175,21 +211,27 @@ func (m *Model) statusBar() string {
 	return pad(m.statusLeft(max(m.width-rw-2, 0), "…"), m.width-rw) + right
 }
 
-// statusLeft is the badge and the hints cut to w cells: the hints go
-// first, and the badge and the way out of the marks last.
+// statusLeft is the badge and the hints cut to w cells. The badge is kept
+// first; in normal mode the hints drop whole entries, in the other modes they
+// are cut with tail.
 func (m *Model) statusLeft(w int, tail string) string {
 	badge, bw := m.badge()
-	hints := m.hintText()
 	if bw == 0 {
-		return ansi.Truncate(hints, w, tail)
+		if m.mode == modeNormal {
+			return m.hintText(w)
+		}
+		return ansi.Truncate(m.hintText(w), w, tail)
 	}
 	if bw >= w {
 		return ansi.Truncate(badge, w, "")
 	}
-	if len(m.marked) > 0 && m.mode == modeNormal && bw+len(clearMarkHint) <= w {
-		return badge + clearMarkHint + ansi.Truncate(strings.TrimPrefix(hints, clearMarkHint), w-bw-len(clearMarkHint), tail)
+	if m.mode == modeNormal {
+		if w-bw-2 <= 0 {
+			return badge
+		}
+		return badge + "  " + m.hintText(w-bw-2)
 	}
-	return badge + ansi.Truncate(hints, w-bw, tail)
+	return badge + ansi.Truncate(m.hintText(w-bw), w-bw, tail)
 }
 
 // pad fills s with spaces to display width w.
