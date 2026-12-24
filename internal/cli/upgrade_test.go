@@ -74,12 +74,11 @@ func TestUpgradeMoveEndToEnd(t *testing.T) {
 		t.Fatalf("backups = %v, %v; want one", backups, err)
 	}
 	const lead = "Deleted refs/bugs and refs/identities; backup in "
-	i := strings.Index(out, lead)
-	j := strings.Index(out, ".bundle.\n")
-	if i < 0 || j < i {
+	m := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(lead) + `(.+\.bundle)\.$`).FindStringSubmatch(out)
+	if m == nil {
 		t.Fatalf("out = %q, want a backup line", out)
 	}
-	printed := out[i+len(lead) : j+len(".bundle")]
+	printed := m[1]
 	if realPath(t, printed) != realPath(t, backups[0]) {
 		t.Errorf("backup printed as %q, want %q", printed, backups[0])
 	}
@@ -681,6 +680,27 @@ func TestUpgradeCannotAskStillHeals(t *testing.T) {
 	}
 	if subject := strings.TrimSpace(string(out)); subject != "tasker: heal" {
 		t.Errorf("last board commit = %q, want %q", subject, "tasker: heal")
+	}
+}
+
+// When the refusal and a heal failure both apply, the refusal line, which says
+// what to do, comes first.
+func TestUpgradeCannotAskNamesTheRefusalBeforeTheHealFailure(t *testing.T) {
+	t.Parallel()
+
+	dir, _ := unidentifiedClone(t)
+	if _, _, code := run(t, dir, "upgrade", "--copy"); code == 0 {
+		t.Fatal("copy without an identity succeeded, want the heal failure")
+	}
+
+	_, errOut, code := run(t, dir, "upgrade")
+	refusal := strings.Index(errOut, "cannot ask here")
+	heal := strings.Index(errOut, "unable to auto-detect")
+	if code == 0 || refusal < 0 || heal < 0 {
+		t.Fatalf("exit %d, want both lines in stderr:\n%s", code, errOut)
+	}
+	if refusal > heal {
+		t.Errorf("the heal failure comes before the refusal:\n%s", errOut)
 	}
 }
 

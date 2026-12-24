@@ -225,3 +225,16 @@ func TestLookTaskerSearchesPathOnly(t *testing.T) {
 		t.Errorf("only . on PATH: lookTasker = %q, %v; want exec.ErrNotFound", got, err)
 	}
 }
+
+func TestMcpInstallHelpWarnsAboutUserScope(t *testing.T) {
+	t.Parallel()
+
+	out, _, code := runInstall(t, t.TempDir(), "--help")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	const line = "A server registered for every project (user scope) refuses calls made outside a\ngit repository."
+	if !strings.Contains(out, line) {
+		t.Errorf("--help lacks the user-scope line:\n%s", out)
+	}
+}

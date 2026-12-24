@@ -334,7 +334,7 @@ func TestMoveOfSeveralRefsNamesTheOnesNotTried(t *testing.T) {
 	})
 	e, _ := testEnv(dir, failReload)
 
-	refs := []string{ts[1].ID, ts[2].ID, ts[3].ID}
+	refs := []string{ts[1].Alias, ts[2].Alias, ts[3].Alias}
 	err := runMove(e, refs, moveDest{parentRef: ts[0].ID})
 	if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) {
 		t.Fatalf("err = %v, want %v and ErrReadBack", err, errDiskFull)
@@ -342,6 +342,35 @@ func TestMoveOfSeveralRefsNamesTheOnesNotTried(t *testing.T) {
 	want := "not tried: " + refs[1] + ", " + refs[2]
 	if !strings.HasSuffix(err.Error(), want) {
 		t.Errorf("err = %q, want it to end with %q", err, want)
+	}
+}
+
+// A move that fails before it lands (no read-back involved) also names the
+// refs it did not try, as typed.
+func TestMoveOfSeveralRefsNamesTheOnesNotTriedAfterAFailedWrite(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
+		return []*task.Task{
+			mustCreate(t, a, "Parent", ""), mustCreate(t, a, "One", ""),
+			mustCreate(t, a, "Two", ""),
+		}
+	})
+	e, out := testEnv(dir, func(a *app.App) {
+		a.SetPlaceForTest(func(string, func() error) error { return errDiskFull })
+	})
+
+	refs := []string{ts[1].Alias, ts[2].Alias}
+	err := runMove(e, refs, moveDest{parentRef: ts[0].ID})
+	if !errors.Is(err, errDiskFull) || errors.Is(err, app.ErrReadBack) {
+		t.Fatalf("err = %v, want %v and not ErrReadBack", err, errDiskFull)
+	}
+	if want := "not tried: " + refs[1]; !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("err = %q, want it to end with %q", err, want)
+	}
+	if strings.Contains(out.String(), "moved under") {
+		t.Errorf("a move that failed has a headline:\n%s", out)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -28,5 +29,8 @@ func TestViNotFoundOffWindowsNamesVi(t *testing.T) {
 	var nf *NotFoundError
 	if !errors.As(err, &nf) || nf.Name != "vi" {
 		t.Fatalf("err = %v, want NotFoundError for vi", err)
+	}
+	if msg := err.Error(); !strings.Contains(msg, `"vi"`) || !strings.Contains(msg, "core.editor") {
+		t.Errorf("hint = %q, want it to name vi and how to set an editor", msg)
 	}
 }

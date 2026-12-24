@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/greendwin/tasker/internal/interrupt"
 	"slices"
 	"strings"
 
@@ -18,6 +17,8 @@ import (
 	"github.com/git-bug/git-bug/entities/identity"
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
+
+	"github.com/greendwin/tasker/internal/interrupt"
 )
 
 // mergeRefKey is the key of the scratch board ref a merge runs on:
@@ -151,8 +152,8 @@ func (s *syncer) heal(ctx context.Context, merged, remoteTip repository.Hash, se
 // board at scratchTip with root tree, becomes a commit whose only parent is
 // local, so the boards stay diverged and the next sync merges what is left.
 // Nothing is pushed; the error is a *MergeFailedError naming failed. When
-// nothing changed, no entity merged and the root is local's, the board does
-// not move. A merge where no entity merged still lands the remote's top-level
+// the scratch board is still at local and the root tree is local's, so
+// nothing merged and nothing changed, the board does not move. A merge where no entity merged still lands the remote's top-level
 // entries.
 func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remoteTip, scratchTip, localTree, tree repository.Hash,
 	warnings []string, who commitIdentity, failed []MergeFailure) (SyncResult, bool, error) {

@@ -39,19 +39,29 @@ func (m *Model) closePrompt() {
 	m.mode, m.prompt = modeNormal, nil
 }
 
+// armDiscard is the double-esc guard shared by the prompt and the edit box:
+// the first esc or ctrl+c over changed text arms the discard and shows the
+// hint (it reports true: the key is spent); any other key clears it.
+func (m *Model) armDiscard(k string, armed *bool, changed bool) bool {
+	if k != "esc" && k != "ctrl+c" {
+		*armed = false
+		return false
+	}
+	if *armed || !changed {
+		return false
+	}
+	*armed = true
+	m.setStatus(discardHint, false)
+	return true
+}
+
 // promptKey applies one key press to the open prompt. Every key is consumed,
 // q included.
 func (m *Model) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 	p := m.prompt
 	k := msg.String()
-	if k == "esc" || k == "ctrl+c" {
-		if !p.armed && p.line.String() != p.orig {
-			p.armed = true
-			m.setStatus(discardHint, false)
-			return nil
-		}
-	} else {
-		p.armed = false
+	if m.armDiscard(k, &p.armed, p.line.String() != p.orig) {
+		return nil
 	}
 	switch k {
 	case "esc", "ctrl+c":

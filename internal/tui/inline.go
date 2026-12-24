@@ -105,14 +105,8 @@ func (m *Model) editKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	k := msg.String()
-	if k == "esc" || k == "ctrl+c" {
-		if !e.armed && e.line.String() != string(promptText(e.orig)) {
-			e.armed = true
-			m.setStatus(discardHint, false)
-			return nil
-		}
-	} else {
-		e.armed = false
+	if m.armDiscard(k, &e.armed, e.line.String() != string(promptText(e.orig))) {
+		return nil
 	}
 	switch k {
 	case "esc", "ctrl+c":

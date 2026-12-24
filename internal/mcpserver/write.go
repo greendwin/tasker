@@ -214,10 +214,10 @@ func (s *Server) setStatus(v statusVerb, ref string, force bool) (Mutation, erro
 	return out, err
 }
 
-// openSubtasksError is the refusal of a status change over subtasks still behind it
-// (unfinished ones, or open ones for review), as one line
-// naming the task, the subtasks and the way out. hint is what to do with the
-// subtasks first.
+// openSubtasksError is the refusal of a status change over subtasks still
+// behind it (unfinished ones, or open ones for review), as one line naming the
+// task, the subtasks and the way out. hint is what to do with the subtasks
+// first.
 func openSubtasksError(e *app.NeedsForceError, hint string) error {
 	refs := make([]string, len(e.Open))
 	for i, o := range e.Open {

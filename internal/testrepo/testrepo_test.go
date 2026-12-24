@@ -1,6 +1,7 @@
 package testrepo
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -28,5 +29,28 @@ func TestReposAllowLongPaths(t *testing.T) {
 		if got := output(t, dir, "config", "--local", "core.longpaths"); got != "true" {
 			t.Errorf("%s: core.longpaths = %q, want true", name, got)
 		}
+	}
+}
+
+func TestRemoveAllRemovesAReadOnlyTree(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "tree")
+	ro := filepath.Join(root, "sub", "ro")
+	if err := os.MkdirAll(ro, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ro, "f"), []byte("x"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{ro, filepath.Dir(ro)} {
+		if err := os.Chmod(d, 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	removeAll(root)
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Errorf("tree still there: %v", err)
 	}
 }

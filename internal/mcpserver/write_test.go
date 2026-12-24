@@ -2,19 +2,19 @@ package mcpserver
 
 import (
 	"context"
-	"errors"
-	"math/rand"
-
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/greendwin/tasker/internal/render"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"math/rand"
 	"os/exec"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )

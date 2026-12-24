@@ -187,16 +187,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.key(msg.String())
 	case tea.PasteMsg:
-		if m.mode == modePrompt {
+		switch m.mode {
+		case modePrompt:
 			m.prompt.line.insert(msg.Content)
 			m.prompt.armed = false
-			m.clearMsg()
-		}
-		if m.mode == modeEdit {
+		case modeEdit:
 			m.edit.line.insert(msg.Content)
 			m.edit.armed = false
-			m.clearMsg()
+		default:
+			return m, nil
 		}
+		m.clearMsg()
 	}
 	return m, nil
 }

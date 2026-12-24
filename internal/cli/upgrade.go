@@ -84,7 +84,8 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 	case copyRefs:
 	case !stdinIsTerminal(stdin):
 		// An earlier run's import may still lack its heal.
-		return errors.Join(saveAliases(e), errCannotAsk)
+		healErr := saveAliases(e)
+		return errors.Join(errCannotAsk, healErr)
 	default:
 		fmt.Fprint(e.stdout, copyOrMovePrompt(local, trackingOnly, identities))
 		answer, _ := bufio.NewReader(stdin).ReadString('\n')
@@ -146,8 +147,6 @@ func runDotTasker(e *env) (err error) {
 	if err != nil {
 		return err
 	}
-	// Upgrade is where the tickets get imported, so it never hints at them.
-	e.noTicketHint = true
 	if info, serr := os.Stat(filepath.Join(root, ".tasker")); serr != nil || !info.IsDir() {
 		fmt.Fprintln(e.stdout, "No .tasker/ to import.")
 		return nil
@@ -211,8 +210,6 @@ func runSuperpowers(e *env) (err error) {
 	if err != nil {
 		return err
 	}
-	// Upgrade is where the tickets get imported, so it never hints at them.
-	e.noTicketHint = true
 	if docs, err := superpowers.Read(root); err != nil || !docs.Found {
 		if err == nil {
 			// Without superpowers docs nothing is written: the board is

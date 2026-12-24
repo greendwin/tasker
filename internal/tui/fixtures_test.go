@@ -145,7 +145,11 @@ func (s *fakeSource) SetStatuses(refs []string, st task.Status, force bool) ([]*
 					if !s.open {
 						s.outside = append(s.outside, line)
 					}
-					return nil, fmt.Errorf("tasker: task %s has unfinished subtasks; use --force", r)
+					noun := "unfinished"
+					if st == task.StatusInReview {
+						noun = "open"
+					}
+					return nil, fmt.Errorf("tasker: task %s has %s subtasks; use --force", r, noun)
 				}
 			}
 		}
@@ -173,6 +177,8 @@ func (s *fakeSource) SetLabels(ref string, add, remove []string) (bool, error) {
 	if err := s.refuseStub(ref); err != nil {
 		return false, err
 	}
+	// A read-back failure (task.ErrReadBack) means the write landed: it is
+	// applied below and werr is handed back with it, as the real source does.
 	werr := s.write(fmt.Sprintf("SetLabels %s add=%v remove=%v", ref, add, remove))
 	if werr != nil && !errors.Is(werr, task.ErrReadBack) {
 		return false, werr
