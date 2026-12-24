@@ -33,7 +33,16 @@ func runMain(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "testrepo:", err)
 		return 1
 	}
-	defer os.RemoveAll(dir)
+	defer removeAll(dir)
+	// The go tool keeps its caches under HOME by default; pin them where they
+	// are now, so a test that runs `go list` neither refills the temp home
+	// with read-only module files nor downloads everything again.
+	for k, v := range goDirs() {
+		if err := os.Setenv(k, v); err != nil {
+			fmt.Fprintln(os.Stderr, "testrepo:", err)
+			return 1
+		}
+	}
 	for k, v := range map[string]string{
 		"HOME":              dir,
 		"USERPROFILE":       dir,
@@ -48,6 +57,38 @@ func runMain(m *testing.M) int {
 	}
 	home = dir
 	return m.Run()
+}
+
+// goDirs is the go tool's GOPATH, GOMODCACHE and GOCACHE as they stand before
+// HOME moves; empty when the go tool cannot be asked.
+func goDirs() map[string]string {
+	out, err := exec.Command("go", "env", "GOPATH", "GOMODCACHE", "GOCACHE").Output()
+	if err != nil {
+		return nil
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 3 {
+		return nil
+	}
+	dirs := map[string]string{}
+	for i, k := range []string{"GOPATH", "GOMODCACHE", "GOCACHE"} {
+		if v := strings.TrimSpace(lines[i]); v != "" {
+			dirs[k] = v
+		}
+	}
+	return dirs
+}
+
+// removeAll removes dir even when it holds read-only trees, as a module cache
+// does: it makes every folder writable first.
+func removeAll(dir string) {
+	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(path, 0o755)
+		}
+		return nil
+	})
+	_ = os.RemoveAll(dir)
 }
 
 // New creates a temporary git repository with user.name and user.email set,
