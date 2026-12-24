@@ -58,6 +58,8 @@ func (m *Model) hintText(w int) string {
 		return editHints
 	case modeMove:
 		return moveHints
+	case modeKeys:
+		return keysHints
 	}
 	return fitHints(m.hintEntries(), w)
 }

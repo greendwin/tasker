@@ -7,25 +7,76 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func TestKeyWindowListsTheTable(t *testing.T) {
+func TestKeyWindowItemsFollowTheTable(t *testing.T) {
 	t.Parallel()
-	if got, want := len(keyWindowItems()), len(keyTable()); got != want {
-		t.Fatalf("%d items for %d bindings", got, want)
-	}
-	m := sized(New(source(standardBoard(t)), Options{}), 120, 60)
-	send(m, "?")
-	screen := strings.Join(plainScreen(m), "\n")
-	for _, it := range keyWindowItems() {
-		for _, s := range it {
-			if !strings.Contains(screen, s) {
-				t.Errorf("window lacks %q", s)
+	var want [][2]string
+	for gi := range groupNames {
+		for _, b := range keyTable() {
+			if int(b.group) == gi {
+				want = append(want, [2]string{b.show, b.help})
 			}
 		}
 	}
+	got := keyWindowItems()
+	if len(got) != len(keyTable()) || len(got) != len(want) {
+		t.Fatalf("%d items, %d bindings", len(got), len(keyTable()))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("item %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+// onScreen fails for each item whose show and help are not on one window row,
+// and for each group heading that is missing.
+func onScreen(t *testing.T, m *Model) {
+	t.Helper()
+	screen := strings.Join(plainScreen(m), "\n")
 	for _, g := range groupNames {
 		if !strings.Contains(screen, g) {
 			t.Errorf("window lacks group %q", g)
 		}
+	}
+	for _, it := range keyWindowItems() {
+		if !strings.Contains(screen, it[0]+" "+it[1]) {
+			t.Errorf("window lacks %q", it[0]+" "+it[1])
+		}
+	}
+}
+
+func TestKeyWindowShowsEveryKeyAt80x24(t *testing.T) {
+	t.Parallel()
+	for _, size := range [][2]int{{80, 24}, {120, 60}} {
+		m := sized(New(source(standardBoard(t)), Options{}), size[0], size[1])
+		send(m, "?")
+		onScreen(t, m)
+		if strings.Contains(strings.Join(plainScreen(m), "\n"), keyWindowMore) {
+			t.Errorf("%v: window says it is cut", size)
+		}
+	}
+}
+
+func TestKeyWindowSaysWhenCut(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
+	send(m, "?")
+	s := plainScreen(m)
+	all := strings.Join(s, "\n")
+	if !strings.Contains(all, keyWindowMore) || !strings.Contains(all, keyWindowClose) {
+		t.Errorf("cut window lacks its marker or close line:\n%s", all)
+	}
+	if len(s) > 12 {
+		t.Errorf("%d lines", len(s))
+	}
+}
+
+func TestKeyWindowStatusBar(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 24)
+	send(m, "?")
+	if got := statusLine(m); !strings.HasPrefix(got, keysHints) {
+		t.Errorf("status bar = %q", got)
 	}
 }
 
@@ -60,7 +111,6 @@ func TestKeyWindowShape(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 80, 30)
 	send(m, "?")
 	s := strings.Join(plainScreen(m), "\n")
-	t.Log("\n" + s)
 	for _, want := range []string{"keys", "J K", "move down / up in the list", "start / back", keyWindowClose} {
 		if !strings.Contains(s, want) {
 			t.Errorf("window lacks %q", want)

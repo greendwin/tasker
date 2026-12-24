@@ -27,44 +27,75 @@ func keyWindowItems() [][2]string {
 	return out
 }
 
-// keyWindowLines is the key window: a box titled "keys" with one heading per
-// group, its items in as many columns as fit, ending in how to close it. No
-// line is wider than w and there are at most h of them.
+// keysHints is the status bar while the key window is open.
+const keysHints = "esc ? q close"
+
+// keyWindowMore is the last body row of a window cut short.
+const keyWindowMore = "… more on a taller terminal"
+
+// keyWindowLines is the key window: a box titled "keys", one row group per
+// binding group (the heading on the left, its items flowing to the right and
+// wrapping), ending in how to close it. No line is wider than w and there are
+// at most h of them; a window cut to fit says so on its last body row.
 func (m *Model) keyWindowLines(w, h int) []string {
 	st := m.styles()
 	groups := keyWindowGroups()
-	const gap, maxCols = 2, 2
 	avail := max(w-4, 0)
+	hw := 0
+	for gi, g := range groups {
+		if len(g) > 0 {
+			hw = max(hw, ansi.StringWidth(groupNames[gi]))
+		}
+	}
+	const gap = "  "
 	var body []string
-	inner := 0
 	for gi, g := range groups {
 		if len(g) == 0 {
 			continue
 		}
-		keyW, cellW := 0, 0
+		var rows []string
+		var cur string
+		curW := 0
 		for _, it := range g {
-			keyW = max(keyW, ansi.StringWidth(it[0]))
-		}
-		for _, it := range g {
-			cellW = max(cellW, keyW+2+ansi.StringWidth(it[1]))
-		}
-		cols := max(min((avail+gap)/(cellW+gap), maxCols), 1)
-		inner = max(inner, min(cols*cellW+(cols-1)*gap, avail))
-		if gi > 0 {
-			body = append(body, "")
-		}
-		body = append(body, st.Section(groupNames[gi]))
-		rows := (len(g) + cols - 1) / cols
-		for r := 0; r < rows; r++ {
-			var cells []string
-			for c := 0; c < cols && c*rows+r < len(g); c++ {
-				it := g[c*rows+r]
-				cells = append(cells, pad(st.Command(it[0])+strings.Repeat(" ", keyW-ansi.StringWidth(it[0]))+"  "+it[1], cellW))
+			cell := st.Command(it[0]) + " " + it[1]
+			cw := ansi.StringWidth(it[0]) + 1 + ansi.StringWidth(it[1])
+			if curW > 0 && hw+1+curW+len(gap)+cw > avail {
+				rows = append(rows, cur)
+				cur, curW = "", 0
 			}
-			body = append(body, strings.Join(cells, strings.Repeat(" ", gap)))
+			if curW > 0 {
+				cur += gap
+				curW += len(gap)
+			}
+			cur += cell
+			curW += cw
+		}
+		rows = append(rows, cur)
+		for r, row := range rows {
+			head := ""
+			if r == 0 {
+				head = st.Section(groupNames[gi])
+			}
+			body = append(body, pad(head, hw)+" "+row)
 		}
 	}
-	body = append(body, "", st.Count(keyWindowClose))
+	inner := 0
+	for _, l := range body {
+		inner = max(inner, ansi.StringWidth(l))
+	}
+	inner = max(min(max(inner, ansi.StringWidth(keyWindowClose)), avail), 0)
+	closeRow := st.Count(keyWindowClose)
+
+	// Rows above the close line; a cut window gives one to the marker.
+	room := h - 3
+	switch {
+	case len(body) <= room:
+	case room >= 2:
+		body = append(body[:room-1], st.Count(keyWindowMore))
+	default:
+		body = body[:max(room, 0)]
+	}
+	body = append(body, closeRow)
 
 	title := "┌─ keys "
 	lines := []string{title + strings.Repeat("─", max(inner+3-ansi.StringWidth(title), 0)) + "┐"}
@@ -72,13 +103,8 @@ func (m *Model) keyWindowLines(w, h int) []string {
 		lines = append(lines, "│ "+pad(ansi.Truncate(l, inner, "…"), inner)+" │")
 	}
 	lines = append(lines, "└"+strings.Repeat("─", inner+2)+"┘")
-
-	if len(lines) > h { // keep the way out visible
-		if h >= 3 {
-			lines = append(lines[:h-2], lines[len(lines)-2:]...)
-		} else {
-			lines = lines[:max(h, 0)]
-		}
+	if len(lines) > h { // too small for a box: its top and bottom edges go
+		lines = lines[:max(h, 0)]
 	}
 	for i, l := range lines {
 		lines[i] = ansi.Truncate(l, w, "")
