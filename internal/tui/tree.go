@@ -12,8 +12,8 @@ import (
 // The key hints of the status bar: what the keys do on a task row, on a
 // category header, on an empty tree, and in the edit and move modes.
 const (
-	taskRowHints  = "s r d x o status  c C new  e E edit  space mark  m move  J K order  a closed  t todo  L labels  n note  # cat  tab detail  A all  q quit"
-	headerHints   = "enter fold  e rename  J K order  a closed  c new story  N new category  A all  q quit"
+	taskRowHints  = "s r R d x status  c C new  enter e E edit  space mark  m move  J K order  a closed  l h fold  t todo  L labels  n note  # cat  tab detail  A all  q quit"
+	headerHints   = "l h fold  enter e rename  J K order  a closed  c new story  N new category  A all  q quit"
 	emptyHints    = "c new story  N new category  q quit"
 	editHints     = "  enter save  esc cancel  ctrl+e editor"
 	goneEditHints = "  enter esc close"
@@ -66,7 +66,7 @@ func (m *Model) hintText() string {
 	case m.cursorLine().TaskID == "":
 		hints = headerHints
 		if notACategoryMsg(m.cursorLine().Cat) != "" {
-			hints = strings.Replace(hints, "e rename  ", "", 1)
+			hints = strings.Replace(hints, "enter e rename  ", "", 1)
 		}
 	}
 	if len(m.marked) > 0 {

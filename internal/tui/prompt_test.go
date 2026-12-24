@@ -45,7 +45,8 @@ func TestPromptEditing(t *testing.T) {
 
 	for _, k := range []string{"esc", "ctrl+c"} {
 		m, got = asked(t, 40)
-		cmd := send(m, "a", k, k, "enter")
+		send(m, "a", k)
+		cmd := send(m, k)
 		if *got != "" || m.mode != modeNormal || cmd != nil {
 			t.Errorf("%s: got %q mode %v cmd %v, want a cancelled prompt", k, *got, m.mode, cmd)
 		}

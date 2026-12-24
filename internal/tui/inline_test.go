@@ -375,3 +375,29 @@ func TestRenameCategoryDoubleEscDiscards(t *testing.T) {
 	}
 	wantCalls(t, src)
 }
+
+func TestEnterEditsTitle(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
+	cursorTo(t, m, idCJ5, "")
+	send(m, "enter")
+	if m.mode != modeEdit || m.edit == nil || m.edit.id != idCJ5 {
+		t.Fatalf("mode %v, edit %+v", m.mode, m.edit)
+	}
+}
+
+func TestEnterRenamesCategory(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
+	cursorTo(t, m, "", "legacy:backend")
+	send(m, "enter")
+	if m.mode != modeEdit || m.edit == nil || m.edit.cat != "legacy:backend" {
+		t.Fatalf("mode %v, edit %+v", m.mode, m.edit)
+	}
+	send(m, "esc", "esc")
+	cursorTo(t, m, "", "")
+	send(m, "enter")
+	if m.mode != modeNormal || m.msg != notACategoryMsg("") || !m.msgWarn {
+		t.Errorf("uncategorized: mode %v msg %q", m.mode, m.msg)
+	}
+}

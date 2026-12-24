@@ -87,7 +87,7 @@ func TestUnreadableGroupIsNotACategory(t *testing.T) {
 
 // Every writing key on a ?? row refuses before it prompts or confirms.
 func TestStubRowRefusesActions(t *testing.T) {
-	for _, key := range []string{"s", "r", "d", "x", "o", "J", "K", "m", "e", "#", "c", "C"} {
+	for _, key := range []string{"s", "r", "d", "x", "R", "J", "K", "m", "e", "#", "c", "C"} {
 		src := source(newerBoard(t))
 		m := sized(New(src, Options{}), 80, 20)
 		cursorTo(t, m, idNewer, "")

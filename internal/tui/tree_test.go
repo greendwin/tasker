@@ -36,7 +36,7 @@ func TestTreeShowsTheListRowsAndAStatusBar(t *testing.T) {
 	if !strings.HasPrefix(want[0].Text, "▾ backend") {
 		t.Errorf("header = %q, want a ▾ glyph", want[0].Text)
 	}
-	if g, w := strings.TrimRight(got[11], " "), ansi.Truncate(taskHintsWant, 120, ""); g != w {
+	if g, w := strings.TrimRight(got[11], " "), strings.TrimRight(ansi.Truncate(taskHintsWant, 120, ""), " "); g != w {
 		t.Errorf("status bar = %q, want %q", g, w)
 	}
 }
@@ -110,8 +110,8 @@ func shows(m *Model, alias string) bool {
 	return false
 }
 
-func TestEnterOnAHeaderFoldsAndUnfolds(t *testing.T) {
-	for _, keys := range [][2]string{{"enter", "enter"}, {"left", "right"}, {"h", "l"}} {
+func TestHAndLFoldAndUnfoldAHeader(t *testing.T) {
+	for _, keys := range [][2]string{{"left", "right"}, {"h", "l"}} {
 		m := sized(New(source(standardBoard(t)), Options{}), 80, 12)
 		cursorTo(t, m, "", "legacy:backend")
 		send(m, keys[0])

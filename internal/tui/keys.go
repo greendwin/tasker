@@ -50,9 +50,10 @@ func act(f func(m *Model)) func(m *Model, k string) tea.Cmd {
 	return func(m *Model, _ string) tea.Cmd { f(m); return nil }
 }
 
-// setStatus is the binding of a key that sets a status.
+// setStatus is the binding of a key that sets a status; on a task already in
+// that status it goes back to the previous one (see toggled).
 func setStatus(s task.Status) func(m *Model, k string) tea.Cmd {
-	return act(func(m *Model) { m.applyStatus(s) })
+	return act(func(m *Model) { m.applyStatus(m.toggled(s)) })
 }
 
 var keyTable = sync.OnceValue(func() []binding {
@@ -75,13 +76,8 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act(func(m *Model) {
 				m.moveTo(m.lineAtRow(m.displayRow(m.cursor)+max(m.treeHeight(), 1), true))
 			})},
-		{keys: []string{"enter"}, show: "enter", group: groupNav, when: ctxHeader, help: "fold or unfold the category",
-			run: act(func(m *Model) {
-				cat := m.cursorLine().Cat
-				m.fold(cat, !m.folded[cat])
-			})},
-		{keys: []string{"enter"}, show: "enter", group: groupNav, when: ctxTask, help: "open the details",
-			run: act(func(m *Model) { m.detail = true })},
+		{keys: []string{"enter"}, show: "enter", group: groupEdit, when: ctxHeader | ctxTask, help: "edit the title",
+			run: act(func(m *Model) { m.startEdit(m.cursorLine()) })},
 		{keys: []string{"tab"}, show: "tab", group: groupView, when: ctxAny, help: "show or hide the details",
 			run: act(func(m *Model) { m.detail = !m.detail })},
 		{keys: []string{"ctrl+d"}, show: "ctrl+d", group: groupView, when: ctxAny, help: "scroll the details down",
@@ -103,7 +99,7 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"r"}, show: "r", group: groupStatus, when: ctxAny, help: "send to review", run: setStatus(task.StatusInReview)},
 		{keys: []string{"d"}, show: "d", group: groupStatus, when: ctxAny, help: "mark done", run: setStatus(task.StatusDone)},
 		{keys: []string{"x"}, show: "x", group: groupStatus, when: ctxAny, help: "cancel", run: setStatus(task.StatusCancelled)},
-		{keys: []string{"o"}, show: "o", group: groupStatus, when: ctxAny, help: "reopen", run: setStatus(task.StatusPending)},
+		{keys: []string{"R"}, show: "R", group: groupStatus, when: ctxAny, help: "reset to pending", run: setStatus(task.StatusPending)},
 		{keys: []string{"c"}, show: "c", group: groupEdit, when: ctxAny, help: "create a task",
 			run: act(func(m *Model) { m.create(false) })},
 		{keys: []string{"C"}, show: "C", group: groupEdit, when: ctxAny, help: "create a subtask",

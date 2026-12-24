@@ -59,10 +59,13 @@ func statusRow(m *Model) string {
 }
 
 func TestStatusKeysCallSetStatuses(t *testing.T) {
-	for key, status := range map[string]string{"s": "in-progress", "r": "in-review", "o": "pending", "x": "cancelled"} {
+	for key, status := range map[string]string{"s": "in-progress", "r": "in-review", "R": "pending", "x": "cancelled"} {
 		src := source(standardBoard(t))
 		m := sized(New(src, Options{}), 80, 12)
 		cursorTo(t, m, idAE2, "")
+		if key == "R" {
+			cursorTo(t, m, idAD7, "")
+		}
 		send(m, key)
 		// ae2 has an open subtask, so x and r ask first; the others write at once.
 		if key == "x" || key == "r" {
@@ -70,7 +73,11 @@ func TestStatusKeysCallSetStatuses(t *testing.T) {
 			wantCalls(t, src, "SetStatuses ["+idAE2+"] "+status+" force=true")
 			continue
 		}
-		wantCalls(t, src, "SetStatuses ["+idAE2+"] "+status+" force=false")
+		id := idAE2
+		if key == "R" {
+			id = idAD7
+		}
+		wantCalls(t, src, "SetStatuses ["+id+"] "+status+" force=false")
 	}
 	src := source(standardBoard(t))
 	m := sized(New(src, Options{}), 80, 12)
@@ -204,7 +211,7 @@ func TestNonClosingStatusNeverForces(t *testing.T) {
 	src := source(standardBoard(t))
 	m := sized(New(src, Options{}), 80, 12)
 	cursorTo(t, m, idAE2, "")
-	send(m, "space", "space", "o")
+	send(m, "space", "space", "R")
 	wantCalls(t, src, "SetStatuses ["+idAE2+" "+idAF9+"] pending force=false")
 }
 
@@ -238,7 +245,7 @@ func TestStatusOnAHeaderWithNoMarksDoesNothing(t *testing.T) {
 	src := source(standardBoard(t))
 	m := sized(New(src, Options{}), 80, 12)
 	cursorTo(t, m, "", "legacy:backend")
-	send(m, "s", "d", "x", "r", "o")
+	send(m, "s", "d", "x", "r", "R")
 	wantCalls(t, src)
 	if m.mode != modeNormal {
 		t.Error("confirm opened on a header")
@@ -265,4 +272,83 @@ func TestFailedBatchShowsTheErrorAndKeepsMarks(t *testing.T) {
 	if !m.marked[idCJ5] || !m.marked[idZZ1] {
 		t.Errorf("marks = %v", m.marked)
 	}
+}
+
+func TestStatusKeyTogglesBack(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		key       string
+		cur, prev task.Status
+		want      string
+	}{
+		{"s", task.StatusInProgress, task.StatusInReview, "in-review"},
+		{"r", task.StatusInReview, task.StatusInProgress, "in-progress"},
+		{"d", task.StatusDone, task.StatusInReview, "in-review"},
+		{"x", task.StatusCancelled, task.StatusInProgress, "in-progress"},
+		{"R", task.StatusPending, task.StatusPending, ""},
+		{"s", task.StatusPending, task.StatusPending, "in-progress"},
+	} {
+		src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: c.cur, prev: c.prev}))
+		m := sized(New(src, Options{}), 80, 12)
+		send(m, "A")
+		cursorTo(t, m, idAB1, "")
+		send(m, c.key)
+		if c.want == "" {
+			wantCalls(t, src)
+			continue
+		}
+		wantCalls(t, src, "SetStatuses ["+idAB1+"] "+c.want+" force=false")
+	}
+	// R on a pending task that was done before reopens it as done.
+	src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusPending, prev: task.StatusDone}))
+	m := sized(New(src, Options{}), 80, 12)
+	cursorTo(t, m, idAB1, "")
+	send(m, "R")
+	wantCalls(t, src, "SetStatuses ["+idAB1+"] done force=false")
+}
+
+func TestToggleBackIntoDoneAsksAboutSubtasks(t *testing.T) {
+	t.Parallel()
+	src := source(board(t,
+		taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusInProgress, prev: task.StatusDone},
+		taskSpec{id: idAC3, alias: "ac3", title: "S", parent: idAB1, ord: "a", status: task.StatusPending},
+	))
+	m := sized(New(src, Options{}), 80, 12)
+	cursorTo(t, m, idAB1, "")
+	send(m, "s")
+	wantCalls(t, src)
+	if got := statusRow(m); got != "close 1 unfinished subtask too? y/n" {
+		t.Errorf("status row = %q", got)
+	}
+}
+
+func TestResetOnPendingWithNoHistoryWritesNothing(t *testing.T) {
+	t.Parallel()
+	src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusPending}))
+	m := sized(New(src, Options{}), 80, 12)
+	send(m, "R")
+	wantCalls(t, src)
+	if m.msg != "" || m.mode != modeNormal {
+		t.Errorf("msg %q mode %v", m.msg, m.mode)
+	}
+}
+
+func TestMarkedStatusKeysNeverGoBack(t *testing.T) {
+	t.Parallel()
+	src := source(board(t,
+		taskSpec{id: idAB1, alias: "ab1", title: "A", ord: "a", status: task.StatusInProgress, prev: task.StatusInReview},
+		taskSpec{id: idCJ5, alias: "cj5", title: "B", ord: "b", status: task.StatusInProgress, prev: task.StatusInReview},
+	))
+	m := sized(New(src, Options{}), 80, 12)
+	send(m, "space", "space", "s")
+	wantCalls(t, src, "SetStatuses ["+idAB1+" "+idCJ5+"] in-progress force=false")
+}
+
+func TestOIsUnbound(t *testing.T) {
+	t.Parallel()
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 12)
+	cursorTo(t, m, idAE2, "")
+	send(m, "o")
+	wantCalls(t, src)
 }

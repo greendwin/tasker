@@ -6,8 +6,8 @@ import (
 )
 
 const (
-	taskHintsWant   = "s r d x o status  c C new  e E edit  space mark  m move  J K order  a closed  t todo  L labels  n note  # cat  tab detail  A all  q quit"
-	headerHintsWant = "enter fold  e rename  J K order  a closed  c new story  N new category  A all  q quit"
+	taskHintsWant   = "s r R d x status  c C new  enter e E edit  space mark  m move  J K order  a closed  l h fold  t todo  L labels  n note  # cat  tab detail  A all  q quit"
+	headerHintsWant = "l h fold  enter e rename  J K order  a closed  c new story  N new category  A all  q quit"
 )
 
 func TestHintsOnTaskRow(t *testing.T) {
@@ -28,7 +28,7 @@ func TestHintsOnHeaderRow(t *testing.T) {
 func TestBadgeWithMarks(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	send(m, "space", "space")
-	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s r d") {
+	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s r R d") {
 		t.Errorf("status bar = %q", got)
 	}
 	c := sized(New(source(standardBoard(t)), Options{Color: true}), 200, 12)

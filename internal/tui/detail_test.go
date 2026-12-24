@@ -37,16 +37,18 @@ func TestTabTogglesThePanelBesideTheTree(t *testing.T) {
 	}
 }
 
-func TestEnterOnATaskOpensThePanel(t *testing.T) {
+func TestEnterNoLongerOpensDetail(t *testing.T) {
+	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 100, 20)
 	cursorTo(t, m, idAD7, "")
 	send(m, "enter")
-	if !strings.Contains(m.screen(), " │ ") {
-		t.Fatal("enter on a task did not open the panel")
+	send(m, "esc")
+	if m.detail {
+		t.Error("enter opened the details")
 	}
-	send(m, "enter")
-	if !strings.Contains(m.screen(), " │ ") {
-		t.Error("enter again closed the panel")
+	send(m, "tab")
+	if !m.detail {
+		t.Error("tab did not open the details")
 	}
 }
 
