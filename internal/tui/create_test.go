@@ -200,20 +200,22 @@ func TestCreateParentLeftTheView(t *testing.T) {
 	for name, c := range map[string]struct {
 		cursor, key string
 		gone        []string
+		want        string
 	}{
-		"subtask": {idAE2, "C", []string{idAE2, idAF9}},
-		"story":   {idCJ5, "c", []string{idCJ5}},
+		"subtask": {idAE2, "C", []string{idAE2, idAF9}, createLeft},
+		// A story's row has no parent: what left is its category's group.
+		"story": {idCJ5, "c", []string{idCJ5}, createCategoryLeft},
 		// With the last uncategorised story gone there is no group for the
 		// row, and drawing it after the last category would read as a
 		// story in that category.
-		"uncategorized": {idZZ1, "c", []string{idZZ1}},
+		"uncategorized": {idZZ1, "c", []string{idZZ1}, createUncategorizedLeft},
 	} {
 		src := watched(standardBoard(t), deletedElsewhere(t, c.gone...))
 		m := sized(New(src, Options{}), 80, 14)
 		cursorTo(t, m, c.cursor, "")
 		send(m, c.key, "x")
 		m.Update(changedMsg{})
-		if row := statusRow(m); !strings.HasSuffix(row, createLeft) {
+		if row := statusRow(m); !strings.HasSuffix(row, c.want) {
 			t.Errorf("%s: status row = %q", name, row)
 		}
 		for _, row := range strings.Split(m.screen(), "\n") {
@@ -222,7 +224,7 @@ func TestCreateParentLeftTheView(t *testing.T) {
 			}
 		}
 		send(m, "y")
-		if row := statusRow(m); !strings.HasSuffix(row, createLeft) {
+		if row := statusRow(m); !strings.HasSuffix(row, c.want) {
 			t.Errorf("%s: status row after a key = %q", name, row)
 		}
 		send(m, "enter")
@@ -322,5 +324,21 @@ func TestEditTitlePrefills(t *testing.T) {
 	send(m, "e")
 	if m.mode != modeNormal {
 		t.Error("e on the uncategorized header opened an edit")
+	}
+}
+
+// enter on an empty create row says so, as the editor path does.
+func TestCreateWithEmptyTitleSaysSo(t *testing.T) {
+	t.Parallel()
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idAD7, "")
+	send(m, "c", "space", "enter")
+	if m.mode != modeNormal {
+		t.Fatalf("mode = %v", m.mode)
+	}
+	wantCalls(t, src)
+	if row := statusRow(m); !strings.HasSuffix(row, createEmpty) {
+		t.Errorf("status row = %q", row)
 	}
 }

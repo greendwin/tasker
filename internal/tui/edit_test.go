@@ -169,7 +169,7 @@ func TestCreateInEditorWithEmptyTitleCreatesNothing(t *testing.T) {
 	send(m, "c")
 	edited(t, m, send(m, "ctrl+e"))
 	wantCalls(t, src)
-	if row := statusRow(m); !strings.HasSuffix(row, "nothing created: the title was empty") {
+	if row := statusRow(m); !strings.HasSuffix(row, createEmpty) {
 		t.Errorf("status = %q", row)
 	}
 }

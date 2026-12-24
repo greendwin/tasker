@@ -76,7 +76,7 @@ func (m *Model) createInEditor(parentID, cat, title string) tea.Cmd {
 	return m.editExternally(editor.TaskText(title, ""), func(text string) {
 		title, _, description := editor.ParseTaskText(text)
 		if title == "" {
-			m.setStatus("nothing created: the title was empty", false)
+			m.setStatus(createEmpty, false)
 			return
 		}
 		m.finishCreate(parentID, cat, title, description)

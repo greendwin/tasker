@@ -37,6 +37,10 @@ const (
 	taskLeft     = "nothing saved: the task left the view"
 	categoryLeft = "nothing saved: the category left the view"
 	createLeft   = "nothing created: the parent left the view"
+	createEmpty  = "nothing created: the title was empty"
+	// A story's create row has no parent; what leaves is its group.
+	createCategoryLeft      = "nothing created: the category left the view"
+	createUncategorizedLeft = "nothing created: (uncategorized) left the view"
 )
 
 // startEdit opens the edit box on l: a task's title, or a category's name on
@@ -103,8 +107,14 @@ func (m *Model) dropVanishedEdit() {
 }
 
 func (m *Model) goneMsg() string {
-	if m.edit.create != nil {
-		return createLeft
+	if c := m.edit.create; c != nil {
+		switch {
+		case c.parentID != "":
+			return createLeft
+		case c.cat != "":
+			return createCategoryLeft
+		}
+		return createUncategorizedLeft
 	}
 	if m.edit.id == "" {
 		return categoryLeft
@@ -177,6 +187,8 @@ func (m *Model) saveEdit() tea.Cmd {
 		m.closeEdit()
 		if title := strings.TrimSpace(text); title != "" {
 			m.finishCreate(c.parentID, c.cat, title, "")
+		} else {
+			m.setStatus(createEmpty, false)
 		}
 		return nil
 	}
