@@ -516,6 +516,10 @@ func (m *Model) applyMove() {
 // moversLeft says why move mode ended on a reload.
 const moversLeft = "nothing moved: the tasks left the view"
 
+// nowhereLeft says why move mode ended on a reload that left the movers no
+// place to go.
+const nowhereLeft = "nothing moved: nowhere left to move to"
+
 // movePlace is where the placeholder was before a rebuild: the row above
 // its gap (when there is one) and the spot it stood for.
 type movePlace struct {
@@ -537,9 +541,10 @@ func (m *Model) placeBeforeRebuild() movePlace {
 
 // replaceAfterRebuild puts the placeholder back after a rebuild: movers
 // that left the view are dropped, and with none left the mode ends. Below
-// the same row, with the same spot when it is still offered; otherwise at
-// the same gap index, clamped, or the nearest useful gap, or, with none, the
-// gap move mode opens at.
+// the same row, with the same spot when it is still offered, when that gap
+// is useful; otherwise at the same gap index, clamped, or the nearest useful
+// gap, or, with none, the gap move mode opens at. With not even that, the
+// mode ends and says so.
 func (m *Model) replaceAfterRebuild(p movePlace) {
 	mv := m.move
 	b := m.src.Board()
@@ -562,7 +567,7 @@ func (m *Model) replaceAfterRebuild(p movePlace) {
 		return
 	}
 	if p.hasAbove {
-		if i := m.find(p.above); i >= 0 && len(m.spots(i+1)) > 0 {
+		if i := m.find(p.above); i >= 0 && m.gapUseful(i+1) {
 			mv.gap, mv.level = i+1, 0
 			for l, s := range m.spots(i + 1) {
 				if s == p.spot {
@@ -576,6 +581,7 @@ func (m *Model) replaceAfterRebuild(p movePlace) {
 	if !ok {
 		if !m.startBefore() {
 			m.mode, m.move = modeNormal, nil
+			m.setStatus(nowhereLeft, true)
 		}
 		return
 	}

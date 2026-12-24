@@ -676,3 +676,50 @@ func TestMoveOnASingleStoryBoardSurvivesAReload(t *testing.T) {
 		t.Errorf("mode %v move %+v, want move mode at gap %d", m.mode, m.move, gap)
 	}
 }
+
+// loneChildOfStub holds only stub N1 and its readable child: no gap offers
+// the child a spot.
+func loneChildOfStub(t *testing.T) *task.Board {
+	t.Helper()
+	b := task.NewBoardWith([]task.Snapshot{{ID: idChildOfStub, Title: "child",
+		Labels: []string{task.AliasPrefix + "c1", task.OrdPrefix + "m", task.ParentPrefix + idNewer}}},
+		[]task.Unreadable{{ID: idNewer, Newer: true}})
+	if len(b.Repairs) != 0 {
+		t.Fatalf("fixture board needed repairs: %v", b.Repairs)
+	}
+	return b
+}
+
+// A reload that leaves the movers nowhere to go ends move mode and says why.
+func TestMoveModeReloadWithNowhereLeftSaysSo(t *testing.T) {
+	t.Parallel()
+	src := watched(underStubBoard(t), loneChildOfStub(t))
+	m := sized(New(src, Options{}), 80, 30)
+	cursorTo(t, m, idChildOfStub, "")
+	send(m, "m")
+	if m.mode != modeMove {
+		t.Fatalf("mode %v", m.mode)
+	}
+	m.Update(changedMsg{})
+	if m.mode != modeNormal || m.move != nil {
+		t.Fatalf("mode %v move %+v, want move mode ended", m.mode, m.move)
+	}
+	if m.msg != nowhereLeft || !m.msgWarn {
+		t.Errorf("msg %q warn %t, want %q", m.msg, m.msgWarn, nowhereLeft)
+	}
+}
+
+// Below the same row after a reload, the placeholder stays only in a gap
+// where something would move; else it goes to the nearest such gap.
+func TestMoveModeReloadLeavesANoOpGap(t *testing.T) {
+	t.Parallel()
+	src := watched(standardBoard(t), standardBoard(t))
+	m := startMoving(t, src, idCJ5)
+	if m.gapUseful(m.move.gap) {
+		t.Fatalf("start gap %d is useful", m.move.gap)
+	}
+	m.Update(changedMsg{})
+	if m.mode != modeMove || !m.gapUseful(m.move.gap) {
+		t.Errorf("mode %v gap %d (useful %t), want a useful gap", m.mode, m.move.gap, m.gapUseful(m.move.gap))
+	}
+}
