@@ -705,3 +705,106 @@ func TestOrderFrontStubGroupIsACategory(t *testing.T) {
 		}
 	}
 }
+
+// e9: a root story named to order that sits in another category joins the
+// anchor's, and is placed after it.
+func TestOrderMovesARootStoryIntoTheAnchorsCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var x, s1 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		newCat(t, a, "two")
+		x = mustCreateCat(t, a, "X", "two")
+		s1 = mustCreateCat(t, a, "S1", "one")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(s1, []string{x})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if !slices.Equal(idsOf(written), []string{x}) {
+			t.Errorf("Order wrote %v, want just %v", idsOf(written), []string{x})
+		}
+	})
+
+	b := boardOf(t, dir)
+	if got := catNameOf(b, b.Tasks[x]); got != "one" {
+		t.Errorf("X category = %q, want one", got)
+	}
+	var inOne []string
+	for _, r := range b.Roots {
+		if r.CatToWrite() == b.Tasks[s1].CatToWrite() {
+			inOne = append(inOne, r.ID)
+		}
+	}
+	if want := []string{s1, x}; !slices.Equal(inOne, want) {
+		t.Errorf("roots in one = %v, want %v", inOne, want)
+	}
+}
+
+func TestOrderFrontMovesARootStoryIntoTheLeadsCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var s1, x string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		newCat(t, a, "two")
+		s1 = mustCreateCat(t, a, "S1", "one")
+		x = mustCreateCat(t, a, "X", "two")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		// X leads, so S1 joins X's category.
+		if _, err := a.OrderFront([]string{x, s1}); err != nil {
+			t.Fatalf("OrderFront: %v", err)
+		}
+	})
+
+	b := boardOf(t, dir)
+	if got := catNameOf(b, b.Tasks[s1]); got != "two" {
+		t.Errorf("S1 category = %q, want two", got)
+	}
+	var inTwo []string
+	for _, r := range b.Roots {
+		if r.CatToWrite() == b.Tasks[x].CatToWrite() {
+			inTwo = append(inTwo, r.ID)
+		}
+	}
+	if want := []string{x, s1}; !slices.Equal(inTwo, want) {
+		t.Errorf("roots in two = %v, want %v", inTwo, want)
+	}
+}
+
+func TestOrderMovesARootStoryIntoTheUncategorisedGroup(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	var x, u1 string
+	withApp(t, dir, func(a *app.App) {
+		newCat(t, a, "one")
+		x = mustCreateCat(t, a, "X", "one")
+		u1 = mustCreate(t, a, "U1", "")
+	})
+
+	withApp(t, dir, func(a *app.App) {
+		written, err := a.Order(u1, []string{x})
+		if err != nil {
+			t.Fatalf("Order: %v", err)
+		}
+		if !slices.Equal(idsOf(written), []string{x}) {
+			t.Errorf("Order wrote %v, want just %v", idsOf(written), []string{x})
+		}
+	})
+
+	b := boardOf(t, dir)
+	if c := b.Tasks[x]; c.Cat != "" || c.CatToWrite() != "" {
+		t.Errorf("X category = %q, want none", c.Cat)
+	}
+}

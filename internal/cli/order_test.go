@@ -178,3 +178,25 @@ func TestOrderValidatesEveryReferenceBeforeWriting(t *testing.T) {
 		t.Errorf("Ord = %q, want it untouched at %q", got, before)
 	}
 }
+
+// e9: a root story from another category joins the anchor's, so it is a move,
+// not "Already after".
+func TestOrderMovesARootStoryAcrossCategories(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+
+	mustRun(t, dir, "cat", "new", "one")
+	mustRun(t, dir, "cat", "new", "two")
+	s1 := refOf(t, mustRun(t, dir, "new", "S1", "--cat", "one"), "created")
+	x := refOf(t, mustRun(t, dir, "new", "X", "--cat", "two"), "created")
+
+	out := mustRun(t, dir, "order", s1, x)
+
+	if strings.Contains(out, "Already after") {
+		t.Errorf("output says the order already holds:\n%s", out)
+	}
+	if want := "Grouping after " + s1 + ": " + x; !strings.HasPrefix(out, want+"\n") {
+		t.Errorf("first line of %q, want %q", out, want)
+	}
+}

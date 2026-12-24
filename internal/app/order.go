@@ -98,7 +98,7 @@ func (a *App) Order(anchorRef string, movedRefs []string) ([]*task.Task, error) 
 		anchorParent = a.board.Tasks[anchor.ParentID]
 	}
 
-	reparenting, err := a.checkReparenting(moving, anchor.ParentID, anchorParent)
+	reparenting, err := a.checkReparenting(moving, anchor.ParentID, anchorParent, anchor.CatToWrite())
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (a *App) OrderFront(refs []string) ([]*task.Task, error) {
 		leadParent = a.board.Tasks[lead.ParentID]
 	}
 
-	reparenting, err := a.checkReparenting(moving, lead.ParentID, leadParent)
+	reparenting, err := a.checkReparenting(moving, lead.ParentID, leadParent, lead.CatToWrite())
 	if err != nil {
 		return nil, err
 	}
@@ -193,8 +193,10 @@ func (a *App) resolveAll(refs []string) ([]*task.Task, error) {
 // exactly checkMove's rules — whether or not it actually needs to move,
 // since a task already there passes trivially — and reports which of them
 // do, keyed by id, so the caller knows which Placement to fold a parent
-// change into.
-func (a *App) checkReparenting(moving []*task.Task, newParentID string, newParent *task.Task) (map[string]bool, error) {
+// change into. At the root (newParentID == "") a root mover of another
+// category than cat (Task.CatToWrite, "" for the uncategorised group) is
+// reparenting too: it joins cat's group.
+func (a *App) checkReparenting(moving []*task.Task, newParentID string, newParent *task.Task, cat string) (map[string]bool, error) {
 	reparenting := make(map[string]bool, len(moving))
 	for _, m := range moving {
 		if newParent != nil && newParent.Unreadable != nil && m.ParentID != newParentID {
@@ -205,7 +207,7 @@ func (a *App) checkReparenting(moving []*task.Task, newParentID string, newParen
 		if err := a.checkMove(m, newParent); err != nil {
 			return nil, err
 		}
-		if m.ParentID != newParentID {
+		if m.ParentID != newParentID || (newParentID == "" && m.CatToWrite() != cat) {
 			reparenting[m.ID] = true
 		}
 	}
@@ -308,10 +310,17 @@ func (a *App) writeOrder(moving []*task.Task, reparenting map[string]bool, newPa
 				// under another task no longer qualifies for the one it had.
 				e.remove = append(e.remove, task.CatPrefix+m.Cat)
 			}
-		} else if rootCat != "" {
-			// Pulled out to the root beside a story, a task joins that
-			// story's category, or it would leave the group it was placed in.
-			e.add = append(e.add, task.CatPrefix+rootCat)
+		} else {
+			// A root story moving to another group leaves its own category;
+			// a task pulled out to the root has none to leave.
+			if m.Cat != "" {
+				e.remove = append(e.remove, task.CatPrefix+m.Cat)
+			}
+			if rootCat != "" {
+				// Placed beside a story, a task joins that story's category,
+				// or it would leave the group it was placed in.
+				e.add = append(e.add, task.CatPrefix+rootCat)
+			}
 		}
 	}
 
