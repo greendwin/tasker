@@ -13,7 +13,8 @@ type Styles struct {
 	// Ref styles a task's ref up to its alias's digit or, without an alias,
 	// the part of the id that has to be typed (see styleRef).
 	Ref func(string) string
-	// RefRest styles the rest of the ref.
+	// RefRest styles the rest of the ref: Ref's blue, dimmed, so that the two
+	// share a tint in any theme.
 	RefRest func(string) string
 	// Pending styles the "[ ]" marker, which is deliberately undecorated.
 	Pending func(string) string
@@ -59,7 +60,7 @@ func NewStyles(enabled bool) Styles {
 	}
 	return Styles{
 		Ref:       styleFunc(color.FgBlue),
-		RefRest:   styleFunc(slate...),
+		RefRest:   styleFunc(color.FgBlue, color.Faint),
 		Pending:   plain,
 		Progress:  styleFunc(color.FgHiBlue),
 		Done:      styleFunc(color.FgGreen),
@@ -77,10 +78,6 @@ func NewStyles(enabled bool) Styles {
 		},
 	}
 }
-
-// slate is colour 62 of the 256-colour palette ("slate_blue3"), as SGR
-// parameters: fatih/color has no 256-colour constructor.
-var slate = []color.Attribute{38, 5, 62}
 
 func plain(s string) string { return s }
 

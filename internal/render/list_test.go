@@ -309,7 +309,7 @@ func TestListColorsEachElement(t *testing.T) {
 		want string
 	}{
 		{"alias letters blue", true, "\x1b[34mab"},
-		{"alias digit slate", true, "\x1b[38;5;62m1"},
+		{"alias digit dim blue", true, "\x1b[34;2m1"},
 		{"subtask ref the same", true, "\x1b[34mae"},
 		{"in-progress marker bright blue", true, "\x1b[94m[~]"},
 		{"done marker green", true, "\x1b[32m[x]"},

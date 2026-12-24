@@ -36,7 +36,7 @@ func TestHeadlineColorsTheLineGreenAndTheRefTwoTone(t *testing.T) {
 	b := fixtureBoard(t)
 	got := render.Headline(b, mustResolve(t, b, "ab1"), "created", render.Options{Color: true})
 
-	for _, want := range []string{"\x1b[32mTask", "\x1b[34mab", "\x1b[38;5;62m1", "\x1b[32m created"} {
+	for _, want := range []string{"\x1b[32mTask", "\x1b[34mab", "\x1b[34;2m1", "\x1b[32m created"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q not found in %q", want, got)
 		}
