@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -316,5 +317,18 @@ func TestCreateReadBackFailureListsTheCreatedTask(t *testing.T) {
 		" · pulled back: " + render.HeaderRef(src.Board().Tasks[idAB1])
 	if !strings.HasSuffix(m.msg, want) || !strings.Contains(m.msg, "disk full") {
 		t.Errorf("status = %q, want the error, then %q", m.msg, want)
+	}
+}
+
+// A parent the close returned to review is named apart from the closed tasks.
+func TestCloseNamesAParentReturnedToReview(t *testing.T) {
+	m, src := cursorOn(idAF9)(t)
+	parent := *src.Board().Tasks[idAE2]
+	parent.Status = task.StatusInReview
+	src.landed = []*task.Task{src.Board().Tasks[idAF9], &parent}
+	send(m, "d")
+	want := []render.SummaryGroup{{Label: "back in review", Tasks: []*task.Task{&parent}}}
+	if !reflect.DeepEqual(src.summary.Also, want) {
+		t.Errorf("summary.Also = %+v, want %+v", src.summary.Also, want)
 	}
 }

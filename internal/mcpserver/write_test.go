@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -278,6 +279,51 @@ func TestFinishForceReportsAffected(t *testing.T) {
 	}
 	if n := atoi(commits(t, dir)) - atoi(before); n != 1 {
 		t.Errorf("%d commits, want 1", n)
+	}
+}
+
+// A close that returns the parent to review says so: the parent is affected,
+// and named apart from the tasks the close closed.
+func TestAParentReturnedToReviewIsNamed(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		tool     string
+		returned bool
+	}{{"finish_task", true}, {"cancel_task", true}, {"review_task", false}} {
+		t.Run(c.tool, func(t *testing.T) {
+			t.Parallel()
+
+			dir := testrepo.New(t)
+			var p, k *task.Task
+			seed(t, dir, func(a *app.App) {
+				p = mk(t, a, "parent", "", "", "")
+				k = mk(t, a, "kid", p.ID, "", "")
+				for _, s := range []struct {
+					id string
+					to task.Status
+				}{{p.ID, task.StatusInReview}, {k.ID, task.StatusInProgress}} {
+					if _, err := a.SetStatuses([]string{s.id}, s.to, true); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+			out, isErr := callText(t, connect(t, dir), c.tool, map[string]any{"task_ref": k.Alias})
+			m, _ := decode(t, out, isErr)
+			if want := []string{ref(p)}; !slices.Equal(m.Affected, want) {
+				t.Errorf("affected = %v, want %v", m.Affected, want)
+			}
+			var want []string
+			if c.returned {
+				want = []string{ref(p)}
+			}
+			if !slices.Equal(m.BackInReview, want) {
+				t.Errorf("back_in_review = %v, want %v", m.BackInReview, want)
+			}
+			if got := board(t, dir).Tasks[p.ID].Status; got != task.StatusInReview {
+				t.Errorf("parent is %v, want in review", got)
+			}
+		})
 	}
 }
 

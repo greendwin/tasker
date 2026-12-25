@@ -105,9 +105,11 @@ Every ref accepts what the CLI does: an alias, an id, an id prefix or `alias/id`
 | `comment_task` | `task_ref`, `body` | mutation |
 | `label_task` | `task_ref`, `add?[]`, `remove?[]` | mutation |
 
-A mutation is JSON `{id, alias, status, affected?}`: the task's permanent id, its alias,
-its status (`pending`, `in-progress`, `in-review`, `done` or `cancelled`) and, as
-`alias/id`, every other task whose status the call changed. A refused call is a tool
+A mutation is JSON `{id, alias, status, affected?, back_in_review?}`: the task's permanent
+id, its alias, its status (`pending`, `in-progress`, `in-review`, `done` or `cancelled`)
+and, as `alias/id`, every other task whose status the call changed. `back_in_review` names
+those of them that `finish_task` or `cancel_task` returned to review and did not close.
+A refused call is a tool
 error carrying tasker's own message. Text results list tasks as
 `<sign> <alias>/<id>  <title>`, with ` (...)` after the title of a task that has a
 description. The signs are `.` pending, `~` in-progress, `?` in-review, `x` done and `-`
