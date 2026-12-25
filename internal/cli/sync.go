@@ -88,8 +88,13 @@ func newSyncCmd(e *env) *cobra.Command {
 			"Boards that have both changed since they last matched are merged, task by task, and\n" +
 			"the merge is sent. When a task cannot be merged, nothing is sent: what merged is kept\n" +
 			"here and the tasks that failed are listed.\n\n" +
+			"A remote that has no board yet but has git-bug tickets this board lacks gets\n" +
+			"nothing: sync says how to import them first.\n\n" +
 			"--status only says what has not been sent, compared with what the last sync saw.\n" +
-			"It does not contact the remote.",
+			"It does not contact the remote.\n\n" +
+			"In tasker tui, F5 does the same in the background, without prompting.\n\n" +
+			"In a terminal, sync also asks GitHub at most once a day whether a newer tasker is\n" +
+			"released. git config --global tasker.updateCheck false turns that off.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if status {
@@ -98,6 +103,24 @@ func newSyncCmd(e *env) *cobra.Command {
 			// Sync handles SIGINT and SIGTERM itself: the first one stops it
 			// and its scratch refs are still removed.
 			defer interrupt.CallerExits()()
+			// Only a terminal's user sees the hint, so only then is it asked for.
+			var check *updateCheck
+			if isTerminal(e.stderr) {
+				check = startUpdateCheck(context.Background(), e.dir)
+			}
+			hint := false
+			defer func() {
+				switch {
+				case check == nil:
+				case !hint:
+					check.drop()
+				default:
+					if v := check.wait(); v != "" {
+						fmt.Fprintf(e.stderr, "tasker %s is available (this is %s): %s\n",
+							v, newUpdateChecker(e.dir).Current, howToUpdate())
+					}
+				}
+			}()
 			ctx, got, stop := syncSignals()
 			res, err := syncBoard(e.dir, gitbug.SyncOptions{
 				Remote: remote, Stdin: cmd.InOrStdin(), Stderr: e.stderr,
@@ -148,6 +171,7 @@ func newSyncCmd(e *env) *cobra.Command {
 				return &exitStatusError{code: interrupt.ExitStatus(sig),
 					err: errors.New("tasker: interrupted after the sync finished")}
 			}
+			hint = true // printed last, after the warnings
 			return nil
 		},
 	}
@@ -227,51 +251,70 @@ func (e *env) reportMergeFailed(m *gitbug.MergeFailedError, verbose bool, open f
 // withBoard calls f with the board open returns, or nil when it cannot open,
 // then closes it. The error is open's, or Close's.
 func (e *env) withBoard(open func() (*app.App, error), f func(*task.Board)) error {
+	defer func() { e.opened = nil }()
+	return readBoard(open, f)
+}
+
+// readBoard is withBoard for a goroutine that must leave the env alone.
+func readBoard(open func() (*app.App, error), f func(*task.Board)) error {
 	a, err := open()
 	if err != nil {
 		f(nil)
 		return err
 	}
 	f(a.Board())
-	err = a.Close()
-	e.opened = nil
-	return err
+	return a.Close()
+}
+
+// syncLists is the changed ids of a sync by what happened to them.
+func syncLists(res gitbug.SyncResult) []syncList {
+	return []syncList{{"received", res.Received}, {"merged", res.Merged}, {"sent", res.Sent}}
+}
+
+type syncList struct {
+	verb string
+	ids  []string
+}
+
+// syncMoved says what a sync moved: "received 3 tasks, sent 1 task", or
+// "board changes only" when no task or category was among it.
+func syncMoved(res gitbug.SyncResult, board *task.Board) string {
+	var parts []string
+	for _, l := range syncLists(res) {
+		if len(l.ids) > 0 {
+			parts = append(parts, l.verb+" "+nameChanged(board, l.ids).summary())
+		}
+	}
+	if len(parts) == 0 {
+		return "board changes only"
+	}
+	return strings.Join(parts, ", ")
+}
+
+// syncSummary is the line a sync that moved what moved says ends with.
+func syncSummary(res gitbug.SyncResult, moved string) string {
+	if len(res.Received)+len(res.Merged)+len(res.Sent) == 0 && !res.Landed {
+		return fmt.Sprintf("Up to date with %s.", res.Remote)
+	}
+	return fmt.Sprintf("Synced with %s: %s.", res.Remote, moved)
 }
 
 // syncLines is what a sync says: the summary line, then the task lines.
 func syncLines(res gitbug.SyncResult, board *task.Board, verbose bool) []string {
-	lists := []struct {
-		verb string
-		ids  []string
-	}{{"received", res.Received}, {"merged", res.Merged}, {"sent", res.Sent}}
-	var parts, items []string
-	for _, l := range lists {
-		if len(l.ids) == 0 {
-			continue
-		}
-		n := nameChanged(board, l.ids)
-		parts = append(parts, l.verb+" "+n.summary())
+	var items []string
+	for _, l := range syncLists(res) {
 		if l.verb == "sent" && !verbose {
 			continue
 		}
-		for _, c := range n.named {
+		for _, c := range nameChanged(board, l.ids).named {
 			items = append(items, strings.TrimRight(fmt.Sprintf("  %-8s  %s  %s", l.verb, c.ref, c.title), " "))
 		}
-	}
-	var lines []string
-	switch {
-	case len(parts) > 0:
-		lines = append(lines, fmt.Sprintf("Synced with %s: %s.", res.Remote, strings.Join(parts, ", ")))
-	case res.Landed:
-		lines = append(lines, fmt.Sprintf("Synced with %s: board changes only.", res.Remote))
-	default:
-		return []string{fmt.Sprintf("Up to date with %s.", res.Remote)}
 	}
 	if !verbose && len(items) > maxSyncItems {
 		more := len(items) - maxSyncItems
 		items = append(items[:maxSyncItems], fmt.Sprintf("  … and %d more", more))
 	}
-	return append(lines, items...)
+	return append([]string{syncSummary(res, syncMoved(res, board))}, items...)
 }
 
 // mergeFailedError is the error a merge that failed ends with: which tasks

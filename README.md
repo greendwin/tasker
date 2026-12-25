@@ -291,6 +291,28 @@ sync lists the tasks that failed, with git-bug's reason, and exits 1. Fix or
 remove those tasks on one side and sync again; a task this tasker cannot read
 needs a newer tasker on this side. The next sync merges only what is left.
 
+A remote that has no board yet may still hold tickets of git-bug, or of tasker
+0.5 or older. When this board lacks any of them, sync sends nothing and exits 1:
+
+```
+tasker: origin has 14 git-bug tickets that are not on this board, so nothing was sent.
+Import them, then sync again:
+  git fetch origin "+refs/bugs/*:refs/remotes/origin/bugs/*" "+refs/identities/*:refs/remotes/origin/identities/*"
+  tasker upgrade --move
+--move also deletes this clone's git-bug refs, after a backup; origin's are not touched.
+```
+
+It has to be `--move`, since `--copy` skips tickets that were only fetched. Sync
+compares ids only: an edit made with git-bug to a ticket already imported is not
+noticed, and a ticket imported and then deleted here counts as missing, so
+import it again and cancel it. Once the remote has a board, sync no longer
+looks. Sync never deletes the remote's old refs; when the whole team has moved,
+this does, in a POSIX shell such as Git Bash:
+
+```
+git push origin --delete $(git ls-remote --refs origin "refs/bugs/*" "refs/identities/*" | cut -f2)
+```
+
 The remote is `--remote`, else `git config tasker.sync.remote`, else `origin`
 when it exists, else the only remote; with several and none of those, sync
 fails naming them. Sync needs git 2.29 or newer (`--no-write-fetch-head`).
@@ -298,6 +320,31 @@ fails naming them. Sync needs git 2.29 or newer (`--no-write-fetch-head`).
 `tasker sync --status` says what has not been sent, such as `3 tasks and 1
 category not sent to origin.`, and `-v` lists the tasks. It compares the board
 with what the last sync saw and does not contact the remote.
+
+In the TUI, `F5` syncs with the default remote in the background. It never asks
+for anything: stored credentials, credential helpers and ssh-agent work, and
+where git would prompt, the status bar says to run `tasker sync` in a terminal.
+There one git command may take 60 seconds. You can go on working meanwhile, and
+the result stays on the status bar until you press a key. Quitting stops a
+running sync. The bar also counts what has not been sent, as `3 unsynced`.
+
+A sync, from the TUI or from the command in a terminal, also looks for a newer
+tasker, at most once a day for all your repositories. It sends one HTTPS request
+to `https://github.com/greendwin/tasker/releases/latest`, with nothing about you
+or the repository in it, and gives up silently after 2 seconds. When a newer
+version is out, sync ends with:
+
+```
+tasker 0.8.0 is available (this is 0.7.1): go install github.com/greendwin/tasker/cmd/tasker@latest
+```
+
+The TUI says `0.8.0 available` at the bottom right, and how to get it on the
+bottom edge of the `?` window. The answer is kept in `tasker/update.json` in your
+cache folder. A tasker built from a checkout never asks. To turn the check off:
+
+```
+git config --global tasker.updateCheck false
+```
 
 Plain `git push` and `git fetch` never carry the board: only sync moves it. On
 the remote it is `refs/tasker/data`; sync keeps what it last saw of it in the
@@ -532,7 +579,8 @@ marked too.
 
 Press `?` for a window that lists every key, grouped the way these tables are,
 with related keys such as `k j` sharing a line; `esc`, `?` or `q` closes it, and
-`ctrl+c` quits. The window's bottom edge carries tasker's version. The
+`ctrl+c` quits. The window's bottom edge carries tasker's version, and how to
+get a newer one once a sync has found it. The
 status bar shows only a handful of hints, worded for the row under the cursor,
 and always ends with `? keys`. While `Shift` is held it shows what the capital
 keys do there instead, in terminals with the kitty keyboard protocol (Ghostty and
@@ -593,6 +641,7 @@ View:
 | `ctrl+u` / `ctrl+d` | scroll the detail panel |
 | `a` | show or hide the closed tasks of the story under the cursor; on a category header, of every story in it |
 | `A` | show every closed task, like `list --all`, or go back |
+| `F5` | sync the board with the default remote (see [Sharing the board](#sharing-the-board)) |
 | `?` | list every key |
 | `q` `ctrl+c` | quit |
 

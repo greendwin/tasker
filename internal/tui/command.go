@@ -8,9 +8,10 @@ import (
 // command runs one user action as one source Command, so that all its source
 // calls, checks included, see the healed board and land in one commit. A
 // warning with no error shows in the status bar; callers show an error after
-// it, which wins.
+// it, which wins. Update then counts what is unsynced again.
 func (m *Model) command(fn func() (render.Summary, error)) error {
 	warning, err := m.src.Command(fn)
+	m.sync.wrote = true
 	if err == nil && warning != "" {
 		m.setStatus(oneLine(warning), true)
 	}

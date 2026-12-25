@@ -1,0 +1,152 @@
+package tui
+
+import (
+	"fmt"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// SyncResult is how a sync ended, as the status bar says it.
+type SyncResult struct {
+	Text string
+	// Warn is whether Text needs attention: a failure or a warning.
+	Warn bool
+}
+
+// resultStays is how long a sync's result ignores key presses. It answers no
+// key, so the one pressed right after it appeared was not a reaction to it.
+const resultStays = 2 * time.Second
+
+// syncState is the model's side of syncing: what runs in the background, and
+// what the status bar says about it.
+type syncState struct {
+	running bool
+
+	// result is how the last sync ended, until a key clears it. resultAt is
+	// when it appeared, zero while it waits for its place on the bar.
+	result   *SyncResult
+	resultAt time.Time
+
+	// remote and unsynced are the last count's; remote is "" while it is not
+	// known.
+	remote   string
+	unsynced int
+	// counting is whether a count runs; recount, whether one was asked for
+	// meanwhile. wrote is whether the message being handled wrote the board.
+	counting, recount bool
+	wrote             bool
+}
+
+// syncedMsg says the sync ended.
+type syncedMsg struct{ result SyncResult }
+
+// unsyncedMsg says a count ended.
+type unsyncedMsg struct {
+	remote string
+	n      int
+}
+
+// startSync runs a sync in the background, one at a time.
+func (m *Model) startSync() tea.Cmd {
+	run := m.opts.Sync
+	if run == nil {
+		return nil
+	}
+	if m.sync.running {
+		m.setStatus("already syncing", false)
+		return nil
+	}
+	m.sync.running, m.sync.result = true, nil
+	return func() tea.Msg { return syncedMsg{run()} }
+}
+
+// synced takes the result of the sync that ran.
+func (m *Model) synced(r SyncResult) tea.Cmd {
+	r.Text = oneLine(r.Text)
+	m.sync.running, m.sync.result, m.sync.resultAt = false, &r, time.Time{}
+	return tea.Batch(m.requestCount(), m.askNewVersion())
+}
+
+// newVersionMsg carries the answer of Options.NewVersion.
+type newVersionMsg NewVersion
+
+// askNewVersion asks in the background for the newer version known.
+func (m *Model) askNewVersion() tea.Cmd {
+	ask := m.opts.NewVersion
+	if ask == nil {
+		return nil
+	}
+	return func() tea.Msg { return newVersionMsg(ask()) }
+}
+
+// requestCount counts what is unsynced in the background. Requests made while
+// a count runs make one more count once it ends.
+func (m *Model) requestCount() tea.Cmd {
+	count := m.opts.Unsynced
+	if count == nil {
+		return nil
+	}
+	if m.sync.counting {
+		m.sync.recount = true
+		return nil
+	}
+	m.sync.counting = true
+	return func() tea.Msg {
+		remote, n := count()
+		return unsyncedMsg{remote, n}
+	}
+}
+
+func (m *Model) counted(msg unsyncedMsg) tea.Cmd {
+	m.sync.remote, m.sync.unsynced, m.sync.counting = msg.remote, msg.n, false
+	if !m.sync.recount {
+		return nil
+	}
+	m.sync.recount = false
+	return m.requestCount()
+}
+
+// settleResult lets a waiting result appear, once no message is in its place
+// and nothing the user is answering or editing is open.
+func (m *Model) settleResult() {
+	if m.sync.result == nil || !m.sync.resultAt.IsZero() || m.msg != "" {
+		return
+	}
+	if m.mode == modeNormal || m.mode == modeKeys {
+		m.sync.resultAt = m.now()
+	}
+}
+
+// resultShown reports whether the bar draws the result.
+func (m *Model) resultShown() bool {
+	return m.sync.result != nil && !m.sync.resultAt.IsZero() && m.msg == "" &&
+		m.mode != modePrompt && m.mode != modeConfirm
+}
+
+// dropResult is called on every key press, before it acts: it clears a result
+// that has been on the bar long enough to be read.
+func (m *Model) dropResult() {
+	if m.resultShown() && m.now().Sub(m.sync.resultAt) >= resultStays {
+		m.sync.result = nil
+	}
+}
+
+// syncingText is the bar's text while a sync runs.
+func (m *Model) syncingText() string {
+	if m.sync.remote == "" {
+		return "syncing…"
+	}
+	return "syncing with " + oneLine(m.sync.remote) + "…"
+}
+
+func (m *Model) unsyncedText() string { return fmt.Sprintf("%d unsynced", m.sync.unsynced) }
+
+// syncHint is F5's hint: only while there is something to send and no sync
+// runs.
+func syncHint(m *Model) string {
+	if m.opts.Sync == nil || m.sync.running || m.sync.unsynced == 0 {
+		return ""
+	}
+	return unmarked("sync")(m)
+}

@@ -429,6 +429,8 @@ func press(k string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyEscape}
 	case "backspace":
 		return tea.KeyPressMsg{Code: tea.KeyBackspace}
+	case "f5":
+		return tea.KeyPressMsg{Code: tea.KeyF5}
 	case "delete":
 		return tea.KeyPressMsg{Code: tea.KeyDelete}
 	}

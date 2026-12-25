@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `tasker sync` in a terminal, and `F5` in the TUI, say when a newer tasker is released. They ask GitHub at most once a day and send nothing about you or the repository; `git config --global tasker.updateCheck false` turns it off. Builds of a checkout never ask.
+- TUI: `F5` syncs the board in the background, without ever prompting, and shows the result on the status bar, which also counts what has not been sent (`3 unsynced`). Quitting stops a running sync.
+- **Changed:** `tasker sync` sends nothing to a remote that has no board but has git-bug tickets this board lacks, and prints the commands that import them.
 - `tasker sync --status` says how many tasks and categories have not been sent, without the network; `-v` lists the tasks.
 - **Changed:** `tasker sync` says a common network failure in one line, such as `tasker: cannot reach origin: could not resolve host`, in place of git's messages. Other failures keep git's text.
 - **Changed:** a parent that rework pulled back out of review, or out of done or cancelled, returns to review once nothing beneath it is open, in the CLI, the MCP server and the TUI; it used to stay in progress. It is never closed for you, and a parent that was never in review stays where it is. The results of the MCP tools `finish_task` and `cancel_task` name such parents in `back_in_review`.

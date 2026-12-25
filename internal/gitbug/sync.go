@@ -339,6 +339,11 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 	if err != nil {
 		return SyncResult{}, false, err
 	}
+	if remoteTip == "" {
+		if err := s.checkOldTickets(ctx, local); err != nil {
+			return SyncResult{}, false, err
+		}
+	}
 	if duringSyncRound != nil {
 		duringSyncRound(round)
 	}
