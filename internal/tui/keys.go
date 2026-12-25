@@ -56,7 +56,10 @@ type binding struct {
 	// is held.
 	shiftHint func(m *Model) string
 	shiftRank int
-	run       func(m *Model, k string) tea.Cmd
+	// onStub is whether the key acts with a stub among its targets. The keys
+	// that write do not, so their hints are left out there.
+	onStub bool
+	run    func(m *Model, k string) tea.Cmd
 }
 
 // act wraps a key that only changes the model.
@@ -298,12 +301,12 @@ var keyTable = sync.OnceValue(func() []binding {
 				return unmarked("unfold")(m)
 			},
 			run: act(func(m *Model) { m.fold(m.cursorLine().Cat, false) })},
-		{keys: []string{"space"}, show: "space", group: groupMove, when: ctxAny, help: "mark and go down", rank: 11, hint: onTask("mark"),
+		{keys: []string{"space"}, show: "space", group: groupMove, when: ctxAny, help: "mark and go down", rank: 11, hint: onTask("mark"), onStub: true,
 			run: act(func(m *Model) {
 				m.toggleMark()
 				m.moveTo(m.cursor + 1)
 			})},
-		{keys: []string{"esc"}, show: "esc", group: groupMove, when: ctxMarked, help: "clear the marks", rank: 1, hint: func(*Model) string { return "clear" },
+		{keys: []string{"esc"}, show: "esc", group: groupMove, when: ctxMarked, help: "clear the marks", rank: 1, hint: func(*Model) string { return "clear" }, onStub: true,
 			run: act(func(m *Model) { clear(m.marked) })},
 		{keys: []string{"s"}, show: "s", group: groupStatus, when: ctxAny, help: "start", rank: 2, hint: statusHint(task.StatusInProgress, "start"), run: setStatus(task.StatusInProgress)},
 		{keys: []string{"r"}, show: "r", group: groupStatus, when: ctxAny, help: "review", rank: 3, hint: statusHint(task.StatusInReview, "review"), run: setStatus(task.StatusInReview)},
@@ -338,7 +341,7 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act((*Model).setCategory)},
 		{keys: []string{"a"}, show: "a", win: "a A", group: groupView, when: ctxAny, help: "closed: subtasks / all",
 			run: act(func(m *Model) { m.toggleShown(m.cursorLine()) })},
-		{keys: []string{"A"}, show: "A", joined: true, group: groupView, when: ctxAny,
+		{keys: []string{"A"}, show: "A", joined: true, group: groupView, when: ctxAny, onStub: true,
 			shiftRank: 8, shiftHint: func(m *Model) string {
 				if m.all {
 					return unmarked("hide closed")(m)
@@ -346,7 +349,7 @@ var keyTable = sync.OnceValue(func() []binding {
 				return unmarked("show closed")(m)
 			},
 			run: act((*Model).toggleAll)},
-		{keys: []string{"f5"}, show: "F5", group: groupView, when: ctxAny, help: "sync the board", rank: 15, hint: syncHint,
+		{keys: []string{"f5"}, show: "F5", group: groupView, when: ctxAny, help: "sync the board", rank: 15, hint: syncHint, onStub: true,
 			run: func(m *Model, _ string) tea.Cmd { return m.startSync() }},
 		{keys: []string{"?"}, show: "?", group: groupView, when: ctxAny, help: "keys",
 			run: act(func(m *Model) { m.mode = modeKeys })},

@@ -87,3 +87,23 @@ func TestRowNoLabelsUnchanged(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// Invisible format characters are dropped from what is drawn, but the joiners
+// an emoji or a script is written with, and visible Arabic signs, stay.
+func TestStripControlDropsInvisibleCharacters(t *testing.T) {
+	t.Parallel()
+
+	for in, want := range map[string]string{
+		"a\u202eb\u2066c\u200bd\ufeffe\u00adf": "abcdef",
+		"\U0001F468\u200d\U0001F4BB code":      "\U0001F468\u200d\U0001F4BB code",
+		"\u0645\u06cc\u200c\u062e":             "\u0645\u06cc\u200c\u062e",
+		"\u06dd1":                              "\u06dd1",
+	} {
+		if got := render.StripControl(in); got != want {
+			t.Errorf("StripControl(%+q) = %+q, want %+q", in, got, want)
+		}
+		if got := render.StripControlMultiline("x\n\t" + in); got != "x\n\t"+want {
+			t.Errorf("StripControlMultiline(%+q) = %+q, want %+q", in, got, want)
+		}
+	}
+}

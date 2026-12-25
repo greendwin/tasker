@@ -16,9 +16,18 @@ func Headline(b *task.Board, t *task.Task, verb string, o Options) string {
 	st := NewStyles(o.Color)
 	start := 0
 	if t.Alias == "" {
-		start = b.UniqueStarts()[t.ID]
+		start = uniqueStarts(b, o)[t.ID]
 	}
 	return st.Success("Task ") + styleRef(t, Ref(t), start, st) + st.Success(" "+verb) + "\n"
+}
+
+// uniqueStarts is Board.UniqueStarts, or nil without colour, which is all it
+// is used for.
+func uniqueStarts(b *task.Board, o Options) map[string]int {
+	if !o.Color {
+		return nil
+	}
+	return b.UniqueStarts()
 }
 
 // OpenSubtasks is the refusal a closing verb prints when the task it names
@@ -47,7 +56,7 @@ func OpenSubtasks(b *task.Board, t *task.Task, open []*task.Task, verb string, o
 	out.WriteString(verb + " its " + word + " subtasks first, or use --force\n")
 	out.WriteString("\n")
 	out.WriteString(st.Section(heading) + "\n")
-	starts := b.UniqueStarts()
+	starts := uniqueStarts(b, o)
 	for _, sub := range open {
 		out.WriteString(Row(sub, 1, starts[sub.ID], true, nil, st) + "\n")
 	}

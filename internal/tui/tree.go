@@ -89,8 +89,7 @@ func (m *Model) hintText(w int) string {
 func (m *Model) hintEntries() []hint {
 	ctx := m.keyCtx()
 	// With a stub among the targets (the marks, else the cursor's task) the
-	// keys that write refuse, by the check refuseStubs makes; only marking,
-	// clearing the marks and A still act.
+	// keys that write refuse, by the check refuseStubs makes.
 	stub := stubAmong(m.targets()...) != nil
 	table := hintTable()
 	if m.shift {
@@ -98,7 +97,7 @@ func (m *Model) hintEntries() []hint {
 	}
 	var out []hint
 	for _, b := range table {
-		if b.when&ctx == 0 || (stub && b.show != "space" && b.show != "esc" && b.show != "A") {
+		if b.when&ctx == 0 || (stub && !b.onStub) {
 			continue
 		}
 		word := b.hint

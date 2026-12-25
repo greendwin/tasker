@@ -5,6 +5,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/greendwin/tasker/internal/render"
 )
 
 // prompt is a one-line text input drawn in the status row, edited with
@@ -90,17 +92,14 @@ func (m *Model) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 // promptText is typed or pasted text made fit for one line: newlines and tabs
-// become spaces, and every other control character is dropped.
+// become spaces, and what render never draws is dropped.
 func promptText(s string) []rune {
-	return []rune(strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n' || r == '\r' || r == '\t':
+	return []rune(render.StripControl(strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\r' || r == '\t' {
 			return ' '
-		case r < 0x20 || (r >= 0x7f && r <= 0x9f):
-			return -1
 		}
 		return r
-	}, s))
+	}, s)))
 }
 
 // promptBar is the status row while a prompt is open: the label and the

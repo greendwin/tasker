@@ -229,6 +229,18 @@ func TestHintsWithAMarkedStub(t *testing.T) {
 	}
 }
 
+// A sync does not write to the row, so F5 is hinted on a stub as well.
+func TestSyncIsHintedOnAStub(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(newerBoard(t)), Options{}), 200, 20)
+	m.opts.Sync = func() SyncResult { return SyncResult{} }
+	m.sync.unsynced = 3
+	cursorTo(t, m, idNewer, "")
+	if got := statusLine(m); !strings.Contains(got, "F5 sync") {
+		t.Errorf("status bar = %q, want F5 sync", got)
+	}
+}
+
 // No hinted key refuses: on every line of boards with stubs and virtual
 // groups, with and without marks, each key the bar offers is pressed on a
 // fresh model and must not answer with a refusal.

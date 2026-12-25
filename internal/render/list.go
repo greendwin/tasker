@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/greendwin/tasker/internal/task"
@@ -190,7 +191,7 @@ func lines(b *task.Board, vis map[string]bool, keep Filter, showPending bool, em
 		}
 	}
 
-	starts := b.UniqueStarts()
+	starts := uniqueStarts(b, o)
 	var out []Line
 	for _, g := range groups {
 		level := 0
@@ -637,14 +638,15 @@ func annotate(plainText, styled string, annots []string) string {
 // StripControl removes the control characters from a single-line field: the
 // C0 range and DEL, and the C1 range U+0080-U+009F with them, where U+009B is
 // a single-byte CSI that some terminals act on exactly as they act on
-// "ESC [". Such a field is otherwise printed literally — there is no markup
+// "ESC [". The invisible format characters go too (see invisible): a bidi mark
+// would reorder the rest of the line. Such a field is otherwise printed literally — there is no markup
 // to escape — but it must never be able to emit an escape sequence of its own.
 //
 // It is exported so that every renderer of stored text, such as the MCP
 // server's, filters by this one rule.
 func StripControl(s string) string {
 	return strings.Map(func(r rune) rune {
-		if isControl(r) {
+		if isControl(r) || invisible(r) {
 			return -1
 		}
 		return r
@@ -660,11 +662,21 @@ func StripControlMultiline(s string) string {
 		if r == '\n' || r == '\t' {
 			return r
 		}
-		if isControl(r) {
+		if isControl(r) || invisible(r) {
 			return -1
 		}
 		return r
 	}, s)
+}
+
+// invisible reports whether r is a format character (Unicode Cf) that prints
+// nothing and only acts on the text around it: bidi controls, zero-width marks,
+// tags. The two joiners, U+200C and U+200D, are not among them, since scripts
+// and emoji sequences are written with them, nor are the Arabic number signs,
+// which do print.
+func invisible(r rune) bool {
+	return unicode.Is(unicode.Cf, r) && r != 0x200c && r != 0x200d &&
+		!unicode.Is(unicode.Prepended_Concatenation_Mark, r)
 }
 
 // isControl reports whether r drives the terminal rather than printing on it:

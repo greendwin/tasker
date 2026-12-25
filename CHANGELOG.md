@@ -16,6 +16,8 @@
 - TUI: the row a new task is typed on starts with `**: `, so it reads as a task.
 - TUI: while `Shift` is held the status bar shows the capital keys that act on the row, in terminals with the kitty keyboard protocol such as Ghostty and kitty. Elsewhere it stays as it was.
 - **Fixed:** TUI: the highlighted row stops one column short of the edge, so terminals that colour their padding to match a full-width top row no longer show it two lines tall.
+- **Fixed:** invisible Unicode format characters, such as bidi overrides and zero-width spaces, are refused in new labels and no longer drawn from stored text; stored tasks keep them. The joiners in emoji and in scripts that need them are drawn.
+- **Fixed:** TUI: `F5` is hinted on a task this build cannot read too.
 - **Fixed:** stopping a `tasker sync` also ends the ssh or https helper git had started, on Windows too; it used to keep running. A Ctrl+C no longer cuts off the short local git commands that record a finished sync.
 - **Fixed:** TUI: `F5` follows `core.sshCommand` and `ssh.variant` from Git for Windows' own config, and no longer passes TortoisePlink `-batch` twice.
 

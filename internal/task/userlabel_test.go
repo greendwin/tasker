@@ -8,7 +8,7 @@ import (
 )
 
 func TestValidateLabel(t *testing.T) {
-	for _, bad := range []string{"", "a b", "a\tb", "a,b", "a\x1b", "t:status:done"} {
+	for _, bad := range []string{"", "a b", "a\tb", "a,b", "a\x1b", "a\u202eb", "a\u200b", "a\u200db", "t:status:done"} {
 		err := task.ValidateLabel(bad)
 		if !errors.Is(err, task.ErrBadLabel) {
 			t.Errorf("ValidateLabel(%q) = %v, want ErrBadLabel", bad, err)
