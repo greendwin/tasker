@@ -135,7 +135,6 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 	cmd.WaitDelay = netWaitDelay
 	if io.NoPrompt {
 		cmd.Env = append(cmd.Env, noPromptEnv(io.SSHCommand)...)
-		ownSession(cmd)
 	} else {
 		cmd.Stdin = io.Stdin
 	}
@@ -143,7 +142,7 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 	cmd.Stderr = filter
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	err := cmd.Run()
+	err := runNet(cmd, io.NoPrompt)
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil // git succeeded; only a child it left behind held its output
 	}
@@ -171,11 +170,13 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 	return stdout.String(), nil
 }
 
-// gitExit runs git locally and returns its exit code and standard error; err
-// is set when git could not run or was killed by a signal.
+// gitExit runs git locally, out of reach of the terminal's Ctrl+C (see
+// ownGroup), and returns its exit code and standard error; err is set when git
+// could not run or was killed by a signal.
 func gitExit(gitDir string, args ...string) (code int, stdout, stderr string, err error) {
 	cmd := exec.Command("git", append([]string{"--git-dir=" + gitDir}, args...)...)
 	cmd.Env = gitEnv()
+	ownGroup(cmd)
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut

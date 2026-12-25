@@ -11,6 +11,7 @@ import (
 	"github.com/git-bug/git-bug/repository"
 	"github.com/git-bug/git-bug/repository/repotest"
 
+	"github.com/greendwin/tasker/internal/interrupt"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
@@ -762,7 +763,8 @@ func TestSyncInterruptAfterPartialLandsKeepsFailedList(t *testing.T) {
 	writeTask(t, b, "B")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	SetAfterPartialForTest(t, cancel)
+	held := false
+	SetAfterPartialForTest(t, func() { held = interrupt.Held(); cancel() })
 	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}, Context: ctx})
 	m := wantMergeFailed(t, err, tbad)
 	if !m.Merged.Landed {
@@ -770,5 +772,8 @@ func TestSyncInterruptAfterPartialLandsKeepsFailedList(t *testing.T) {
 	}
 	if !errors.Is(err, ErrSyncInterrupted) {
 		t.Errorf("err = %v, want it joined with ErrSyncInterrupted", err)
+	}
+	if !held {
+		t.Error("nothing held an interrupt off between the move and its classification")
 	}
 }
