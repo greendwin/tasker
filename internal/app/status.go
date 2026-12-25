@@ -137,7 +137,13 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 		ahead = append(ahead, a.raises(named, targets, after, status)...)
 	}
 	if s.Rank() > 0 {
-		ahead = append(ahead, a.returns(slices.Clone(ahead), after, status)...)
+		var finished []change // not done to cancelled, which finishes no work
+		for _, c := range ahead {
+			if c.task.Status.Rank() < s.Rank() {
+				finished = append(finished, c)
+			}
+		}
+		ahead = append(ahead, a.returns(finished, after, status)...)
 	}
 
 	if s.Rank() > 0 {

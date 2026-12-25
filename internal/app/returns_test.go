@@ -126,6 +126,21 @@ func TestALoweredTaskReturnsNothing(t *testing.T) {
 	}
 }
 
+// Cancelling a done subtask finishes no work either: a restarted parent stays
+// in progress.
+func TestTurningDoneIntoCancelledReturnsNothing(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	_, parent, first, _ := seedTree(t, dir)
+	setStatus(t, dir, parent, task.StatusDone, true)
+	setStatus(t, dir, parent, task.StatusInProgress, false)
+
+	if got := setStatus(t, dir, first, task.StatusCancelled, false); !slices.Equal(got, []string{first}) {
+		t.Fatalf("SetStatus changed %v, want only %s", got, first)
+	}
+}
+
 // The walk ends at an unreadable parent, as a pull-back's does: the story
 // above it stays, and the stub's folder is left byte for byte.
 func TestAStubAboveTheWorkStopsTheReturn(t *testing.T) {
