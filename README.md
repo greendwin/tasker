@@ -365,9 +365,9 @@ For any other failure git's own messages are shown, then the command that failed
 and its exit code. One git command may take 10 minutes; after that sync
 says `cannot reach origin: timed out after 10m`.
 
-Ctrl+C or SIGTERM stops a sync, ending the git command it is waiting on and the ssh it started, and
-exits (130 or 143) with `tasker: interrupted`; a sync whose push already landed
-first prints its `Sent ...` line. A signal that comes while sync records what it
+Ctrl+C or SIGTERM stops a sync, ending the git command it is waiting on and the
+ssh it started, and exits (130 or 143) with `tasker: interrupted`; a sync whose
+push already landed first prints its `Sent ...` line. A signal that comes while sync records what it
 sent lets that finish: the sync then reports what it did and exits with
 `tasker: interrupted after the sync finished`.
 

@@ -206,7 +206,7 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	}
 	io := netIO{Stdin: o.Stdin, Stderr: o.Stderr, NoPrompt: o.NoPrompt}
 	if o.NoPrompt {
-		io.SSHCommand = noPromptSSH(os.Getenv, cfg)
+		io.SSHCommand = noPromptSSH(os.Getenv, func(key string) string { return gitConfigValue(objs.gitDir, key) })
 	}
 	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, io: io, progress: o.Progress,
 		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}}
