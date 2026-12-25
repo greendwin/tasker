@@ -1,0 +1,1 @@
+{"author":{"id":"87fa3255b55ca85a6a1f021b6c8d6511f29e3649f60e6de1b062b2c2f097635a"},"ops":[{"type":3,"timestamp":1798221574,"nonce":"WYkkozOI94o3Iq0wpKaOsa24h4M=","message":"Not reproduced on 2026-12-25: the current TUI draws no blank line above the first category and highlights only the cursor's own line. Which terminal (and version, size, tmux or not) shows it?","files":null}]}
