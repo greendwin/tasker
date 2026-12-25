@@ -32,6 +32,20 @@ Tests run in parallel within each package (`t.Parallel()`); a test that swaps a
 package-level seam, calls a `*ForTest` hook or sets env stays serial. Every
 package whose tests make repositories has a `TestMain` calling `testrepo.Main`.
 
+### Running the suite on Windows from WSL
+
+The Windows code (`*_windows.go`) needs the suite run by the Windows Go, from a clone on
+`C:`, since tests read files of the source tree. Commit first; run it in the background,
+it takes about 8 minutes:
+
+```sh
+W=/mnt/c/Users/<you>/AppData/Local/Temp/tasker-wintests
+git clone -q --no-hardlinks --single-branch --branch "$(git branch --show-current)" \
+  "$(git rev-parse --path-format=absolute --git-common-dir)" "$W"
+(cd "$W" && "/mnt/c/Program Files/Go/bin/go.exe" test -count=1 -timeout 30m ./...)
+rm -rf "$W"
+```
+
 ### Profiling the tests
 
 - Per package and per test: `go test -count=1 -json ./... > t.json`, then sum
