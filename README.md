@@ -293,6 +293,10 @@ The remote is `--remote`, else `git config tasker.sync.remote`, else `origin`
 when it exists, else the only remote; with several and none of those, sync
 fails naming them. Sync needs git 2.29 or newer (`--no-write-fetch-head`).
 
+`tasker sync --status` says what has not been sent, such as `3 tasks and 1
+category not sent to origin.`, and `-v` lists the tasks. It compares the board
+with what the last sync saw and does not contact the remote.
+
 Plain `git push` and `git fetch` never carry the board: only sync moves it. On
 the remote it is `refs/tasker/data`; sync keeps what it last saw of it in the
 tracking board `refs/tasker/remotes/<remote>/data`, which nothing else writes.
@@ -502,6 +506,7 @@ subtasks)` says how many subtasks expanding the row would show.
 | `tasker order <anchor> <ref>... \| --front <ref>...` | group siblings directly after an anchor, or lead them to the front; given only categories, it orders the categories; a root story ordered next to an anchor in another category moves into that category |
 | `tasker start \| review \| reset \| done \| cancel <ref>...` | move tasks between statuses; `reopen` is an alias of `reset`, `reset --force` resets the subtasks too, and `done --rev` finishes every task awaiting review (refs then optional); `done`, `review` and `cancel` refuse a task with unfinished subtasks (open ones, for `review`) unless `--force` carries them along |
 | `tasker sync [--remote <name>] [-v]` | send, receive and merge the board with one remote (see [Sharing the board](#sharing-the-board)) |
+| `tasker sync --status [--remote <name>] [-v]` | say what has not been sent, without the network |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 | `tasker upgrade [--copy\|--move]` | import git-bug tickets, mcp-tasker's `.tasker/`, and superpowers specs and plans onto the board (see [tasker upgrade](#tasker-upgrade)) |
 

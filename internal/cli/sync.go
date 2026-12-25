@@ -76,7 +76,7 @@ func listenSignals() (ctx context.Context, got func() os.Signal, stop func()) {
 
 func newSyncCmd(e *env) *cobra.Command {
 	var remote string
-	var verbose bool
+	var verbose, status bool
 	cmd := &cobra.Command{
 		Use:   "sync",
 		Short: "Share the board with a remote: send, receive, merge",
@@ -87,9 +87,14 @@ func newSyncCmd(e *env) *cobra.Command {
 			"and git fetch; only sync moves it.\n\n" +
 			"Boards that have both changed since they last matched are merged, task by task, and\n" +
 			"the merge is sent. When a task cannot be merged, nothing is sent: what merged is kept\n" +
-			"here and the tasks that failed are listed.",
+			"here and the tasks that failed are listed.\n\n" +
+			"--status only says what has not been sent, compared with what the last sync saw.\n" +
+			"It does not contact the remote.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if status {
+				return e.syncStatus(remote, verbose)
+			}
 			// Sync handles SIGINT and SIGTERM itself: the first one stops it
 			// and its scratch refs are still removed.
 			defer interrupt.CallerExits()()
@@ -149,8 +154,37 @@ func newSyncCmd(e *env) *cobra.Command {
 	cmd.Flags().StringVar(&remote, "remote", "",
 		"the remote to sync with (default: git config tasker.sync.remote, origin, or the only remote)")
 	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false,
-		"list every task received, merged and sent")
+		"list every task received, merged and sent; with --status, not sent")
+	cmd.Flags().BoolVar(&status, "status", false,
+		"say what has not been sent, without contacting the remote")
 	return cmd
+}
+
+// syncStatus says what the board has that remote was not sent: one line, then
+// the tasks when verbose.
+func (e *env) syncStatus(remote string, verbose bool) error {
+	res, err := app.Unsynced(e.dir, remote)
+	if err != nil {
+		return err
+	}
+	if len(res.IDs) == 0 {
+		fmt.Fprintf(e.stdout, "Nothing to send to %s.\n", res.Remote)
+		return nil
+	}
+	return e.withBoard(e.open, func(board *task.Board) {
+		n := nameChanged(board, res.IDs)
+		if res.Never {
+			fmt.Fprintf(e.stdout, "Never synced with %s: %s not sent.\n", res.Remote, n.summary())
+		} else {
+			fmt.Fprintf(e.stdout, "%s not sent to %s.\n", n.summary(), res.Remote)
+		}
+		if !verbose {
+			return
+		}
+		for _, c := range n.named {
+			fmt.Fprintln(e.stdout, strings.TrimRight("  "+c.ref+"  "+c.title, " "))
+		}
+	})
 }
 
 // maxSyncItems is how many task lines a sync prints without --verbose.

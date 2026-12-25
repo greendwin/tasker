@@ -149,7 +149,7 @@ func TestSyncHelp(t *testing.T) {
 	t.Parallel()
 
 	out := mustRun(t, testrepo.New(t), "sync", "--help")
-	for _, want := range []string{"--remote", "--verbose", "tasker.sync.remote",
+	for _, want := range []string{"--remote", "--verbose", "--status", "tasker.sync.remote",
 		"are merged, task by task", "nothing is sent"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("sync --help lacks %q:\n%s", want, out)
@@ -181,5 +181,39 @@ func TestSyncMergesForReal(t *testing.T) {
 	}
 	if got := mustRun(t, a, "sync"); !strings.HasPrefix(got, "Synced with origin: received 1 task.\n") {
 		t.Errorf("A sync = %q, want B's task received", got)
+	}
+}
+
+func TestSyncStatus(t *testing.T) {
+	t.Parallel()
+
+	a := syncClone(t, syncRemote(t))
+	want := func(want string, args ...string) {
+		t.Helper()
+		if got := mustRun(t, a, append([]string{"sync", "--status"}, args...)...); got != want {
+			t.Errorf("sync --status %v = %q, want %q", args, got, want)
+		}
+	}
+	want("Nothing to send to origin.\n")
+	r1, _ := newTask(t, a, "One")
+	r2, _ := newTask(t, a, "Two")
+	want("Never synced with origin: 2 tasks not sent.\n")
+	lines := []string{"  " + r1 + "  One", "  " + r2 + "  Two"}
+	sort.Strings(lines)
+	want("Never synced with origin: 2 tasks not sent.\n"+strings.Join(lines, "\n")+"\n", "-v")
+	mustRun(t, a, "sync")
+	want("Nothing to send to origin.\n")
+	mustRun(t, a, "start", r1)
+	want("1 task not sent to origin.\n", "--remote", "origin")
+	mustRun(t, a, "cat", "new", "Work")
+	want("1 task and 1 category not sent to origin.\n")
+}
+
+func TestSyncStatusNoRemote(t *testing.T) {
+	t.Parallel()
+
+	_, errOut, code := run(t, testrepo.New(t), "sync", "--status")
+	if code != 1 || !strings.Contains(errOut, "has no remote to sync with") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }

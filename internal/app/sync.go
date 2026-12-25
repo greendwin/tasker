@@ -27,3 +27,9 @@ func healBoard(dir string) (err error) {
 	_, err = a.Heal()
 	return err
 }
+
+// Unsynced says what the board of the repository containing dir has that the
+// last sync did not leave on remote ("" picks one as Sync does).
+func Unsynced(dir, remote string) (gitbug.UnsyncedResult, error) {
+	return gitbug.Unsynced(dir, remote)
+}

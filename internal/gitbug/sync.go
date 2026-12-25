@@ -291,8 +291,12 @@ func (s *syncer) add(r SyncResult) {
 	}
 }
 
+// trackingNS is the namespace of the tracking board for remote, without the
+// refs/ prefix.
+func trackingNS(remote string) string { return boardRefNamespace + "/remotes/" + remote }
+
 func (s *syncer) scratchPrefix() string { return "refs/" + s.scratch + "/" }
-func (s *syncer) trackingNS() string    { return boardRefNamespace + "/remotes/" + s.remote }
+func (s *syncer) trackingNS() string    { return trackingNS(s.remote) }
 func (s *syncer) trackingName() string  { return "refs/" + s.trackingNS() + "/" + boardRefKey }
 
 // round runs one round; done is false when the boards moved under it and
