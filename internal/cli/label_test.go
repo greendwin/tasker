@@ -131,3 +131,26 @@ func TestLabelRemovesAnExistingTodoAll(t *testing.T) {
 		t.Errorf("labels = %v, still has %s", got, all)
 	}
 }
+
+// An import can bring a label with a comma, which tasker itself never adds:
+// --remove takes it whole when a named task has it, and splits otherwise.
+func TestLabelRemovesALabelWithAComma(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	ticket := gitbugtest.Ticket(t, dir, "Imported", "")
+	gitbugtest.Label(t, dir, ticket, "a,b", "a", "b", "c")
+	mustRun(t, dir, "upgrade", "--copy")
+	if got := labelsOf(t, dir, ticket); !slices.Contains(got, "a,b") {
+		t.Fatalf("labels = %v, want a,b from the import", got)
+	}
+
+	mustRun(t, dir, "label", ticket, "--remove", "a,b", "--remove", "c")
+	if got, want := labelsOf(t, dir, ticket), []string{"a", "b"}; !slices.Equal(got, want) {
+		t.Errorf("labels = %v, want %v", got, want)
+	}
+	mustRun(t, dir, "label", ticket, "--remove", "a,b")
+	if got := labelsOf(t, dir, ticket); len(got) != 0 {
+		t.Errorf("labels = %v, want none", got)
+	}
+}

@@ -118,3 +118,42 @@ func TestLocalGitHasItsOwnGroup(t *testing.T) {
 		t.Errorf("git ran in process group %q, the test's own", got)
 	}
 }
+
+// The garbage collection after a write is kept from Ctrl+C like the other
+// local git commands. git runs the pre-auto-gc hook in its own group; the hook
+// then calls the collection off.
+func TestGCHasItsOwnGroup(t *testing.T) {
+	t.Parallel()
+
+	gitDir := filepath.Join(newClone(t, "unused"), ".git")
+	runGit(t, filepath.Dir(gitDir), "config", "gc.auto", "1")
+	loose := filepath.Join(gitDir, "objects", "17")
+	hooks := filepath.Join(gitDir, "hooks")
+	for _, d := range []string{loose, hooks} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 4 {
+		if err := os.WriteFile(filepath.Join(loose, strings.Repeat("0", 37)+strconv.Itoa(i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit(t, filepath.Dir(gitDir), "config", "core.hooksPath", hooks)
+	seen := filepath.Join(gitDir, "pgid")
+	hook := "#!/bin/sh\nps -o pgid= -p $$ >'" + seen + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(hooks, "pre-auto-gc"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := runGC(gitDir); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.ReadFile(seen)
+	if err != nil {
+		t.Fatal("the hook did not run:", err)
+	}
+	if got := strings.TrimSpace(string(out)); got == "" || got == strconv.Itoa(syscall.Getpgrp()) {
+		t.Errorf("git gc ran in process group %q, the test's own", got)
+	}
+}

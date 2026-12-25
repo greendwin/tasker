@@ -23,11 +23,12 @@ func newLabelCmd(e *env) *cobra.Command {
 		Long: "Add or remove labels on one or more tasks and print them in context.\n\n" +
 			"A label added is not empty, has no whitespace, comma or control character and\n" +
 			"does not start with t:. Removal accepts any label but t: ones, so labels\n" +
-			"imported with spaces can go. Adding a label a task has, or removing one it\n" +
+			"imported with spaces can go; a value such as a,b is one label there when a task\n" +
+			"named has exactly that label. Adding a label a task has, or removing one it\n" +
 			"lacks, changes nothing. Every label is checked before any task is written.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runLabel(e, args, labelFlag(cmd, "add"), labelFlag(cmd, "remove"))
+			return runLabel(e, args, splitLabels(flagValues(cmd, "add")), flagValues(cmd, "remove"))
 		},
 	}
 	cmd.Flags().StringArray("add", nil, "labels to add, comma separated")
@@ -35,11 +36,16 @@ func newLabelCmd(e *env) *cobra.Command {
 	return cmd
 }
 
-// labelFlag is the labels a repeated flag holds, each value split on commas.
-// An empty element is kept, so that validation refuses `a,,b` as an empty
-// label instead of it being silently dropped.
-func labelFlag(cmd *cobra.Command, name string) []string {
+// flagValues is the values of a repeated flag, as typed.
+func flagValues(cmd *cobra.Command, name string) []string {
 	values, _ := cmd.Flags().GetStringArray(name)
+	return values
+}
+
+// splitLabels is the labels in values, each split on commas. An empty element
+// is kept, so that validation refuses `a,,b` as an empty label instead of it
+// being silently dropped.
+func splitLabels(values []string) []string {
 	var out []string
 	for _, v := range values {
 		out = append(out, strings.Split(v, ",")...)
@@ -47,8 +53,33 @@ func labelFlag(cmd *cobra.Command, name string) []string {
 	return out
 }
 
-func runLabel(e *env, refs, add, remove []string) (err error) {
-	if len(add) == 0 && len(remove) == 0 {
+// labelsToRemove is splitLabels, but a value that is exactly a label of one of
+// the tasks refs name stays whole: tasker adds no label with a comma, yet an
+// import can bring one. A ref that names no task is refused later.
+func labelsToRemove(b *task.Board, refs, values []string) []string {
+	has := map[string]bool{}
+	for _, ref := range refs {
+		if t, err := resolve(b, ref); err == nil {
+			for _, l := range t.Labels {
+				has[l] = true
+			}
+		}
+	}
+	var out []string
+	for _, v := range values {
+		if has[v] {
+			out = append(out, v)
+		} else {
+			out = append(out, splitLabels([]string{v})...)
+		}
+	}
+	return out
+}
+
+// runLabel is the body of `tasker label`: add is the labels to add, removals
+// the values of --remove as typed.
+func runLabel(e *env, refs, add, removals []string) (err error) {
+	if len(add) == 0 && len(removals) == 0 {
 		return errNothingToLabel
 	}
 	a, err := e.open()
@@ -61,6 +92,7 @@ func runLabel(e *env, refs, add, remove []string) (err error) {
 		}
 	}()
 
+	remove := labelsToRemove(a.Board(), refs, removals)
 	if err := a.CheckLabels(add, remove); err != nil {
 		return err
 	}

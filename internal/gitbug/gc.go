@@ -15,9 +15,12 @@ import (
 const defaultGCAuto = 6700
 
 // runGC runs git's own automatic garbage collection in gitDir, and waits for
-// it. A variable so tests can replace it.
+// it. A Ctrl+C at the terminal does not reach it (see ownGroup). A variable so
+// tests can replace it.
 var runGC = func(gitDir string) error {
-	out, err := exec.Command("git", "--git-dir="+gitDir, "gc", "--auto").CombinedOutput()
+	cmd := exec.Command("git", "--git-dir="+gitDir, "gc", "--auto")
+	ownGroup(cmd)
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("git gc --auto: %w: %s", err, out)
 	}

@@ -2,6 +2,7 @@ package render
 
 import (
 	"hash/fnv"
+	"slices"
 	"strconv"
 
 	"github.com/fatih/color"
@@ -13,12 +14,14 @@ import (
 const maxLabelTags = 3
 
 // labelTags returns the visible tags of a row, in plain text: "#label" for
-// the first maxLabelTags labels, then "+N" for the N left over. Labels are
-// stored text, so they are filtered like any other; a label with nothing
+// the first maxLabelTags labels, then "+N" for the N left over. The todo
+// labels come first, so that they are never among the N. Labels are stored text, so they are filtered like any other; a label with nothing
 // left after filtering is skipped.
 func labelTags(labels []string) []string {
 	var tags []string
 	hidden := 0
+	labels = slices.Clone(labels)
+	slices.SortStableFunc(labels, func(a, b string) int { return todoRank(a) - todoRank(b) })
 	for _, l := range labels {
 		l = StripControl(l)
 		if l == "" {
@@ -34,6 +37,14 @@ func labelTags(labels []string) []string {
 		tags = append(tags, "+"+strconv.Itoa(hidden))
 	}
 	return tags
+}
+
+// todoRank puts the todo labels before the others.
+func todoRank(label string) int {
+	if task.IsTodo(label) {
+		return 0
+	}
+	return 1
 }
 
 // labelPalette is what a label's colour is picked from: no green, which

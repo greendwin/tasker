@@ -34,8 +34,13 @@ func TestReposAllowLongPaths(t *testing.T) {
 	}
 }
 
+// On Windows, which ignores a folder's mode, it is the read-only file that
+// could stop the removal.
 func TestRemoveAllRemovesAReadOnlyTree(t *testing.T) {
 	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root removes a read-only tree anyway")
+	}
 
 	root := filepath.Join(t.TempDir(), "tree")
 	ro := filepath.Join(root, "sub", "ro")

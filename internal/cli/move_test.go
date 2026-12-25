@@ -70,6 +70,28 @@ func TestMoveOfATaskNamedTwice(t *testing.T) {
 	}
 }
 
+// Tasks moved together cannot end up beneath each other (o2/b263a52): they share
+// one destination, and a task above it is refused before anything is written,
+// wherever it stands among the refs.
+func TestMoveTogetherRefusesATaskAboveTheDestination(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	above := refOf(t, mustRun(t, dir, "new", "Above"), "created")
+	dest := refOf(t, mustRun(t, dir, "add", above, "Destination"), "added")
+	other := refOf(t, mustRun(t, dir, "new", "Other"), "created")
+
+	for _, refs := range [][]string{{above, other}, {other, above}} {
+		out, errOut, code := run(t, dir, append(append([]string{"move"}, refs...), "--parent", dest)...)
+		if code == 0 {
+			t.Errorf("move %v was accepted:\n%s%s", refs, out, errOut)
+		}
+		if got := resolveTask(t, boardOf(t, dir), other).ParentID; got != "" {
+			t.Errorf("move %v moved the other task before the refusal", refs)
+		}
+	}
+}
+
 // A move that asks for the parent the task already has is reported as such,
 // with no row marked and nothing written.
 func TestMoveThatChangesNothingSaysSo(t *testing.T) {

@@ -274,9 +274,9 @@ func checkDescription(description string) (string, error) {
 // Private-use code points are accepted although unicode.IsPrint is not: git-bug
 // accepts them, terminal glyph fonts (Nerd Font, powerline) draw their icons
 // there, so pasted shell prompts carry them, and they cannot carry a control
-// sequence.
+// sequence. So are the joiners inside emoji and words (see task.Unjoined).
 func safeOneLine(s string) bool {
-	for _, r := range s {
+	for _, r := range task.Unjoined(s) {
 		if !unicode.IsPrint(r) && !unicode.Is(unicode.Co, r) {
 			return false
 		}
@@ -286,9 +286,9 @@ func safeOneLine(s string) bool {
 
 // safeMultiline is safeOneLine for text written across lines: the line
 // endings and the tab it is laid out with are allowed, and nothing else that
-// cannot be printed is, private-use glyphs excepted for the reason given there.
+// cannot be printed is, private-use glyphs and joiners excepted as they are there.
 func safeMultiline(s string) bool {
-	for _, r := range s {
+	for _, r := range task.Unjoined(s) {
 		switch r {
 		case '\n', '\r', '\t':
 			continue

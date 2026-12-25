@@ -16,7 +16,7 @@ func labelRow(t *testing.T, s render.Styles, labels ...string) string {
 
 func TestRowShowsLabels(t *testing.T) {
 	got := labelRow(t, render.NewStyles(false), "spec", "todo")
-	if want := "ab1: Title #spec #todo"; got != want {
+	if want := "ab1: Title #todo #spec"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -105,5 +105,13 @@ func TestStripControlDropsInvisibleCharacters(t *testing.T) {
 		if got := render.StripControlMultiline("x\n\t" + in); got != "x\n\t"+want {
 			t.Errorf("StripControlMultiline(%+q) = %+q, want %+q", in, got, want)
 		}
+	}
+}
+
+// The todo labels are never among those a row leaves out.
+func TestRowShowsTodoLabelsFirst(t *testing.T) {
+	got := labelRow(t, render.NewStyles(false), "a", "b", "c", "todo", "todo/ui")
+	if want := "ab1: Title #todo #todo/ui #a +2"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
