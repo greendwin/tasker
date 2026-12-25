@@ -440,10 +440,20 @@ func rewriteBoard(t *testing.T, dir, root string) {
 // board into a blob git-bug cannot read, and pushes the raw board.
 func corruptTask(t *testing.T, dir, id string) {
 	t.Helper()
-	folder := taskPath(id)
+	corruptEntity(t, dir, taskPath(id), "data/ops")
+}
+
+// corruptIdentity does the same to identity id's latest version.
+func corruptIdentity(t *testing.T, dir, id string) {
+	t.Helper()
+	corruptEntity(t, dir, "identities/"+id[:2]+"/"+id, "data/version")
+}
+
+func corruptEntity(t *testing.T, dir, folder, blob string) {
+	t.Helper()
 	head := runGit(t, dir, "cat-file", "blob", boardRefName+":"+folder+"/head")
 	bad := runGitIn(t, dir, "{", "hash-object", "-w", "--stdin")
-	node := replaceAt(t, dir, head, "data/ops", "100644 blob "+bad)
+	node := replaceAt(t, dir, head, blob, "100644 blob "+bad)
 	headBlob := runGitIn(t, dir, node+"\n", "hash-object", "-w", "--stdin")
 	root := refOf(t, dir, boardRefName+"^{tree}")
 	root = replaceAt(t, dir, root, folder+"/nodes/"+node, "040000 tree "+node)
@@ -775,5 +785,86 @@ func TestSyncInterruptAfterPartialLandsKeepsFailedList(t *testing.T) {
 	}
 	if !held {
 		t.Error("nothing held an interrupt off between the move and its classification")
+	}
+}
+
+// A board that moves under a partial merge makes the round run again, and
+// both the change and what merged are kept.
+func TestSyncPartialMergeRerunsWhenTheBoardMoves(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "shared")
+	syncOK(t, a)
+	syncOK(t, b)
+	ta := writeTask(t, a, "A")
+	tbad := writeTask(t, a, "bad")
+	corruptTask(t, a, tbad)
+	tb := writeTask(t, b, "B")
+	rTip := refOf(t, remote, boardRefName)
+	var tc string
+	merges := 0
+	onMerge(t, func() {
+		if merges++; merges == 1 {
+			tc = writeTask(t, b, "C")
+		}
+	})
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	m := wantMergeFailed(t, err, tbad)
+	wantResult(t, m.Merged, []string{ta}, nil, nil)
+	if merges != 2 {
+		t.Errorf("merged %d times, want 2", merges)
+	}
+	for _, id := range []string{ta, tb, tc} {
+		if !testrepo.TaskStored(t, b, id) {
+			t.Errorf("B lacks %s", id)
+		}
+	}
+	if got := refOf(t, remote, boardRefName); got != rTip {
+		t.Errorf("the remote moved to %s", got)
+	}
+}
+
+// An identity that cannot be merged is named, and so is every task that needs
+// it; the rest of the board merges.
+func TestSyncMergeFailingIdentity(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	runGit(t, a, "config", "user.email", "a@example.com")
+	runGit(t, b, "config", "user.email", "b@example.com")
+	writeTask(t, b, "shared")
+	syncOK(t, b)
+	syncOK(t, a)
+	ta := writeTask(t, a, "A")
+	author := selfOf(t, a)
+	corruptIdentity(t, a, author)
+	tb := writeTask(t, b, "B")
+	rTip := refOf(t, remote, boardRefName)
+
+	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	var m *MergeFailedError
+	if !errors.As(err, &m) {
+		t.Fatalf("err = %v, want a *MergeFailedError", err)
+	}
+	var failed []string
+	for _, f := range m.Failed {
+		if f.Reason == "" {
+			t.Errorf("%s %s failed without a reason", f.Namespace, f.ID)
+		}
+		failed = append(failed, f.Namespace+" "+f.ID)
+	}
+	if want := []string{"bugs " + ta, "identities " + author}; !slices.Equal(failed, want) {
+		t.Errorf("Failed = %q, want %q", failed, want)
+	}
+	if want := "tasker: 1 task and 1 identity from origin could not be merged, so nothing was sent"; m.Error() != want {
+		t.Errorf("Error() = %q, want %q", m.Error(), want)
+	}
+	if testrepo.TaskStored(t, b, ta) || !testrepo.TaskStored(t, b, tb) {
+		t.Error("B should hold its own task and not the one whose author failed")
+	}
+	if got := refOf(t, remote, boardRefName); got != rTip {
+		t.Errorf("the remote moved to %s", got)
 	}
 }
