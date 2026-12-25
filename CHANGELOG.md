@@ -12,6 +12,7 @@
 - TUI: the key window (`?`) shows the running version on its bottom edge.
 - TUI: the row a new task is typed on starts with `**: `, so it reads as a task.
 - TUI: while `Shift` is held the status bar shows the capital keys that act on the row, in terminals with the kitty keyboard protocol such as Ghostty and kitty. Elsewhere it stays as it was.
+- **Fixed:** TUI: the highlighted row stops one column short of the edge, so terminals that colour their padding to match a full-width top row no longer show it two lines tall.
 
 ## 0.7.1 — 2026-12-24
 

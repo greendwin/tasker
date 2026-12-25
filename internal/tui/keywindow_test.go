@@ -414,7 +414,7 @@ func TestKeyWindowKeepsTheCursorRowStyle(t *testing.T) {
 		t.Fatalf("cursor row %d is not under the window (rows %d..%d)", row, y, y+len(win)-1)
 	}
 	cells := reversed(strings.Split(m.screen(), "\n")[row])
-	for i, rev := range cells {
+	for i, rev := range cells[:m.width-1] { // the last column is never highlighted
 		if inBox := i >= x && i < x+ww; rev == inBox {
 			t.Fatalf("cell %d of the cursor row: reverse %t, in the window %t\n%q", i, rev, inBox, strings.Split(m.screen(), "\n")[row])
 		}

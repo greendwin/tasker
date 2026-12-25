@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -125,13 +126,71 @@ func TestCursorRowIsReverseVideo(t *testing.T) {
 				if !strings.HasPrefix(l, "\x1b[7m") || !strings.HasSuffix(l, "\x1b[27m") {
 					t.Errorf("color %v: cursor line %q not in reverse video", color, l)
 				}
-				if w := ansi.StringWidth(l); w != 80 {
-					t.Errorf("color %v: cursor line width %d, want 80", color, w)
+				if w := ansi.StringWidth(l); w != 79 {
+					t.Errorf("color %v: cursor line width %d, want 79", color, w)
 				}
 			} else if strings.Contains(l, "\x1b[7m") {
 				t.Errorf("color %v: line %d is also reverse video", color, i)
 			}
 		}
+	}
+}
+
+// x5: a terminal that colours its padding to match a full-width row on the top
+// edge must not see one, so every highlighted row leaves its last cell plain.
+func TestHighlightedRowsLeaveTheLastCellPlain(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		keys []string
+	}{
+		{"cursor", nil},
+		{"edit box", []string{"e"}},
+		{"new-task row", []string{"c"}},
+		{"placeholder", []string{"m"}},
+	} {
+		for _, detail := range []bool{false, true} {
+			for _, w := range []int{1, 2, 5, 20, 80} {
+				m := New(source(standardBoard(t)), Options{})
+				cursorTo(t, m, idAD7, "")
+				send(m, c.keys...)
+				m.detail = detail
+				sized(m, w, 12)
+				pane := w
+				if detail {
+					if pane, _ = m.layout(); pane == 0 {
+						continue // the panel takes the whole width
+					}
+				}
+				lit := 0
+				rows := strings.Split(m.screen(), "\n")
+				for i, l := range rows[:m.treeHeight()] {
+					cells := reversed(l)
+					if slices.Contains(cells, true) {
+						lit++
+					}
+					if len(cells) >= pane && cells[pane-1] {
+						t.Errorf("%s, detail %v, width %d: row %d is highlighted to the edge: %q", c.name, detail, w, i, l)
+					}
+				}
+				if w >= 20 && lit == 0 {
+					t.Errorf("%s, detail %v, width %d: no highlighted row", c.name, detail, w)
+				}
+			}
+		}
+	}
+}
+
+// x5: a long title is cut at the same cell with and without the cursor.
+func TestALongTitleIsCutAlikeUnderTheCursor(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 16, 12)
+	cursorTo(t, m, idAD7, "")
+	r := m.displayRow(m.cursor) - m.top
+	on := strings.TrimRight(plainScreen(m)[r], " ")
+	send(m, "k")
+	if off := strings.TrimRight(plainScreen(m)[r], " "); on != off || !strings.HasSuffix(on, "…") {
+		t.Errorf("under the cursor %q, without it %q; want the same cut", on, off)
 	}
 }
 

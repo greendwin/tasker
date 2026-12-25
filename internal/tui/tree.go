@@ -159,8 +159,12 @@ func (m *Model) screen() string {
 	return strings.Join(out, "\n")
 }
 
-// treeLines is the tree pane, treeHeight lines of width w at most.
+// treeLines is the tree pane, treeHeight lines narrower than its width w. The
+// last column stays empty because some terminals carry a full-width coloured
+// row on the top edge into the padding above it, where the cursor row then
+// looks two lines tall.
 func (m *Model) treeLines(w int) []string {
+	w = max(w-1, 0)
 	th := m.treeHeight()
 	out := make([]string, th)
 	if len(m.lines) == 0 {
