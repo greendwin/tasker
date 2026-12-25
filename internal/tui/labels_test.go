@@ -291,3 +291,21 @@ func TestLabelPromptKeepsAnExistingTodoAll(t *testing.T) {
 		t.Errorf("status = %q", m.msg)
 	}
 }
+
+// A label with a joined emoji is in the box like any other, so it can be
+// removed there (g7/c8bd1f6).
+func TestLabelPromptHoldsAJoinedEmoji(t *testing.T) {
+	const emoji = "\U0001F469\u200d\U0001F4BB"
+	specs := labelBoardSpecs()
+	for i := range specs {
+		if specs[i].id == idAE2 {
+			specs[i].labels = []string{emoji}
+		}
+	}
+	m := labelModel(t, source(board(t, specs...)), &fakeEditor{})
+	cursorTo(t, m, idAE2, "")
+	send(m, "L")
+	if got := m.prompt.line.String(); got != emoji {
+		t.Errorf("prefill = %q, want %q", got, emoji)
+	}
+}

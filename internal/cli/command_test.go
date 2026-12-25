@@ -161,8 +161,8 @@ func TestCommandWarningGoesToStderr(t *testing.T) {
 	if len(lines) != 1 || !strings.Contains(lines[0], "boom") {
 		t.Fatalf("stderr = %q, want exactly one line: the gc failure, boom", errOut)
 	}
-	// The warning already says "tasker:", so it is printed as it is.
-	if want := "tasker: collecting loose objects: boom"; lines[0] != want {
+	// The warning's own "tasker:" gives way to the prefix.
+	if want := "tasker: warning: collecting loose objects: boom"; lines[0] != want {
 		t.Errorf("stderr line = %q, want %q", lines[0], want)
 	}
 }

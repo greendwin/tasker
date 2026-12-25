@@ -82,7 +82,7 @@ func (e *env) warnUnreadable() {
 		return
 	}
 	if h := hintText(e.opened.UnimportedTickets()); h != "" {
-		printWarning(e, h)
+		fmt.Fprintln(e.stderr, h) // a hint, not a warning
 	}
 }
 
@@ -110,13 +110,12 @@ func (e *env) command(a *app.App, fn func() (render.Summary, error)) error {
 	return err
 }
 
-// printWarning is a warning as one line on stderr: the text alone, behind
-// "tasker: warning: " unless it already says "tasker:".
+// printWarning is a warning on stderr, behind "tasker: warning:" in the
+// warning colour. A text that starts with "tasker: ", as an error does, loses
+// that.
 func printWarning(e *env, w string) {
-	if !strings.HasPrefix(w, "tasker:") {
-		w = "tasker: warning: " + w
-	}
-	fmt.Fprintln(e.stderr, w)
+	st := render.NewStyles(e.colorFor(e.stderr))
+	fmt.Fprintln(e.stderr, st.Warn("tasker: warning:"), strings.TrimPrefix(w, "tasker: "))
 }
 
 // isTerminal reports whether w is a terminal. It is a variable so that a test

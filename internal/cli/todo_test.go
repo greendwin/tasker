@@ -52,9 +52,7 @@ func TestUntodoRemovesEveryScope(t *testing.T) {
 	mustRun(t, dir, "label", a, "--add", "todo/a,todo/b,keep")
 	mustRun(t, dir, "label", b, "--add", "todo,todo/x")
 	out := mustRun(t, dir, "untodo", a, b)
-	if !strings.Contains(out, "Task "+a+" no longer todo") || !strings.Contains(out, "Task "+b+" no longer todo") {
-		t.Errorf("out = %q", out)
-	}
+	treeOnly(t, out, 2)
 	if got := labelsOf(t, dir, a); !slices.Equal(got, []string{"keep"}) {
 		t.Errorf("a labels = %v", got)
 	}

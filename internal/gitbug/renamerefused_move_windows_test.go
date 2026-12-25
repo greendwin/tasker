@@ -8,14 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 // A move cancelled while it waits out a refused rename reports the
 // cancellation, not the rename's error.
 func TestMoveCancelledDuringRenameRetryReturnsCtxErr(t *testing.T) {
-	t.Parallel()
-
 	b, dir := newBoardRef(t)
 	tree := emptyTree(t, b)
 	bg := context.Background()
@@ -39,7 +36,8 @@ func TestMoveCancelledDuringRenameRetryReturnsCtxErr(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(bg)
 	defer cancel()
-	time.AfterFunc(50*time.Millisecond, cancel)
+	onRenameRefused = cancel // serial: a package-level seam
+	t.Cleanup(func() { onRenameRefused = nil })
 
 	if err := b.move(ctx, c1, c2); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v, want context.Canceled", err)

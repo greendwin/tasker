@@ -1,12 +1,16 @@
 package gitbug
 
 import (
+	"context"
+	"database/sql"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/git-bug/git-bug/cache"
 	"github.com/git-bug/git-bug/repository"
+	"modernc.org/sqlite"
 
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -79,5 +83,43 @@ func TestOpenDoesNotRetryOtherErrors(t *testing.T) {
 	}
 	if *calls != 1 {
 		t.Errorf("cache opened %d times, want 1", *calls)
+	}
+}
+
+// The typed branch of isBusy, on the error the driver itself returns: a
+// second connection asks for a write lock the first one holds.
+func TestIsBusyOnTheDriversError(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	file := filepath.Join(t.TempDir(), "x.db")
+	connect := func() *sql.Conn {
+		db, err := sql.Open("sqlite", file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		c, err := db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		return c
+	}
+	first, second := connect(), connect()
+	if _, err := first.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := second.ExecContext(ctx, "BEGIN IMMEDIATE")
+	var typed *sqlite.Error
+	if !errors.As(err, &typed) {
+		t.Fatalf("err = %T %v, want a *sqlite.Error", err, err)
+	}
+	if !isBusy(err) {
+		t.Errorf("isBusy(%v) = false", err)
+	}
+	_, err = second.ExecContext(ctx, "not sql")
+	if !errors.As(err, &typed) || isBusy(err) {
+		t.Errorf("isBusy(%v) = true, want false for another SQLite error", err)
 	}
 }

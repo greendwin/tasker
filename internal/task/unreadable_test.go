@@ -200,3 +200,18 @@ func TestUnreadableErrorText(t *testing.T) {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }
+
+// A stub never stands between two siblings that have an order key: it is a
+// root without one, and those sort last. So an order that holds among the
+// readable siblings also holds on the screen.
+func TestStubsSortAfterKeyedRoots(t *testing.T) {
+	t.Parallel()
+
+	b := NewBoardWith([]Snapshot{
+		{ID: strings.Repeat("0", 64), Labels: []string{AliasPrefix + "a0", OrdPrefix + "a"}},
+		{ID: strings.Repeat("f", 64), Labels: []string{AliasPrefix + "b0", OrdPrefix + "b"}},
+	}, []Unreadable{{ID: strings.Repeat("1", 64), Newer: true}})
+	if len(b.Roots) != 3 || !b.Roots[2].isStub() {
+		t.Errorf("roots = %v, want the stub last", b.Roots)
+	}
+}

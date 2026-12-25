@@ -54,7 +54,7 @@ func TestOpenSubtasksListsTheWorkInTheWay(t *testing.T) {
 	story := mustResolve(t, b, "ab1")
 	open := []*task.Task{mustResolve(t, b, "ad7"), mustResolve(t, b, "ae2")}
 
-	got := render.OpenSubtasks(b, story, open, "Finish", render.Options{})
+	got := render.OpenSubtasks(b, story, open, render.Refusal{Do: "Finish", Open: "unfinished"}, render.Options{})
 
 	want := strings.Join([]string{
 		"Task ab1 has unfinished subtasks",
@@ -78,7 +78,7 @@ func TestOpenSubtasksForReviewSaysOpen(t *testing.T) {
 	b := fixtureBoard(t)
 	open := []*task.Task{mustResolve(t, b, "ad7")}
 
-	got := render.OpenSubtasks(b, mustResolve(t, b, "ab1"), open, "Review", render.Options{})
+	got := render.OpenSubtasks(b, mustResolve(t, b, "ab1"), open, render.Refusal{Do: "Review", Open: "open"}, render.Options{})
 
 	for _, want := range []string{
 		"Task ab1 has open subtasks\nReview its open subtasks first, or use --force\n",
@@ -99,7 +99,7 @@ func TestOpenSubtasksWarnsInAmber(t *testing.T) {
 	b := fixtureBoard(t)
 	open := []*task.Task{mustResolve(t, b, "ad7")}
 
-	got := render.OpenSubtasks(b, mustResolve(t, b, "ab1"), open, "Cancel", render.Options{Color: true})
+	got := render.OpenSubtasks(b, mustResolve(t, b, "ab1"), open, render.Refusal{Do: "Cancel", Open: "unfinished"}, render.Options{Color: true})
 
 	if !strings.HasPrefix(got, "\x1b[93m") {
 		t.Errorf("OpenSubtasks = %q, want the headline in amber", got)

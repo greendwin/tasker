@@ -27,7 +27,8 @@ type Styles struct {
 	Cancelled func(string) string
 	// Review styles the "**review**" tag.
 	Review func(string) string
-	// Count styles a "(+N subtasks)" annotation and a header's story count.
+	// Count styles what is said beside the point: a "(+N subtasks)"
+	// annotation, a header's story count, a note under a heading.
 	Count func(string) string
 	// Cat styles a category header.
 	Cat func(string) string
@@ -38,8 +39,8 @@ type Styles struct {
 	Section func(string) string
 	// Success styles the headline a mutating command opens with.
 	Success func(string) string
-	// Warn styles the headline of a refusal: a command that could have gone
-	// ahead, had it been asked for again.
+	// Warn styles the headline of a refusal, a command that could have gone
+	// ahead had it been asked for again, and the prefix of a warning.
 	Warn func(string) string
 	// Command styles a command to type, and a file's content to paste.
 	Command func(string) string

@@ -16,38 +16,42 @@ func Headline(b *task.Board, t *task.Task, verb string, o Options) string {
 	st := NewStyles(o.Color)
 	start := 0
 	if t.Alias == "" {
-		start = b.UniqueStarts()[t.ID]
+		start = uniqueStarts(b, o)[t.ID]
 	}
 	return st.Success("Task ") + styleRef(t, Ref(t), start, st) + st.Success(" "+verb) + "\n"
 }
 
+// uniqueStarts is Board.UniqueStarts, or nil without colour, which is all it
+// is used for.
+func uniqueStarts(b *task.Board, o Options) map[string]int {
+	if !o.Color {
+		return nil
+	}
+	return b.UniqueStarts()
+}
+
+// Refusal is how OpenSubtasks words what is in the way of a command. Do is what
+// the reader is to do with that work first, "Finish", and Open is what the
+// work is called: "unfinished", which includes work in review, or "open".
+type Refusal struct{ Do, Open string }
+
 // OpenSubtasks is the refusal a closing verb prints when the task it names
-// still has unfinished work beneath it and --force was not given. verb is what
-// the reader is to do with that work first — "Finish" for done, "Cancel" for
-// cancel, "Review" for review — and open is every descendant in the way,
-// drawn flat at one level of indent.
-//
-// The wording keys on verb: "Review" speaks of open subtasks, since only open
-// work blocks a review; every other verb speaks of unfinished ones, which
-// include those in review.
+// still has work beneath it that blocks the command and --force was not given.
+// open is every descendant in the way, drawn flat at one level of indent.
 //
 // No row is marked: nothing was changed, and "<<<" says a command changed this.
 // The markers are shown as --all shows them, because a list headed
 // "Unfinished subtasks" or "Open subtasks" whose marker column is blank
 // throughout reads as a defect.
-func OpenSubtasks(b *task.Board, t *task.Task, open []*task.Task, verb string, o Options) string {
+func OpenSubtasks(b *task.Board, t *task.Task, open []*task.Task, words Refusal, o Options) string {
 	st := NewStyles(o.Color)
 
 	var out strings.Builder
-	word, heading := "unfinished", "Unfinished subtasks:"
-	if verb == "Review" {
-		word, heading = "open", "Open subtasks:"
-	}
-	out.WriteString(st.Warn("Task "+Ref(t)+" has "+word+" subtasks") + "\n")
-	out.WriteString(verb + " its " + word + " subtasks first, or use --force\n")
+	out.WriteString(st.Warn("Task "+Ref(t)+" has "+words.Open+" subtasks") + "\n")
+	out.WriteString(words.Do + " its " + words.Open + " subtasks first, or use --force\n")
 	out.WriteString("\n")
-	out.WriteString(st.Section(heading) + "\n")
-	starts := b.UniqueStarts()
+	out.WriteString(st.Section(strings.ToUpper(words.Open[:1])+words.Open[1:]+" subtasks:") + "\n")
+	starts := uniqueStarts(b, o)
 	for _, sub := range open {
 		out.WriteString(Row(sub, 1, starts[sub.ID], true, nil, st) + "\n")
 	}

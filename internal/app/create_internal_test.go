@@ -52,3 +52,21 @@ func TestReleasedAliasErrorLeavesAPlainFailureAlone(t *testing.T) {
 		t.Errorf("err = %v, want the creation failure unchanged", err)
 	}
 }
+
+// A joined emoji is text like any other; a joiner anywhere else is refused.
+func TestTextTakesJoinersOnlyInPlace(t *testing.T) {
+	t.Parallel()
+	const joined, stray = "Ship \U0001F469\u200d\U0001F4BB mode", "Ship\u200d it"
+	if got, err := checkTitle(joined); err != nil || got != joined {
+		t.Errorf("title = %q, %v", got, err)
+	}
+	if got, err := checkDescription(joined + "\n"); err != nil || got != joined+"\n" {
+		t.Errorf("description = %q, %v", got, err)
+	}
+	if _, err := checkTitle(stray); !errors.Is(err, ErrUnsafeTitle) {
+		t.Errorf("stray joiner in a title: %v", err)
+	}
+	if _, err := checkDescription(stray); !errors.Is(err, ErrUnsafeDescription) {
+		t.Errorf("stray joiner in a description: %v", err)
+	}
+}

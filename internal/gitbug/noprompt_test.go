@@ -40,8 +40,13 @@ func TestNoPromptSSH(t *testing.T) {
 		{"program with a quote", map[string]string{"GIT_SSH": "/opt/it's/ssh"}, nil, `'/opt/it'\''s/ssh' -o BatchMode=yes`},
 		{"plink", map[string]string{"GIT_SSH_COMMAND": `"C:/Program Files/PuTTY/plink.exe"`}, nil,
 			`"C:/Program Files/PuTTY/plink.exe" -batch`},
-		{"plink with backslashes", map[string]string{"GIT_SSH": `C:\PuTTY\TortoisePlink.EXE`}, nil,
-			`'C:\PuTTY\TortoisePlink.EXE' -batch`},
+		{"plink with backslashes", map[string]string{"GIT_SSH": `C:\PuTTY\PLINK.EXE`}, nil,
+			`'C:\PuTTY\PLINK.EXE' -batch`},
+		{"tortoiseplink", map[string]string{"GIT_SSH": `C:\PuTTY\TortoisePlink.EXE`}, nil, ""},
+		{"variant tortoiseplink", map[string]string{"GIT_SSH_COMMAND": "tp", "GIT_SSH_VARIANT": "tortoiseplink"}, nil, ""},
+		{"program named putty", map[string]string{"GIT_SSH_COMMAND": "putty"}, nil, ""},
+		{"variant putty", map[string]string{"GIT_SSH_COMMAND": "my-putty"},
+			map[string]string{"ssh.variant": "putty"}, "my-putty -batch"},
 		{"unknown", map[string]string{"GIT_SSH_COMMAND": "my-wrapper"}, nil, ""},
 		{"unknown named ssh", map[string]string{"GIT_SSH_COMMAND": "my-wrapper"},
 			map[string]string{"ssh.variant": "ssh"}, "my-wrapper -o BatchMode=yes"},
@@ -57,11 +62,8 @@ func TestNoPromptSSH(t *testing.T) {
 			for k, v := range c.cfg {
 				runGit(t, dir, "config", k, v)
 			}
-			cfg, err := loadConfig(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := noPromptSSH(func(k string) string { return c.env[k] }, cfg); got != c.want {
+			config := func(k string) string { return gitConfigValue(filepath.Join(dir, ".git"), k) }
+			if got := noPromptSSH(func(k string) string { return c.env[k] }, config); got != c.want {
 				t.Errorf("noPromptSSH = %q, want %q", got, c.want)
 			}
 		})
@@ -109,6 +111,24 @@ func TestNoPromptPassesBatchModeToSSH(t *testing.T) {
 	got, err := os.ReadFile(args)
 	if err != nil || !strings.Contains(string(got), "-o BatchMode=yes") {
 		t.Errorf("ssh arguments = %q (%v), want BatchMode", got, err)
+	}
+}
+
+// The system config is git's own business: only git knows where it is.
+func TestNoPromptUsesTheSystemConfigsSSH(t *testing.T) {
+	args := filepath.Join(t.TempDir(), "args")
+	t.Setenv("ARGS", args)
+	script := writeScript(t, "ssh", `echo "$@" >> "$ARGS"; exit 255`)
+	system := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(system, []byte("[core]\n\tsshCommand = "+script+" -F system\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "0")
+	t.Setenv("GIT_CONFIG_SYSTEM", system)
+	_, _ = syncFails(t, "ssh://h.invalid/x", SyncOptions{NoPrompt: true})
+	got, err := os.ReadFile(args)
+	if err != nil || !strings.Contains(string(got), "-F system -o BatchMode=yes") {
+		t.Errorf("ssh arguments = %q (%v), want the system config's and BatchMode", got, err)
 	}
 }
 

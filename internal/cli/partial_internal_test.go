@@ -335,7 +335,8 @@ func TestMoveOfSeveralRefsNamesTheOnesNotTried(t *testing.T) {
 	e, _ := testEnv(dir, failReload)
 
 	refs := []string{ts[1].Alias, ts[2].Alias, ts[3].Alias}
-	err := runMove(e, refs, moveDest{parentRef: ts[0].ID})
+	// The first task is named twice: it is neither moved again nor "not tried".
+	err := runMove(e, append([]string{refs[0]}, refs...), moveDest{parentRef: ts[0].ID})
 	if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) {
 		t.Fatalf("err = %v, want %v and ErrReadBack", err, errDiskFull)
 	}
@@ -993,5 +994,18 @@ func TestStatusReadBackFailureHeadlinesAReturnedParent(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "Task "+render.Ref(story)+" back in review") {
 		t.Errorf("no back in review headline for the story:\n%s", out)
+	}
+}
+
+// A labelling that fails part way names the tasks it did label.
+func TestLabelFailingPartWayNamesWhatLanded(t *testing.T) {
+	dir := testrepo.New(t)
+	a1, b1 := twoOpen(t, dir)
+	e, out := testEnv(dir, failWriteOf(b1.ID))
+	if err := runRoot(e, "label", a1.ID, b1.ID, "--add", "x"); err == nil {
+		t.Fatal("label succeeded")
+	}
+	if want := "Task " + render.Ref(a1) + " labelled\n"; out.String() != want {
+		t.Errorf("stdout = %q, want %q", out, want)
 	}
 }

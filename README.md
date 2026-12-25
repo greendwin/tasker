@@ -365,11 +365,11 @@ For any other failure git's own messages are shown, then the command that failed
 and its exit code. One git command may take 10 minutes; after that sync
 says `cannot reach origin: timed out after 10m`.
 
-Ctrl+C or SIGTERM stops a sync, killing the git command it is waiting on, and
-exits (130 or 143) with `tasker: interrupted`; a sync whose push already landed
-first prints its `Sent ...` line. A signal that comes while sync records what it
-sent lets that finish: the sync then reports what it did and exits with
-`tasker: interrupted after the sync finished`.
+Ctrl+C or SIGTERM stops a sync, ending the git command it is waiting on and the
+ssh it started, and exits (130 or 143) with `tasker: interrupted`; a sync whose
+push already landed first prints its `Sent ...` line. A signal that comes while
+sync records what it sent lets that finish: the sync then reports what it did
+and exits with `tasker: interrupted after the sync finished`.
 
 ## Nesting
 
@@ -414,7 +414,8 @@ the commands below.
 | `[x]` | done |
 | `[x]` | cancelled, which also dims the whole row |
 
-Labels show after the title as `#label`, at most three, then `+N`.
+Labels show after the title as `#label`, at most three, then `+N`; `todo`
+labels come first.
 
 With colour on, a task's ref is blue with a steel blue digit (`k9`: `k` blue, `9`
 steel blue), and a hash after it is dim. A task without an alias is shown by the
@@ -532,8 +533,11 @@ Subtasks:
 ```
 
 Every command that writes says what it did in one headline, and then prints the
-part of the tree it touched, with `<<<` against the rows it changed. `(+N
-subtasks)` says how many subtasks expanding the row would show.
+part of the tree it touched, with `<<<` against the rows it changed. Given
+several tasks, `label`, `move`, `todo` and the status commands leave the
+headlines to the tree, except for a task it cannot speak for, such as one that
+`was already finished`. `(+N subtasks)` says how many subtasks expanding the row
+would show.
 
 ## Commands
 
@@ -544,7 +548,7 @@ subtasks)` says how many subtasks expanding the row would show.
 | `tasker new <title> [--cat <cat>] [-d/--desc <text>] [-e]` | create a story, in an existing category; `-e` then opens it in git's editor |
 | `tasker add <parent> <title> [-d/--desc <text>] [-e]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it; `-e` then opens it in git's editor |
 | `tasker edit <ref> [-t/--title <text>] [-d/--desc <text>]` | change a title or a description; `--desc ""` clears it, and with neither flag the task opens in git's editor as `# title`, a blank line, then the description (deleting the `# ` line keeps the title) |
-| `tasker label <ref>... [--add <l,...>] [--remove <l,...>]` | add or remove labels; an added label is not empty, has no whitespace, comma or control character and does not start with `t:`; removal accepts any label except `t:` ones |
+| `tasker label <ref>... [--add <l,...>] [--remove <l,...>]` | add or remove labels; an added label is not empty, has no whitespace, comma or control character and does not start with `t:`; removal accepts any label except `t:` ones, and takes `a,b` as one label when a named task has it |
 | `tasker comment <ref> [-m <text> \| -m -]` | add a comment; without `-m` git's editor opens, `-m -` reads stdin |
 | `tasker todo \| untodo <ref>... [--scope <s>]` | mark tasks `todo`, or `todo/<s>`; `untodo` removes every todo label, or only `todo/<s>`; the scope `all` is reserved |
 | `tasker cat new <name>` | create a category, ordered last |

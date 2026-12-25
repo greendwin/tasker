@@ -89,8 +89,16 @@ func (e *netError) Error() string {
 }
 func (e *netError) Unwrap() error { return e.err }
 
+// startError is a git that could not be run at all. It is no failure of a
+// remote, so its text names none.
+type startError struct{ err error }
+
+func (e *startError) Error() string { return "tasker: cannot run git: " + e.err.Error() }
+func (e *startError) Unwrap() error { return e.err }
+
 // netFailed is the error of a failed git command on remote: "tasker: git
-// <command> <remote>: <reason>", or the one line of a recognised failure.
+// <command> <remote>: <reason>", or the one line of a recognised failure. A
+// startError stays as it is.
 func netFailed(remote string, err error) error {
 	var ne *netError
 	if errors.As(err, &ne) {
@@ -98,7 +106,7 @@ func netFailed(remote string, err error) error {
 		named.remote = remote
 		return &named
 	}
-	if strings.HasPrefix(err.Error(), "tasker:") {
+	if _, ok := errors.AsType[*startError](err); ok {
 		return err
 	}
 	return fmt.Errorf("tasker: %w", err)
@@ -122,7 +130,7 @@ func shortDuration(d time.Duration) string {
 
 // gitNet runs git on gitDir for at most netTimeout (quietNetTimeout in
 // no-prompt mode), returning its standard output. A failure is a *netError
-// wrapping the *exec.ExitError.
+// wrapping the *exec.ExitError, or a *startError when git did not run.
 func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (string, error) {
 	limit := netTimeout
 	if io.NoPrompt {
@@ -135,7 +143,6 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 	cmd.WaitDelay = netWaitDelay
 	if io.NoPrompt {
 		cmd.Env = append(cmd.Env, noPromptEnv(io.SSHCommand)...)
-		ownSession(cmd)
 	} else {
 		cmd.Stdin = io.Stdin
 	}
@@ -143,7 +150,7 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 	cmd.Stderr = filter
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	err := cmd.Run()
+	err := runNet(cmd, io.NoPrompt)
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil // git succeeded; only a child it left behind held its output
 	}
@@ -154,7 +161,7 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 		var xe *exec.Error
 		switch {
 		case errors.As(err, &xe):
-			return stdout.String(), fmt.Errorf("tasker: cannot run git: %w", xe.Err)
+			return stdout.String(), &startError{xe.Err}
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
 			reason = "timed out after " + shortDuration(limit)
 			failure = netFailure{failUnreachable, reason}
@@ -171,11 +178,13 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 	return stdout.String(), nil
 }
 
-// gitExit runs git locally and returns its exit code and standard error; err
-// is set when git could not run or was killed by a signal.
+// gitExit runs git locally, out of reach of the terminal's Ctrl+C (see
+// ownGroup), and returns its exit code and standard error; err is set when git
+// could not run or was killed by a signal.
 func gitExit(gitDir string, args ...string) (code int, stdout, stderr string, err error) {
 	cmd := exec.Command("git", append([]string{"--git-dir=" + gitDir}, args...)...)
 	cmd.Env = gitEnv()
+	ownGroup(cmd)
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut

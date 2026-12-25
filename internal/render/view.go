@@ -33,7 +33,7 @@ func View(b *task.Board, t *task.Task, o Options) string {
 // reader such as the TUI that reports the repairs somewhere else.
 func Detail(b *task.Board, t *task.Task, o Options) string {
 	st := NewStyles(o.Color)
-	starts := b.UniqueStarts()
+	starts := uniqueStarts(b, o)
 
 	var out strings.Builder
 	// Pending markers are shown here, unlike in a list row: on a single

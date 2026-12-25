@@ -162,14 +162,10 @@ func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remote
 		if err != nil {
 			return SyncResult{}, false, err
 		}
-		err = board.move(ctx, local, partial)
+		moved, err := s.landPartial(ctx, board, local, remoteTip, partial)
 		if errors.Is(err, repository.ErrRefChanged) {
 			return SyncResult{}, false, nil
 		}
-		if err != nil {
-			return SyncResult{}, false, fmt.Errorf("tasker: moving %s: %w", boardRefName, err)
-		}
-		moved, err := s.classifyHeld(local, remoteTip, partial)
 		if err != nil {
 			return SyncResult{}, false, err
 		}
@@ -181,11 +177,20 @@ func (s *syncer) keepPartial(ctx context.Context, board *boardRef, local, remote
 	return SyncResult{}, false, &MergeFailedError{Remote: s.remote, Failed: failed, Merged: s.res}
 }
 
-// classifyHeld classifies a partial merge that has landed, with Ctrl+C held
-// and on its own context: a cancel now must not cost the caller the
-// MergeFailedError, which is what tells the user what failed.
-func (s *syncer) classifyHeld(local, remoteTip, partial repository.Hash) (SyncResult, error) {
+// landPartial moves the board to the partial merge and classifies it, under
+// one hold and the classifying on its own context: a cancel after the move
+// must not cost the caller the MergeFailedError, which is what tells the user
+// what failed. It fails with repository.ErrRefChanged when the board is no
+// longer at local.
+func (s *syncer) landPartial(ctx context.Context, board *boardRef, local, remoteTip, partial repository.Hash) (SyncResult, error) {
 	defer interrupt.Hold()()
+	err := board.move(ctx, local, partial)
+	if errors.Is(err, repository.ErrRefChanged) {
+		return SyncResult{}, err
+	}
+	if err != nil {
+		return SyncResult{}, fmt.Errorf("tasker: moving %s: %w", boardRefName, err)
+	}
 	if afterPartial != nil {
 		afterPartial()
 	}

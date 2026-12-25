@@ -8,9 +8,9 @@ import (
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// Each moved task gets its own headline naming the new parent, and the whole
-// run is drawn as one context tree with both moved rows marked.
-func TestMoveReportsEachTaskAndDrawsOneTree(t *testing.T) {
+// A move of several tasks is one context tree with the moved rows marked: it
+// shows the new parent, so no line repeats it.
+func TestMoveOfSeveralDrawsOneTree(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
@@ -22,19 +22,7 @@ func TestMoveReportsEachTaskAndDrawsOneTree(t *testing.T) {
 
 	out := mustRun(t, dir, "move", a1, a2, "--parent", b1)
 
-	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	want1 := "Task " + a1 + " moved under " + b1
-	want2 := "Task " + a2 + " moved under " + b1
-	if lines[0] != want1 || lines[1] != want2 {
-		t.Errorf("headlines = %q, %q; want %q, %q", lines[0], lines[1], want1, want2)
-	}
-	if n := strings.Count(out, "<<<"); n != 2 {
-		t.Errorf("output carries %d highlights, want 2:\n%s", n, out)
-	}
-	// One tree for the whole run, not one per task.
-	if n := strings.Count(out, "\n\n"); n != 1 {
-		t.Errorf("output holds %d trees, want 1:\n%s", n, out)
-	}
+	treeOnly(t, out, 2)
 
 	b := boardOf(t, dir)
 	parent := resolveTask(t, b, b1)
@@ -61,6 +49,46 @@ func TestMoveToRootSaysSo(t *testing.T) {
 	}
 	if got := resolveTask(t, boardOf(t, dir), a1).ParentID; got != "" {
 		t.Errorf("ParentID = %q, want empty", got)
+	}
+}
+
+// A task named twice moves once and is reported as one task that moved.
+func TestMoveOfATaskNamedTwice(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	a1 := refOf(t, mustRun(t, dir, "add", story, "Design login flow"), "added")
+
+	out := mustRun(t, dir, "move", a1, a1, "--root")
+
+	if want := "Task " + a1 + " moved to root"; !strings.HasPrefix(out, want+"\n") {
+		t.Errorf("first line of %q, want %q", out, want)
+	}
+	if strings.Contains(out, "already there") {
+		t.Errorf("the second mention is reported too:\n%s", out)
+	}
+}
+
+// Tasks moved together cannot end up beneath each other (o2/b263a52): they share
+// one destination, and a task above it is refused before anything is written,
+// wherever it stands among the refs.
+func TestMoveTogetherRefusesATaskAboveTheDestination(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	above := refOf(t, mustRun(t, dir, "new", "Above"), "created")
+	dest := refOf(t, mustRun(t, dir, "add", above, "Destination"), "added")
+	other := refOf(t, mustRun(t, dir, "new", "Other"), "created")
+
+	for _, refs := range [][]string{{above, other}, {other, above}} {
+		out, errOut, code := run(t, dir, append(append([]string{"move"}, refs...), "--parent", dest)...)
+		if code == 0 {
+			t.Errorf("move %v was accepted:\n%s%s", refs, out, errOut)
+		}
+		if got := resolveTask(t, boardOf(t, dir), other).ParentID; got != "" {
+			t.Errorf("move %v moved the other task before the refusal", refs)
+		}
 	}
 }
 

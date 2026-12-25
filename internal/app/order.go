@@ -218,12 +218,13 @@ func (a *App) checkReparenting(moving []*task.Task, newParentID string, newParen
 
 // siblingsWith is parentID's sibling set — Roots, or Children[parentID] — with
 // every task in moving present in it, even one not actually there yet because
-// it is about to be reparented in. Stubs are left out: they have no order key
-// to keep, and a renormalisation must never write to one. PlaceAfter and
-// PlaceFront both require every member of moving to already be a member of
-// the siblings they are given; a task pulled in from elsewhere earns that
-// membership here, rather than being refused as ErrNotSibling for the very
-// reason this command exists.
+// it is about to be reparented in. Stubs are left out: a renormalisation
+// must never write to one, and as roots without an order key they sort after
+// every sibling that has one, so none stands inside an order that holds.
+// PlaceAfter and PlaceFront both require every member of moving to already be
+// a member of the siblings they are given; a task pulled in from elsewhere
+// earns that membership here, rather than being refused as ErrNotSibling for
+// the very reason this command exists.
 //
 // For roots, the set is only those of category cat (Task.CatToWrite, "" for
 // the uncategorised group): the board lists a category's stories together, so
