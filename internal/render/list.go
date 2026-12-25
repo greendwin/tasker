@@ -639,8 +639,9 @@ func annotate(plainText, styled string, annots []string) string {
 // C0 range and DEL, and the C1 range U+0080-U+009F with them, where U+009B is
 // a single-byte CSI that some terminals act on exactly as they act on
 // "ESC [". The invisible format characters go too (see invisible): a bidi mark
-// would reorder the rest of the line. Such a field is otherwise printed literally — there is no markup
-// to escape — but it must never be able to emit an escape sequence of its own.
+// would reorder the rest of the line. Such a field is otherwise printed
+// literally — there is no markup to escape — but it must never be able to emit
+// an escape sequence of its own.
 //
 // It is exported so that every renderer of stored text, such as the MCP
 // server's, filters by this one rule.

@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -166,7 +167,10 @@ func moveRun(e *env, a *app.App, refs []string, dest moveDest) (render.Summary, 
 
 	o := render.Options{Color: e.color()}
 
+	// A task named twice moves once. typed is each id's ref as the user gave
+	// it, in step with ids.
 	ids := make([]string, 0, len(refs))
+	typed := make([]string, 0, len(refs))
 	for _, ref := range refs {
 		t, rerr := resolve(a.Board(), ref)
 		if rerr != nil {
@@ -175,7 +179,11 @@ func moveRun(e *env, a *app.App, refs []string, dest moveDest) (render.Summary, 
 		if cerr := check(t.ID); cerr != nil {
 			return none, cerr
 		}
+		if slices.Contains(ids, t.ID) {
+			continue
+		}
 		ids = append(ids, t.ID)
+		typed = append(typed, ref)
 	}
 
 	var named, changed []string
@@ -185,10 +193,10 @@ func moveRun(e *env, a *app.App, refs []string, dest moveDest) (render.Summary, 
 	for i, id := range ids {
 		// untried names what a break leaves unreached, as the user typed it.
 		untried := func(err error) error {
-			if i+1 >= len(refs) {
+			if i+1 >= len(typed) {
 				return err
 			}
-			return fmt.Errorf("%w\nnot tried: %s", err, strings.Join(refs[i+1:], ", "))
+			return fmt.Errorf("%w\nnot tried: %s", err, strings.Join(typed[i+1:], ", "))
 		}
 		// before is the task as it stood ahead of the write; the write reloads
 		// the board but leaves this value as it was.

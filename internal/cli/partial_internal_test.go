@@ -335,7 +335,8 @@ func TestMoveOfSeveralRefsNamesTheOnesNotTried(t *testing.T) {
 	e, _ := testEnv(dir, failReload)
 
 	refs := []string{ts[1].Alias, ts[2].Alias, ts[3].Alias}
-	err := runMove(e, refs, moveDest{parentRef: ts[0].ID})
+	// The first task is named twice: it is neither moved again nor "not tried".
+	err := runMove(e, append([]string{refs[0]}, refs...), moveDest{parentRef: ts[0].ID})
 	if !errors.Is(err, errDiskFull) || !errors.Is(err, app.ErrReadBack) {
 		t.Fatalf("err = %v, want %v and ErrReadBack", err, errDiskFull)
 	}

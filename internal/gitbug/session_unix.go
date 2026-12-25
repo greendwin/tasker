@@ -17,7 +17,7 @@ import (
 var psCommand = "ps"
 
 // psTimeout bounds one listing of the processes: a cancel must stay quick.
-const psTimeout = time.Second
+const psTimeout = 500 * time.Millisecond
 
 // runNet runs a network git command so that cancelling it ends what it
 // started too, such as ssh, which outlives a killed git. With alone it runs
@@ -60,7 +60,8 @@ func cancelled(err error) error {
 func descendants(pid int) []int {
 	ctx, cancel := context.WithTimeout(context.Background(), psTimeout)
 	defer cancel()
-	ps := exec.CommandContext(ctx, psCommand, "-A", "-o", "pid=,ppid=")
+	// Two -o: FreeBSD takes all after the first "=" as one header.
+	ps := exec.CommandContext(ctx, psCommand, "-A", "-o", "pid=", "-o", "ppid=")
 	ps.WaitDelay = 100 * time.Millisecond
 	ownGroup(ps)
 	out, err := ps.Output()

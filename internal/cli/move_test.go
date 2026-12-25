@@ -52,6 +52,24 @@ func TestMoveToRootSaysSo(t *testing.T) {
 	}
 }
 
+// A task named twice moves once and is reported as one task that moved.
+func TestMoveOfATaskNamedTwice(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	story := refOf(t, mustRun(t, dir, "new", "Build authentication"), "created")
+	a1 := refOf(t, mustRun(t, dir, "add", story, "Design login flow"), "added")
+
+	out := mustRun(t, dir, "move", a1, a1, "--root")
+
+	if want := "Task " + a1 + " moved to root"; !strings.HasPrefix(out, want+"\n") {
+		t.Errorf("first line of %q, want %q", out, want)
+	}
+	if strings.Contains(out, "already there") {
+		t.Errorf("the second mention is reported too:\n%s", out)
+	}
+}
+
 // A move that asks for the parent the task already has is reported as such,
 // with no row marked and nothing written.
 func TestMoveThatChangesNothingSaysSo(t *testing.T) {

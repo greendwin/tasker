@@ -97,8 +97,8 @@ func (e *startError) Error() string { return "tasker: cannot run git: " + e.err.
 func (e *startError) Unwrap() error { return e.err }
 
 // netFailed is the error of a failed git command on remote: "tasker: git
-// <command> <remote>: <reason>", or the one line of a recognised failure. A startError stays as it
-// is.
+// <command> <remote>: <reason>", or the one line of a recognised failure. A
+// startError stays as it is.
 func netFailed(remote string, err error) error {
 	var ne *netError
 	if errors.As(err, &ne) {
