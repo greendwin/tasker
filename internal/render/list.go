@@ -13,6 +13,13 @@ import (
 // starts: column 58, counted from one, as the Global Constraints pin it.
 const annotationColumn = 57
 
+// markedWidth is the longest row that still moves its group's "<<<" column:
+// one long title must not push every marker off the screen.
+const markedWidth = 100
+
+// highlightMark is the marker of a row a command changed.
+const highlightMark = "<<<"
+
 // uncategorizedHeader is the literal header the roots without a t:cat:
 // label are grouped under.
 const uncategorizedHeader = "(uncategorized)"
@@ -22,8 +29,8 @@ type Options struct {
 	// Color turns the palette on. With it false the output contains no
 	// escape sequence at all.
 	Color bool
-	// Highlight is keyed by entity id and marks the rows that get "<<<".
-	// A nil map highlights nothing.
+	// Highlight is keyed by entity id and marks the rows that get "<<<",
+	// lined up within each category group. A nil map highlights nothing.
 	Highlight map[string]bool
 }
 
@@ -201,23 +208,51 @@ func lines(b *task.Board, vis map[string]bool, keep Filter, showPending bool, em
 		if folded[g.cat] {
 			continue
 		}
-		for _, root := range g.roots {
-			out = appendTree(out, b, root, g.cat, level, vis, keep, showPending, starts, o, st)
+		draw := func(out []Line, st Styles) []Line {
+			for _, root := range g.roots {
+				out = appendTree(out, b, root, g.cat, level, vis, keep, showPending, starts, st)
+			}
+			return out
+		}
+		first := len(out)
+		out = draw(out, st)
+		if len(o.Highlight) > 0 {
+			markRows(out[first:], draw(nil, NewStyles(false)), o.Highlight, st)
 		}
 	}
 	return out
 }
 
+// markRows appends the highlight marker to the rows of one group whose tasks
+// are in marked, all in one column: past the longest marked row, but never
+// before the annotation column. A row over markedWidth moves no other marker,
+// and its own follows its text. unstyled is the same rows without colour,
+// which their widths are counted on.
+func markRows(rows, unstyled []Line, marked map[string]bool, st Styles) {
+	column := annotationColumn
+	for _, l := range unstyled {
+		if n := utf8.RuneCountInString(l.Text); marked[l.TaskID] && n <= markedWidth {
+			column = max(column, n+1)
+		}
+	}
+	for i, l := range unstyled {
+		if marked[l.TaskID] {
+			gap := max(column-utf8.RuneCountInString(l.Text), 1)
+			rows[i].Text += strings.Repeat(" ", gap) + st.Mark(highlightMark)
+		}
+	}
+}
+
 // appendTree appends t and its visible descendants in board order.
-func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, vis map[string]bool, keep Filter, showPending bool, starts map[string]int, o Options, st Styles) []Line {
+func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, vis map[string]bool, keep Filter, showPending bool, starts map[string]int, st Styles) []Line {
 	if !vis[t.ID] {
 		return out
 	}
 	text, at := "", 2*level
 	if t.Unreadable != nil {
-		text = stubRow(t, level, annotations(b, t, vis, keep, o, st), st)
+		text = stubRow(t, level, annotations(b, t, vis, keep, st), st)
 	} else {
-		text, at = row(t, Ref(t), true, level, starts[t.ID], showPending, annotations(b, t, vis, keep, o, st), st)
+		text, at = row(t, Ref(t), true, level, starts[t.ID], showPending, annotations(b, t, vis, keep, st), st)
 	}
 	out = append(out, Line{TaskID: t.ID, Cat: cat, Text: text, TitleAt: at})
 	kids := b.Children[t.ID]
@@ -227,7 +262,7 @@ func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, 
 		kids = append(append([]*task.Task(nil), kids...), b.FiledUnder[t.ID]...)
 	}
 	for _, c := range kids {
-		out = appendTree(out, b, c, cat, level+1, vis, keep, showPending, starts, o, st)
+		out = appendTree(out, b, c, cat, level+1, vis, keep, showPending, starts, st)
 	}
 	return out
 }
@@ -372,17 +407,13 @@ func header(g group, glyph string, tui, folded bool, st Styles) string {
 	return annotate(glyph+name, glyph+st.Cat(name), []string{st.Count(count(n))})
 }
 
-// annotations assembles a row's annotation column, already styled, in the
-// order the format pins: the subtask count, then the highlight marker.
-func annotations(b *task.Board, t *task.Task, vis map[string]bool, keep Filter, o Options, st Styles) []string {
-	var out []string
+// annotations assembles a row's annotation column, already styled: the
+// subtask count. The highlight marker is added by markRows.
+func annotations(b *task.Board, t *task.Task, vis map[string]bool, keep Filter, st Styles) []string {
 	if a := subtaskCount(expandCount(b, t, vis, keep), st); a != "" {
-		out = append(out, a)
+		return []string{a}
 	}
-	if o.Highlight[t.ID] {
-		out = append(out, st.Mark("<<<"))
-	}
-	return out
+	return nil
 }
 
 // subtaskCount is the styled "(+N subtasks)" annotation, "(+1 subtask)" for

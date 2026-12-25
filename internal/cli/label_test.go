@@ -25,13 +25,7 @@ func TestLabelAddRemove(t *testing.T) {
 	before := len(boardSubjects(t, dir))
 
 	out := mustRun(t, dir, "label", a, b, "--add", "spec,plan", "--remove", "x")
-	lines := strings.Split(out, "\n")
-	if lines[0] != "Task "+a+" labelled" {
-		t.Errorf("first line = %q", lines[0])
-	}
-	if !strings.Contains(out, "Task "+b+" labelled") {
-		t.Errorf("no headline for %s:\n%s", b, out)
-	}
+	treeOnly(t, out, 2)
 	for _, ref := range []string{a, b} {
 		if got := labelsOf(t, dir, ref); !slices.Equal(got, []string{"plan", "spec"}) {
 			t.Errorf("%s labels = %v, want [plan spec]", ref, got)

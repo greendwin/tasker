@@ -8,9 +8,9 @@ import (
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// Each moved task gets its own headline naming the new parent, and the whole
-// run is drawn as one context tree with both moved rows marked.
-func TestMoveReportsEachTaskAndDrawsOneTree(t *testing.T) {
+// A move of several tasks is one context tree with the moved rows marked: it
+// shows the new parent, so no line repeats it.
+func TestMoveOfSeveralDrawsOneTree(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
@@ -22,19 +22,7 @@ func TestMoveReportsEachTaskAndDrawsOneTree(t *testing.T) {
 
 	out := mustRun(t, dir, "move", a1, a2, "--parent", b1)
 
-	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	want1 := "Task " + a1 + " moved under " + b1
-	want2 := "Task " + a2 + " moved under " + b1
-	if lines[0] != want1 || lines[1] != want2 {
-		t.Errorf("headlines = %q, %q; want %q, %q", lines[0], lines[1], want1, want2)
-	}
-	if n := strings.Count(out, "<<<"); n != 2 {
-		t.Errorf("output carries %d highlights, want 2:\n%s", n, out)
-	}
-	// One tree for the whole run, not one per task.
-	if n := strings.Count(out, "\n\n"); n != 1 {
-		t.Errorf("output holds %d trees, want 1:\n%s", n, out)
-	}
+	treeOnly(t, out, 2)
 
 	b := boardOf(t, dir)
 	parent := resolveTask(t, b, b1)

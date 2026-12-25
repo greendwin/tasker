@@ -135,12 +135,15 @@ func TestMoveCatSeveralRefs(t *testing.T) {
 	b := refOf(t, mustRun(t, dir, "new", "B"), "created")
 
 	out := mustRun(t, dir, "move", a, b, "--cat", "feat")
-	if !strings.HasPrefix(out, "Task "+a+" moved to Features\nTask "+b+" moved to Features\n") {
-		t.Errorf("output:\n%s", out)
+	treeOnly(t, out, 2)
+	c := refOf(t, mustRun(t, dir, "new", "C"), "created")
+	out = mustRun(t, dir, "move", a, c, "--cat", "feat")
+	if !strings.HasPrefix(out, "Task "+a+" was already there\n\n") || strings.Count(out, "Task ") != 1 {
+		t.Errorf("want a line for %s only:\n%s", a, out)
 	}
 	board := boardOf(t, dir)
-	if n := len(board.StoriesIn(board.Categories[0].ID)); n != 2 {
-		t.Errorf("category holds %d stories, want 2", n)
+	if n := len(board.StoriesIn(board.Categories[0].ID)); n != 3 {
+		t.Errorf("category holds %d stories, want 3", n)
 	}
 }
 

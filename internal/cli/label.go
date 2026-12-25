@@ -79,8 +79,9 @@ func labelRun(e *env, a *app.App, refs, add, remove []string) (render.Summary, e
 type labelVerbs struct{ done, unchanged string }
 
 // labelEach sets labels on each task the refs name, once each, with what
-// plan makes of its add and remove lists, and prints them in context. It is
-// the loop `label`, `todo` and `untodo` share.
+// plan makes of its add and remove lists, and prints them in context. After a
+// failure only the tasks it changed are named. It is the loop `label`, `todo`
+// and `untodo` share.
 func labelEach(e *env, a *app.App, verb string, refs []string, words labelVerbs, plan func(*task.Task) (add, remove []string)) (render.Summary, error) {
 	none := render.Summary{}
 	// Two refs for one task are one task: it is labelled and reported once.
@@ -99,31 +100,36 @@ func labelEach(e *env, a *app.App, verb string, refs []string, words labelVerbs,
 	}
 	summary := render.Summary{Verb: verb, Named: named}
 
+	o := render.Options{Color: e.color(), Highlight: map[string]bool{}}
 	changed := make([]bool, len(ids))
 	for i, id := range ids {
 		add, remove := plan(named[i])
 		c, err := a.SetLabels(id, add, remove)
-		if readBackFailed(err) {
-			// The write landed but the board was not read back: headlines
-			// only, no tree off a stale board.
-			// A task whose labels were already as asked is not reported.
-			changed[i] = c
+		changed[i] = c
+		if err != nil {
+			// Headlines only: after a failed read-back a tree would come off
+			// a stale board. A task whose labels were already as asked is
+			// not reported.
 			for j, t := range named[:i+1] {
 				if changed[j] {
-					fmt.Fprint(e.stdout, render.Headline(a.Board(), t, words.done, render.Options{Color: e.color()}))
+					fmt.Fprint(e.stdout, render.Headline(a.Board(), t, words.done, o))
 				}
 			}
 			return summary, err
 		}
-		if err != nil {
-			return none, err
-		}
-		changed[i] = c
 	}
-	for i, id := range ids {
-		if err := printUpdated(e, a, id, changed[i], words.done, words.unchanged); err != nil {
-			return summary, err
-		}
+	if len(ids) == 1 {
+		return summary, printUpdated(e, a, ids[0], changed[0], words.done, words.unchanged)
 	}
+	var lines []headline
+	for i, t := range named {
+		action := words.unchanged
+		if changed[i] {
+			action = words.done
+			o.Highlight[t.ID] = true
+		}
+		lines = append(lines, headline{render.Headline(a.Board(), t, action, o), changed[i]})
+	}
+	printTree(e, a.Board(), tasksOf(a.Board(), ids), printHeadlines(e, lines, nil), o)
 	return summary, nil
 }

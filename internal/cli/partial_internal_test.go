@@ -995,3 +995,16 @@ func TestStatusReadBackFailureHeadlinesAReturnedParent(t *testing.T) {
 		t.Errorf("no back in review headline for the story:\n%s", out)
 	}
 }
+
+// A labelling that fails part way names the tasks it did label.
+func TestLabelFailingPartWayNamesWhatLanded(t *testing.T) {
+	dir := testrepo.New(t)
+	a1, b1 := twoOpen(t, dir)
+	e, out := testEnv(dir, failWriteOf(b1.ID))
+	if err := runRoot(e, "label", a1.ID, b1.ID, "--add", "x"); err == nil {
+		t.Fatal("label succeeded")
+	}
+	if want := "Task " + render.Ref(a1) + " labelled\n"; out.String() != want {
+		t.Errorf("stdout = %q, want %q", out, want)
+	}
+}

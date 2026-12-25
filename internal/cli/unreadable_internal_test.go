@@ -129,3 +129,17 @@ func TestTUIStartsWithTheHint(t *testing.T) {
 		t.Errorf("stderr after the TUI: %q", errOut.String())
 	}
 }
+
+// Every warning has the same coloured prefix; a hint has none.
+func TestPrintWarningColoursThePrefix(t *testing.T) {
+	t.Parallel()
+
+	e, _ := testEnv("", nil)
+	e.colorMode = "always"
+	printWarning(e, "one")
+	printWarning(e, "tasker: two")
+	want := "\x1b[93mtasker: warning:\x1b[0m one\n\x1b[93mtasker: warning:\x1b[0m two\n"
+	if got := e.stderr.(*bytes.Buffer).String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+}

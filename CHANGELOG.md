@@ -9,6 +9,9 @@
 - **Changed:** `tasker sync` says a common network failure in one line, such as `tasker: cannot reach origin: could not resolve host`, in place of git's messages. Other failures keep git's text.
 - **Changed:** a parent that rework pulled back out of review, or out of done or cancelled, returns to review once nothing beneath it is open, in the CLI, the MCP server and the TUI; it used to stay in progress. It is never closed for you, and a parent that was never in review stays where it is. The results of the MCP tools `finish_task` and `cancel_task` name such parents in `back_in_review`.
 - **Changed:** task refs have two colours: an alias's letters are blue and its digit is steel blue. A task without an alias, shown by the start of its id, has in full blue the part that has to be typed, and the rest is dim. Subtask refs look the same and are no longer dim.
+- **Changed:** a status command, `move`, `label`, `todo` or `untodo` given several tasks prints one tree of them and no longer a `Task … finished` line for each. A task the tree cannot speak for keeps its line (`was already finished`, `restarted`, a parent pulled back), and so does every task written before a failure, which `label` used to leave out.
+- The `<<<` markers line up within each category, after its longest marked row.
+- Every warning starts with `tasker: warning:`, in yellow on a terminal.
 - TUI: the key window (`?`) shows the running version on its bottom edge.
 - TUI: the row a new task is typed on starts with `**: `, so it reads as a task.
 - TUI: while `Shift` is held the status bar shows the capital keys that act on the row, in terminals with the kitty keyboard protocol such as Ghostty and kitty. Elsewhere it stays as it was.

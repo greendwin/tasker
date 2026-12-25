@@ -71,9 +71,7 @@ func TestDoneParentAndChildInAnyOrder(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("%v: exit %d, stderr %q", args, code, errOut)
 		}
-		if n := strings.Count(out, "finished"); n != 2 {
-			t.Errorf("%v: %d headlines, want 2:\n%s", args, n, out)
-		}
+		treeOnly(t, out, 2)
 		b := boardOf(t, dir)
 		for _, r := range []string{p, c} {
 			if got := resolveTask(t, b, r).Status; got != task.StatusDone {
@@ -164,6 +162,44 @@ func TestDoneWithOpenDescendantsNeedsForce(t *testing.T) {
 	}
 }
 
+// treeOnly checks that a command on several tasks printed its tree, n rows of
+// it marked, and nothing above it.
+func treeOnly(t *testing.T, out string, n int) {
+	t.Helper()
+	if strings.Contains(out, "Task ") || strings.HasPrefix(out, "\n") || strings.Contains(out, "\n\n") {
+		t.Errorf("want one tree and no headline or blank line:\n%s", out)
+	}
+	if got := strings.Count(out, "<<<"); got != n {
+		t.Errorf("%d rows marked, want %d:\n%s", got, n, out)
+	}
+}
+
+// Among several tasks only the ones the tree cannot speak for keep a line.
+func TestStatusOfSeveralNamesOnlyTheExceptions(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	was := refOf(t, mustRun(t, dir, "new", "Was"), "created")
+	now := refOf(t, mustRun(t, dir, "new", "Now"), "created")
+	mustRun(t, dir, "done", was)
+
+	out := mustRun(t, dir, "done", was, now)
+	if !strings.HasPrefix(out, "Task "+was+" was already finished\n\n") || strings.Count(out, "Task ") != 1 {
+		t.Errorf("want a line for %s only, then the tree:\n%s", was, out)
+	}
+	out = mustRun(t, dir, "start", was, now)
+	for _, r := range []string{was, now} {
+		if !strings.Contains(out, "Task "+r+" restarted\n") {
+			t.Errorf("%s was reopened without a word:\n%s", r, out)
+		}
+	}
+	// The same task twice is one task, and keeps its line.
+	out = mustRun(t, dir, "done", now, now)
+	if !strings.HasPrefix(out, "Task "+now+" finished\n\n") {
+		t.Errorf("a single task lost its headline:\n%s", out)
+	}
+}
+
 func TestStatusAcceptsSeveralRefs(t *testing.T) {
 	t.Parallel()
 
@@ -173,17 +209,7 @@ func TestStatusAcceptsSeveralRefs(t *testing.T) {
 
 	out := mustRun(t, dir, "start", one, two)
 
-	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
-	if len(lines) < 2 || lines[0] != "Task "+one+" started" || lines[1] != "Task "+two+" started" {
-		t.Errorf("output does not open with one headline per task:\n%s", out)
-	}
-	// Every tree opens with a blank line, so one blank line is one tree.
-	if n := strings.Count(out, "\n\n"); n != 1 {
-		t.Errorf("output holds %d trees, want the one covering both tasks:\n%s", n, out)
-	}
-	if n := strings.Count(out, "<<<"); n != 2 {
-		t.Errorf("output carries %d highlights, want 2:\n%s", n, out)
-	}
+	treeOnly(t, out, 2)
 
 	b := boardOf(t, dir)
 	for _, ref := range []string{one, two} {
@@ -446,11 +472,7 @@ func TestDoneRevFinishesEveryTaskInReview(t *testing.T) {
 
 	out := mustRun(t, dir, "done", "--rev")
 
-	for _, r := range []string{a, b} {
-		if !strings.Contains(out, "Task "+r+" finished\n") {
-			t.Errorf("no headline for %s:\n%s", r, out)
-		}
-	}
+	treeOnly(t, out, 2)
 	bd := boardOf(t, dir)
 	if got := resolveTask(t, bd, c).Status; got != task.StatusInProgress {
 		t.Errorf("C is %v, want in progress", got)
@@ -474,11 +496,7 @@ func TestDoneRevWithRefsFinishesBoth(t *testing.T) {
 
 	out := mustRun(t, dir, "done", "--rev", b, a)
 
-	for _, r := range []string{a, b} {
-		if n := strings.Count(out, "Task "+r+" "); n != 1 {
-			t.Errorf("%d headlines for %s, want 1:\n%s", n, r, out)
-		}
-	}
+	treeOnly(t, out, 2)
 	if got := resolveTask(t, boardOf(t, dir), c).Status; got != task.StatusPending {
 		t.Errorf("C is %v, want pending", got)
 	}
@@ -513,7 +531,7 @@ func TestDoneWithoutRefsOrRevFails(t *testing.T) {
 }
 
 // A story that is in review is finished by done --rev together with its tasks:
-// the story, a task and a subtask all overlap, and each is reported once.
+// the story, a task and a subtask all overlap, and each is drawn once.
 func TestDoneRevClosesAStoryInReviewWithItsTasks(t *testing.T) {
 	t.Parallel()
 
@@ -531,13 +549,8 @@ func TestDoneRevClosesAStoryInReviewWithItsTasks(t *testing.T) {
 		if got := resolveTask(t, bd, r).Status; got != task.StatusDone {
 			t.Errorf("%s is %v, want done", r, got)
 		}
-		if n := strings.Count(out, "Task "+r+" finished"); n != 1 {
-			t.Errorf("%s has %d headlines, want 1:\n%s", r, n, out)
-		}
 	}
-	if n := strings.Count(out, "finished"); n != 3 {
-		t.Errorf("%d headlines, want 3:\n%s", n, out)
-	}
+	treeOnly(t, out, 3)
 }
 
 // setInReview marks tasks in review the way older data left them, whatever

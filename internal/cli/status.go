@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
@@ -154,7 +155,7 @@ func newStatusCmds(e *env) []*cobra.Command {
 }
 
 // runStatus is the body all five verbs share: validate every reference, apply
-// them with one call, and print one headline per named task followed by a
+// them with one call, and print the headlines (see printHeadlines) followed by a
 // single tree covering everything the run touched. With rev, every task in
 // review joins the named ones, after them and each once.
 func runStatus(e *env, v verb, refs []string, force, rev bool) (err error) {
@@ -232,10 +233,11 @@ func statusRun(e *env, a *app.App, v verb, refs []string, force, rev bool) (rend
 	}
 	wrote := setOf(changed)
 
-	// One headline per named task, once, whether or not it moved. After a
+	// Each named task is reported once, whether or not it moved. After a
 	// failed write only the tasks that were written are reported: the rest
 	// are not known to be at the target.
 	var named []string
+	var lines []headline
 	headlined := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		if headlined[id] || (writeErr != nil && !wrote[id]) {
@@ -250,8 +252,9 @@ func statusRun(e *env, a *app.App, v verb, refs []string, force, rev bool) (rend
 			action = "subtasks " + v.changed
 		}
 		named = append(named, id)
-		fmt.Fprint(e.stdout, render.Headline(a.Board(), &prior, action, o))
+		lines = append(lines, headline{render.Headline(a.Board(), &prior, action, o), action == v.changed})
 	}
+	printed := printHeadlines(e, lines, writeErr)
 	if readBackFailed(writeErr) {
 		printAlsoWritten(e, a.Board(), v, written, named, o)
 	}
@@ -262,11 +265,43 @@ func statusRun(e *env, a *app.App, v verb, refs []string, force, rev bool) (rend
 	// and stdout stays empty.
 	if len(named)+len(changed) > 0 && !readBackFailed(writeErr) {
 		o.Highlight = wrote
-		fmt.Fprint(e.stdout, render.Context(a.Board(), tasksOf(a.Board(), named, changed), o))
+		printTree(e, a.Board(), tasksOf(a.Board(), named, changed), printed, o)
 	}
 	summary := render.Summary{Verb: v.name, Named: dedupe(namedTasks)}
 	summary.Also = render.AlsoGroups(v.target, v.changed, notNamed(a.Board(), changed, ids))
 	return summary, writeErr
+}
+
+// headline is one reported task's line. plain is whether it only says that
+// the command did what it was asked, which the marked tree shows as well.
+type headline struct {
+	text  string
+	plain bool
+}
+
+// printHeadlines prints the lines of the tasks a command named and reports
+// whether it printed any. With several tasks a plain one is left out, unless
+// the command failed: the lines then say how far it got.
+func printHeadlines(e *env, lines []headline, err error) bool {
+	printed := false
+	for _, l := range lines {
+		if len(lines) > 1 && l.plain && err == nil {
+			continue
+		}
+		fmt.Fprint(e.stdout, l.text)
+		printed = true
+	}
+	return printed
+}
+
+// printTree prints the tasks in context, set off by a blank line from the
+// headlines above it, if there are any.
+func printTree(e *env, b *task.Board, affected []*task.Task, below bool, o render.Options) {
+	out := render.Context(b, affected, o)
+	if !below {
+		out = strings.TrimPrefix(out, "\n")
+	}
+	fmt.Fprint(e.stdout, out)
 }
 
 // printAlsoWritten prints a headline for each written task that was not

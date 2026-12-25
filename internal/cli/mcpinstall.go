@@ -96,12 +96,10 @@ func runMcpInstall(e *env) {
 	fmt.Fprint(w, "\nOutside a git repository the server starts but refuses each call.\n")
 
 	if text, fix := pathWarning(); text != "" {
-		wst := render.NewStyles(e.colorFor(e.stderr))
-		fmt.Fprintf(e.stderr, "%s %s", wst.Warn("tasker: warning:"), text)
 		if fix != "" {
-			fmt.Fprintf(e.stderr, ":\n    %s", wst.Command(fix))
+			text += ":\n    " + render.NewStyles(e.colorFor(e.stderr)).Command(fix)
 		}
-		fmt.Fprintln(e.stderr)
+		printWarning(e, text)
 	}
 }
 
