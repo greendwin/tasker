@@ -847,7 +847,7 @@ func TestRefWithoutAnAliasShowsItsUniqueStart(t *testing.T) {
 	if got := render.View(b, mustResolve(t, b, idAB1), o); !strings.Contains(got, twoTone) {
 		t.Errorf("view's subtasks: %q not found in %q", twoTone, got)
 	}
-	if got := render.OpenSubtasks(b, mustResolve(t, b, idAB1), []*task.Task{mustResolve(t, b, idOrphan)}, "Finish", o); !strings.Contains(got, twoTone) {
+	if got := render.OpenSubtasks(b, mustResolve(t, b, idAB1), []*task.Task{mustResolve(t, b, idOrphan)}, render.Refusal{Do: "Finish", Open: "unfinished"}, o); !strings.Contains(got, twoTone) {
 		t.Errorf("open subtasks: %q not found in %q", twoTone, got)
 	}
 	// No unique start known: one colour.

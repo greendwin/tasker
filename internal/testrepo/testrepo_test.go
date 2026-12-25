@@ -2,7 +2,9 @@ package testrepo
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -52,5 +54,18 @@ func TestRemoveAllRemovesAReadOnlyTree(t *testing.T) {
 	removeAll(root)
 	if _, err := os.Stat(root); !os.IsNotExist(err) {
 		t.Errorf("tree still there: %v", err)
+	}
+}
+
+// Main moves HOME, where the go tool would look for its env file.
+func TestMainKeepsTheGoEnvFile(t *testing.T) {
+	t.Parallel()
+
+	out, err := exec.Command("go", "env", "GOENV").Output()
+	if err != nil {
+		t.Skip("no go tool:", err)
+	}
+	if got := strings.TrimSpace(string(out)); got == "" || strings.HasPrefix(got, home) {
+		t.Errorf("GOENV = %q, under the temporary home %q", got, home)
 	}
 }

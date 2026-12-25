@@ -147,6 +147,9 @@ func (b *boardRef) move(ctx context.Context, old, next repository.Hash) error {
 		if !renameRefused(err) || time.Now().After(deadline) {
 			return err
 		}
+		if onRenameRefused != nil {
+			onRenameRefused()
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -166,6 +169,10 @@ const (
 
 // duringMove, when set, is called by every move while the move is held. Tests only.
 var duringMove func()
+
+// onRenameRefused, when set, is called before every wait for a refused rename.
+// Tests only.
+var onRenameRefused func()
 
 // boardMessage is the commit message for a change to one entity: the namespace
 // and the first 7 characters of its key, or the whole key when shorter. It

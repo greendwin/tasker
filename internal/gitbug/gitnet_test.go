@@ -169,8 +169,8 @@ func TestNetFailedDoesNotDouble(t *testing.T) {
 	if once.Error() != "tasker: git fetch origin: exited 128" || twice.Error() != once.Error() {
 		t.Errorf("once = %q, twice = %q", once, twice)
 	}
-	plain := netFailed("origin", errors.New("tasker: boom"))
-	if plain.Error() != "tasker: boom" {
-		t.Errorf("plain = %q", plain)
+	start := netFailed("origin", &startError{errors.New("boom")})
+	if start.Error() != "tasker: cannot run git: boom" {
+		t.Errorf("start = %q", start)
 	}
 }

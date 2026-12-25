@@ -34,10 +34,11 @@ func runMain(m *testing.M) int {
 		return 1
 	}
 	defer removeAll(dir)
-	// The go tool keeps its caches under HOME by default; pin them where they
-	// are now, so a test that runs `go list` neither refills the temp home
-	// with read-only module files nor downloads everything again.
-	for k, v := range goDirs() {
+	// The go tool keeps its caches and env file under HOME by default; pin
+	// them where they are now, so a test that runs `go list` follows the
+	// user's proxy and flags, and neither refills the temp home with read-only
+	// module files nor downloads everything again.
+	for k, v := range goVars() {
 		if err := os.Setenv(k, v); err != nil {
 			fmt.Fprintln(os.Stderr, "testrepo:", err)
 			return 1
@@ -59,24 +60,27 @@ func runMain(m *testing.M) int {
 	return m.Run()
 }
 
-// goDirs is the go tool's GOPATH, GOMODCACHE and GOCACHE as they stand before
-// HOME moves; empty when the go tool cannot be asked.
-func goDirs() map[string]string {
-	out, err := exec.Command("go", "env", "GOPATH", "GOMODCACHE", "GOCACHE").Output()
+var goVarNames = []string{"GOPATH", "GOMODCACHE", "GOCACHE", "GOENV"}
+
+// goVars is where the go tool keeps its files, its env file (GOENV: the user's
+// proxy and flags) included, before HOME moves; empty when the go tool cannot
+// be asked.
+func goVars() map[string]string {
+	out, err := exec.Command("go", append([]string{"env"}, goVarNames...)...).Output()
 	if err != nil {
 		return nil
 	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) != 3 {
+	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if len(lines) != len(goVarNames) {
 		return nil
 	}
-	dirs := map[string]string{}
-	for i, k := range []string{"GOPATH", "GOMODCACHE", "GOCACHE"} {
+	vars := map[string]string{}
+	for i, k := range goVarNames {
 		if v := strings.TrimSpace(lines[i]); v != "" {
-			dirs[k] = v
+			vars[k] = v
 		}
 	}
-	return dirs
+	return vars
 }
 
 // removeAll removes dir even when it holds read-only trees, as a module cache
