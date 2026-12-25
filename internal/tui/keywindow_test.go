@@ -490,3 +490,22 @@ func TestKeyWindowVersionThatDoesNotFit(t *testing.T) {
 		t.Errorf("the version fits at %d of 91 widths, want some and not all", fits)
 	}
 }
+
+func TestKeyWindowNamesTheNewerVersion(t *testing.T) {
+	t.Parallel()
+	const get = "go install github.com/greendwin/tasker/cmd/tasker@latest"
+	for _, c := range []struct {
+		w, h int
+		want string
+	}{
+		{80, 24, "─ 0.7.1 · 0.8.0: " + get + " ─┘"},
+		{60, 40, "─ 0.7.1 · 0.8.0 available ─┘"},
+	} {
+		m := sized(New(source(standardBoard(t)), Options{Version: "0.7.1"}), c.w, c.h)
+		m.Update(newVersionMsg{Version: "0.8.0", Get: get})
+		send(m, "?")
+		if got := bottomEdges(plainScreen(m)); len(got) != 1 || !strings.Contains(got[0], c.want) {
+			t.Errorf("%dx%d: bottom edge = %q, want %q", c.w, c.h, got, c.want)
+		}
+	}
+}

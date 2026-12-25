@@ -264,11 +264,14 @@ func (m *Model) keyWindowLines(w, h int) []string {
 	for _, l := range body {
 		lines = append(lines, "│ "+pad(ansi.Truncate(l, inner, "…"), inner)+" │")
 	}
-	// So does the version on the bottom edge, near its right corner.
+	// So does the version on the bottom edge, near its right corner, with as
+	// much about a newer one as there is room for.
 	bottom := strings.Repeat("─", inner+2)
-	if v := " " + m.opts.Version + " "; m.opts.Version != "" {
+	for _, v := range m.versionTexts() {
+		v = " " + v + " "
 		if n := inner + 2 - ansi.StringWidth(v) - 1; n >= 1 {
 			bottom = strings.Repeat("─", n) + st.Count(v) + "─"
+			break
 		}
 	}
 	lines = append(lines, "└"+bottom+"┘")
@@ -279,6 +282,18 @@ func (m *Model) keyWindowLines(w, h int) []string {
 		lines[i] = ansi.Truncate(l, w, "")
 	}
 	return lines
+}
+
+// versionTexts is what the bottom edge may say, the fullest first.
+func (m *Model) versionTexts() []string {
+	v, newer := m.opts.Version, m.newVersion
+	switch {
+	case v == "":
+		return nil
+	case newer.Version == "":
+		return []string{v}
+	}
+	return []string{v + " · " + newer.Version + ": " + newer.Get, v + " · " + newer.Version + " available", v}
 }
 
 // overlayKeyWindow draws the window, centred, over the tree rows in out. A

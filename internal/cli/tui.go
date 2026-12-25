@@ -57,6 +57,7 @@ func runTUI(e *env) (err error) {
 	s := newTUISync(e.dir)
 	o.Sync = s.run
 	o.Unsynced = func() (string, int) { return tuiUnsynced(e.dir) }
+	o.NewVersion = func() tui.NewVersion { return tuiNewVersion(e.dir) }
 	// bubbletea quits on SIGINT and SIGTERM after the running update and
 	// restores the terminal; a hold must not exit before it.
 	defer interrupt.CallerExits()()

@@ -39,8 +39,8 @@ func (m *Model) reload() tea.Cmd {
 
 // statusRight is the status bar's right-hand text, already styled: a transient
 // message or a sync's result, a reload error, the running sync, the unreadable
-// tasks, the unsynced count, or else the count of repairs the board made for
-// display.
+// tasks, the unsynced count, the count of repairs the board made for display, or
+// else the newer version.
 func (m *Model) statusRight() (text string, width int) {
 	st := m.styles()
 	if m.msg != "" {
@@ -73,6 +73,10 @@ func (m *Model) statusRight() (text string, width int) {
 	if n := len(m.src.Board().Repairs); n > 0 {
 		s := fmt.Sprintf("%d repaired for display", n)
 		return st.Count(s), len(s)
+	}
+	if v := m.newVersion.Version; v != "" {
+		s := v + " available"
+		return st.Count(s), ansi.StringWidth(s)
 	}
 	return "", 0
 }

@@ -328,6 +328,24 @@ There one git command may take 60 seconds. You can go on working meanwhile, and
 the result stays on the status bar until you press a key. Quitting stops a
 running sync. The bar also counts what has not been sent, as `3 unsynced`.
 
+A sync, from the TUI or from the command in a terminal, also looks for a newer
+tasker, at most once a day for all your repositories. It sends one HTTPS request
+to `https://github.com/greendwin/tasker/releases/latest`, with nothing about you
+or the repository in it, and gives up silently after 2 seconds. When a newer
+version is out, sync ends with:
+
+```
+tasker 0.8.0 is available (this is 0.7.1): go install github.com/greendwin/tasker/cmd/tasker@latest
+```
+
+The TUI says `0.8.0 available` at the bottom right, and how to get it on the
+bottom edge of the `?` window. The answer is kept in `tasker/update.json` in your
+cache folder. A tasker built from a checkout never asks. To turn the check off:
+
+```
+git config --global tasker.updateCheck false
+```
+
 Plain `git push` and `git fetch` never carry the board: only sync moves it. On
 the remote it is `refs/tasker/data`; sync keeps what it last saw of it in the
 tracking board `refs/tasker/remotes/<remote>/data`, which nothing else writes.
@@ -561,7 +579,8 @@ marked too.
 
 Press `?` for a window that lists every key, grouped the way these tables are,
 with related keys such as `k j` sharing a line; `esc`, `?` or `q` closes it, and
-`ctrl+c` quits. The window's bottom edge carries tasker's version. The
+`ctrl+c` quits. The window's bottom edge carries tasker's version, and how to
+get a newer one once a sync has found it. The
 status bar shows only a handful of hints, worded for the row under the cursor,
 and always ends with `? keys`. While `Shift` is held it shows what the capital
 keys do there instead, in terminals with the kitty keyboard protocol (Ghostty and

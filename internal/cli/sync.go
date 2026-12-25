@@ -92,7 +92,9 @@ func newSyncCmd(e *env) *cobra.Command {
 			"nothing: sync says how to import them first.\n\n" +
 			"--status only says what has not been sent, compared with what the last sync saw.\n" +
 			"It does not contact the remote.\n\n" +
-			"In tasker tui, F5 does the same in the background, without prompting.",
+			"In tasker tui, F5 does the same in the background, without prompting.\n\n" +
+			"In a terminal, sync also asks GitHub at most once a day whether a newer tasker is\n" +
+			"released. git config --global tasker.updateCheck false turns that off.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if status {
@@ -101,6 +103,24 @@ func newSyncCmd(e *env) *cobra.Command {
 			// Sync handles SIGINT and SIGTERM itself: the first one stops it
 			// and its scratch refs are still removed.
 			defer interrupt.CallerExits()()
+			// Only a terminal's user sees the hint, so only then is it asked for.
+			var check *updateCheck
+			if isTerminal(e.stderr) {
+				check = startUpdateCheck(context.Background(), e.dir)
+			}
+			hint := false
+			defer func() {
+				switch {
+				case check == nil:
+				case !hint:
+					check.drop()
+				default:
+					if v := check.wait(); v != "" {
+						fmt.Fprintf(e.stderr, "tasker %s is available (this is %s): %s\n",
+							v, newUpdateChecker(e.dir).Current, howToUpdate())
+					}
+				}
+			}()
 			ctx, got, stop := syncSignals()
 			res, err := syncBoard(e.dir, gitbug.SyncOptions{
 				Remote: remote, Stdin: cmd.InOrStdin(), Stderr: e.stderr,
@@ -151,6 +171,7 @@ func newSyncCmd(e *env) *cobra.Command {
 				return &exitStatusError{code: interrupt.ExitStatus(sig),
 					err: errors.New("tasker: interrupted after the sync finished")}
 			}
+			hint = true // printed last, after the warnings
 			return nil
 		},
 	}

@@ -90,6 +90,17 @@ type Options struct {
 	// Unsynced counts what has not been sent and names the remote; "", 0 when
 	// there is nothing to say. nil shows no count. It is called as Sync is.
 	Unsynced func() (remote string, n int)
+	// NewVersion is the newer tasker known to be released, the zero value
+	// when none is; nil shows none. It is asked at the start and after each
+	// sync, and called as Sync is.
+	NewVersion func() NewVersion
+}
+
+// NewVersion is a newer release of tasker.
+type NewVersion struct {
+	Version string
+	// Get is how to get it: a command, or an address.
+	Get string
 }
 
 // emptyBoard is the line an empty tree shows: the wording tasker list uses.
@@ -158,6 +169,8 @@ type Model struct {
 
 	// sync is the sync in the background and what the bar says about it.
 	sync syncState
+	// newVersion is the last answer of Options.NewVersion.
+	newVersion NewVersion
 
 	// now is time.Now unless a test replaces it.
 	now func() time.Time
@@ -178,13 +191,13 @@ func New(src Source, o Options) *Model {
 }
 
 // Init calls Options.Started, waits for the first change to the stored tasks
-// and counts what is unsynced. Bubble Tea calls it once, after the terminal is set up and before the
-// first frame.
+// counts what is unsynced and asks for a newer version. Bubble Tea calls it
+// once, after the terminal is set up and before the first frame.
 func (m *Model) Init() tea.Cmd {
 	if m.opts.Started != nil {
 		m.opts.Started()
 	}
-	return tea.Batch(waitForChange(m.src.Changed()), m.requestCount())
+	return tea.Batch(waitForChange(m.src.Changed()), m.requestCount(), m.askNewVersion())
 }
 
 // Update handles one message.
@@ -215,6 +228,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.synced(msg.result)
 	case unsyncedMsg:
 		return m.counted(msg)
+	case newVersionMsg:
+		m.newVersion = NewVersion(msg)
 	case tea.KeyReleaseMsg:
 		if isShift(msg.Code) {
 			m.shift = false

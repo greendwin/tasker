@@ -283,6 +283,7 @@ func TestStatusBarOrder(t *testing.T) {
 	b.Repairs = make([]task.Repair, 2)
 	r.src.boards = []*task.Board{b}
 	r.rebuild()
+	r.Update(newVersionMsg{Version: "0.8.0", Get: "x"})
 	r.sync.unsynced, r.sync.running, r.status = 3, true, "reload failed: x"
 	r.setStatus("message", false)
 	for _, step := range []struct {
@@ -298,12 +299,48 @@ func TestStatusBarOrder(t *testing.T) {
 			r.src.boards = []*task.Board{fine}
 		}},
 		{"3 unsynced", func() { r.sync.unsynced = 0 }},
-		{"2 repaired for display", func() {}},
+		{"2 repaired for display", func() { r.src.boards = []*task.Board{standardBoard(t)} }},
+		{"0.8.0 available", func() {}},
 	} {
 		if got, _ := r.statusRight(); !strings.Contains(got, step.want) {
 			t.Errorf("right side = %q, want %q", got, step.want)
 		}
 		step.remove()
+	}
+}
+
+// The newer version is asked for at the start and after each sync.
+func TestNewVersionIsAskedFor(t *testing.T) {
+	t.Parallel()
+	asked := 0
+	m := sized(New(source(standardBoard(t)), Options{NewVersion: func() NewVersion {
+		asked++
+		return NewVersion{Version: "0.8.0"}
+	}}), 120, 12)
+	for i, cmd := range []tea.Cmd{m.Init(), m.synced(SyncResult{})} {
+		msg := cmd()
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			for _, c := range batch {
+				// The source's change channel never fires; only the answer counts.
+				got := make(chan tea.Msg, 1)
+				go func() { got <- c() }()
+				select {
+				case m := <-got:
+					if _, ok := m.(newVersionMsg); ok {
+						msg = m
+					}
+				case <-time.After(100 * time.Millisecond):
+				}
+			}
+		}
+		if _, ok := msg.(newVersionMsg); !ok || asked != i+1 {
+			t.Fatalf("round %d: message %T, asked %d times", i, msg, asked)
+		}
+		m.Update(msg)
+	}
+	m.sync.result = nil // it goes before the version
+	if s := statusLine(m); !strings.HasSuffix(strings.TrimRight(s, " "), "0.8.0 available") {
+		t.Errorf("bar = %q", s)
 	}
 }
 

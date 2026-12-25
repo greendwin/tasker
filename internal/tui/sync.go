@@ -65,7 +65,19 @@ func (m *Model) startSync() tea.Cmd {
 func (m *Model) synced(r SyncResult) tea.Cmd {
 	r.Text = oneLine(r.Text)
 	m.sync.running, m.sync.result, m.sync.resultAt = false, &r, time.Time{}
-	return m.requestCount()
+	return tea.Batch(m.requestCount(), m.askNewVersion())
+}
+
+// newVersionMsg carries the answer of Options.NewVersion.
+type newVersionMsg NewVersion
+
+// askNewVersion asks in the background for the newer version known.
+func (m *Model) askNewVersion() tea.Cmd {
+	ask := m.opts.NewVersion
+	if ask == nil {
+		return nil
+	}
+	return func() tea.Msg { return newVersionMsg(ask()) }
 }
 
 // requestCount counts what is unsynced in the background. Requests made while

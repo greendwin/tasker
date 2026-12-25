@@ -122,6 +122,9 @@ func (c Checker) refresh(ctx context.Context, file string, r record) record {
 	if since := at.Sub(r.Attempted); since >= 0 && since < interval {
 		return r
 	}
+	if ctx.Err() != nil {
+		return r // cut off before anything was sent: not an attempt
+	}
 	r.Attempted = at
 	if write(file, r) != nil {
 		return r

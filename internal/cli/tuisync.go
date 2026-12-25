@@ -60,8 +60,15 @@ func (s *tuiSync) run() tui.SyncResult {
 	s.done = done
 	s.mu.Unlock()
 
+	check := startUpdateCheck(s.ctx, s.dir)
 	res, err := syncBoard(s.dir, gitbug.SyncOptions{NoPrompt: true, Context: s.ctx})
 	end := tuiSyncEnd(s.dir, res, err)
+	// What a check finds is kept; the TUI asks for it once the sync is over.
+	if err != nil {
+		check.drop()
+	} else {
+		check.wait()
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
