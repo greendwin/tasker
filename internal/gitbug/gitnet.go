@@ -121,7 +121,8 @@ func shortDuration(d time.Duration) string {
 }
 
 // gitNet runs git on gitDir for at most netTimeout (quietNetTimeout in
-// no-prompt mode), returning its standard output. A failure is a *netError wrapping the *exec.ExitError.
+// no-prompt mode), returning its standard output. A failure is a *netError
+// wrapping the *exec.ExitError.
 func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (string, error) {
 	limit := netTimeout
 	if io.NoPrompt {

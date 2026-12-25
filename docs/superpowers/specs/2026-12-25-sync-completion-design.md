@@ -46,7 +46,7 @@ standard error matches a known text is reported as one line in place of git's:
 | Failure | Line |
 |---|---|
 | host name does not resolve | `cannot reach origin: could not resolve host` |
-| connection refused, no route, connect timeout | `cannot reach origin: connection refused` (or the matching reason) |
+| connection refused, no route, connect timeout | `cannot reach origin: connection refused` (or the matching reason; `could not connect` when curl does not say which) |
 | the time limit passed | `cannot reach origin: timed out after 60s` |
 | credentials missing or refused | `origin refused your credentials` |
 | ssh host key unknown or changed | `origin's ssh host key is not trusted` |

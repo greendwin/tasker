@@ -51,9 +51,9 @@ var knownFailures = []struct {
 	{"Name or service not known", netFailure{failUnreachable, "could not resolve host"}},
 	{"Temporary failure in name resolution", netFailure{failUnreachable, "could not resolve host"}},
 	{"Connection refused", netFailure{failUnreachable, "connection refused"}},
-	// curl's words for it, by version.
-	{"Could not connect to server", netFailure{failUnreachable, "connection refused"}},
-	{"Couldn't connect to server", netFailure{failUnreachable, "connection refused"}},
+	// curl says these of a refused connection and of a silent host alike.
+	{"Could not connect to server", netFailure{failUnreachable, "could not connect"}},
+	{"Couldn't connect to server", netFailure{failUnreachable, "could not connect"}},
 	{"Connection timed out", netFailure{failUnreachable, "connection timed out"}},
 	{"Operation timed out", netFailure{failUnreachable, "connection timed out"}},
 	{"No route to host", netFailure{failUnreachable, "no route to host"}},
@@ -81,10 +81,10 @@ var stockLines = []string{
 // whether to hold the line back until git exits: one that tells a failure,
 // or a stock line.
 func classifyLine(line string) (f netFailure, held bool) {
-	if strings.HasPrefix(line, "remote:") {
+	if said, ok := strings.CutPrefix(line, "remote:"); ok {
 		// The remote's own words, a hook's included: only a host's "not
-		// found" is about this connection.
-		if strings.Contains(line, repositoryNotFound) {
+		// found", which is the whole line, is about this connection.
+		if strings.TrimSuffix(strings.TrimSpace(said), ".") == repositoryNotFound {
 			return netFailure{kind: failNotFound}, true
 		}
 		return netFailure{}, false
@@ -116,9 +116,12 @@ type stderrFilter struct {
 	out  io.Writer // nil discards
 	line []byte    // the unfinished line
 	sent int       // how much of line is already passed on
-	gen  int       // counts writes, so that a stale idle timer does nothing
-	held []byte    // the lines held back
-	// heldLast is whether the last line was held: a blank line after it
+	// timed is whether the idle timer of line runs; gen counts lines, so that
+	// the timer of an earlier one does nothing.
+	timed bool
+	gen   int
+	held  []byte // the lines held back
+	// heldLast is whether the last line was held back: a blank line after it
 	// belongs to it.
 	heldLast  bool
 	failure   netFailure // the first one told
@@ -131,7 +134,6 @@ func newStderrFilter(out io.Writer) *stderrFilter { return &stderrFilter{out: ou
 func (f *stderrFilter) Write(p []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.gen++
 	for _, b := range p {
 		f.line = append(f.line, b)
 		if b == '\n' || b == '\r' {
@@ -142,7 +144,8 @@ func (f *stderrFilter) Write(p []byte) (int, error) {
 	case len(f.line) == 0:
 	case f.sent > 0:
 		f.passLine()
-	default:
+	case !f.timed:
+		f.timed = true
 		gen := f.gen
 		time.AfterFunc(stderrIdle, func() {
 			f.mu.Lock()
@@ -180,13 +183,15 @@ func (f *stderrFilter) endLine() {
 	if text == "" {
 		hold = f.heldLast
 	}
-	if hold && f.sent == 0 {
+	hold = hold && f.sent == 0
+	if hold {
 		f.held = append(f.held, f.line...)
 	} else {
 		f.passLine()
 	}
 	f.heldLast = hold
-	f.line, f.sent = nil, 0
+	f.line, f.sent, f.timed = nil, 0, false
+	f.gen++
 }
 
 // finish ends the filter once git has exited. The held lines are dropped when
@@ -194,7 +199,6 @@ func (f *stderrFilter) endLine() {
 func (f *stderrFilter) finish(failed bool) (failure netFailure, lastError string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.gen++
 	if len(f.line) > 0 {
 		f.endLine()
 	}

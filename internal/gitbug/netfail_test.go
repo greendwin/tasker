@@ -22,8 +22,8 @@ func TestClassifyLine(t *testing.T) {
 		{"ssh: Could not resolve hostname h.invalid: Name or service not known", "cannot reach origin: could not resolve host"},
 		{"ssh: Could not resolve hostname h.invalid: Temporary failure in name resolution", "cannot reach origin: could not resolve host"},
 		{"fatal: unable to access 'http://127.0.0.1:1/x/': Failed to connect to 127.0.0.1 port 1 after 0 ms: Connection refused", "cannot reach origin: connection refused"},
-		{"fatal: unable to access 'http://127.0.0.1:1/x/': Failed to connect to 127.0.0.1 port 1 after 0 ms: Could not connect to server", "cannot reach origin: connection refused"},
-		{"fatal: unable to access 'http://127.0.0.1:1/x/': Failed to connect to 127.0.0.1 port 1 after 0 ms: Couldn't connect to server", "cannot reach origin: connection refused"},
+		{"fatal: unable to access 'http://127.0.0.1:1/x/': Failed to connect to 127.0.0.1 port 1 after 0 ms: Could not connect to server", "cannot reach origin: could not connect"},
+		{"fatal: unable to access 'http://127.0.0.1:1/x/': Failed to connect to 127.0.0.1 port 1 after 0 ms: Couldn't connect to server", "cannot reach origin: could not connect"},
 		{"ssh: connect to host example.invalid port 22: Connection timed out", "cannot reach origin: connection timed out"},
 		{"ssh: connect to host example.invalid port 22: Operation timed out", "cannot reach origin: connection timed out"},
 		{"ssh: connect to host example.invalid port 22: No route to host", "cannot reach origin: no route to host"},
@@ -37,6 +37,7 @@ func TestClassifyLine(t *testing.T) {
 		{"fatal: '/x/missing' does not appear to be a git repository", "origin was not found, or you have no access to it"},
 		{"ERROR: Repository not found.", "origin was not found, or you have no access to it"},
 		{"remote: Repository not found.", "origin was not found, or you have no access to it"},
+		{"remote: Repository not found", "origin was not found, or you have no access to it"},
 		{"fatal: repository 'http://127.0.0.1/x.git/' not found", "origin was not found, or you have no access to it"},
 		// No kind, not held: git's text stays.
 		{"remote: Permission to a/b.git denied to c.", ""},
@@ -44,6 +45,8 @@ func TestClassifyLine(t *testing.T) {
 		{"remote: error: pre-receive hook declined", ""},
 		// What a hook on the remote could not reach is not this sync's failure.
 		{"remote: curl: (7) Failed to connect to ci port 80: Connection refused", ""},
+		{"remote: Repository not found in allow list", ""},
+		{"remote: error: Repository not found.", ""},
 	} {
 		f, held := classifyLine(c.line)
 		got := ""
@@ -123,6 +126,40 @@ func TestStderrFilterPassesAnUnfinishedPrompt(t *testing.T) {
 	f.finish(false)
 	if out.String() != "code: ok\n" {
 		t.Errorf("out = %q, want the line once", out.String())
+	}
+}
+
+// A prompt that comes in bursts closer together than the idle time still shows
+// before its end.
+func TestStderrFilterPassesAPromptThatComesInBursts(t *testing.T) {
+	t.Parallel()
+
+	var out lockedBuffer
+	f := newStderrFilter(&out)
+	for end := time.Now().Add(5 * time.Second); out.String() == "" && time.Now().Before(end); {
+		feed(f, ".")
+		time.Sleep(stderrIdle / 10)
+	}
+	if out.String() == "" {
+		t.Error("nothing passed on while the line kept growing")
+	}
+}
+
+// A blank line after a failure's line that was already passed on is passed on
+// too.
+func TestStderrFilterPassesTheBlankLineAfterAPassedLine(t *testing.T) {
+	t.Parallel()
+
+	var out lockedBuffer
+	f := newStderrFilter(&out)
+	feed(f, "Connection refused")
+	for end := time.Now().Add(5 * time.Second); out.String() == "" && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	feed(f, "\n\nmore\n")
+	f.finish(true)
+	if want := "Connection refused\n\nmore\n"; out.String() != want {
+		t.Errorf("out = %q, want %q", out.String(), want)
 	}
 }
 
@@ -225,15 +262,18 @@ func TestSyncFailureLines(t *testing.T) {
 	closed := "http://" + ln.Addr().String() + "/x.git"
 	_ = ln.Close()
 
+	// curl's versions tell a refused connection in different words.
+	const refused, noConnection = "tasker: cannot reach origin: connection refused", "tasker: cannot reach origin: could not connect"
+
 	for _, c := range []struct{ name, url, want string }{
 		{"missing path", filepath.Join(t.TempDir(), "missing"), "tasker: origin was not found, or you have no access to it"},
-		{"closed port", closed, "tasker: cannot reach origin: connection refused"},
+		{"closed port", closed, refused},
 		{"http 401", statusServer(t, http.StatusUnauthorized), "tasker: origin refused your credentials"},
 		{"http 404", statusServer(t, http.StatusNotFound), "tasker: origin was not found, or you have no access to it"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			err, stderr := syncFails(t, c.url, SyncOptions{})
-			if err.Error() != c.want {
+			if err.Error() != c.want && (c.want != refused || err.Error() != noConnection) {
 				t.Errorf("err = %q, want %q", err, c.want)
 			}
 			if stderr != "" {
