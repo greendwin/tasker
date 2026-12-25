@@ -39,7 +39,7 @@
 **Interfaces:**
 - Produces: `type Checker struct { Current, Dir, File, URL string; Now func() time.Time }` (`Dir`: where git reads the setting; empty `File`, `URL` and nil `Now` mean the real ones); `func (c Checker) Known() string`; `func (c Checker) Check(ctx context.Context) string`. Both return the newer version without its `v`, or `""`. `const Latest` is the releases address.
 
-- [ ] **Step 1: Write the failing tests**, against an `httptest` server that redirects to `/greendwin/tasker/releases/tag/<tag>` and counts requests:
+- [x] **Step 1: Write the failing tests**, against an `httptest` server that redirects to `/greendwin/tasker/releases/tag/<tag>` and counts requests:
   - `TestCheckCompares`: running 0.7.1 with v0.8.0, v0.7.1 and v0.7.0 latest gives `0.8.0`, `""`, `""`; running 0.8.0-rc.1 with v0.8.0 gives `0.8.0`, with v0.7.1 `""`.
   - `TestCheckoutNeverAsks`: `dev`, a pseudo-version, `0.7.1+dirty` and `""`: no request, and no hint from a kept version either.
   - `TestCheckOncePerDay`: a second check within 24 hours sends nothing and still answers from the file; one after 24 hours asks; so does one whose kept time is in the future.
@@ -47,10 +47,10 @@
   - `TestCheckSetting`: `tasker.updateCheck` `false`, `0` and `maybe` switch it off; `true` and unset do not.
   - `TestDamagedFile`: counts as none; a kept version that is no version is not returned.
   - `TestCheckNeedsTheFile`: with a file that cannot be written, no request.
-- [ ] **Step 2: Run** `go test ./internal/update`; expect a build failure.
-- [ ] **Step 3: Implement.** The attempt is written (temporary file, then rename) before the request, keeping the version known so far. The setting is `git config --type=bool --get tasker.updateCheck` in `Dir`: exit 1 is unset, any other failure is off.
-- [ ] **Step 4: Run** `go test ./internal/update`; expect PASS.
-- [ ] **Step 5: Commit** `update: ask once a day whether a newer tasker is released`.
+- [x] **Step 2: Run** `go test ./internal/update`; expect a build failure.
+- [x] **Step 3: Implement.** The attempt is written (temporary file, then rename) before the request, keeping the version known so far. The setting is `git config --type=bool --get tasker.updateCheck` in `Dir`: exit 1 is unset, any other failure is off.
+- [x] **Step 4: Run** `go test ./internal/update`; expect PASS.
+- [x] **Step 5: Commit** `update: ask once a day whether a newer tasker is released`.
 
 ### Task 2: The hint in the CLI and the TUI
 
@@ -63,14 +63,14 @@
 - Consumes: `update.Checker`.
 - Produces: in `tui`, `type NewVersion struct { Version, Get string }` and `Options.NewVersion func() NewVersion`, asked at start and after each sync; in `cli`, the seam `newUpdateChecker func(dir string) update.Checker`.
 
-- [ ] **Step 1: Write the failing tests:**
+- [x] **Step 1: Write the failing tests:**
   - `TestSyncPrintsTheUpdateHint`: standard error ends with `tasker 0.8.0 is available (this is 0.7.1): go install github.com/greendwin/tasker/cmd/tasker@latest`; with the link-time stamp set, the releases address in place of the command.
   - `TestSyncUpdateHintNeedsATerminal`: no request and no hint. The same for `--status`.
   - `TestFailedSyncDoesNotWaitForTheCheck`: with a hanging server a failing sync returns well under the limit and hints nothing.
   - `TestTUINewVersion`: known from the file without a request before any sync; asked for by F5's sync.
   - TUI: `0.8.0 available` last in `TestStatusBarOrder`; the key window's edge `0.7.1 · 0.8.0: go install …@latest` in full at 80×24, `0.7.1 · 0.8.0 available` where that does not fit.
-- [ ] **Step 2: Run** `go test ./internal/cli ./internal/tui`; expect failures.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `go vet ./... && go test ./...`; expect PASS. Once by hand, a check against the real address.
-- [ ] **Step 5: Document** the hint, the request and `git config --global tasker.updateCheck false` in README §Sharing the board, the sync help and the changelog.
-- [ ] **Step 6: Commit** `cli, tui: say when a newer tasker is released`.
+- [x] **Step 2: Run** `go test ./internal/cli ./internal/tui`; expect failures.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `go vet ./... && go test ./...`; expect PASS. Once by hand, a check against the real address.
+- [x] **Step 5: Document** the hint, the request and `git config --global tasker.updateCheck false` in README §Sharing the board, the sync help and the changelog.
+- [x] **Step 6: Commit** `cli, tui: say when a newer tasker is released`.
