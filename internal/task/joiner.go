@@ -12,12 +12,16 @@ func Unjoined(s string) string {
 	rs := []rune(s)
 	out := make([]rune, 0, len(rs))
 	for i, r := range rs {
-		if isJoiner(r) && i > 0 && i+1 < len(rs) && joins(rs[i-1]) && joins(rs[i+1]) {
-			continue
+		if !JoinsAt(rs, i) {
+			out = append(out, r)
 		}
-		out = append(out, r)
 	}
 	return string(out)
+}
+
+// JoinsAt is whether rs[i] is a joiner that Unjoined leaves out.
+func JoinsAt(rs []rune, i int) bool {
+	return isJoiner(rs[i]) && i > 0 && i+1 < len(rs) && joins(rs[i-1]) && joins(rs[i+1])
 }
 
 func isJoiner(r rune) bool { return r == '\u200c' || r == '\u200d' }

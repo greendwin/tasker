@@ -414,7 +414,8 @@ the commands below.
 | `[x]` | done |
 | `[x]` | cancelled, which also dims the whole row |
 
-Labels show after the title as `#label`, at most three, then `+N`.
+Labels show after the title as `#label`, at most three, then `+N`; `todo`
+labels come first.
 
 With colour on, a task's ref is blue with a steel blue digit (`k9`: `k` blue, `9`
 steel blue), and a hash after it is dim. A task without an alias is shown by the

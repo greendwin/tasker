@@ -128,11 +128,12 @@ func TestTitles(t *testing.T) {
 // byte-order mark is dropped (final review).
 func TestHeadingIsPrintable(t *testing.T) {
 	cases := map[string]string{
-		"# Eps\u00a0Design\n":  "Eps Design",
-		"# A\u200dB\u00adC\n":  "A B C",
-		"\ufeff# Bommed\n":     "Bommed",
-		"# \u00a0\u200b\n":     "",
-		"# Tab\there  and\r\n": "Tab here and",
+		"# Eps\u00a0Design\n":                  "Eps Design",
+		"# A\u200dB\u00adC\n":                  "A B C",
+		"\ufeff# Bommed\n":                     "Bommed",
+		"# \u00a0\u200b\n":                     "",
+		"# Tab\there  and\r\n":                 "Tab here and",
+		"# \U0001F469\u200d\U0001F4BB Board\n": "\U0001F469\u200d\U0001F4BB Board",
 	}
 	for text, want := range cases {
 		if got := heading(text); got != want {

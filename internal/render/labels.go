@@ -15,7 +15,8 @@ const maxLabelTags = 3
 
 // labelTags returns the visible tags of a row, in plain text: "#label" for
 // the first maxLabelTags labels, then "+N" for the N left over. The todo
-// labels come first, so that they are never among the N. Labels are stored text, so they are filtered like any other; a label with nothing
+// labels come first, so that other labels do not push them into the N. Labels
+// are stored text, so they are filtered like any other; a label with nothing
 // left after filtering is skipped.
 func labelTags(labels []string) []string {
 	var tags []string

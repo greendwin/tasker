@@ -108,7 +108,7 @@ func TestStripControlDropsInvisibleCharacters(t *testing.T) {
 	}
 }
 
-// The todo labels are never among those a row leaves out.
+// Other labels do not push the todo labels out of a row.
 func TestRowShowsTodoLabelsFirst(t *testing.T) {
 	got := labelRow(t, render.NewStyles(false), "a", "b", "c", "todo", "todo/ui")
 	if want := "ab1: Title #todo #todo/ui #a +2"; got != want {

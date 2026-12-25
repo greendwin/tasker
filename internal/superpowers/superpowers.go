@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/greendwin/tasker/internal/task"
 )
 
 // Doc is one spec or plan file.
@@ -113,12 +115,15 @@ func heading(text string) string {
 			continue
 		}
 		if rest, ok := strings.CutPrefix(line, "# "); ok {
-			return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-				if !unicode.IsPrint(r) {
-					return ' '
+			rs := []rune(rest)
+			var b strings.Builder
+			for i, r := range rs {
+				if !unicode.IsPrint(r) && !task.JoinsAt(rs, i) {
+					r = ' '
 				}
-				return r
-			}, rest)), " ")
+				b.WriteRune(r)
+			}
+			return strings.Join(strings.Fields(b.String()), " ")
 		}
 	}
 	return ""
