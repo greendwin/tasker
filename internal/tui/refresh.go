@@ -34,11 +34,13 @@ func (m *Model) reload() tea.Cmd {
 		m.status = ""
 		m.rebuild()
 	}
-	return waitForChange(m.src.Changed())
+	return tea.Batch(waitForChange(m.src.Changed()), m.requestCount())
 }
 
 // statusRight is the status bar's right-hand text, already styled: a transient
-// message, a reload error, the unreadable tasks, or else the count of repairs the board made for display.
+// message or a sync's result, a reload error, the running sync, the unreadable
+// tasks, the unsynced count, or else the count of repairs the board made for
+// display.
 func (m *Model) statusRight() (text string, width int) {
 	st := m.styles()
 	if m.msg != "" {
@@ -47,11 +49,26 @@ func (m *Model) statusRight() (text string, width int) {
 		}
 		return st.Count(m.msg), ansi.StringWidth(m.msg)
 	}
+	if m.resultShown() {
+		r := m.sync.result
+		if r.Warn {
+			return st.Warn(r.Text), ansi.StringWidth(r.Text)
+		}
+		return st.Count(r.Text), ansi.StringWidth(r.Text)
+	}
 	if m.status != "" {
 		return st.Warn(m.status), ansi.StringWidth(m.status)
 	}
+	if m.sync.running {
+		s := m.syncingText()
+		return st.Count(s), ansi.StringWidth(s)
+	}
 	if s := render.UnreadableStatus(m.src.Board()); s != "" {
 		return st.Warn(s), ansi.StringWidth(s)
+	}
+	if m.sync.unsynced > 0 {
+		s := m.unsyncedText()
+		return st.Count(s), len(s)
 	}
 	if n := len(m.src.Board().Repairs); n > 0 {
 		s := fmt.Sprintf("%d repaired for display", n)

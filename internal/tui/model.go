@@ -6,6 +6,7 @@ package tui
 
 import (
 	"os/exec"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -82,6 +83,13 @@ type Options struct {
 	// Started, when set, is called once the program is up and about to draw
 	// the board, so the caller knows the status bar showed the warnings.
 	Started func()
+	// Sync runs one sync and says how it ended; nil switches syncing off. It
+	// is called outside the update loop, one call at a time, and may still be
+	// running, or only start, after the program has ended.
+	Sync func() SyncResult
+	// Unsynced counts what has not been sent and names the remote; "", 0 when
+	// there is nothing to say. nil shows no count. It is called as Sync is.
+	Unsynced func() (remote string, n int)
 }
 
 // emptyBoard is the line an empty tree shows: the wording tasker list uses.
@@ -148,6 +156,12 @@ type Model struct {
 	// move is the move-mode state, while mode is modeMove.
 	move *moveState
 
+	// sync is the sync in the background and what the bar says about it.
+	sync syncState
+
+	// now is time.Now unless a test replaces it.
+	now func() time.Time
+
 	// exec runs a command with the terminal handed over to it. It is
 	// tea.ExecProcess unless a test replaces it.
 	exec func(c *exec.Cmd, fn tea.ExecCallback) tea.Cmd
@@ -155,7 +169,7 @@ type Model struct {
 
 // New builds the model over src, with the cursor on the first task row.
 func New(src Source, o Options) *Model {
-	m := &Model{src: src, opts: o, folded: map[string]bool{}, shown: map[string]bool{}, kept: map[string]bool{}, marked: map[string]bool{}, exec: tea.ExecProcess}
+	m := &Model{src: src, opts: o, folded: map[string]bool{}, shown: map[string]bool{}, kept: map[string]bool{}, marked: map[string]bool{}, exec: tea.ExecProcess, now: time.Now}
 	m.rebuild()
 	if o.Warning != "" {
 		m.setStatus(o.Warning, true)
@@ -163,14 +177,14 @@ func New(src Source, o Options) *Model {
 	return m
 }
 
-// Init calls Options.Started and waits for the first change to the stored
-// tasks. Bubble Tea calls it once, after the terminal is set up and before the
+// Init calls Options.Started, waits for the first change to the stored tasks
+// and counts what is unsynced. Bubble Tea calls it once, after the terminal is set up and before the
 // first frame.
 func (m *Model) Init() tea.Cmd {
 	if m.opts.Started != nil {
 		m.opts.Started()
 	}
-	return waitForChange(m.src.Changed())
+	return tea.Batch(waitForChange(m.src.Changed()), m.requestCount())
 }
 
 // Update handles one message.
@@ -180,6 +194,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The release will not be reported there (see View).
 		m.shift = false
 	}
+	if m.sync.wrote {
+		m.sync.wrote = false
+		cmd = tea.Batch(cmd, m.requestCount())
+	}
+	m.settleResult()
 	return m, cmd
 }
 
@@ -192,6 +211,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.reload()
 	case editedMsg:
 		m.edited(msg)
+	case syncedMsg:
+		return m.synced(msg.result)
+	case unsyncedMsg:
+		return m.counted(msg)
 	case tea.KeyReleaseMsg:
 		if isShift(msg.Code) {
 			m.shift = false
@@ -209,6 +232,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			// capital, and most never report the release.
 			m.shift = false
 		}
+		m.dropResult()
 		if m.mode == modePrompt {
 			m.clearMsg()
 			return m.promptKey(msg)

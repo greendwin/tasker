@@ -346,6 +346,8 @@ var keyTable = sync.OnceValue(func() []binding {
 				return unmarked("show closed")(m)
 			},
 			run: act((*Model).toggleAll)},
+		{keys: []string{"f5"}, show: "F5", group: groupView, when: ctxAny, help: "sync the board", rank: 15, hint: syncHint,
+			run: func(m *Model, _ string) tea.Cmd { return m.startSync() }},
 		{keys: []string{"?"}, show: "?", group: groupView, when: ctxAny, help: "keys",
 			run: act(func(m *Model) { m.mode = modeKeys })},
 		{keys: []string{"q", "ctrl+c"}, show: "q", group: groupView, when: ctxAny, help: "quit",
