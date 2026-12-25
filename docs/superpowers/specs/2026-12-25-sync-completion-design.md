@@ -20,7 +20,8 @@ Story: t8/336bd76. Slices: g9/cfd3ac1, r8/ec81b62, g7/dce5b92, m5/5bb7bfb. Build
 
 ## Slices
 
-Each has its own plan and can be merged alone, in this order: S1, S2, S3, S4.
+Each has its own plan and can be merged alone, in this order: S1, S3, S2, S4
+(S3 first of the open ones: it is small, and the TUI has a line for its error).
 
 ### S1. Failures and the unsynced count (g9)
 
@@ -82,17 +83,26 @@ Never synced with origin: 12 tasks not sent.
 ### S2. TUI sync (r8)
 
 - **F5** in normal mode starts a sync in the background, in no-prompt mode, with the default
-  remote. F5 during a sync says `already syncing`. The hints and the `?` window list the key.
+  remote. F5 during a sync says `already syncing`. The `?` window lists the key; the hints do only while something is
+  unsynced and no sync is running.
 - The status bar shows `syncing with origin…`, then the summary line the CLI prints
   (`Synced with origin: received 3 tasks, sent 1 task.`) or the error on one line. Never a
-  dialog. Without a remote it shows sync's own error.
+  dialog. Without a remote it shows sync's own error. When something moved before the
+  sync failed, both are said: `received 3 tasks, then: cannot reach origin: timed out after
+  60s`. A warning of a sync that succeeded follows its summary.
+- The result waits until no prompt, question, edit or move is open, then stays until a key
+  is pressed at least 2 seconds after it appeared: it answers no key, so the next one must
+  not wipe it unread.
 - A merge that failed shows `2 tasks could not be merged; run tasker sync to see them`.
 - Editing goes on during a sync. Both write the board by compare-and-swap, as two taskers do
   today, and received tasks appear through the board watcher.
 - **Quitting** cancels a running sync: the screen closes first, then tasker waits for git to
-  stop. Nothing more is printed unless the sync had already moved a board.
+  stop. Nothing more is printed unless the sync had already moved a board, or git has not
+  stopped after 1 second: then `tasker: stopping the sync…`.
 - The unsynced count shows as `3 unsynced`; nothing at zero, without a remote, or when no
-  default remote can be chosen. It is computed at start, on every reload and after a sync.
+  default remote can be chosen. It is computed in the background, at start, on every
+  reload, after a write made in the TUI and after a sync; requests during a count make one
+  more count.
   A sync run in another terminal that only sent tasks shows at the next of these.
 
 Status bar, right side, first that applies: transient message, reload error, running sync,
@@ -107,7 +117,7 @@ listed, sync sends nothing and exits 1:
 ```
 tasker: origin has 14 git-bug tickets that are not on this board, so nothing was sent.
 Import them, then sync again:
-  git fetch origin '+refs/bugs/*:refs/remotes/origin/bugs/*' '+refs/identities/*:refs/remotes/origin/identities/*'
+  git fetch origin "+refs/bugs/*:refs/remotes/origin/bugs/*" "+refs/identities/*:refs/remotes/origin/identities/*"
   tasker upgrade --move
 --move also deletes this clone's git-bug refs, after a backup; origin's are not touched.
 ```
@@ -115,6 +125,9 @@ Import them, then sync again:
 - It must be `--move`: `--copy` skips tickets that were only fetched (checked by running both).
 - If every id is on the board, sync goes on. A newer git-bug edit to an imported ticket is
   not noticed; the README says so.
+- The quotes are double because `cmd.exe` hands single ones to git.
+- A ticket imported and then deleted here before the first sync counts as missing: the board
+  keeps no trace of it. Import it again and cancel it.
 - Only names of the form `refs/bugs/<64 hex digits>` count.
 - The TUI shows `origin has old tickets; run tasker sync to see how to import them`.
 - The remote's old refs are never deleted. The README gives the `git push --delete` command
@@ -124,14 +137,16 @@ Import them, then sync again:
 
 - **When:** only as part of `tasker sync` or F5, at most one attempt a day. It starts with
   the sync and gives up after 2 seconds, so it adds at most that. Failure is silent, and
-  counts as the day's attempt.
+  counts as the day's attempt: the attempt is recorded before the request is sent. A sync
+  that failed or was cancelled neither waits for the check nor hints.
 - **What:** one HTTPS request to `https://github.com/greendwin/tasker/releases/latest`,
   redirect not followed; the version is the tag in its `Location`. GitHub leaves release
   candidates out of `latest`. Nothing about the user or the repository is sent.
 - **Kept:** attempt time and version, in `tasker/update.json` in the user's cache folder,
   shared by all repositories. An unreadable file counts as none.
 - **Never checks or hints:** a build of a checkout (`dev` or a pseudo-version), or with
-  `git config --global tasker.updateCheck false`.
+  `git config --global tasker.updateCheck false`. The setting is read as git reads any, so
+  one repository can set it too; a value that is not a boolean counts as false.
 - **CLI:** after a successful sync, when standard error is a terminal and the known version
   is newer:
 
@@ -142,7 +157,9 @@ Import them, then sync again:
   A downloaded release, told by its link-time version stamp, gets the releases page's
   address in place of the command.
 - **TUI:** `0.8.0 available` at the bottom right, last in the order above. The kept version
-  shows from the next start without a request. The `?` window has the full line.
+  shows from the next start without a request. The `?` window has the
+  command, on its bottom edge beside the version: `0.7.1 · 0.8.0: go install …@latest` with
+  the path in full. An 80×24 window has no line left for it.
 
 ## Constraints
 
