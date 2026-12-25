@@ -88,6 +88,8 @@ func newSyncCmd(e *env) *cobra.Command {
 			"Boards that have both changed since they last matched are merged, task by task, and\n" +
 			"the merge is sent. When a task cannot be merged, nothing is sent: what merged is kept\n" +
 			"here and the tasks that failed are listed.\n\n" +
+			"A remote that has no board yet but has git-bug tickets this board lacks gets\n" +
+			"nothing: sync says how to import them first.\n\n" +
 			"--status only says what has not been sent, compared with what the last sync saw.\n" +
 			"It does not contact the remote.",
 		Args: cobra.NoArgs,

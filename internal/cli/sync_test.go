@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
@@ -215,5 +216,37 @@ func TestSyncStatusNoRemote(t *testing.T) {
 	_, errOut, code := run(t, testrepo.New(t), "sync", "--status")
 	if code != 1 || !strings.Contains(errOut, "has no remote to sync with") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+// The two commands a refused sync prints are run as printed.
+func TestSyncOldTicketsPrintedCommandsWork(t *testing.T) {
+	t.Parallel()
+
+	remote := syncRemote(t)
+	old := syncClone(t, remote)
+	ticket := gitbugtest.Ticket(t, old, "Old ticket", "")
+	gitIn(t, old, "push", "--quiet", "origin", "refs/bugs/*:refs/bugs/*", "refs/identities/*:refs/identities/*")
+
+	dir := syncClone(t, remote)
+	newTask(t, dir, "New task")
+	_, errOut, code := run(t, dir, "sync")
+	var cmds []string
+	for _, line := range strings.Split(errOut, "\n") {
+		if c, ok := strings.CutPrefix(line, "  "); ok {
+			cmds = append(cmds, strings.ReplaceAll(c, `"`, ""))
+		}
+	}
+	if code != 1 || len(cmds) != 2 {
+		t.Fatalf("exit %d, commands %q, stderr:\n%s", code, cmds, errOut)
+	}
+	gitIn(t, dir, strings.Fields(cmds[0])[1:]...)
+	mustRun(t, dir, strings.Fields(cmds[1])[1:]...)
+
+	if out := mustRun(t, dir, "sync"); !strings.HasPrefix(out, "Synced with origin: sent 2 tasks.") {
+		t.Errorf("sync after the import = %q", out)
+	}
+	if out := mustRun(t, dir, "view", ticket); !strings.Contains(out, "Old ticket") {
+		t.Errorf("view = %q, want the imported ticket", out)
 	}
 }
