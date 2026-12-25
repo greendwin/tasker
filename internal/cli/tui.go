@@ -25,7 +25,9 @@ func newTUICmd(e *env) *cobra.Command {
 		Long: "Show the task tree full-screen and work on it: mark rows with space, change\n" +
 			"status, create, edit, move and reorder tasks. Descriptions open in the\n" +
 			"editor git uses. The view refreshes on its own when the tasks change,\n" +
-			"including changes another tasker makes in another terminal or worktree.",
+			"including changes another tasker makes in another terminal or worktree.\n\n" +
+			"F5 shares the board as tasker sync does, in the background and without ever\n" +
+			"asking for a password; the status bar counts what has not been sent.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runTUI(e)
@@ -52,8 +54,14 @@ func runTUI(e *env) (err error) {
 	o := tui.Options{Color: e.color(), Version: buildVersion(), Editor: argv, EditorErr: editorErr,
 		Warning: hintText(a.UnimportedTickets()),
 		Started: func() { e.tuiRan = true }}
+	s := newTUISync(e.dir)
+	o.Sync = s.run
+	o.Unsynced = func() (string, int) { return tuiUnsynced(e.dir) }
 	// bubbletea quits on SIGINT and SIGTERM after the running update and
 	// restores the terminal; a hold must not exit before it.
 	defer interrupt.CallerExits()()
+	// The screen is closed by then. CallerExits still holds, so a signal the
+	// TUI quit on does not cut the sync off while it stops.
+	defer s.stop(e.stdout, e.stderr)
 	return runTUIProgram(tuiSource{a}, o, stdin, e.stdout)
 }

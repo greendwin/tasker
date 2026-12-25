@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- TUI: `F5` syncs the board in the background, without ever prompting, and shows the result on the status bar, which also counts what has not been sent (`3 unsynced`). Quitting stops a running sync.
 - **Changed:** `tasker sync` sends nothing to a remote that has no board but has git-bug tickets this board lacks, and prints the commands that import them.
 - `tasker sync --status` says how many tasks and categories have not been sent, without the network; `-v` lists the tasks.
 - **Changed:** `tasker sync` says a common network failure in one line, such as `tasker: cannot reach origin: could not resolve host`, in place of git's messages. Other failures keep git's text.

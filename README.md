@@ -321,6 +321,13 @@ fails naming them. Sync needs git 2.29 or newer (`--no-write-fetch-head`).
 category not sent to origin.`, and `-v` lists the tasks. It compares the board
 with what the last sync saw and does not contact the remote.
 
+In the TUI, `F5` syncs with the default remote in the background. It never asks
+for anything: stored credentials, credential helpers and ssh-agent work, and
+where git would prompt, the status bar says to run `tasker sync` in a terminal.
+There one git command may take 60 seconds. You can go on working meanwhile, and
+the result stays on the status bar until you press a key. Quitting stops a
+running sync. The bar also counts what has not been sent, as `3 unsynced`.
+
 Plain `git push` and `git fetch` never carry the board: only sync moves it. On
 the remote it is `refs/tasker/data`; sync keeps what it last saw of it in the
 tracking board `refs/tasker/remotes/<remote>/data`, which nothing else writes.
@@ -615,6 +622,7 @@ View:
 | `ctrl+u` / `ctrl+d` | scroll the detail panel |
 | `a` | show or hide the closed tasks of the story under the cursor; on a category header, of every story in it |
 | `A` | show every closed task, like `list --all`, or go back |
+| `F5` | sync the board with the default remote (see [Sharing the board](#sharing-the-board)) |
 | `?` | list every key |
 | `q` `ctrl+c` | quit |
 
