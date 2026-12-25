@@ -291,6 +291,28 @@ sync lists the tasks that failed, with git-bug's reason, and exits 1. Fix or
 remove those tasks on one side and sync again; a task this tasker cannot read
 needs a newer tasker on this side. The next sync merges only what is left.
 
+A remote that has no board yet may still hold tickets of git-bug, or of tasker
+0.5 or older. When this board lacks any of them, sync sends nothing and exits 1:
+
+```
+tasker: origin has 14 git-bug tickets that are not on this board, so nothing was sent.
+Import them, then sync again:
+  git fetch origin "+refs/bugs/*:refs/remotes/origin/bugs/*" "+refs/identities/*:refs/remotes/origin/identities/*"
+  tasker upgrade --move
+--move also deletes this clone's git-bug refs, after a backup; origin's are not touched.
+```
+
+It has to be `--move`, since `--copy` skips tickets that were only fetched. Sync
+compares ids only: an edit made with git-bug to a ticket already imported is not
+noticed, and a ticket imported and then deleted here counts as missing, so
+import it again and cancel it. Once the remote has a board, sync no longer
+looks. Sync never deletes the remote's old refs; when the whole team has moved,
+this does, in a POSIX shell such as Git Bash:
+
+```
+git push origin --delete $(git ls-remote --refs origin "refs/bugs/*" "refs/identities/*" | cut -f2)
+```
+
 The remote is `--remote`, else `git config tasker.sync.remote`, else `origin`
 when it exists, else the only remote; with several and none of those, sync
 fails naming them. Sync needs git 2.29 or newer (`--no-write-fetch-head`).
