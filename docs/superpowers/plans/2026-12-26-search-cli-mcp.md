@@ -29,7 +29,7 @@ tree draw. `ReviewSet` and `TodoSet` become callers of `MatchSet`.
 
 ---
 
-### Task 1: the matcher (c2/37c3ec2)
+### Task 1: the matcher
 
 **Files:** Create `internal/task/query.go`, `internal/task/query_test.go`. Modify
 `internal/render/subset.go`, `internal/render/subset_test.go`.
@@ -70,7 +70,7 @@ func MatchSet(b *task.Board, match func(*task.Task) bool) map[string]bool
 - [ ] **Step 4:** the same command passes.
 - [ ] **Step 5:** commit `search: one matcher for text, status, label, category and parent (c2/37c3ec2)`.
 
-### Task 2: `tasker search` (c2/37c3ec2)
+### Task 2: `tasker search`
 
 **Files:** Create `internal/cli/search.go`, `internal/cli/search_test.go`. Modify
 `internal/cli/root.go` (register after `list`), `README.md` (command table).
@@ -88,7 +88,7 @@ func MatchSet(b *task.Board, match func(*task.Task) bool) map[string]bool
 - [ ] **Step 4:** the same command passes, and `go test ./internal/cli`.
 - [ ] **Step 5:** commit `cli: tasker search (c2/37c3ec2)`.
 
-### Task 3: `list_tasks` filters (c2/37c3ec2)
+### Task 3: `list_tasks` filters
 
 **Files:** Modify `internal/mcpserver/read.go`, `internal/mcpserver/render.go`, their tests,
 `README.md` (MCP table).
