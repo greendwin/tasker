@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.8.1 — 2026-12-26
 
 - **Changed:** starting a task no longer starts the pending tasks above it, in the CLI, the MCP server and the TUI, so a story does not stay in progress after its work is done. A parent in review or closed is still pulled back when work beneath it restarts. Stories an earlier tasker started stay in progress: `tasker reset <ref>` sets them back to pending.
+- **Changed:** the `/prepare-plan` skill starts the plan and the tasks it implements, and leaves their story as it is.
 
 ## 0.8.0 — 2026-12-26
 
