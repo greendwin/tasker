@@ -3,6 +3,7 @@ package app_test
 import (
 	"errors"
 	"math/rand"
+	"slices"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -213,6 +214,39 @@ func TestCreateFourthLevel(t *testing.T) {
 
 	if got := boardOf(t, dir).Depth(deep); got != 4 {
 		t.Errorf("Depth = %d, want 4", got)
+	}
+}
+
+// A new task lands after a sibling written without an order key too: the
+// create gives that sibling its key first.
+func TestCreateLandsAfterAKeylessSibling(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	var story, keyed, added, root string
+	withApp(t, dir, func(a *app.App) {
+		story = mustCreate(t, a, "Story", "")
+		keyed = mustCreate(t, a, "Keyed", story)
+	})
+	keyless := createRaw(t, dir, "Keyless", task.ParentPrefix+story)
+	keylessRoot := createRaw(t, dir, "Keyless root")
+	withApp(t, dir, func(a *app.App) {
+		added = mustCreate(t, a, "Added", story)
+		root = mustCreate(t, a, "Added root", "")
+	})
+
+	ids := func(ts []*task.Task) (out []string) {
+		for _, x := range ts {
+			out = append(out, x.ID)
+		}
+		return out
+	}
+	b := boardOf(t, dir)
+	if got, want := ids(b.Children[story]), []string{keyed, keyless, added}; !slices.Equal(got, want) {
+		t.Errorf("children = %v, want %v", got, want)
+	}
+	if got, want := ids(b.Roots), []string{story, keylessRoot, root}; !slices.Equal(got, want) {
+		t.Errorf("roots = %v, want %v", got, want)
 	}
 }
 
