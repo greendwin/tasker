@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 — 2026-12-27
 
 - `tasker search [<text>...]` finds tasks by the words in their title, alias or description, and by `--status`, `--label`, `--cat` and `--parent`, and prints them with the tasks above them; `--all` includes closed tasks.
 - MCP: `list_tasks` takes `text`, `status`, `label`, `category`, `parent` and `all`, which also narrow `todo`.
