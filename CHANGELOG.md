@@ -21,7 +21,7 @@
 - **Fixed:** invisible Unicode format characters, such as bidi overrides and zero-width spaces, are refused in new labels and no longer drawn from stored text; stored tasks keep them. The joiners in emoji and in scripts that need them are still drawn.
 - **Fixed:** titles, descriptions and category names can hold a joined emoji, such as a person with a laptop, and words with a joiner inside; they used to be refused. Labels can hold them too. A joiner beside plain ASCII text or at the end of a word is still refused.
 - **Fixed:** TUI: `F5` is hinted on a task this build cannot read too.
-- **Fixed:** stopping a `tasker sync` also ends the ssh or https helper git had started, on Windows too; it used to keep running. A Ctrl+C no longer cuts off the short local git commands that record a finished sync.
+- **Fixed:** stopping a `tasker sync` also ends the ssh or https helper git had started, on Windows too; it used to keep running. On Windows this holds when tasker itself is killed, too. A Ctrl+C no longer cuts off the short local git commands that record a finished sync.
 - **Fixed:** TUI: `F5` follows `core.sshCommand` and `ssh.variant` from Git for Windows' own config, and no longer passes TortoisePlink `-batch` twice.
 
 ## 0.7.1 — 2026-12-24
