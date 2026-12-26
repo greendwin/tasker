@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -96,7 +97,7 @@ func TestListGroupsByCategory(t *testing.T) {
 	t.Parallel()
 
 	a := open(t)
-	if got := listText(a.Board()); got != "No tasks" {
+	if got := listText(a.Board(), false); got != "No tasks" {
 		t.Errorf("empty list = %q", got)
 	}
 	for _, c := range []string{"prototype", "after prototype"} {
@@ -111,7 +112,7 @@ func TestListGroupsByCategory(t *testing.T) {
 	if _, err := a.SetStatuses([]string{d.ID}, task.StatusDone, true); err != nil {
 		t.Fatal(err)
 	}
-	got := listText(a.Board())
+	got := listText(a.Board(), false)
 	want := "## prototype\n" + Line(a.Board().Tasks[p.ID]) + "\n\n" +
 		"## after prototype\n" + Line(a.Board().Tasks[l.ID]) + "\n\n" +
 		"## (no category)\n" + Line(a.Board().Tasks[u.ID])
@@ -124,7 +125,7 @@ func TestListTodoShowsMatchesWithAncestors(t *testing.T) {
 	t.Parallel()
 
 	a := open(t)
-	if got := todoText(a.Board(), ""); got != "No todo tasks" {
+	if got := treeText(a.Board(), render.HasTodo(""), "No todo tasks"); got != "No todo tasks" {
 		t.Errorf("empty = %q", got)
 	}
 	s := mk(t, a, "story", "", "", "")
@@ -135,13 +136,13 @@ func TestListTodoShowsMatchesWithAncestors(t *testing.T) {
 	}
 	b := a.Board()
 	want := "## (no category)\n" + Line(b.Tasks[s.ID]) + "\n  " + Line(b.Tasks[c.ID]) + "\n    " + Line(b.Tasks[g.ID])
-	if got := todoText(b, ""); got != want {
+	if got := treeText(b, render.HasTodo(""), "No todo tasks"); got != want {
 		t.Errorf("todo =\n%s\nwant\n%s", got, want)
 	}
-	if got := todoText(b, "ui"); got != want {
+	if got := treeText(b, render.HasTodo("ui"), "No todo tasks"); got != want {
 		t.Errorf("todo ui =\n%s", got)
 	}
-	if got := todoText(b, "other"); got != "No todo tasks" {
+	if got := treeText(b, render.HasTodo("other"), "No todo tasks"); got != "No todo tasks" {
 		t.Errorf("todo other = %q", got)
 	}
 }
@@ -222,7 +223,7 @@ func TestRenderStripsControl(t *testing.T) {
 	x.Labels = []string{"lab\x9b"}
 	x.Comments = []task.Comment{{Author: "me\x1b", Body: "note\x1b[0m"}}
 	for name, out := range map[string]string{
-		"list": listText(a.Board()),
+		"list": listText(a.Board(), false),
 		"view": viewText(a.Board(), []string{x.ID}),
 	} {
 		if strings.ContainsRune(out, 0x1b) {
@@ -280,12 +281,12 @@ func TestListEndsWithUnreadableWarnings(t *testing.T) {
 
 	b := stubBoard()
 	tail := "\n\nwarning: 1 task needs a newer tasker\nwarning: task " + stubDamaged[:7] + " cannot be read: bad op"
-	for name, got := range map[string]string{"list": listText(b), "todo": todoText(b, "")} {
+	for name, got := range map[string]string{"list": listText(b, false), "todo": treeText(b, render.HasTodo(""), "No todo tasks")} {
 		if !strings.HasSuffix(got, tail) {
 			t.Errorf("%s:\n%s", name, got)
 		}
 	}
-	if got := listText(task.NewBoard(nil)); got != "No tasks" {
+	if got := listText(task.NewBoard(nil), false); got != "No tasks" {
 		t.Errorf("empty board list = %q", got)
 	}
 }

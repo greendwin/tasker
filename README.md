@@ -95,7 +95,7 @@ Every ref accepts what the CLI does: an alias, an id, an id prefix or `alias/id`
 | Tool | Parameters | Result |
 |---|---|---|
 | `create_task` | `title`, `parent?`, `description?`, `category?` | mutation |
-| `list_tasks` | `todo?` (bool), `todo_scope?` | text |
+| `list_tasks` | `todo?` (bool), `todo_scope?`, `text?`, `status?[]`, `label?[]`, `category?`, `parent?`, `all?` (bool) | text |
 | `view_tasks` | `task_refs[]` | text |
 | `edit_task` | `task_ref`, `title?`, `description?` | mutation |
 | `start_task` | `task_ref` | mutation |

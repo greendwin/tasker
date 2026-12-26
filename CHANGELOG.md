@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `tasker search [<text>...]` finds tasks by the words in their title, alias or description, and by `--status`, `--label`, `--cat` and `--parent`, and prints them with the tasks above them; `--all` includes closed tasks.
+- MCP: `list_tasks` takes `text`, `status`, `label`, `category`, `parent` and `all`, which also narrow `todo`.
+
 ## 0.8.1 — 2026-12-26
 
 - **Changed:** starting a task no longer starts the pending tasks above it, in the CLI, the MCP server and the TUI, so a story does not stay in progress after its work is done. A parent in review or closed is still pulled back when work beneath it restarts. Stories an earlier tasker started stay in progress: `tasker reset <ref>` sets them back to pending.
