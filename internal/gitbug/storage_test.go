@@ -113,6 +113,41 @@ func TestConcurrentWritesToDifferentEntitiesBothLand(t *testing.T) {
 	}
 }
 
+// A slow writer beside a fast one loses many rounds in a row, and lands once
+// the other pauses.
+func TestWriteSurvivesManyLostRounds(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dir := testrepo.New(t)
+	slow, fast := openStorage(t, dir), openStorage(t, dir)
+	key := hexKey(t)
+	node := newNode(t, slow.objects, key)
+
+	const lost = 25
+	rounds := 0
+	err := slow.writeBoard(ctx, fixedMessage("slow"), func(root repository.Hash) (repository.Hash, bool, error) {
+		if rounds++; rounds <= lost {
+			other := hexKey(t)
+			if err := fast.UpdateRef(ctx, "bugs", other, "", newNode(t, fast.objects, other)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		next, err := boardWithHead(ctx, slow.objects, root, "bugs", key, node)
+		return next, true, err
+	})
+	if err != nil {
+		t.Fatalf("after %d rounds: %v", rounds, err)
+	}
+	refs, err := slow.ListRefs(ctx, "bugs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != lost+1 || refs[key] != node {
+		t.Errorf("got %d refs, %s = %q; want %d and %q", len(refs), key, refs[key], lost+1, node)
+	}
+}
+
 func TestConcurrentWritesToOneEntityConflict(t *testing.T) {
 	t.Parallel()
 

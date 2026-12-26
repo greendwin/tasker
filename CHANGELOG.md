@@ -24,6 +24,7 @@
 - **Fixed:** stopping a `tasker sync` also ends the ssh or https helper git had started, on Windows too; it used to keep running. On Windows this holds when tasker itself is killed, too. A Ctrl+C no longer cuts off the short local git commands that record a finished sync.
 - **Fixed:** TUI: `F5` follows `core.sshCommand` and `ssh.variant` from Git for Windows' own config, and no longer passes TortoisePlink `-batch` twice.
 - **Fixed:** a command run while another process adds tasks no longer warns that a new, healthy task `cannot be read`.
+- **Fixed:** a write tries for longer before it gives up with `the board kept changing during this write`, so a slow one is no longer lost beside a fast one.
 
 ## 0.7.1 — 2026-12-24
 
