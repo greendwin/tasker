@@ -136,7 +136,7 @@ func (r *Repo) BoardTip() (string, error) {
 // A task that cannot be read does not fail the read: it is listed, sorted by
 // id, beside the snapshots. It is Newer when a newer tasker wrote it,
 // and otherwise damaged, with the load error as Reason, or no Reason
-// when it was never loaded. A task that vanished while reading is in neither.
+// when the cache never held it. A task that vanished while reading is in neither.
 func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 	ctx := context.Background()
 
@@ -172,10 +172,18 @@ func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 		snaps = append(snaps, toTaskSnapshot(cached.Snapshot()))
 	}
 	for key := range refs {
-		if !indexed[key] {
-			unreadable = append(unreadable, task.Unreadable{ID: key})
+		if indexed[key] {
+			continue
 		}
+		// Damaged, or added by another process after the cache loaded.
+		cached, err := r.cache.Bugs().Resolve(ctx, entity.Id(key))
+		if err != nil {
+			unreadable = append(unreadable, task.Unreadable{ID: key})
+			continue
+		}
+		snaps = append(snaps, toTaskSnapshot(cached.Snapshot()))
 	}
+	sort.Slice(snaps, func(i, j int) bool { return snaps[i].ID < snaps[j].ID })
 	for _, id := range hidden {
 		unreadable = append(unreadable, task.Unreadable{ID: id, Newer: true})
 	}
