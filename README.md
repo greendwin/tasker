@@ -494,8 +494,8 @@ $ tasker start o2
 Task o2 started
 
 backend                                                  1 story
-  o7: Build authentication
-    p7: Implement JWT tokens
+  o7: [~] Build authentication                           <<<
+    p7: [~] Implement JWT tokens                         <<<
       o2: [~] RS256 signing                              <<<
       k5: Key rotation
 
@@ -503,8 +503,8 @@ $ tasker done o2
 Task o2 finished
 
 backend                                                  1 story
-  o7: Build authentication
-    p7: Implement JWT tokens
+  o7: [~] Build authentication
+    p7: [~] Implement JWT tokens
       o2: [x] RS256 signing                              <<<
       k5: Key rotation
 
@@ -519,11 +519,11 @@ $ tasker edit p7 --desc "Tokens expire after an hour."
 Task p7 updated
 
 backend                                                  1 story
-  o7: Build authentication
-    p7: Implement JWT tokens                             (+1 subtask) <<<
+  o7: [~] Build authentication
+    p7: [~] Implement JWT tokens                         (+1 subtask) <<<
 
 $ tasker view p7
-p7: [ ] Implement JWT tokens
+p7/98ae9b2: [~] Implement JWT tokens
 
 Tokens expire after an hour.
 

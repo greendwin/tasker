@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 — 2026-12-26
 
 - `tasker sync` in a terminal, and `F5` in the TUI, say when a newer tasker is released. They ask GitHub at most once a day and send nothing about you or the repository; `git config --global tasker.updateCheck false` turns it off. Builds of a checkout never ask.
 - TUI: `F5` syncs the board in the background, without ever prompting, and shows the result on the status bar, which also counts what has not been sent (`3 unsynced`). Quitting stops a running sync.
