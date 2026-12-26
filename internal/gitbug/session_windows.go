@@ -2,6 +2,7 @@ package gitbug
 
 import (
 	"os/exec"
+	"runtime"
 	"syscall"
 	"unsafe"
 
@@ -11,9 +12,9 @@ import (
 // runNet runs a network git command in a Job Object, so that cancelling it,
 // or tasker's own death, ends everything it started: ssh or git-remote-https,
 // which outlive a killed git. What git leaves running after a command that was
-// not cancelled, such as a background gc, is left alone. A child git started before it was put in
-// the job would escape; that takes git longer than the assignment. alone is
-// for Unix only.
+// not cancelled, such as a background gc, is left alone. A child git started
+// before it was put in the job would escape; that takes git longer than the
+// assignment. alone is for Unix only.
 func runNet(cmd *exec.Cmd, alone bool) error {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
@@ -49,6 +50,9 @@ func setKillOnClose(job windows.Handle, on bool) error {
 	if on {
 		info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 	}
+	var pin runtime.Pinner // the call takes info as a plain number
+	pin.Pin(&info)
+	defer pin.Unpin()
 	_, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
 	return err

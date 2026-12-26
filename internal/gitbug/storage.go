@@ -264,7 +264,7 @@ func fixedMessage(message string) func() string {
 // backoff waits a random while, longer each round, so that a writer losing
 // the race to a faster one in a tight loop gets its turn.
 func backoff(ctx context.Context, round int) error {
-	limit := min(time.Millisecond<<round, 50*time.Millisecond)
+	limit := min(time.Millisecond<<min(round, 6), 50*time.Millisecond) // a larger shift would overflow
 	select {
 	case <-ctx.Done():
 		return ctx.Err()

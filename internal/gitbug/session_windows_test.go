@@ -117,9 +117,11 @@ func TestKillingTaskerEndsTheWholeJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pidFile := filepath.Join(t.TempDir(), "pid")
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "pid")
 	helper := exec.Command(self, "-test.run=^TestHelperRunNet$")
-	helper.Env = append(os.Environ(), helperNetEnv+"="+pidFile)
+	// Killed, the helper cannot remove its temporary home; the test's end does.
+	helper.Env = append(os.Environ(), helperNetEnv+"="+pidFile, "TMP="+dir, "TEMP="+dir)
 	if err := helper.Start(); err != nil {
 		t.Fatal(err)
 	}

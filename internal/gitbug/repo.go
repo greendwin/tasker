@@ -136,7 +136,8 @@ func (r *Repo) BoardTip() (string, error) {
 // A task that cannot be read does not fail the read: it is listed, sorted by
 // id, beside the snapshots. It is Newer when a newer tasker wrote it,
 // and otherwise damaged, with the load error as Reason, or no Reason
-// when the cache never held it. A task that vanished while reading is in neither.
+// when the cache never held it. A task that vanished while reading is in
+// neither, unless it had also been added since the open: it counts as damaged.
 func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 	ctx := context.Background()
 

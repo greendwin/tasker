@@ -113,6 +113,18 @@ func TestConcurrentWritesToDifferentEntitiesBothLand(t *testing.T) {
 	}
 }
 
+// Every round a write can reach has a wait: a shift by the round alone
+// overflows long before the last one.
+func TestBackoffTakesEveryRound(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // no need to sit the waits out
+	for round := range boardRetries {
+		_ = backoff(ctx, round)
+	}
+}
+
 // A slow writer beside a fast one loses many rounds in a row, and lands once
 // the other pauses.
 func TestWriteSurvivesManyLostRounds(t *testing.T) {
