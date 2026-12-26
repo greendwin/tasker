@@ -18,7 +18,7 @@ const noMatch = "No tasks match"
 // would show only once the filter is cleared.
 const filterOpensFolds = "the filter shows every category open"
 
-// filterView is the part of the board an F-key narrows the tree to.
+// filterView is the part of the board F2 or F3 narrows the tree to.
 type filterView int
 
 const (
@@ -43,19 +43,21 @@ func (f filter) on() bool { return f.view != viewAll || strings.TrimSpace(f.text
 // filterNameWidth is the most the badge gives to a filter's name.
 const filterNameWidth = 30
 
-// name is the filter as the badge shows it.
-func (f filter) name() string {
-	var parts []string
+// marker is the word for the filter's kind: its view's, or FILTER for a text alone.
+func (f filter) marker() string {
 	switch f.view {
 	case viewTodo:
-		parts = append(parts, "TODO")
+		return "TODO"
 	case viewReview:
-		parts = append(parts, "REVIEW")
+		return "REVIEW"
 	}
-	if text := strings.TrimSpace(f.text); text != "" {
-		parts = append(parts, "/"+text)
-	}
-	return ansi.Truncate(strings.Join(parts, " "), filterNameWidth, "…")
+	return "FILTER"
+}
+
+// name is the filter as the badge shows it: the marker and the text.
+func (f filter) name() string {
+	name := strings.TrimSpace(f.marker() + " " + strings.TrimSpace(f.text))
+	return ansi.Truncate(name, filterNameWidth, "…")
 }
 
 // filterMatch is the test the tree is narrowed with, nil while no filter is on.
@@ -101,7 +103,7 @@ func (m *Model) setFilter(text string, view filterView) {
 	m.applyFilter(filter{text: text, view: view}, m.cursorOrHome())
 }
 
-// toggleView is F2 and F3: it narrows the tree to v, or ends v when it is on.
+// toggleView is F2 and F3, ctrl+t and ctrl+r: it narrows the tree to v, or ends v when it is on.
 func (m *Model) toggleView(v filterView) {
 	if m.filter.view == v {
 		v = viewAll
@@ -160,7 +162,7 @@ func (m *Model) firstMatch() int {
 	return -1
 }
 
-// startFilter is /: it asks for the filter's text and narrows the tree as it
+// startFilter is / and ctrl+f: it asks for the filter's text and narrows the tree as it
 // is typed. Every text starts from the marks and the kept rows of the moment
 // the prompt opened, so widening it again brings back what narrowing dropped.
 func (m *Model) startFilter() {
@@ -180,7 +182,7 @@ func (m *Model) startFilter() {
 		}
 	}
 	m.ask(prompt{
-		label:  "/",
+		badge:  orig.marker(),
 		line:   newLineEdit(orig.text),
 		change: change,
 		cancel: func() { change("") },

@@ -38,9 +38,8 @@ func hintLine(st render.Styles, hints []hint) string {
 }
 
 // badge names the mode on the left of the status bar: MOVE, EDIT, or the
-// filter and the mark count, and nothing in normal mode without either. It is in reverse
-// video and coloured with colour on, in brackets without it. width is its
-// display width.
+// filter and the mark count, and nothing in normal mode without either (see
+// drawBadge).
 func (m *Model) badge() (string, int) {
 	var text string
 	style := m.styles().Mark
@@ -62,6 +61,12 @@ func (m *Model) badge() (string, int) {
 		}
 		text = strings.Join(parts, " · ")
 	}
+	return m.drawBadge(text, style)
+}
+
+// drawBadge is text as a badge and its display width: in reverse video and
+// coloured with colour on, in brackets without it.
+func (m *Model) drawBadge(text string, style func(string) string) (string, int) {
 	if !m.opts.Color {
 		s := "[" + text + "]"
 		return s, ansi.StringWidth(s)

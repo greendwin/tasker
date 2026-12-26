@@ -53,7 +53,8 @@ rules serves the CLI, the MCP server and the TUI.
 
 ### `/`: the text filter
 
-- `/` opens a prompt in the status row; the tree narrows as the text is typed. `enter`
+- `/` or `ctrl+f` opens a prompt in the status row, a `FILTER` badge before the text
+  (`TODO` or `REVIEW` with that view on); the tree narrows as the text is typed. `enter`
   closes the prompt, keeps the filter and puts the cursor on the first match. `/` again
   opens it with the current text. An empty text is no text filter.
 - `esc` (or `ctrl+c`) in the prompt drops the text at once, without "esc again to
@@ -67,12 +68,14 @@ rules serves the CLI, the MCP server and the TUI.
 
 ### `F2` and `F3`: todo and in review
 
-- `F2` shows only the tasks marked todo in any scope, `F3` only those in review. The same
-  key again switches it off, the other key switches over. A `/` text narrows further.
+- `F2` or `ctrl+t` shows only the tasks marked todo in any scope, `F3` or `ctrl+r` only
+  those in review. The same key again switches it off, the other key switches over. A `/`
+  text narrows further.
 
 ### While a filter is on
 
-- The left of the status bar names it, with the mark count beside it when there are marks.
+- The left of the status bar names it (`FILTER auth`, `REVIEW auth`, `TODO`), with the
+  mark count beside it when there are marks.
 - A row that matched stays until the filter changes, even if the task stops matching. A
   task created under a filter is shown too. New matches appear as they come.
 - A mark on a task that leaves the view is dropped, as today.

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -60,7 +61,7 @@ func TestSlashNarrowsAsTyped(t *testing.T) {
 	if m.lines[0].TaskID != "" || len(m.lines) != 4 {
 		t.Errorf("lines:\n%s", plainTree(m))
 	}
-	if got := statusRow(m); got != "/revo" {
+	if got := statusRow(m); got != "[FILTER] revo" {
 		t.Errorf("status row %q", got)
 	}
 	send(m, "enter")
@@ -68,7 +69,46 @@ func TestSlashNarrowsAsTyped(t *testing.T) {
 		t.Errorf("mode %v, cursor %+v", m.mode, m.cursorLine())
 	}
 	wantRows(t, m, idAB1, idAE2, idAF9)
-	wantBadge(t, m, "[/revo]")
+	wantBadge(t, m, "[FILTER revo]")
+}
+
+func TestCtrlFOpensTheFilter(t *testing.T) {
+	t.Parallel()
+	m := filterModel(t)
+	send(m, "ctrl+f")
+	if got := statusRow(m); m.mode != modePrompt || got != "[FILTER]" {
+		t.Errorf("mode %v, status row %q", m.mode, got)
+	}
+	typed(m, "revo")
+	send(m, "ctrl+f", "ctrl+t", "ctrl+r") // no key of the table acts in a prompt
+	if got := statusRow(m); got != "[FILTER] revo" {
+		t.Errorf("status row %q", got)
+	}
+	wantRows(t, m, idAB1, idAE2, idAF9)
+}
+
+func TestFilterPromptNamesTheView(t *testing.T) {
+	t.Parallel()
+	m := filterModel(t, board(t, todoSpecs()...))
+	send(m, "f3", "/")
+	typed(m, "x")
+	if got := statusRow(m); got != "[REVIEW] x" {
+		t.Errorf("status row %q", got)
+	}
+}
+
+// The text does not move when enter pulls it into the badge.
+func TestFilterTextKeepsItsColumnInColour(t *testing.T) {
+	t.Parallel()
+	m := filterModel(t)
+	m.opts.Color = true
+	send(m, "/")
+	typed(m, "revo")
+	open := strings.Index(ansi.Strip(m.statusBar()), "revo")
+	send(m, "enter")
+	if kept := strings.Index(ansi.Strip(m.statusBar()), "revo"); open != 8 || kept != open {
+		t.Errorf("text at %d while typed, at %d once kept", open, kept)
+	}
 }
 
 func TestSlashPasteNarrows(t *testing.T) {
@@ -111,7 +151,7 @@ func TestSlashReopensWithTheText(t *testing.T) {
 	send(m, "/")
 	typed(m, "revo")
 	send(m, "enter", "/")
-	if got := statusRow(m); got != "/revo" {
+	if got := statusRow(m); got != "[FILTER] revo" {
 		t.Errorf("status row %q", got)
 	}
 	send(m, "ctrl+u", "enter")
@@ -127,7 +167,7 @@ func TestReloadUnderThePrompt(t *testing.T) {
 	typed(m, "revo")
 	m.Update(changedMsg{})
 	wantRows(t, m, idAB1, idAE2, idAF9, idCJ5, idCJ6)
-	if m.mode != modePrompt || statusRow(m) != "/revo" {
+	if m.mode != modePrompt || statusRow(m) != "[FILTER] revo" {
 		t.Errorf("mode %v, status row %q", m.mode, statusRow(m))
 	}
 }
@@ -187,7 +227,7 @@ func TestEscClearsTheFilterThenTheMarks(t *testing.T) {
 	send(m, "/")
 	typed(m, "revo")
 	send(m, "enter", "space")
-	wantBadge(t, m, "[/revo · 1 MARKED]")
+	wantBadge(t, m, "[FILTER revo · 1 MARKED]")
 	send(m, "esc")
 	wantBadge(t, m, "[1 MARKED]")
 	wantRows(t, m, idAB1, idAD7, idAE2, idAF9, idCJ5, idZZ1)
@@ -289,6 +329,17 @@ func TestF3ShowsReview(t *testing.T) {
 	wantBadge(t, m, "[REVIEW]")
 }
 
+func TestCtrlTAndCtrlRSwitchTheViews(t *testing.T) {
+	t.Parallel()
+	m := filterModel(t, board(t, todoSpecs()...))
+	send(m, "ctrl+t")
+	wantBadge(t, m, "[TODO]")
+	send(m, "ctrl+r")
+	wantBadge(t, m, "[REVIEW]")
+	send(m, "f3")
+	wantBadge(t, m, "")
+}
+
 func TestTextNarrowsAView(t *testing.T) {
 	t.Parallel()
 	m := filterModel(t, board(t, todoSpecs()...))
@@ -296,7 +347,7 @@ func TestTextNarrowsAView(t *testing.T) {
 	typed(m, "revo")
 	send(m, "enter")
 	wantRows(t, m, idAB1, idAE2, idAF9)
-	wantBadge(t, m, "[TODO /revo]")
+	wantBadge(t, m, "[TODO revo]")
 	send(m, "/", "esc")
 	wantRows(t, m, idAB1, idAE2, idAF9, idCJ5)
 	send(m, "/")

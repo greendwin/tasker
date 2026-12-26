@@ -642,8 +642,8 @@ View:
 
 | keys | what they do |
 | --- | --- |
-| `/` | show only the tasks that contain the words typed in their title, alias or description |
-| `F2` / `F3` | show only the tasks marked todo / in review; the same key again shows all |
+| `/` `ctrl+f` | show only the tasks that contain the words typed in their title, alias or description |
+| `F2` `ctrl+t` / `F3` `ctrl+r` | show only the tasks marked todo / in review; the same key again shows all |
 | `tab` | show or hide the detail panel |
 | `ctrl+u` / `ctrl+d` | scroll the detail panel |
 | `a` | show or hide the closed tasks of the story under the cursor; on a category header, of every story in it |
@@ -661,7 +661,8 @@ above a match are drawn dimmed, folded categories with a match are open, and
 closed tasks are found when `a` or `A` shows them. A task that matched, or that
 you created, stays until the filter changes, so a task you finish under `F3`
 does not vanish under the cursor. Marks on tasks that the filter hides are
-dropped. The status bar names the filter on its left (`REVIEW /auth`).
+dropped. The status bar names the filter on its left (`FILTER auth`,
+`REVIEW auth`).
 
 In move mode the tasks being moved are dimmed and a `── here:` row stands
 where they would go. For one task, or for siblings that sit together, it

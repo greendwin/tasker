@@ -13,6 +13,9 @@ import (
 // lineEdit's keys: enter submits and esc or ctrl+c cancels.
 type prompt struct {
 	label string
+	// badge, when set, stands before the input in place of label, drawn as
+	// the status bar's badge.
+	badge string
 	line  lineEdit
 	// submit runs on enter with the typed text. The prompt is already closed.
 	submit func(string) tea.Cmd
@@ -127,6 +130,13 @@ func promptText(s string) []rune {
 // row is cut.
 func (m *Model) promptBar() string {
 	p := m.prompt
-	label := ansi.Truncate(p.label, m.width, "")
+	label := p.label
+	if p.badge != "" {
+		label, _ = m.drawBadge(p.badge, m.styles().Mark)
+		if !m.opts.Color {
+			label += " " // the coloured badge ends in a space of its own
+		}
+	}
+	label = ansi.Truncate(label, m.width, "")
 	return label + p.line.view(m.width-ansi.StringWidth(label))
 }
