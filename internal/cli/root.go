@@ -274,6 +274,7 @@ func newRootCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVarP(&showVersion, "version", "V", false, "print the tasker version and exit")
 
 	cmd.AddCommand(newListCmd(e))
+	cmd.AddCommand(newSearchCmd(e))
 	cmd.AddCommand(newViewCmd(e))
 	cmd.AddCommand(newNewCmd(e))
 	cmd.AddCommand(newAddCmd(e))

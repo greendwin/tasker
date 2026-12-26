@@ -124,6 +124,9 @@ type Model struct {
 	// which is what gives headers their disclosure glyph.
 	folded map[string]bool
 
+	// filter narrows the tree; it lasts until it is cleared.
+	filter filter
+
 	// lines is the tree as drawn; plain is the same tree without colour, which
 	// the cursor row is painted from.
 	lines, plain []render.Line
@@ -260,8 +263,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.PasteMsg:
 		switch m.mode {
 		case modePrompt:
-			m.prompt.line.insert(msg.Content)
-			m.prompt.armed = false
+			p := m.prompt
+			p.armed = false
+			p.edit(func() { p.line.insert(msg.Content) })
 		case modeEdit:
 			m.edit.line.insert(msg.Content)
 			m.edit.armed = false
@@ -345,6 +349,15 @@ func (m *Model) fold(cat string, folded bool) {
 	m.rebuild()
 }
 
+// foldKey is h and l on a header.
+func (m *Model) foldKey(folded bool) {
+	if m.filter.on() {
+		m.setStatus(filterOpensFolds, false)
+		return
+	}
+	m.fold(m.cursorLine().Cat, folded)
+}
+
 // headerStep is the line of the previous (-1) or next (+1) header from the
 // cursor, or the cursor when there is none.
 func (m *Model) headerStep(dir int) int {
@@ -391,10 +404,11 @@ func (m *Model) rebuild() {
 		place = m.placeBeforeRebuild()
 	}
 	b := m.src.Board()
-	v := render.Visibility{All: m.all, TUI: true, Folded: m.folded, Shown: m.shown, Kept: m.kept}
+	v := render.Visibility{All: m.all, TUI: true, Folded: m.folded, Shown: m.shown, Kept: m.kept, Match: m.filterMatch()}
 	m.lines = render.Lines(b, v, render.Options{Color: m.opts.Color})
 	m.plain = render.Lines(b, v, render.Options{})
 	m.recordKept()
+	m.recordMatches()
 	m.pruneMarks()
 	m.dropVanishedEdit()
 	if m.move != nil {
@@ -418,6 +432,8 @@ func (m *Model) rebuild() {
 		m.cursor = m.find(prev)
 	case had:
 		m.cursor = m.nearestSurvivor(old)
+	case m.filter.on():
+		m.cursor = max(m.firstMatch(), 0)
 	}
 	m.moveTo(m.cursor)
 }

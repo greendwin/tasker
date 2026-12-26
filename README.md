@@ -95,7 +95,7 @@ Every ref accepts what the CLI does: an alias, an id, an id prefix or `alias/id`
 | Tool | Parameters | Result |
 |---|---|---|
 | `create_task` | `title`, `parent?`, `description?`, `category?` | mutation |
-| `list_tasks` | `todo?` (bool), `todo_scope?` | text |
+| `list_tasks` | `todo?` (bool), `todo_scope?`, `text?`, `status?[]`, `label?[]`, `category?`, `parent?`, `all?` (bool) | text |
 | `view_tasks` | `task_refs[]` | text |
 | `edit_task` | `task_ref`, `title?`, `description?` | mutation |
 | `start_task` | `task_ref` | mutation |
@@ -544,6 +544,7 @@ would show.
 | command | what it does |
 | --- | --- |
 | `tasker list [<ref>...] [--all] [--rev] [--todo[=<scope>\|all]]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them; `--todo` (or `--todo=all`) only the tasks marked todo in any scope (`--todo=<scope>`: only `todo/<scope>`), with the tasks above them, and with `--all` the closed ones still marked; give only one of the three |
+| `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
 | `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
 | `tasker new <title> [--cat <cat>] [-d/--desc <text>] [-e]` | create a story, in an existing category; `-e` then opens it in git's editor |
 | `tasker add <parent> <title> [-d/--desc <text>] [-e]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it; `-e` then opens it in git's editor |
@@ -577,7 +578,7 @@ terminal or worktree.
 
 A key that changes tasks acts on the marked rows, or on the task under the
 cursor when nothing is marked. Marks are dropped for rows that leave the view,
-and `esc` clears them. Closing a task that has unfinished subtasks, or
+and `esc` clears them (a filter first, when one is on). Closing a task that has unfinished subtasks, or
 reviewing one that has open subtasks, asks first, unless those subtasks are
 marked too.
 
@@ -631,7 +632,7 @@ Marking and moving:
 | keys | what they do |
 | --- | --- |
 | `space` | mark or unmark the task, then move down a line |
-| `esc` | clear the marks, while rows are marked |
+| `esc` | clear the filter; without one, clear the marks |
 | `#` | set the category of the story (empty ungroups it) |
 | `m` | move mode: place the task, or the marked tasks, with a placeholder row |
 | `M` | move under a parent named by ref (empty makes it a story) |
@@ -641,6 +642,9 @@ View:
 
 | keys | what they do |
 | --- | --- |
+| `/` `ctrl+f` | show only the tasks that contain the words typed in their title, alias or description |
+| `F2` `ctrl+s` | show only the active tasks: in progress or in review; the same key again shows all |
+| `F3` `ctrl+t` / `F4` `ctrl+r` | the same for the tasks marked todo / in review |
 | `tab` | show or hide the detail panel |
 | `ctrl+u` / `ctrl+d` | scroll the detail panel |
 | `a` | show or hide the closed tasks of the story under the cursor; on a category header, of every story in it |
@@ -650,6 +654,16 @@ View:
 | `q` `ctrl+c` | quit |
 
 An empty title creates nothing, and the status bar says so.
+
+`/` narrows the tree while you type. `enter` keeps the filter and goes to the
+first match, `/` again edits its text, and `esc` drops the text and goes back
+to the row you were on. A text and `F2`, `F3` or `F4` narrow each other. The tasks
+above a match are drawn dimmed, folded categories with a match are open, and
+closed tasks are found when `a` or `A` shows them. A task that matched, or that
+you created, stays until the filter changes, so a task you finish under `F4`
+does not vanish under the cursor. Marks on tasks that the filter hides are
+dropped. The status bar names the filter on its left (`FILTER auth`,
+`REVIEW auth`).
 
 In move mode the tasks being moved are dimmed and a `── here:` row stands
 where they would go. For one task, or for siblings that sit together, it
@@ -664,11 +678,11 @@ category; below `(uncategorized)`, no category. A refusal is shown and the mode
 stays, so another place can be picked.
 
 A task you finish keeps its row until you quit. The status bar names the
-mode on its left (`EDIT`, `MOVE`, or the number of marks) and lists the keys
+mode on its left (`EDIT`, `MOVE`, or the filter and the number of marks) and lists the keys
 of the row under the cursor.
 
 In a prompt, in the edit box and on a new row, `enter` accepts and `esc` cancels. When the
-text changed, the first `esc` or `ctrl+c` keeps it and the status bar reads
+text changed (the filter prompt aside), the first `esc` or `ctrl+c` keeps it and the status bar reads
 `esc again to discard`; a second one discards it, and any other key between
 the two cancels the pending discard. When saving the edit box or a new row
 fails, it stays open with the text and the status bar shows the error, so

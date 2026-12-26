@@ -110,10 +110,10 @@ func joinGroups(gs []group, lines func(*task.Task) []string) string {
 	return strings.Join(blocks, "\n\n")
 }
 
-// listText is the open root stories under their category headings, or
-// "No tasks", then the unreadable warnings.
-func listText(b *task.Board) string {
-	gs := groups(b, func(t *task.Task) bool { return !t.Status.Closed() })
+// listText is the root stories, the open ones only unless all, under their
+// category headings, or "No tasks", then the unreadable warnings.
+func listText(b *task.Board, all bool) string {
+	gs := groups(b, func(t *task.Task) bool { return all || !t.Status.Closed() })
 	if len(gs) == 0 {
 		return withWarnings(b, "No tasks")
 	}
@@ -131,14 +131,13 @@ func withWarnings(b *task.Board, text string) string {
 	return text + "\n\nwarning: " + strings.Join(ws, "\nwarning: ")
 }
 
-// todoText is the open tasks marked todo (todo/<scope> for a scope), each
-// with its ancestors, as a tree under the category headings, or "No todo
-// tasks".
-func todoText(b *task.Board, scope string) string {
-	set := render.TodoSet(b, scope, false)
+// treeText is the tasks match accepts, each with its ancestors, as a tree
+// under the category headings, or empty, then the unreadable warnings.
+func treeText(b *task.Board, match func(*task.Task) bool, empty string) string {
+	set := render.MatchSet(b, match)
 	gs := groups(b, func(t *task.Task) bool { return set[t.ID] })
 	if len(gs) == 0 {
-		return withWarnings(b, "No todo tasks")
+		return withWarnings(b, empty)
 	}
 	var tree func(t *task.Task, depth int) []string
 	tree = func(t *task.Task, depth int) []string {

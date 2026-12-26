@@ -330,6 +330,8 @@ unless asked for, as today.
 
 ## Search
 
+Outdated: search is now designed in 2026-12-26-search-design.md (story c2/37c3ec2).
+
 A tree of a few hundred tasks needs finding, not just scrolling, and the current tool has
 no answer for it.
 

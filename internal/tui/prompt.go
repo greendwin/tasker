@@ -13,6 +13,9 @@ import (
 // lineEdit's keys: enter submits and esc or ctrl+c cancels.
 type prompt struct {
 	label string
+	// badge, when set, stands before the input in place of label, drawn as
+	// the status bar's badge.
+	badge string
 	line  lineEdit
 	// submit runs on enter with the typed text. The prompt is already closed.
 	submit func(string) tea.Cmd
@@ -20,6 +23,11 @@ type prompt struct {
 	// real editor. It is nil when the prompt has none. It returns nil when
 	// the editor could not start, and the prompt then stays open.
 	editor func(string) tea.Cmd
+	// change runs after a key or a paste changed the text, with the new text.
+	change func(string)
+	// cancel runs on esc and ctrl+c, once the prompt is closed. A prompt that
+	// has one closes at the first of them, changed text or not.
+	cancel func()
 	// orig is the text the prompt opened with; armed is set by the first
 	// esc over changed text, and the next esc discards it.
 	orig  string
@@ -39,6 +47,15 @@ func (m *Model) ask(p prompt) {
 // closePrompt returns to normal keys.
 func (m *Model) closePrompt() {
 	m.mode, m.prompt = modeNormal, nil
+}
+
+// edit runs f, which edits the line, and then change if the text differs.
+func (p *prompt) edit(f func()) {
+	before := p.line.String()
+	f()
+	if text := p.line.String(); p.change != nil && text != before {
+		p.change(text)
+	}
 }
 
 // armDiscard is the double-esc guard shared by the prompt and the edit box:
@@ -62,12 +79,15 @@ func (m *Model) armDiscard(k string, armed *bool, changed bool) bool {
 func (m *Model) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 	p := m.prompt
 	k := msg.String()
-	if m.armDiscard(k, &p.armed, p.line.String() != p.orig) {
+	if p.cancel == nil && m.armDiscard(k, &p.armed, p.line.String() != p.orig) {
 		return nil
 	}
 	switch k {
 	case "esc", "ctrl+c":
 		m.closePrompt()
+		if p.cancel != nil {
+			p.cancel()
+		}
 	case "enter":
 		m.closePrompt()
 		if p.submit != nil {
@@ -84,9 +104,11 @@ func (m *Model) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 		}
 	default:
-		if !p.line.key(msg.String()) {
-			p.line.insert(msg.Text)
-		}
+		p.edit(func() {
+			if !p.line.key(k) {
+				p.line.insert(msg.Text)
+			}
+		})
 	}
 	return nil
 }
@@ -108,6 +130,11 @@ func promptText(s string) []rune {
 // row is cut.
 func (m *Model) promptBar() string {
 	p := m.prompt
-	label := ansi.Truncate(p.label, m.width, "")
+	label := p.label
+	if p.badge != "" {
+		label, _ = m.drawBadge(p.badge, m.styles().Mark)
+		label += " "
+	}
+	label = ansi.Truncate(label, m.width, "")
 	return label + p.line.view(m.width-ansi.StringWidth(label))
 }
