@@ -28,6 +28,8 @@ func (m *Model) newCategory() {
 		if c != nil {
 			if i := m.find(lineKey{cat: c.ID}); i >= 0 {
 				m.moveTo(i)
+			} else if m.filter.on() {
+				m.setStatus(c.Name+" is created; the filter hides it", false)
 			}
 		}
 		return nil

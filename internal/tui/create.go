@@ -215,6 +215,9 @@ func (m *Model) writeCreate(parentRef, cat, title, description string) createRes
 // has a line to stand on. A reclaimed alias is a notice, not an error.
 func (m *Model) showCreate(r createResult) {
 	created, reclaimed, pulled, err := r.created, r.reclaimed, r.pulled, r.err
+	if created != nil && m.filter.on() {
+		m.keepInFilter(created.ID)
+	}
 	if err != nil {
 		m.rebuild()
 		m.setError(err)

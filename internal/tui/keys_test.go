@@ -6,7 +6,7 @@ import "testing"
 func rowContexts() []keyCtx {
 	var out []keyCtx
 	for _, row := range []keyCtx{ctxTask, ctxHeader, ctxEmpty} {
-		out = append(out, row, row|ctxMarked)
+		out = append(out, row, row|ctxMarked, row|ctxFilter, row|ctxFilter|ctxMarked)
 	}
 	return out
 }

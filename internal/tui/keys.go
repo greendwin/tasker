@@ -17,6 +17,7 @@ const (
 	ctxHeader                    // cursor on a category header
 	ctxEmpty                     // empty tree
 	ctxMarked                    // marks exist (added on top of the row's context)
+	ctxFilter                    // a filter is on (added likewise)
 	ctxAny    = ctxTask | ctxHeader | ctxEmpty
 )
 
@@ -279,6 +280,8 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"N"}, show: "N", group: groupEdit, when: ctxAny, help: "new category", rank: 10, hint: newCategoryHint,
 			shiftRank: 3, shiftHint: newCategoryHint,
 			run: act((*Model).newCategory)},
+		{keys: []string{"/"}, show: "/", group: groupView, when: ctxAny, help: "filter by text", onStub: true,
+			run: act((*Model).startFilter)},
 		{keys: []string{"tab"}, show: "tab", group: groupView, when: ctxAny, help: "details",
 			run: act(func(m *Model) { m.detail = !m.detail })},
 		{keys: []string{"ctrl+d"}, show: "ctrl+d", win: "ctrl+d u", group: groupView, when: ctxAny, help: "scroll details down / up",
@@ -287,27 +290,33 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act(func(m *Model) { m.scrollDetail(-m.treeHeight() / 2) })},
 		{keys: []string{"left", "h"}, show: "h", win: "h l", group: groupNav, when: ctxHeader, help: "fold / unfold", rank: 8,
 			hint: func(m *Model) string {
-				if m.folded[m.cursorLine().Cat] {
+				if m.filter.on() || m.folded[m.cursorLine().Cat] {
 					return ""
 				}
 				return unmarked("fold")(m)
 			},
-			run: act(func(m *Model) { m.fold(m.cursorLine().Cat, true) })},
+			run: act(func(m *Model) { m.foldKey(true) })},
 		{keys: []string{"right", "l"}, show: "l", joined: true, group: groupNav, when: ctxHeader, rank: 8,
 			hint: func(m *Model) string {
-				if !m.folded[m.cursorLine().Cat] {
+				if m.filter.on() || !m.folded[m.cursorLine().Cat] {
 					return ""
 				}
 				return unmarked("unfold")(m)
 			},
-			run: act(func(m *Model) { m.fold(m.cursorLine().Cat, false) })},
+			run: act(func(m *Model) { m.foldKey(false) })},
 		{keys: []string{"space"}, show: "space", group: groupMove, when: ctxAny, help: "mark and go down", rank: 11, hint: onTask("mark"), onStub: true,
 			run: act(func(m *Model) {
 				m.toggleMark()
 				m.moveTo(m.cursor + 1)
 			})},
-		{keys: []string{"esc"}, show: "esc", group: groupMove, when: ctxMarked, help: "clear the marks", rank: 1, hint: func(*Model) string { return "clear" }, onStub: true,
-			run: act(func(m *Model) { clear(m.marked) })},
+		{keys: []string{"esc"}, show: "esc", group: groupMove, when: ctxFilter | ctxMarked, help: "clear filter, then marks", rank: 1, hint: func(*Model) string { return "clear" }, onStub: true,
+			run: act(func(m *Model) {
+				if m.filter.on() {
+					m.clearFilter()
+					return
+				}
+				clear(m.marked)
+			})},
 		{keys: []string{"s"}, show: "s", group: groupStatus, when: ctxAny, help: "start", rank: 2, hint: statusHint(task.StatusInProgress, "start"), run: setStatus(task.StatusInProgress)},
 		{keys: []string{"r"}, show: "r", group: groupStatus, when: ctxAny, help: "review", rank: 3, hint: statusHint(task.StatusInReview, "review"), run: setStatus(task.StatusInReview)},
 		{keys: []string{"d"}, show: "d", group: groupStatus, when: ctxAny, help: "done", rank: 4, hint: statusHint(task.StatusDone, "done"), run: setStatus(task.StatusDone)},
@@ -371,6 +380,9 @@ func (m *Model) keyCtx() keyCtx {
 	}
 	if len(m.marked) > 0 {
 		c |= ctxMarked
+	}
+	if m.filter.on() {
+		c |= ctxFilter
 	}
 	return c
 }

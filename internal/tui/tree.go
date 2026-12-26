@@ -38,7 +38,7 @@ func hintLine(st render.Styles, hints []hint) string {
 }
 
 // badge names the mode on the left of the status bar: MOVE, EDIT, or the
-// mark count, and nothing in normal mode without marks. It is in reverse
+// filter and the mark count, and nothing in normal mode without either. It is in reverse
 // video and coloured with colour on, in brackets without it. width is its
 // display width.
 func (m *Model) badge() (string, int) {
@@ -49,10 +49,18 @@ func (m *Model) badge() (string, int) {
 		text, style = "MOVE", m.styles().Progress
 	case m.mode == modeEdit:
 		text, style = "EDIT", m.styles().Review
-	case len(m.marked) > 0:
-		text = fmt.Sprintf("%d MARKED", len(m.marked))
 	default:
-		return "", 0
+		var parts []string
+		if m.filter.on() {
+			parts = append(parts, m.filter.name())
+		}
+		if len(m.marked) > 0 {
+			parts = append(parts, fmt.Sprintf("%d MARKED", len(m.marked)))
+		}
+		if len(parts) == 0 {
+			return "", 0
+		}
+		text = strings.Join(parts, " · ")
 	}
 	if !m.opts.Color {
 		s := "[" + text + "]"
@@ -172,7 +180,11 @@ func (m *Model) treeLines(w int) []string {
 		case m.creating():
 			out[0] = m.createLine(gutterPlain, w)
 		default:
-			out[0] = render.NewStyles(m.opts.Color).Count(ansi.Truncate(emptyBoard, w, "…"))
+			text := emptyBoard
+			if m.filter.on() {
+				text = noMatch
+			}
+			out[0] = m.styles().Count(ansi.Truncate(text, w, "…"))
 		}
 		return out
 	}
