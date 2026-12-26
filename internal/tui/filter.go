@@ -122,7 +122,7 @@ func (m *Model) cursorOrHome() lineKey {
 
 // applyFilter puts f in place of the filter and the cursor on the first of
 // want that has a line. When that ends the filter, folds are back, but for the
-// category of the task the cursor goes to.
+// categories of the task the cursor goes to and of the marked ones.
 func (m *Model) applyFilter(f filter, want ...lineKey) {
 	f.home = m.filter.home
 	if !m.filter.on() {
@@ -136,6 +136,9 @@ func (m *Model) applyFilter(f filter, want ...lineKey) {
 				delete(m.folded, m.rootCat(k.id))
 				break
 			}
+		}
+		for id := range m.marked {
+			delete(m.folded, m.rootCat(id))
 		}
 	}
 	m.rebuild()

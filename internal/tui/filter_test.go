@@ -195,6 +195,32 @@ func TestEscClearsTheFilterThenTheMarks(t *testing.T) {
 	wantBadge(t, m, "")
 }
 
+func TestClearedFilterKeepsMarksInFoldedCategories(t *testing.T) {
+	t.Parallel()
+	m := filterModel(t)
+	cursorTo(t, m, idCJ5, "")
+	send(m, "up", "h", "/")
+	typed(m, "lint")
+	send(m, "enter", "space", "/", "ctrl+u")
+	typed(m, "revo")
+	send(m, "esc")
+	if len(m.marked) != 1 || !m.marked[idCJ5] {
+		t.Errorf("marks after esc in the prompt: %v", m.marked)
+	}
+
+	m = filterModel(t)
+	cursorTo(t, m, idCJ5, "")
+	send(m, "up", "h", "/")
+	typed(m, "o")
+	send(m, "enter")
+	cursorTo(t, m, idCJ5, "")
+	send(m, "space")
+	cursorTo(t, m, idAF9, "")
+	send(m, "space", "esc")
+	wantBadge(t, m, "[2 MARKED]")
+	wantRows(t, m, idAB1, idAD7, idAE2, idAF9, idCJ5, idZZ1)
+}
+
 func TestClearedFilterUnfoldsTheCursorsCategory(t *testing.T) {
 	t.Parallel()
 	m := filterModel(t)
