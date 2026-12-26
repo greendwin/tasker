@@ -282,15 +282,23 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act((*Model).newCategory)},
 		{keys: []string{"/", "ctrl+f"}, show: "/", win: "/ ctrl+f", group: groupView, when: ctxAny, help: "filter by text", onStub: true,
 			run: act((*Model).startFilter)},
-		{keys: []string{"f2", "ctrl+t"}, show: "F2", win: "F2 F3", group: groupView, when: ctxAny, help: "todo / review (ctrl+t r)", onStub: true,
+		{keys: []string{"f2"}, show: "F2", win: "F2 F3 F4", group: groupView, when: ctxAny, help: "active / todo / review", onStub: true,
+			run: act(func(m *Model) { m.toggleView(viewActive) })},
+		{keys: []string{"f3"}, show: "F3", joined: true, group: groupView, when: ctxAny, onStub: true,
 			run: act(func(m *Model) { m.toggleView(viewTodo) })},
-		{keys: []string{"f3", "ctrl+r"}, show: "F3", joined: true, group: groupView, when: ctxAny, onStub: true,
+		{keys: []string{"f4"}, show: "F4", joined: true, group: groupView, when: ctxAny, onStub: true,
+			run: act(func(m *Model) { m.toggleView(viewReview) })},
+		{keys: []string{"ctrl+s"}, show: "ctrl+s", win: "ctrl+s t r", group: groupView, when: ctxAny, help: "the same three", onStub: true,
+			run: act(func(m *Model) { m.toggleView(viewActive) })},
+		{keys: []string{"ctrl+t"}, show: "ctrl+t", joined: true, group: groupView, when: ctxAny, onStub: true,
+			run: act(func(m *Model) { m.toggleView(viewTodo) })},
+		{keys: []string{"ctrl+r"}, show: "ctrl+r", joined: true, group: groupView, when: ctxAny, onStub: true,
 			run: act(func(m *Model) { m.toggleView(viewReview) })},
 		{keys: []string{"tab"}, show: "tab", group: groupView, when: ctxAny, help: "details",
 			run: act(func(m *Model) { m.detail = !m.detail })},
-		{keys: []string{"ctrl+d"}, show: "ctrl+d", win: "ctrl+d u", group: groupView, when: ctxAny, help: "scroll details down / up",
+		{keys: []string{"ctrl+d"}, show: "ctrl+d", win: "ctrl+d u", group: groupNav, when: ctxAny, help: "scroll details down / up",
 			run: act(func(m *Model) { m.scrollDetail(m.treeHeight() / 2) })},
-		{keys: []string{"ctrl+u"}, show: "ctrl+u", joined: true, group: groupView, when: ctxAny,
+		{keys: []string{"ctrl+u"}, show: "ctrl+u", joined: true, group: groupNav, when: ctxAny,
 			run: act(func(m *Model) { m.scrollDetail(-m.treeHeight() / 2) })},
 		{keys: []string{"left", "h"}, show: "h", win: "h l", group: groupNav, when: ctxHeader, help: "fold / unfold", rank: 8,
 			hint: func(m *Model) string {
@@ -313,7 +321,7 @@ var keyTable = sync.OnceValue(func() []binding {
 				m.toggleMark()
 				m.moveTo(m.cursor + 1)
 			})},
-		{keys: []string{"esc"}, show: "esc", group: groupMove, when: ctxFilter | ctxMarked, help: "clear filter, then marks", rank: 1, hint: func(*Model) string { return "clear" }, onStub: true,
+		{keys: []string{"esc"}, show: "esc", group: groupMove, when: ctxFilter | ctxMarked, help: "clear filter / marks", rank: 1, hint: func(*Model) string { return "clear" }, onStub: true,
 			run: act(func(m *Model) {
 				if m.filter.on() {
 					m.clearFilter()

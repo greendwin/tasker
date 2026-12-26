@@ -4,7 +4,7 @@
 
 - `tasker search [<text>...]` finds tasks by the words in their title, alias or description, and by `--status`, `--label`, `--cat` and `--parent`, and prints them with the tasks above them; `--all` includes closed tasks.
 - MCP: `list_tasks` takes `text`, `status`, `label`, `category`, `parent` and `all`, which also narrow `todo`.
-- TUI: `/` or `ctrl+f` narrows the tree to the tasks that contain the words you type, `F2` or `ctrl+t` to those marked todo and `F3` or `ctrl+r` to those in review; `esc` clears the filter.
+- TUI: `/` or `ctrl+f` narrows the tree to the tasks that contain the words you type, `F2` or `ctrl+s` to the active ones (in progress or in review), `F3` or `ctrl+t` to those marked todo and `F4` or `ctrl+r` to those in review; `esc` clears the filter.
 
 ## 0.8.1 — 2026-12-26
 

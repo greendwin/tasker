@@ -80,7 +80,7 @@ func TestCtrlFOpensTheFilter(t *testing.T) {
 		t.Errorf("mode %v, status row %q", m.mode, got)
 	}
 	typed(m, "revo")
-	send(m, "ctrl+f", "ctrl+t", "ctrl+r") // no key of the table acts in a prompt
+	send(m, "ctrl+f", "ctrl+s", "ctrl+t", "ctrl+r") // no key of the table acts in a prompt
 	if got := statusRow(m); got != "[FILTER] revo" {
 		t.Errorf("status row %q", got)
 	}
@@ -90,7 +90,7 @@ func TestCtrlFOpensTheFilter(t *testing.T) {
 func TestFilterPromptNamesTheView(t *testing.T) {
 	t.Parallel()
 	m := filterModel(t, board(t, todoSpecs()...))
-	send(m, "f3", "/")
+	send(m, "f4", "/")
 	typed(m, "x")
 	if got := statusRow(m); got != "[REVIEW] x" {
 		t.Errorf("status row %q", got)
@@ -313,40 +313,66 @@ func todoSpecs() []taskSpec {
 	return specs
 }
 
-func TestF2ShowsTodo(t *testing.T) {
+func TestF2ShowsActive(t *testing.T) {
+	t.Parallel()
+	specs := standardSpecs()
+	for i := range specs {
+		specs[i].status = task.StatusPending
+	}
+	specs[2].status = task.StatusInReview   // ad7, under ab1
+	specs[5].status = task.StatusInProgress // cj5
+	m := filterModel(t, board(t, specs...))
+	send(m, "f2")
+	wantRows(t, m, idAB1, idAD7, idCJ5)
+	if !m.lines[m.lineOf(idAB1)].Dim || m.lines[m.lineOf(idAD7)].Dim || m.lines[m.lineOf(idCJ5)].Dim {
+		t.Errorf("only ab1 is to be dim:\n%s", plainTree(m))
+	}
+	wantBadge(t, m, "[ACTIVE]")
+	send(m, "/")
+	typed(m, "lint")
+	send(m, "enter")
+	wantRows(t, m, idCJ5)
+	wantBadge(t, m, "[ACTIVE lint]")
+	send(m, "f2", "esc", "f2", "f2")
+	wantBadge(t, m, "")
+}
+
+func TestF3ShowsTodo(t *testing.T) {
 	t.Parallel()
 	m := filterModel(t, board(t, todoSpecs()...))
-	send(m, "f2")
+	send(m, "f3")
 	wantRows(t, m, idAB1, idAE2, idAF9, idCJ5)
 	wantBadge(t, m, "[TODO]")
-	send(m, "f2")
+	send(m, "f3")
 	wantRows(t, m, idAB1, idAD7, idAE2, idAF9, idCJ5, idZZ1)
 	wantBadge(t, m, "")
 }
 
-func TestF3ShowsReview(t *testing.T) {
+func TestF4ShowsReview(t *testing.T) {
 	t.Parallel()
 	m := filterModel(t, board(t, todoSpecs()...))
-	send(m, "f2", "f3")
+	send(m, "f3", "f4")
 	wantRows(t, m, idAB1, idAD7)
 	wantBadge(t, m, "[REVIEW]")
 }
 
-func TestCtrlTAndCtrlRSwitchTheViews(t *testing.T) {
+func TestCtrlKeysSwitchTheViews(t *testing.T) {
 	t.Parallel()
 	m := filterModel(t, board(t, todoSpecs()...))
+	send(m, "ctrl+s")
+	wantBadge(t, m, "[ACTIVE]")
 	send(m, "ctrl+t")
 	wantBadge(t, m, "[TODO]")
 	send(m, "ctrl+r")
 	wantBadge(t, m, "[REVIEW]")
-	send(m, "f3")
+	send(m, "f4")
 	wantBadge(t, m, "")
 }
 
 func TestTextNarrowsAView(t *testing.T) {
 	t.Parallel()
 	m := filterModel(t, board(t, todoSpecs()...))
-	send(m, "f2", "/")
+	send(m, "f3", "/")
 	typed(m, "revo")
 	send(m, "enter")
 	wantRows(t, m, idAB1, idAE2, idAF9)
@@ -359,19 +385,19 @@ func TestTextNarrowsAView(t *testing.T) {
 	wantRows(t, m, idAB1, idAD7, idAE2, idAF9, idCJ5, idZZ1)
 }
 
-func TestReviewedRowStaysUnderF3(t *testing.T) {
+func TestReviewedRowStaysUnderF4(t *testing.T) {
 	t.Parallel()
 	specs := standardSpecs()
 	specs[2].status = task.StatusDone
 	m := filterModel(t, standardBoard(t), board(t, specs...))
-	send(m, "f3")
+	send(m, "f4")
 	cursorTo(t, m, idAD7, "")
 	send(m, "d")
 	wantRows(t, m, idAB1, idAD7)
 	if l := m.lines[m.lineOf(idAD7)]; l.Dim || !strings.Contains(l.Text, "[x]") {
 		t.Errorf("ad7 drawn as %+v", l)
 	}
-	send(m, "f3", "f3")
+	send(m, "f4", "f4")
 	wantRows(t, m)
 }
 
@@ -379,11 +405,11 @@ func TestLeavingAnEmptyViewReturnsHome(t *testing.T) {
 	t.Parallel()
 	m := filterModel(t)
 	cursorTo(t, m, idCJ5, "")
-	send(m, "f2")
+	send(m, "f3")
 	if got := strings.TrimSpace(plainScreen(m)[0]); got != noMatch {
 		t.Errorf("empty tree says %q", got)
 	}
-	send(m, "f2")
+	send(m, "f3")
 	if m.cursorLine().TaskID != idCJ5 {
 		t.Errorf("cursor on %+v", m.cursorLine())
 	}

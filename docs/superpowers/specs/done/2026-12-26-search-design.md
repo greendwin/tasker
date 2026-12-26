@@ -54,7 +54,7 @@ rules serves the CLI, the MCP server and the TUI.
 ### `/`: the text filter
 
 - `/` or `ctrl+f` opens a prompt in the status row, a `FILTER` badge before the text
-  (`TODO` or `REVIEW` with that view on); the tree narrows as the text is typed. `enter`
+  (`ACTIVE`, `TODO` or `REVIEW` with that view on); the tree narrows as the text is typed. `enter`
   closes the prompt, keeps the filter and puts the cursor on the first match. `/` again
   opens it with the current text. An empty text is no text filter.
 - `esc` (or `ctrl+c`) in the prompt drops the text at once, without "esc again to
@@ -66,11 +66,12 @@ rules serves the CLI, the MCP server and the TUI.
   the filter is on. Folds come back when it is cleared, except the one the cursor is in.
 - With no match the tree says `No tasks match`.
 
-### `F2` and `F3`: todo and in review
+### `F2`, `F3` and `F4`: active, todo and in review
 
-- `F2` or `ctrl+t` shows only the tasks marked todo in any scope, `F3` or `ctrl+r` only
-  those in review. The same key again switches it off, the other key switches over. A `/`
-  text narrows further.
+- `F2` or `ctrl+s` shows only the active tasks, those in progress or in review, `F3` or
+  `ctrl+t` only those marked todo in any scope, `F4` or `ctrl+r` only those in review. The
+  same key again switches it off, another view's key switches over. A `/` text narrows
+  further.
 
 ### While a filter is on
 
@@ -79,7 +80,7 @@ rules serves the CLI, the MCP server and the TUI.
 - A row that matched stays until the filter changes, even if the task stops matching. A
   task created under a filter is shown too. New matches appear as they come.
 - A mark on a task that leaves the view is dropped, as today.
-- `esc` in normal mode clears the whole filter, the `F2`/`F3` one with the text; the marks
+- `esc` in normal mode clears the whole filter, the view with the text; the marks
   stay and a second `esc` clears them.
 - There are no keys to step between matches: `n` and `N` are taken, and `j`/`k` do in a
   narrowed tree.

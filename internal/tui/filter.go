@@ -18,11 +18,12 @@ const noMatch = "No tasks match"
 // would show only once the filter is cleared.
 const filterOpensFolds = "the filter shows every category open"
 
-// filterView is the part of the board F2 or F3 narrows the tree to.
+// filterView is the part of the board F2, F3 or F4 narrows the tree to.
 type filterView int
 
 const (
-	viewAll filterView = iota
+	viewAll    filterView = iota
+	viewActive            // in progress or in review
 	viewTodo
 	viewReview
 )
@@ -46,6 +47,8 @@ const filterNameWidth = 30
 // marker is the word for the filter's kind: its view's, or FILTER for a text alone.
 func (f filter) marker() string {
 	switch f.view {
+	case viewActive:
+		return "ACTIVE"
 	case viewTodo:
 		return "TODO"
 	case viewReview:
@@ -66,7 +69,10 @@ func (m *Model) filterMatch() func(*task.Task) bool {
 		return nil
 	}
 	q := task.Query{Text: m.filter.text, All: true}
-	if m.filter.view == viewReview {
+	switch m.filter.view {
+	case viewActive:
+		q.Statuses = []task.Status{task.StatusInProgress, task.StatusInReview}
+	case viewReview:
 		q.Statuses = []task.Status{task.StatusInReview}
 	}
 	match, kept := q.Matcher(m.src.Board()), m.filter.kept
@@ -103,7 +109,7 @@ func (m *Model) setFilter(text string, view filterView) {
 	m.applyFilter(filter{text: text, view: view}, m.cursorOrHome())
 }
 
-// toggleView is F2 and F3, ctrl+t and ctrl+r: it narrows the tree to v, or ends v when it is on.
+// toggleView narrows the tree to v, or ends v when it is on.
 func (m *Model) toggleView(v filterView) {
 	if m.filter.view == v {
 		v = viewAll

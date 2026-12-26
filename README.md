@@ -643,7 +643,8 @@ View:
 | keys | what they do |
 | --- | --- |
 | `/` `ctrl+f` | show only the tasks that contain the words typed in their title, alias or description |
-| `F2` `ctrl+t` / `F3` `ctrl+r` | show only the tasks marked todo / in review; the same key again shows all |
+| `F2` `ctrl+s` | show only the active tasks: in progress or in review; the same key again shows all |
+| `F3` `ctrl+t` / `F4` `ctrl+r` | the same for the tasks marked todo / in review |
 | `tab` | show or hide the detail panel |
 | `ctrl+u` / `ctrl+d` | scroll the detail panel |
 | `a` | show or hide the closed tasks of the story under the cursor; on a category header, of every story in it |
@@ -656,10 +657,10 @@ An empty title creates nothing, and the status bar says so.
 
 `/` narrows the tree while you type. `enter` keeps the filter and goes to the
 first match, `/` again edits its text, and `esc` drops the text and goes back
-to the row you were on. A text and `F2` or `F3` narrow each other. The tasks
+to the row you were on. A text and `F2`, `F3` or `F4` narrow each other. The tasks
 above a match are drawn dimmed, folded categories with a match are open, and
 closed tasks are found when `a` or `A` shows them. A task that matched, or that
-you created, stays until the filter changes, so a task you finish under `F3`
+you created, stays until the filter changes, so a task you finish under `F4`
 does not vanish under the cursor. Marks on tasks that the filter hides are
 dropped. The status bar names the filter on its left (`FILTER auth`,
 `REVIEW auth`).
