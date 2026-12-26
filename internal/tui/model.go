@@ -126,6 +126,8 @@ type Model struct {
 
 	// filter narrows the tree; it lasts until it is cleared.
 	filter filter
+	// places is where the cursor was when each view was last left.
+	places map[filterView]place
 
 	// lines is the tree as drawn; plain is the same tree without colour, which
 	// the cursor row is painted from.
@@ -544,7 +546,8 @@ func (m *Model) lineAtRow(r int, down bool) int {
 }
 
 // scroll moves top, a display row, so that the cursor is on screen, or in
-// move mode the placeholder.
+// move mode the placeholder, and no row of the tree is left off while there
+// is room for it.
 func (m *Model) scroll() {
 	th := m.treeHeight()
 	row := m.displayRow(m.cursor)
@@ -563,7 +566,7 @@ func (m *Model) scroll() {
 	if th > 0 && row >= m.top+th {
 		m.top = row - th + 1
 	}
-	m.top = max(m.top, 0)
+	m.top = max(min(m.top, len(m.displayRows())-th), 0)
 }
 
 func clamp(i, lo, hi int) int {

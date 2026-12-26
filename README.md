@@ -656,14 +656,16 @@ View:
 An empty title creates nothing, and the status bar says so.
 
 `/` narrows the tree while you type. `enter` keeps the filter and goes to the
-first match, `/` again edits its text, and `esc` drops the text and goes back
-to the row you were on. A text and `F2`, `F3` or `F4` narrow each other. The tasks
-above a match are drawn dimmed, folded categories with a match are open, and
-closed tasks are found when `a` or `A` shows them. A task that matched, or that
-you created, stays until the filter changes, so a task you finish under `F4`
-does not vanish under the cursor. Marks on tasks that the filter hides are
-dropped. The status bar names the filter on its left (`FILTER auth`,
-`REVIEW auth`).
+first match, `/` again edits its text, and `esc` drops the text. `esc` on a
+filter goes back to the row and the scroll position you had before it; the
+view's own key pressed again stays on the row under the cursor and shows it in
+the whole tree. Each view remembers its place until you quit. A text and `F2`,
+`F3` or `F4` narrow each other. The tasks above a match are drawn dimmed,
+folded categories with a match are open, and closed tasks are found when `a`
+or `A` shows them. A task that matched, or that you created, stays until the
+filter changes, so a task you finish under `F4` does not vanish under the
+cursor. Marks on tasks that the filter hides are dropped. The status bar names
+the filter on its left (`FILTER auth`, `REVIEW auth`).
 
 In move mode the tasks being moved are dimmed and a `── here:` row stands
 where they would go. For one task, or for siblings that sit together, it

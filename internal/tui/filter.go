@@ -35,8 +35,14 @@ type filter struct {
 	// kept holds the tasks that matched, or were created, since the filter
 	// last changed: they stay when they stop matching.
 	kept map[string]bool
-	// home is the line the cursor was on when the filter went on.
-	home lineKey
+	// home is where the cursor was when the filter went on.
+	home place
+}
+
+// place is a line and how far down the pane it is drawn.
+type place struct {
+	key lineKey
+	row int
 }
 
 func (f filter) on() bool { return f.view != viewAll || strings.TrimSpace(f.text) != "" }
@@ -103,45 +109,75 @@ func (m *Model) keepInFilter(id string) {
 	m.filter.kept[id] = true
 }
 
-// setFilter narrows the tree to text and view. The cursor keeps its row, or
-// goes back to where it was before the filter when it has none.
-func (m *Model) setFilter(text string, view filterView) {
-	m.applyFilter(filter{text: text, view: view}, m.cursorOrHome())
-}
-
-// toggleView narrows the tree to v, or ends v when it is on.
+// toggleView narrows the tree to v, or ends v when it is on. A view opens at
+// the place it was left at, else on the cursor's row, else on the first match.
+// One that ends keeps the cursor on its row, in the middle of the pane.
 func (m *Model) toggleView(v filterView) {
+	m.leaveView()
+	at := m.cursorPlace()
 	if m.filter.view == v {
-		v = viewAll
+		at.row = m.treeHeight() / 2
+		m.applyFilter(filter{text: m.filter.text, home: m.homePlace()}, at, m.homePlace())
+		return
 	}
-	m.setFilter(m.filter.text, v)
+	want := []place{at}
+	if p, ok := m.places[v]; ok {
+		want = []place{p, at}
+	}
+	if !m.applyFilter(filter{text: m.filter.text, view: v, home: m.homePlace()}, want...) {
+		m.toFirstMatch()
+	}
 }
 
-func (m *Model) clearFilter() { m.setFilter("", viewAll) }
+// clearFilter ends the filter and goes back to where the cursor was before it.
+func (m *Model) clearFilter() {
+	m.leaveView()
+	m.applyFilter(filter{}, m.homePlace(), m.cursorPlace())
+}
 
-// cursorOrHome is the cursor's line, or in an empty tree the line it was on
-// when the filter went on.
-func (m *Model) cursorOrHome() lineKey {
+// leaveView notes the cursor's place in the view that is on.
+func (m *Model) leaveView() {
+	if m.filter.view == viewAll || len(m.lines) == 0 {
+		return
+	}
+	if m.places == nil {
+		m.places = map[filterView]place{}
+	}
+	m.places[m.filter.view] = m.cursorPlace()
+}
+
+// cursorPlace is the cursor's place, or in an empty tree the one it had when
+// the filter went on.
+func (m *Model) cursorPlace() place {
 	if len(m.lines) == 0 {
 		return m.filter.home
 	}
-	return keyOf(m.cursorLine())
+	return place{key: keyOf(m.cursorLine()), row: m.displayRow(m.cursor) - m.top}
+}
+
+// homePlace is where the cursor was when the filter went on: its place now
+// while none is.
+func (m *Model) homePlace() place {
+	if m.filter.on() {
+		return m.filter.home
+	}
+	return m.cursorPlace()
 }
 
 // applyFilter puts f in place of the filter and the cursor on the first of
-// want that has a line. When that ends the filter, folds are back, but for the
-// categories of the task the cursor goes to and of the marked ones.
-func (m *Model) applyFilter(f filter, want ...lineKey) {
-	f.home = m.filter.home
-	if !m.filter.on() {
-		f.home = keyOf(m.cursorLine())
-	}
+// want that has a line, and reports whether one had. When that ends the
+// filter, folds are back, but for the categories of the task the cursor goes
+// to and of the marked ones.
+func (m *Model) applyFilter(f filter, want ...place) bool {
 	m.filter = f
 	if !f.on() {
 		b := m.src.Board()
-		for _, k := range want {
-			if b.Tasks[k.id] != nil {
-				delete(m.folded, m.rootCat(k.id))
+		for _, p := range want {
+			if p.key.id == "" {
+				break // a header shows folded, too
+			}
+			if b.Tasks[p.key.id] != nil {
+				delete(m.folded, m.rootCat(p.key.id))
 				break
 			}
 		}
@@ -150,11 +186,23 @@ func (m *Model) applyFilter(f filter, want ...lineKey) {
 		}
 	}
 	m.rebuild()
-	for _, k := range want {
-		if i := m.find(k); i >= 0 {
+	for _, p := range want {
+		if i := m.find(p.key); i >= 0 {
 			m.moveTo(i)
-			return
+			m.top = m.displayRow(i) - p.row
+			m.scroll()
+			return true
 		}
+	}
+	return false
+}
+
+// toFirstMatch puts the cursor on the first match, if there is one, with as
+// much of the tree above it as fits.
+func (m *Model) toFirstMatch() {
+	if i := m.firstMatch(); i >= 0 {
+		m.top = 0
+		m.moveTo(i)
 	}
 }
 
@@ -172,31 +220,33 @@ func (m *Model) firstMatch() int {
 // is typed. Every text starts from the marks and the kept rows of the moment
 // the prompt opened, so widening it again brings back what narrowing dropped.
 func (m *Model) startFilter() {
-	orig, marks, at := m.filter, maps.Clone(m.marked), m.cursorOrHome()
-	orig.kept = maps.Clone(m.filter.kept)
-	change := func(text string) {
-		f := filter{text: text, view: orig.view}
+	orig, marks, at := m.filter, maps.Clone(m.marked), m.cursorPlace()
+	orig.kept, orig.home = maps.Clone(m.filter.kept), m.homePlace()
+	change := func(text string, want ...place) {
+		f := filter{text: text, view: orig.view, home: orig.home}
 		if text == orig.text {
 			f.kept = maps.Clone(orig.kept)
 		}
 		m.marked = maps.Clone(marks)
-		m.applyFilter(f, at, m.filter.home)
+		m.applyFilter(f, want...)
 		if strings.TrimSpace(text) != "" {
-			if i := m.firstMatch(); i >= 0 {
-				m.moveTo(i)
-			}
+			m.toFirstMatch()
 		}
 	}
 	m.ask(prompt{
 		badge:  orig.marker(),
 		line:   newLineEdit(orig.text),
-		change: change,
-		cancel: func() { change("") },
+		change: func(text string) { change(text, at, orig.home) },
+		cancel: func() {
+			if orig.view == viewAll {
+				change("", orig.home, at)
+				return
+			}
+			change("", at, orig.home)
+		},
 		submit: func(string) tea.Cmd {
 			if m.filter.on() {
-				if i := m.firstMatch(); i >= 0 {
-					m.moveTo(i)
-				}
+				m.toFirstMatch()
 			}
 			return nil
 		},
