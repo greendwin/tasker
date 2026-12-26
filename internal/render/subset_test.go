@@ -61,3 +61,31 @@ func TestSubsetDrawsOnlyTheSet(t *testing.T) {
 }
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
+
+func TestMatchSetAddsAncestors(t *testing.T) {
+	b := fixtureBoard(t)
+	only := func(id string) func(*task.Task) bool {
+		return func(t *task.Task) bool { return t.ID == id }
+	}
+	wantSet(t, render.MatchSet(b, only(idAE2)), idAE2, idAD7, idAB1)
+	wantSet(t, render.MatchSet(b, only(idCF1)), idCF1, idBH2)
+	wantSet(t, render.MatchSet(b, only("none")))
+}
+
+// A closed todo task is listed only with all.
+func TestTodoSetClosed(t *testing.T) {
+	specs := fixtureSpecs()
+	for i := range specs {
+		switch specs[i].id {
+		case idAC3: // done
+			specs[i].labels = []string{"todo/ui"}
+		case idAE2: // in review
+			specs[i].labels = []string{"todo"}
+		}
+	}
+	b := board(t, specs...)
+	wantSet(t, render.TodoSet(b, "", false), idAE2, idAD7, idAB1)
+	wantSet(t, render.TodoSet(b, "", true), idAE2, idAD7, idAB1, idAC3)
+	wantSet(t, render.TodoSet(b, "ui", false))
+	wantSet(t, render.TodoSet(b, "ui", true), idAC3, idAB1)
+}

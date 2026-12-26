@@ -1,6 +1,10 @@
 package render
 
-import "github.com/greendwin/tasker/internal/task"
+import (
+	"slices"
+
+	"github.com/greendwin/tasker/internal/task"
+)
 
 // Subset renders the tasks in vis as List does — grouped by category, with no
 // header for a category none of them is in. all opens the pending markers,
@@ -10,35 +14,39 @@ func Subset(b *task.Board, vis map[string]bool, keep Filter, all bool, o Options
 	return tree(b, vis, keep, all, false, false, o)
 }
 
-// ReviewSet is every task awaiting review together with the ancestors that
+// MatchSet is every task match accepts together with the ancestors that
 // place it in the tree.
-func ReviewSet(b *task.Board) map[string]bool {
+func MatchSet(b *task.Board, match func(*task.Task) bool) map[string]bool {
 	vis := map[string]bool{}
 	for _, t := range b.Tasks {
-		if t.Status == task.StatusInReview {
+		if match(t) {
 			withAncestors(b, vis, t)
 		}
 	}
 	return vis
 }
 
-// TodoSet is every task marked todo together with the ancestors that place it
-// in the tree: the open ones only, unless all. Scope "" matches "todo" and
-// "todo/*"; otherwise only the exact "todo/<scope>".
+// ReviewSet is the MatchSet of the tasks awaiting review.
+func ReviewSet(b *task.Board) map[string]bool {
+	return MatchSet(b, func(t *task.Task) bool { return t.Status == task.StatusInReview })
+}
+
+// TodoSet is the MatchSet of the tasks marked todo: the open ones only,
+// unless all. See HasTodo for scope.
 func TodoSet(b *task.Board, scope string, all bool) map[string]bool {
-	vis := map[string]bool{}
-	for _, t := range b.Tasks {
-		if !all && t.Status.Closed() {
-			continue
-		}
-		for _, l := range t.Labels {
-			if (scope == "" && task.IsTodo(l)) || (scope != "" && l == task.TodoScope(scope)) {
-				withAncestors(b, vis, t)
-				break
-			}
-		}
+	todo := HasTodo(scope)
+	return MatchSet(b, func(t *task.Task) bool { return (all || !t.Status.Closed()) && todo(t) })
+}
+
+// HasTodo is a test for the todo mark. Scope "" accepts "todo" and "todo/*";
+// otherwise only the exact "todo/<scope>".
+func HasTodo(scope string) func(*task.Task) bool {
+	match := task.IsTodo
+	if scope != "" {
+		label := task.TodoScope(scope)
+		match = func(l string) bool { return l == label }
 	}
-	return vis
+	return func(t *task.Task) bool { return slices.ContainsFunc(t.Labels, match) }
 }
 
 // SubtreeSet is each root, its ancestors, and its descendants: the open ones
