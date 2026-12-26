@@ -332,6 +332,32 @@ func TestSnapshotsReportsANeverLoadedDamagedEntity(t *testing.T) {
 	})
 }
 
+// A task another process adds after this one opened is on the board but not
+// in the index loaded at the open.
+func TestSnapshotsReadsATaskAddedSinceTheOpen(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	want := []string{createTask(t, dir, "A")}
+	withRepo(t, dir, func(r *Repo) {
+		// Several, as their random ids then rarely sort after A's by luck.
+		for _, title := range []string{"B", "C", "D", "E"} {
+			want = append(want, createTask(t, dir, title))
+		}
+		slices.Sort(want)
+		snaps, unreadable, err := r.Snapshots()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := snapshotIDs(snaps); !slices.Equal(got, want) {
+			t.Errorf("snapshots = %v, want %v", got, want)
+		}
+		if len(unreadable) != 0 {
+			t.Errorf("unreadable = %+v, want none", unreadable)
+		}
+	})
+}
+
 func TestSnapshotsSkipsAVanishedTask(t *testing.T) {
 	t.Parallel()
 

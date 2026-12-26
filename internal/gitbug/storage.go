@@ -19,7 +19,9 @@ import (
 )
 
 // boardRetries bounds the rounds of a write racing other writers of the board.
-const boardRetries = 10
+// A slow writer can lose many rounds in a row to a fast one; with backoff's
+// waits this many take a few seconds.
+const boardRetries = 100
 
 var errBoardBusy = errors.New("tasker: the board kept changing during this write; try again")
 
@@ -262,7 +264,7 @@ func fixedMessage(message string) func() string {
 // backoff waits a random while, longer each round, so that a writer losing
 // the race to a faster one in a tight loop gets its turn.
 func backoff(ctx context.Context, round int) error {
-	limit := min(time.Millisecond<<round, 50*time.Millisecond)
+	limit := min(time.Millisecond<<min(round, 6), 50*time.Millisecond) // a larger shift would overflow
 	select {
 	case <-ctx.Done():
 		return ctx.Err()

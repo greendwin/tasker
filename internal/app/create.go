@@ -304,9 +304,9 @@ func safeMultiline(s string) bool {
 // the roots when parent is nil: one step past the greatest key its siblings
 // hold.
 //
-// A sibling with no key at all — a task made by plain `git bug` — already
-// sorts after every keyed task, and no key can be written that sorts after
-// it. Appending after the keyed siblings is the closest a new task gets.
+// A sibling stored without a key has one here all the same: NewBoard gives it
+// the last place, and Create writes that key before the new task's. Only the
+// stub of an unreadable task, a root shown in a group of its own, stays without.
 func ordAfter(b *task.Board, parent *task.Task) string {
 	siblings := b.Roots
 	if parent != nil {
