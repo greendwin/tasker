@@ -97,17 +97,20 @@ func TestFilterPromptNamesTheView(t *testing.T) {
 	}
 }
 
-// The text does not move when enter pulls it into the badge.
-func TestFilterTextKeepsItsColumnInColour(t *testing.T) {
+// A plain space keeps the typed text off the highlighted marker; enter pulls
+// the text into the highlight.
+func TestFilterMarkerStandsApartInColour(t *testing.T) {
 	t.Parallel()
 	m := filterModel(t)
 	m.opts.Color = true
 	send(m, "/")
 	typed(m, "revo")
-	open := strings.Index(ansi.Strip(m.statusBar()), "revo")
+	if got := ansi.Strip(m.statusBar()); !strings.HasPrefix(got, " FILTER  revo") {
+		t.Errorf("while typed: %q", got)
+	}
 	send(m, "enter")
-	if kept := strings.Index(ansi.Strip(m.statusBar()), "revo"); open != 8 || kept != open {
-		t.Errorf("text at %d while typed, at %d once kept", open, kept)
+	if got := ansi.Strip(m.statusBar()); !strings.HasPrefix(got, " FILTER revo ") {
+		t.Errorf("once kept: %q", got)
 	}
 }
 

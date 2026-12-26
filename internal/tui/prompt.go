@@ -133,9 +133,7 @@ func (m *Model) promptBar() string {
 	label := p.label
 	if p.badge != "" {
 		label, _ = m.drawBadge(p.badge, m.styles().Mark)
-		if !m.opts.Color {
-			label += " " // the coloured badge ends in a space of its own
-		}
+		label += " "
 	}
 	label = ansi.Truncate(label, m.width, "")
 	return label + p.line.view(m.width-ansi.StringWidth(label))
