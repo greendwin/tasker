@@ -544,6 +544,7 @@ would show.
 | command | what it does |
 | --- | --- |
 | `tasker list [<ref>...] [--all] [--rev] [--todo[=<scope>\|all]]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them; `--todo` (or `--todo=all`) only the tasks marked todo in any scope (`--todo=<scope>`: only `todo/<scope>`), with the tasks above them, and with `--all` the closed ones still marked; give only one of the three |
+| `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
 | `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
 | `tasker new <title> [--cat <cat>] [-d/--desc <text>] [-e]` | create a story, in an existing category; `-e` then opens it in git's editor |
 | `tasker add <parent> <title> [-d/--desc <text>] [-e]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it; `-e` then opens it in git's editor |
