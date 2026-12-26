@@ -60,7 +60,8 @@ plan implements but the board lacks → create it, then link it; a new task can 
 
 **5. Start.** `start` every **pending** task the plan will implement, in one call
 (`start <alias/id list>`): the plan task, and each subtask linked to it in step 3 -
-including any created in steps 2-3. tasker raises their pending ancestors itself.
+including any created in steps 2-3. Leave the story as it is: a pending story over work in
+progress is fine.
 
 Leave every other task as it is. In review or done → finished by earlier work, and
 `start` would reopen it. Already in progress → nothing to do. Subtasks only covered by the

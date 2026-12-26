@@ -67,12 +67,11 @@ func (a *App) CheckStatuses(refs []string, s task.Status, force bool) error {
 // counts once.
 //
 // Nothing moves a parent ahead unless it is named or carried by --force under
-// a named task: finishing the last subtask leaves its parent where it is.
-// There are two exceptions. start also starts every pending ancestor of what
-// it starts, so no work in progress sits under a pending task. And review,
-// done and cancel return to review a parent that was in review or closed
-// before it went back to in-progress, once nothing beneath it is open; it is
-// never closed for the user.
+// a named task: starting a subtask leaves its pending parent pending, and
+// finishing the last one leaves its parent where it is.
+// There is one exception: review, done and cancel return to review a parent
+// that was in review or closed before it went back to in-progress, once
+// nothing beneath it is open; it is never closed for the user.
 //
 // It returns every task written, in write order, read off the board as it
 // stands afterwards; a command with nothing to change writes nothing and
@@ -110,8 +109,7 @@ func (a *App) SetStatuses(refs []string, s task.Status, force bool) ([]*task.Tas
 //
 // The order of the steps is the decision: the targets (the named tasks and
 // what --force carries), then the ancestors the lowered targets pull back, the
-// pending ancestors start raises or the ones review and a close return to
-// review, and only then the judge, so that it sees the board as the whole
+// ones review and a close return to review, and only then the judge, so that it sees the board as the whole
 // command leaves it — a descendant that is also a target counts at s.
 func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, error) {
 	named, err := a.resolveAll(refs)
@@ -133,9 +131,6 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 		}
 	}
 	back = append(back, a.pullBacks(lowered, after)...)
-	if s == task.StatusInProgress {
-		ahead = append(ahead, a.raises(named, targets, after, status)...)
-	}
 	if s.Rank() > 0 {
 		var finished []change // not done to cancelled, which finishes no work
 		for _, c := range ahead {
@@ -168,35 +163,6 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 		return a.board.Depth(y.task.ID) - a.board.Depth(x.task.ID)
 	})
 	return append(back, ahead...), nil
-}
-
-// raises is the changes start makes to the pending ancestors of its targets
-// and of the named tasks (one already in progress is no target, yet a pending
-// story above it is raised all the same): each becomes in-progress, so no work
-// in progress sits under a pending task.
-// It walks each PullChain, so it never reaches past a stub, and keeps walking
-// past an open ancestor, since a pending story can sit above it. after is
-// updated as it goes, so an ancestor two targets share is raised once and a
-// named one is not raised at all.
-func (a *App) raises(named []*task.Task, targets []change, after map[string]task.Status, status func(*task.Task) task.Status) []change {
-	ids := make([]string, 0, len(named)+len(targets))
-	for _, t := range named {
-		ids = append(ids, t.ID)
-	}
-	for _, c := range targets {
-		ids = append(ids, c.task.ID)
-	}
-	var out []change
-	for _, id := range ids {
-		for _, anc := range a.board.PullChain(id) {
-			if status(anc) != task.StatusPending {
-				continue
-			}
-			after[anc.ID] = task.StatusInProgress
-			out = append(out, change{task: anc, to: task.StatusInProgress})
-		}
-	}
-	return out
 }
 
 // returns is the changes that put back in review the ancestors of moved, the

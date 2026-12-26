@@ -39,7 +39,7 @@ accepted as they are; `review` only what execution missed:
 - the story goes to review only when every section of its spec that describes work is
   covered by tasks in review or done, counting tasks reviewed in this same call - the
   same section-level check as prepare-plan's step 2. A story whose spec still has unbuilt
-  sections (later slices, plans not yet written) stays in progress, even when every
+  sections (later slices, plans not yet written) stays as it is, even when every
   subtask it has today is in review. A story with no subtasks at all is a leaf and gets
   `review` like a ticket.
 A qualifying story goes in the same call as the rest, last: `review <tickets> <plan> <story>`.

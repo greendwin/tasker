@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Changed:** starting a task no longer starts the pending tasks above it, in the CLI, the MCP server and the TUI, so a story does not stay in progress after its work is done. A parent in review or closed is still pulled back when work beneath it restarts. Stories an earlier tasker started stay in progress: `tasker reset <ref>` sets them back to pending.
+
 ## 0.8.0 — 2026-12-26
 
 - `tasker sync` in a terminal, and `F5` in the TUI, say when a newer tasker is released. They ask GitHub at most once a day and send nothing about you or the repository; `git config --global tasker.updateCheck false` turns it off. Builds of a checkout never ask.

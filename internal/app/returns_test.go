@@ -82,7 +82,7 @@ func TestAStoryNeverReviewedDoesNotReturn(t *testing.T) {
 
 	dir := testrepo.New(t)
 	story, parent, first, _ := seedTree(t, dir)
-	setStatus(t, dir, first, task.StatusInProgress, false)
+	setStatuses(t, dir, []string{story, first}, task.StatusInProgress, false)
 	setStatus(t, dir, parent, task.StatusInReview, true)
 	setStatus(t, dir, first, task.StatusInProgress, false)
 

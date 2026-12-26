@@ -425,9 +425,9 @@ start of its id, and the part that is not dim is how much of it has to be typed.
 `tasker list --all` shows both.
 
 tasker never closes a parent for you, and moves one into review only when it was there
-before (see below): close it, or review it, yourself. Starting a task starts every
-pending task above it too, so a story is never left pending above work in progress;
-`review`, `done` and the other commands leave pending parents as they are. A task is
+before (see below): close it, or review it, yourself. Starting a task starts
+that task alone: a pending parent stays pending above work in progress until you start
+it. A task is
 never further along than its work, so closing or reviewing a task with open work beneath
 it is refused unless `--force` is given, which carries that work along. Work picked back
 up beneath a closed or reviewed parent pulls it back, only as far as needed: to review
@@ -494,8 +494,8 @@ $ tasker start o2
 Task o2 started
 
 backend                                                  1 story
-  o7: [~] Build authentication                           <<<
-    p7: [~] Implement JWT tokens                         <<<
+  o7: Build authentication
+    p7: Implement JWT tokens
       o2: [~] RS256 signing                              <<<
       k5: Key rotation
 
@@ -503,8 +503,8 @@ $ tasker done o2
 Task o2 finished
 
 backend                                                  1 story
-  o7: [~] Build authentication
-    p7: [~] Implement JWT tokens
+  o7: Build authentication
+    p7: Implement JWT tokens
       o2: [x] RS256 signing                              <<<
       k5: Key rotation
 
@@ -519,11 +519,11 @@ $ tasker edit p7 --desc "Tokens expire after an hour."
 Task p7 updated
 
 backend                                                  1 story
-  o7: [~] Build authentication
-    p7: [~] Implement JWT tokens                         (+1 subtask) <<<
+  o7: Build authentication
+    p7: Implement JWT tokens                             (+1 subtask) <<<
 
 $ tasker view p7
-p7/98ae9b2: [~] Implement JWT tokens
+p7/98ae9b2: [ ] Implement JWT tokens
 
 Tokens expire after an hour.
 

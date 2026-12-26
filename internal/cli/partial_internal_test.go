@@ -914,31 +914,6 @@ func createWithOrd(t *testing.T, dir, title, ord string) string {
 	return id
 }
 
-// A pending story start raised is headlined "started" when the read-back
-// fails, never "pulled back" (v3, i1).
-func TestStatusReadBackFailureHeadlinesARaisedAncestorAsStarted(t *testing.T) {
-	t.Parallel()
-
-	dir := testrepo.New(t)
-	ts := seedApp(t, dir, func(a *app.App) []*task.Task {
-		s := mustCreate(t, a, "Story", "")
-		return []*task.Task{s, mustCreate(t, a, "Child", s.ID)}
-	})
-	story, child := ts[0], ts[1]
-	e, out := testEnv(dir, failReload)
-
-	err := runStatus(e, verbNamed(t, "start"), []string{child.ID}, false, false)
-	if !errors.Is(err, app.ErrReadBack) {
-		t.Fatalf("err = %v, want ErrReadBack", err)
-	}
-	if !strings.Contains(out.String(), "Task "+render.Ref(story)+" started") {
-		t.Errorf("no started headline for the raised story:\n%s", out)
-	}
-	if strings.Contains(out.String(), "pulled back") {
-		t.Errorf("a raised story is headlined pulled back:\n%s", out)
-	}
-}
-
 // reset --force carries a closed subtask down; when the read-back fails its
 // headline says it was reset, not pulled back: only ancestors are pulled back
 // (final review).

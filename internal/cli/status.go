@@ -308,8 +308,7 @@ func printTree(e *env, b *task.Board, affected []*task.Task, below bool, o rende
 // named, saying what the write did to it: "pulled back" for an ancestor of a
 // named task whose status was lowered, "back in review" for one a review or a
 // close returned to review, the verb's own action otherwise (a
-// subtask --force carried along, up or down; an ancestor start raised). It
-// stands in for the tree when the board could not be read back, so b is the
+// subtask --force carried along, up or down). It stands in for the tree when the board could not be read back, so b is the
 // board as it was before the write.
 func printAlsoWritten(e *env, b *task.Board, v verb, written []*task.Task, named []string, o render.Options) {
 	skip := setOf(named)

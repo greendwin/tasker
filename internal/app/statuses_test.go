@@ -391,10 +391,10 @@ func TestSetStatusesDeduplicatesAndSkipsNoOps(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
-	story, parent, first, _ := seedTree(t, dir)
+	_, _, first, _ := seedTree(t, dir)
 
-	if got := setStatuses(t, dir, []string{first, first}, task.StatusInProgress, false); !slices.Equal(got, []string{first, parent, story}) {
-		t.Errorf("changed %v, want %s once and its two raised ancestors", got, first)
+	if got := setStatuses(t, dir, []string{first, first}, task.StatusInProgress, false); !slices.Equal(got, []string{first}) {
+		t.Errorf("changed %v, want %s once", got, first)
 	}
 	if got := testrepo.WriteCount(t, dir, first); got != 2 {
 		t.Errorf("the task took %d commits, want 2: the creation and one start", got)

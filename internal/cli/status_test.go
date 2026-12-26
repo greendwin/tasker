@@ -756,9 +756,9 @@ func TestStartUnderADoneChainMarksThePulledBackAncestors(t *testing.T) {
 	}
 }
 
-// v3: starting a task under a pending story starts the story and the parent
-// too, marks them, and names them in the board commit's body.
-func TestStartRaisesAPendingStoryAndSaysSo(t *testing.T) {
+// k0: starting a task under a pending story marks that task alone, and the
+// story and the parent stay pending.
+func TestStartLeavesAPendingStoryAlone(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
@@ -766,25 +766,13 @@ func TestStartRaisesAPendingStoryAndSaysSo(t *testing.T) {
 
 	out := mustRun(t, dir, "start", first)
 
-	for _, title := range []string{"Build authentication", "Implement JWT tokens"} {
-		if !strings.Contains(rowOf(t, out, title), "<<<") {
-			t.Errorf("the row for %q is not marked:\n%s", title, out)
-		}
+	if n := strings.Count(out, "<<<"); n != 1 {
+		t.Errorf("%d rows marked, want only the started one:\n%s", n, out)
 	}
 	b := boardOf(t, dir)
-	cmd := exec.Command("git", "log", "-1", "--format=%b", "refs/tasker/data")
-	cmd.Dir = dir
-	body, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("git log: %v", err)
-	}
 	for _, ref := range []string{story, parent} {
-		tk := resolveTask(t, b, ref)
-		if tk.Status != task.StatusInProgress {
-			t.Errorf("task %s = %v, want in progress", ref, tk.Status)
-		}
-		if want := "also started: " + render.TaskLine(tk); !strings.Contains(string(body), want) {
-			t.Errorf("commit body lacks %q:\n%s", want, body)
+		if got := resolveTask(t, b, ref).Status; got != task.StatusPending {
+			t.Errorf("task %s = %v, want it left pending", ref, got)
 		}
 	}
 }
