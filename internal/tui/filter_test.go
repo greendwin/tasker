@@ -235,3 +235,76 @@ func TestNewCategoryUnderAFilter(t *testing.T) {
 		t.Errorf("msg %q, want %q", m.msg, want)
 	}
 }
+
+// todoSpecs is standardSpecs with af9 labelled todo and cj5 todo/ui.
+func todoSpecs() []taskSpec {
+	specs := standardSpecs()
+	specs[4].labels = []string{"todo"}
+	specs[5].labels = []string{"todo/ui"}
+	return specs
+}
+
+func TestF2ShowsTodo(t *testing.T) {
+	t.Parallel()
+	m := filterModel(t, board(t, todoSpecs()...))
+	send(m, "f2")
+	wantRows(t, m, idAB1, idAE2, idAF9, idCJ5)
+	wantBadge(t, m, "[TODO]")
+	send(m, "f2")
+	wantRows(t, m, idAB1, idAD7, idAE2, idAF9, idCJ5, idZZ1)
+	wantBadge(t, m, "")
+}
+
+func TestF3ShowsReview(t *testing.T) {
+	t.Parallel()
+	m := filterModel(t, board(t, todoSpecs()...))
+	send(m, "f2", "f3")
+	wantRows(t, m, idAB1, idAD7)
+	wantBadge(t, m, "[REVIEW]")
+}
+
+func TestTextNarrowsAView(t *testing.T) {
+	t.Parallel()
+	m := filterModel(t, board(t, todoSpecs()...))
+	send(m, "f2", "/")
+	typed(m, "revo")
+	send(m, "enter")
+	wantRows(t, m, idAB1, idAE2, idAF9)
+	wantBadge(t, m, "[TODO /revo]")
+	send(m, "/", "esc")
+	wantRows(t, m, idAB1, idAE2, idAF9, idCJ5)
+	send(m, "/")
+	typed(m, "revo")
+	send(m, "enter", "esc")
+	wantRows(t, m, idAB1, idAD7, idAE2, idAF9, idCJ5, idZZ1)
+}
+
+func TestReviewedRowStaysUnderF3(t *testing.T) {
+	t.Parallel()
+	specs := standardSpecs()
+	specs[2].status = task.StatusDone
+	m := filterModel(t, standardBoard(t), board(t, specs...))
+	send(m, "f3")
+	cursorTo(t, m, idAD7, "")
+	send(m, "d")
+	wantRows(t, m, idAB1, idAD7)
+	if l := m.lines[m.lineOf(idAD7)]; l.Dim || !strings.Contains(l.Text, "[x]") {
+		t.Errorf("ad7 drawn as %+v", l)
+	}
+	send(m, "f3", "f3")
+	wantRows(t, m)
+}
+
+func TestLeavingAnEmptyViewReturnsHome(t *testing.T) {
+	t.Parallel()
+	m := filterModel(t)
+	cursorTo(t, m, idCJ5, "")
+	send(m, "f2")
+	if got := strings.TrimSpace(plainScreen(m)[0]); got != noMatch {
+		t.Errorf("empty tree says %q", got)
+	}
+	send(m, "f2")
+	if m.cursorLine().TaskID != idCJ5 {
+		t.Errorf("cursor on %+v", m.cursorLine())
+	}
+}

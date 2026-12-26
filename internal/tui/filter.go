@@ -101,6 +101,14 @@ func (m *Model) setFilter(text string, view filterView) {
 	m.applyFilter(filter{text: text, view: view}, m.cursorOrHome())
 }
 
+// toggleView is F2 and F3: it narrows the tree to v, or ends v when it is on.
+func (m *Model) toggleView(v filterView) {
+	if m.filter.view == v {
+		v = viewAll
+	}
+	m.setFilter(m.filter.text, v)
+}
+
 func (m *Model) clearFilter() { m.setFilter("", viewAll) }
 
 // cursorOrHome is the cursor's line, or in an empty tree the line it was on

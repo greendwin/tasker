@@ -282,6 +282,10 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act((*Model).newCategory)},
 		{keys: []string{"/"}, show: "/", group: groupView, when: ctxAny, help: "filter by text", onStub: true,
 			run: act((*Model).startFilter)},
+		{keys: []string{"f2"}, show: "F2", win: "F2 F3", group: groupView, when: ctxAny, help: "only todo / in review", onStub: true,
+			run: act(func(m *Model) { m.toggleView(viewTodo) })},
+		{keys: []string{"f3"}, show: "F3", joined: true, group: groupView, when: ctxAny, onStub: true,
+			run: act(func(m *Model) { m.toggleView(viewReview) })},
 		{keys: []string{"tab"}, show: "tab", group: groupView, when: ctxAny, help: "details",
 			run: act(func(m *Model) { m.detail = !m.detail })},
 		{keys: []string{"ctrl+d"}, show: "ctrl+d", win: "ctrl+d u", group: groupView, when: ctxAny, help: "scroll details down / up",
@@ -360,9 +364,9 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: act((*Model).toggleAll)},
 		{keys: []string{"f5"}, show: "F5", group: groupView, when: ctxAny, help: "sync the board", rank: 15, hint: syncHint, onStub: true,
 			run: func(m *Model, _ string) tea.Cmd { return m.startSync() }},
-		{keys: []string{"?"}, show: "?", group: groupView, when: ctxAny, help: "keys",
+		{keys: []string{"?"}, show: "?", win: "? q", group: groupView, when: ctxAny, help: "keys / quit",
 			run: act(func(m *Model) { m.mode = modeKeys })},
-		{keys: []string{"q", "ctrl+c"}, show: "q", group: groupView, when: ctxAny, help: "quit",
+		{keys: []string{"q", "ctrl+c"}, show: "q", joined: true, group: groupView, when: ctxAny,
 			run: func(*Model, string) tea.Cmd { return tea.Quit }},
 	}
 })
