@@ -10,7 +10,7 @@ import (
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// boardTip is the board's tip commit.
+// tipOf is the board's tip commit.
 func tipOf(t *testing.T, r *Repo) string {
 	t.Helper()
 	tip, _, err := r.board.ref.tip(t.Context())

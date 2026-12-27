@@ -29,7 +29,7 @@ func (a *App) LastStep() task.Step { return a.lastStep }
 func (a *App) Revert(step task.Step, force bool) (*task.Reverted, error) {
 	// Another process may have written since the last load, and its writes
 	// must read as changed since.
-	if err := a.Reload(); err != nil {
+	if err := a.reloadIfMoved(); err != nil {
 		return &task.Reverted{}, err
 	}
 	if _, err := a.Heal(); err != nil {
@@ -396,8 +396,9 @@ func (p *revertPlan) write() (*task.Reverted, error) {
 // the tasks beneath it: when a task is moved or brought back, all above its
 // new place is in place and lowered, so no move makes a loop or puts open work
 // under a closed parent on the way. The raised statuses follow, deepest first.
-// A failure up to there leaves nothing for a heal, whose commit would not be
-// the revert's. What goes off the board goes last; when a removal fails, the
+// A failure up to there leaves no parent or status for a heal, whose commit
+// would not be the revert's; only an open task that came back without an alias
+// gets one from it. What goes off the board goes last; when a removal fails, the
 // heal lowers what was raised over that task, and a second try raises it.
 func (p *revertPlan) writeAll() error {
 	type write struct {

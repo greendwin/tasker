@@ -118,7 +118,7 @@ func (s *boardStorage) end(ctx context.Context, message string, ok bool) (wrote 
 	cur := s.cur
 	s.cur = nil
 	if cur != nil {
-		s.last = nil
+		s.last, s.squashedFrom, s.squashedTo = nil, "", ""
 	}
 	s.mu.Unlock()
 	if cur == nil || len(cur.writes) == 0 {
@@ -141,6 +141,21 @@ func (s *boardStorage) setLast(commits []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.last = commits
+}
+
+// Squashed is the tip that the scope closed last replaced with its squash
+// commit, and that commit: they hold the same board, and nothing was written
+// between them. Both are "" when there was no squash.
+func (r *Repo) Squashed() (from, to string) {
+	r.board.mu.Lock()
+	defer r.board.mu.Unlock()
+	return r.board.squashedFrom.String(), r.board.squashedTo.String()
+}
+
+func (s *boardStorage) setSquashed(from, to repository.Hash) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.squashedFrom, s.squashedTo = from, to
 }
 
 // squash replaces the writes of cur with one commit when it can, and then
@@ -177,6 +192,7 @@ func (s *boardStorage) squash(ctx context.Context, cur *scope, message string, o
 	err = s.ref.move(ctx, last, squash)
 	if err == nil {
 		s.setLast([]string{squash.String()})
+		s.setSquashed(last, squash)
 	}
 	if errors.Is(err, repository.ErrRefChanged) {
 		return true, nil

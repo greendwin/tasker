@@ -858,6 +858,46 @@ func TestRevertFailsBetweenMoves(t *testing.T) {
 	})
 }
 
+// The board is loaded again when another process wrote after the command began,
+// whose write must read as changed since, and only then.
+func TestRevertReloadsWhenAnotherWrote(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		x := mustCreate(t, a, "X", "")
+		step := act(t, a, func() error { edit(t, a, x, "X2", ""); return nil })
+		revertAfter := func(first func()) (got *task.Reverted, reloaded bool) {
+			t.Helper()
+			if _, err := a.Command(func() (render.Summary, error) {
+				before := a.Board()
+				first()
+				var err error
+				got, err = a.Revert(step, false)
+				reloaded = a.Board() != before
+				return render.Summary{Verb: "undo x"}, err
+			}); err != nil {
+				t.Fatalf("Revert: %v", err)
+			}
+			return got, reloaded
+		}
+
+		got, reloaded := revertAfter(func() {
+			withApp(t, dir, func(other *app.App) { edit(t, other, x, "Theirs", "") })
+		})
+		wantReverted(t, got, nil, task.Left{ID: x, Reason: task.LeftChanged})
+		if title := a.Board().Tasks[x].Title; !reloaded || title != "Theirs" {
+			t.Errorf("reloaded = %v, title = %q, want the other's", reloaded, title)
+		}
+
+		got, reloaded = revertAfter(func() {})
+		wantReverted(t, got, nil, task.Left{ID: x, Reason: task.LeftChanged})
+		if reloaded {
+			t.Error("the board was loaded again though nobody wrote")
+		}
+	})
+}
+
 // A repair another process made necessary is no part of the undo.
 func TestRevertOnAStaleBoardThatNeedsARepair(t *testing.T) {
 	t.Parallel()

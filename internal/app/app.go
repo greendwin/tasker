@@ -48,7 +48,8 @@ type App struct {
 	// conversions are not: a conversion always writes.
 	snaps []task.Snapshot
 	// tip is the board's tip from just before snaps was read, so a write that
-	// landed meanwhile shows as a moved tip.
+	// landed meanwhile shows as a moved tip; or the commit that tip was then
+	// squashed into (see end).
 	tip string
 }
 

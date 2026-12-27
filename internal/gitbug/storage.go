@@ -34,6 +34,8 @@ type boardStorage struct {
 	cur *scope
 	// last is the commits the scope closed last made, also under mu.
 	last []string
+	// squashedFrom and squashedTo are what Squashed returns, also under mu.
+	squashedFrom, squashedTo repository.Hash
 	// newer and hiddenKeys are what unreadable.go knows, also under mu.
 	newer      map[repository.Hash]bool
 	hiddenKeys map[string][]string
