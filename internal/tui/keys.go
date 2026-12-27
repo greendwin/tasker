@@ -35,7 +35,7 @@ const (
 var groupNames = [...]string{"moving around", "status", "editing", "labels and comments", "marking and moving", "view"}
 
 // groupNote follows a group's heading in the key window.
-var groupNote = [len(groupNames)]string{groupStatus: "(press again to go back)"}
+var groupNote = [len(groupNames)]string{groupStatus: "(press again to reset)"}
 
 // groupFlow is how many items a group puts side by side on each key window
 // line; 0 is one per line, the key texts in an aligned column.
@@ -69,7 +69,7 @@ func act(f func(m *Model)) func(m *Model, k string) tea.Cmd {
 }
 
 // setStatus is the binding of a key that sets a status; on a task already in
-// that status it goes back to the previous one (see toggled).
+// that status it resets to pending (see toggled).
 func setStatus(s task.Status) func(m *Model, k string) tea.Cmd {
 	return act(func(m *Model) { m.applyStatus(m.toggled(s)) })
 }
@@ -122,17 +122,9 @@ func headerOnly(word string) func(m *Model) string {
 	}
 }
 
-var hintStatusNames = map[task.Status]string{
-	task.StatusPending:    "pending",
-	task.StatusInProgress: "in progress",
-	task.StatusInReview:   "review",
-	task.StatusDone:       "done",
-	task.StatusCancelled:  "cancelled",
-}
-
 // statusHint is the hint of a status key: the verb for a plain set (always
-// with marks), "back to <status>" when the key toggles, nothing when the
-// toggle would change nothing or the cursor is not on a task.
+// with marks), "reset" on a task already in s, nothing when the key would
+// change nothing or the cursor is not on a task.
 func statusHint(s task.Status, verb string) func(m *Model) string {
 	return func(m *Model) string {
 		if len(m.marked) > 0 {
@@ -145,12 +137,11 @@ func statusHint(s task.Status, verb string) func(m *Model) string {
 		if t == nil {
 			return ""
 		}
-		target := m.toggled(s)
 		switch {
-		case target == t.Status:
+		case m.toggled(s) == t.Status:
 			return ""
 		case t.Status == s:
-			return "back to " + hintStatusNames[target]
+			return "reset"
 		}
 		return verb
 	}

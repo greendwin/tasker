@@ -32,15 +32,15 @@ func TestShiftHints(t *testing.T) {
 		at   func(*testing.T, *Model)
 		want string
 	}{
-		"in progress":      {standardBoard, on(idAB1, ""), "C new subtask  E editor  L labels  M move under  J K order  R reset  A show closed  ? keys"},
-		"pending":          {standardBoard, on(idAE2, ""), "C new subtask  E editor  L labels  M move under  J K order  A show closed  ? keys"},
-		"pending, toggles": {wasInReview, on(idAB1, ""), "C new subtask  E editor  L labels  M move under  J K order  R back to review  A show closed  ? keys"},
-		"header":           {standardBoard, on("", "legacy:backend"), "N new category  J K order  A show closed  ? keys"},
-		"uncategorized":    {standardBoard, on("", ""), "N new category  A show closed  ? keys"},
-		"empty tree":       {empty, func(*testing.T, *Model) {}, "N new category  A show closed  ? keys"},
-		"marked siblings":  {standardBoard, mark(idAD7, idAE2), "[2 MARKED]  L labels  M move under  J K order  R reset  ? keys"},
-		"marked strangers": {standardBoard, mark(idAD7, idCJ5), "[2 MARKED]  L labels  M move under  R reset  ? keys"},
-		"stub":             {newerBoard, on(idNewer, ""), "A show closed  ? keys"},
+		"in progress":            {standardBoard, on(idAB1, ""), "C new subtask  E editor  L labels  M move under  J K order  R reset  A show closed  ? keys"},
+		"pending":                {standardBoard, on(idAE2, ""), "C new subtask  E editor  L labels  M move under  J K order  A show closed  ? keys"},
+		"pending, was in review": {wasInReview, on(idAB1, ""), "C new subtask  E editor  L labels  M move under  J K order  A show closed  ? keys"},
+		"header":                 {standardBoard, on("", "legacy:backend"), "N new category  J K order  A show closed  ? keys"},
+		"uncategorized":          {standardBoard, on("", ""), "N new category  A show closed  ? keys"},
+		"empty tree":             {empty, func(*testing.T, *Model) {}, "N new category  A show closed  ? keys"},
+		"marked siblings":        {standardBoard, mark(idAD7, idAE2), "[2 MARKED]  L labels  M move under  J K order  R reset  ? keys"},
+		"marked strangers":       {standardBoard, mark(idAD7, idCJ5), "[2 MARKED]  L labels  M move under  R reset  ? keys"},
+		"stub":                   {newerBoard, on(idNewer, ""), "A show closed  ? keys"},
 		"closed shown": {standardBoard, func(t *testing.T, m *Model) {
 			send(m, "A")
 			cursorTo(t, m, idAB1, "")

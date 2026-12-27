@@ -274,52 +274,48 @@ func TestFailedBatchShowsTheErrorAndKeepsMarks(t *testing.T) {
 	}
 }
 
-func TestStatusKeyTogglesBack(t *testing.T) {
+// A status key's result depends on the key and the status on screen alone:
+// every cell, under every previous status the history can hold.
+func TestStatusKeyTable(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		key       string
-		cur, prev task.Status
-		want      string
-	}{
-		{"s", task.StatusInProgress, task.StatusInReview, "in-review"},
-		{"r", task.StatusInReview, task.StatusInProgress, "in-progress"},
-		{"d", task.StatusDone, task.StatusInReview, "in-review"},
-		{"x", task.StatusCancelled, task.StatusInProgress, "in-progress"},
-		{"R", task.StatusPending, task.StatusPending, ""},
-		{"s", task.StatusPending, task.StatusPending, "in-progress"},
-	} {
-		src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: c.cur, prev: c.prev}))
-		m := sized(New(src, Options{}), 80, 12)
-		send(m, "A")
-		cursorTo(t, m, idAB1, "")
-		send(m, c.key)
-		if c.want == "" {
-			wantCalls(t, src)
-			continue
+	const p, s, r, d, x = task.StatusPending, task.StatusInProgress, task.StatusInReview, task.StatusDone, task.StatusCancelled
+	names := map[task.Status]string{p: "pending", s: "in-progress", r: "in-review", d: "done", x: "cancelled"}
+	for key, sets := range map[string]task.Status{"s": s, "r": r, "d": d, "x": x, "R": p} {
+		for cur := range names {
+			for prev := range names {
+				want := sets
+				if cur == sets {
+					want = p
+				}
+				src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: cur, prev: prev}))
+				m := sized(New(src, Options{}), 80, 12)
+				send(m, "A")
+				cursorTo(t, m, idAB1, "")
+				send(m, key)
+				if key == "R" && cur == p {
+					wantCalls(t, src)
+					continue
+				}
+				wantCalls(t, src, "SetStatuses ["+idAB1+"] "+names[want]+" force=false")
+			}
 		}
-		wantCalls(t, src, "SetStatuses ["+idAB1+"] "+c.want+" force=false")
 	}
-	// R on a pending task that was done before reopens it as done.
-	src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusPending, prev: task.StatusDone}))
-	m := sized(New(src, Options{}), 80, 12)
-	cursorTo(t, m, idAB1, "")
-	send(m, "R")
-	wantCalls(t, src, "SetStatuses ["+idAB1+"] done force=false")
 }
 
-func TestToggleBackIntoDoneAsksAboutSubtasks(t *testing.T) {
+// The parent is in review: board repairs a done one over open work.
+func TestResettingAParentDoesNotAsk(t *testing.T) {
 	t.Parallel()
 	src := source(board(t,
-		taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusInProgress, prev: task.StatusDone},
-		taskSpec{id: idAC3, alias: "ac3", title: "S", parent: idAB1, ord: "a", status: task.StatusPending},
+		taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusInReview, prev: task.StatusDone},
+		taskSpec{id: idAC3, alias: "ac3", title: "S", parent: idAB1, ord: "a", status: task.StatusInReview},
 	))
 	m := sized(New(src, Options{}), 80, 12)
 	cursorTo(t, m, idAB1, "")
-	send(m, "s")
-	wantCalls(t, src)
-	if got := statusRow(m); got != "close 1 unfinished subtask too? y/n" {
-		t.Errorf("status row = %q", got)
+	send(m, "r")
+	if m.mode != modeNormal {
+		t.Fatalf("asked: %q", statusRow(m))
 	}
+	wantCalls(t, src, "SetStatuses ["+idAB1+"] pending force=false")
 }
 
 func TestResetOnPendingWithNoHistoryWritesNothing(t *testing.T) {
@@ -333,7 +329,7 @@ func TestResetOnPendingWithNoHistoryWritesNothing(t *testing.T) {
 	}
 }
 
-func TestMarkedStatusKeysNeverGoBack(t *testing.T) {
+func TestMarkedStatusKeysOnlySet(t *testing.T) {
 	t.Parallel()
 	src := source(board(t,
 		taskSpec{id: idAB1, alias: "ab1", title: "A", ord: "a", status: task.StatusInProgress, prev: task.StatusInReview},
