@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/spf13/cobra"
 )
@@ -60,7 +61,8 @@ func (e *env) completeParent(exceptArgs bool) cobra.CompletionFunc {
 }
 
 // openTasks is the open tasks of b, which may be nil, whose ref starts with
-// prefix, each described by its title, but for those named refs name.
+// prefix, each described by its title, but for those named refs name. The ref
+// is the alias, or alias/id once prefix has the slash.
 func openTasks(b *task.Board, named []string, prefix string) []cobra.Completion {
 	if b == nil {
 		return nil
@@ -80,6 +82,9 @@ func openTasks(b *task.Board, named []string, prefix string) []cobra.Completion 
 		ref := t.Alias
 		if ref == "" {
 			ref = t.ID
+		}
+		if strings.Contains(prefix, "/") {
+			ref = render.HeaderRef(t)
 		}
 		if strings.HasPrefix(ref, prefix) {
 			out = append(out, describe(ref, t.Title))

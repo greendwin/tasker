@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -46,6 +47,7 @@ func TestCompleteRefs(t *testing.T) {
 	mustRun(t, dir, "done", c)
 	rowA, rowB := a+"\tStory A", b+"\tTask B"
 	aID := resolveTask(t, boardOf(t, dir), a).ID
+	fullA := a + "/" + aID[:7]
 
 	for _, cmd := range []string{
 		"view", "list", "journal", "edit", "comment", "label", "todo", "untodo", "move",
@@ -60,6 +62,11 @@ func TestCompleteRefs(t *testing.T) {
 		{[]string{"view", b}, []string{rowB}},
 		{[]string{"view", "zz"}, nil},
 		{[]string{"view", c}, nil}, // closed
+		// A slash asks for the id too, as view prints it.
+		{[]string{"view", a + "/"}, []string{fullA + "\tStory A"}},
+		{[]string{"view", fullA[:len(fullA)-1]}, []string{fullA + "\tStory A"}},
+		{[]string{"view", c + "/"}, nil},
+		{[]string{"done", fullA, ""}, []string{rowB}},
 		// The commands of one ref are done after it.
 		{[]string{"view", a, ""}, nil},
 		{[]string{"edit", a, ""}, nil},
@@ -146,6 +153,15 @@ func TestCompleteNoFiles(t *testing.T) {
 	}
 }
 
+// boardTip is the commit the board of dir is at, or "" without a board.
+func boardTip(t *testing.T, dir string) string {
+	t.Helper()
+	cmd := exec.Command("git", "for-each-ref", "--format=%(objectname)", "refs/tasker/data")
+	cmd.Dir = dir
+	out, _ := cmd.Output() // fails outside a repository
+	return strings.TrimSpace(string(out))
+}
+
 // Whatever is wrong with the board, Tab offers what can be read and leaves
 // the prompt alone.
 func TestCompleteIsQuiet(t *testing.T) {
@@ -153,21 +169,24 @@ func TestCompleteIsQuiet(t *testing.T) {
 
 	quiet := func(name, dir string, want []string) {
 		t.Helper()
+		before := boardTip(t, dir)
 		wantCompletions(t, dir, []string{"view", ""}, want)
 		_, errOut, _ := run(t, dir, "__complete", "view", "")
 		if strings.Contains(errOut, "warning") || strings.Contains(errOut, "tasker:") {
 			t.Errorf("%s: stderr = %q", name, errOut)
+		}
+		if after := boardTip(t, dir); after != before {
+			t.Errorf("%s: completion moved the board from %q to %q", name, before, after)
 		}
 	}
 
 	quiet("no repository", t.TempDir(), nil)
 
 	newer, _, k := newerRepo(t)
-	before := boardSubjects(t, newer)
-	quiet("newer task", newer, []string{k + "\tTask K"})
-	if after := boardSubjects(t, newer); !slices.Equal(after, before) {
-		t.Errorf("completion wrote to the board: %q", after)
+	if boardTip(t, newer) == "" {
+		t.Fatal("no board to compare")
 	}
+	quiet("newer task", newer, []string{k + "\tTask K"})
 
 	damaged := testrepo.New(t)
 	a := refOf(t, mustRun(t, damaged, "new", "Story A"), "created")

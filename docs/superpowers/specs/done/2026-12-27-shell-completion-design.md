@@ -84,6 +84,7 @@ a single one, so that category names with spaces complete to one word.
 
 - Open means not done and not cancelled, for every command: a closed task's ref is typed by
   hand. An open task with no alias is offered by its id; stubs are left out.
+- A ref typed up to its slash completes to `alias/id`: `l0/` to `l0/bd90e76`.
 - Refs already on the line are not offered again. A command that takes one ref offers
   nothing after it.
 - Comma-separated values (`--status`, `--add`, `--remove`) complete the part after the last
