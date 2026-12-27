@@ -14,7 +14,7 @@ func TestHintsOnTaskRow(t *testing.T) {
 	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	cursorTo(t, m, idAE2, "")
-	want := "s start  r review  d done  enter edit  c new  space mark  m move  ? keys"
+	want := "s start  d done  enter edit  c new  space mark  m move  ? keys"
 	if got := statusLine(m); !strings.HasPrefix(got, want) {
 		t.Errorf("status bar = %q", got)
 	}
@@ -72,7 +72,7 @@ func TestBadgeWithMarks(t *testing.T) {
 	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	send(m, "space", "space")
-	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s start  r review  d done  x cancel  R reset  m move  # cat  ? keys") {
+	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s start  S review  d done  x cancel  R reset  m move  # cat  ? keys") {
 		t.Errorf("status bar = %q", got)
 	}
 	c := sized(New(source(standardBoard(t)), Options{Color: true}), 200, 12)

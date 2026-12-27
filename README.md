@@ -606,7 +606,7 @@ resets the task to pending. With marked rows the keys only set.
 
 | keys | what they do |
 | --- | --- |
-| `s` `r` `d` `x` | start / review / done / cancel, or reset to pending |
+| `s` `S` `d` `x` | start / review / done / cancel, or reset to pending |
 | `R` | reset to pending |
 
 Editing:

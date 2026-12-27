@@ -321,11 +321,13 @@ var keyTable = sync.OnceValue(func() []binding {
 				clear(m.marked)
 			})},
 		{keys: []string{"s"}, show: "s", group: groupStatus, when: ctxAny, help: "start", rank: 2, hint: statusHint(task.StatusInProgress, "start"), run: setStatus(task.StatusInProgress)},
-		{keys: []string{"r"}, show: "r", group: groupStatus, when: ctxAny, help: "review", rank: 3, hint: statusHint(task.StatusInReview, "review"), run: setStatus(task.StatusInReview)},
+		{keys: []string{"S"}, show: "S", group: groupStatus, when: ctxAny, help: "review", rank: 3, hint: markedOnly("review"),
+			shiftRank: 7, shiftHint: statusHint(task.StatusInReview, "review"),
+			run: setStatus(task.StatusInReview)},
 		{keys: []string{"d"}, show: "d", group: groupStatus, when: ctxAny, help: "done", rank: 4, hint: statusHint(task.StatusDone, "done"), run: setStatus(task.StatusDone)},
 		{keys: []string{"x"}, show: "x", group: groupStatus, when: ctxAny, help: "cancel", rank: 5, hint: markedOnly("cancel"), run: setStatus(task.StatusCancelled)},
 		{keys: []string{"R"}, show: "R", group: groupStatus, when: ctxAny, help: "reset", rank: 6, hint: markedOnly("reset"),
-			shiftRank: 7, shiftHint: statusHint(task.StatusPending, "reset"),
+			shiftRank: 8, shiftHint: statusHint(task.StatusPending, "reset"),
 			run: setStatus(task.StatusPending)},
 		{keys: []string{"t"}, show: "t", group: groupNotes, when: ctxAny, help: "toggle todo",
 			run: act((*Model).toggleTodo)},
@@ -354,7 +356,7 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"a"}, show: "a", win: "a A", group: groupView, when: ctxAny, help: "closed: subtasks / all",
 			run: act(func(m *Model) { m.toggleShown(m.cursorLine()) })},
 		{keys: []string{"A"}, show: "A", joined: true, group: groupView, when: ctxAny, onStub: true,
-			shiftRank: 8, shiftHint: func(m *Model) string {
+			shiftRank: 9, shiftHint: func(m *Model) string {
 				if m.all {
 					return unmarked("hide closed")(m)
 				}
