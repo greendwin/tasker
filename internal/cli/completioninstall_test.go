@@ -111,6 +111,7 @@ func TestInstallKeepsTheRest(t *testing.T) {
 		{"final newline", "a\n", "a\n\n" + zshBlock},
 		{"CRLF", "a\r\n", "a\r\n\n" + zshBlock},
 		{"older block", "a\n" + older + "\tb \n\nc", "a\n" + zshBlock + "\tb \n\nc"},
+		{"indented block", "if x; then\n  # >>> tasker completion >>>\n  old\n\t# <<< tasker completion <<< \nfi\n", "if x; then\n" + zshBlock + "fi\n"},
 		{"CRLF block", "a\r\n" + strings.ReplaceAll(older, "\n", "\r\n") + "b\r\n", "a\r\n" + zshBlock + "b\r\n"},
 	} {
 		write(t, path, tc.old)
@@ -168,6 +169,66 @@ func TestInstallReplaces(t *testing.T) {
 	if got := read(t, path); got != bashBlock(bashCompletionFiles[0]) {
 		t.Errorf("file = %q", got)
 	}
+}
+
+// A marker quoted within a line is no block, and the message says so.
+func TestInstallMarkerInText(t *testing.T) {
+	path := filepath.Join(shellHome(t), ".zshrc")
+	old := "echo '# >>> tasker completion >>>'\n"
+	write(t, path, old)
+	if out, want := install(t, "zsh"), "Added tasker completion to "+path+". Open a new shell to use it.\n"; out != want {
+		t.Errorf("stdout = %q, want %q", out, want)
+	}
+	if got := read(t, path); got != old+"\n"+zshBlock {
+		t.Errorf("file = %q", got)
+	}
+}
+
+// wantCannotWrite runs the zsh installer and checks that it fails naming
+// path, not the temporary file, and says what to add by hand.
+func wantCannotWrite(t *testing.T, path string) {
+	t.Helper()
+	out, errOut, code := runCompletion(t, "zsh", "--install")
+	if code != 1 || out != "" {
+		t.Errorf("exit %d, stdout %q", code, out)
+	}
+	if !strings.HasPrefix(errOut, "tasker: cannot write "+path+": ") ||
+		!strings.HasSuffix(errOut, "; add this line to it yourself:\n    source <(tasker completion zsh)\n") ||
+		strings.Contains(errOut, ".tasker-") {
+		t.Errorf("stderr = %q", errOut)
+	}
+}
+
+// Whatever made a startup file read-only would undo the change, so the file
+// is left alone.
+func TestInstallReadOnlyFile(t *testing.T) {
+	path := filepath.Join(shellHome(t), ".zshrc")
+	write(t, path, "a\n")
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o644) }) // Windows cannot remove it
+	wantCannotWrite(t, path)
+	if got := read(t, path); got != "a\n" {
+		t.Errorf("file = %q", got)
+	}
+
+	// A block that is there already needs no writing.
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	install(t, "zsh")
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	install(t, "zsh")
+}
+
+func TestInstallNoFolder(t *testing.T) {
+	shellHome(t)
+	missing := filepath.Join(t.TempDir(), "missing")
+	t.Setenv("ZDOTDIR", missing)
+	wantCannotWrite(t, filepath.Join(missing, ".zshrc"))
 }
 
 func TestInstallBrokenMarkers(t *testing.T) {

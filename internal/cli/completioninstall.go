@@ -92,7 +92,7 @@ func installCompletion(e *env, shell string) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	text, err := withBlock(string(old), completionBlock(shell))
+	text, replaced, err := withBlock(string(old), completionBlock(shell))
 	if err != nil {
 		return fmt.Errorf("%s %w", path, err)
 	}
@@ -101,10 +101,11 @@ func installCompletion(e *env, shell string) error {
 		fmt.Fprintf(e.stdout, "tasker completion is already in %s.\n", path)
 	} else {
 		if err := replaceFile(path, text); err != nil {
-			return err
+			return fmt.Errorf("cannot write %s: %w; add this line to it yourself:\n    source <(tasker completion %s)",
+				path, reason(err), shell)
 		}
 		done := "Added tasker completion to"
-		if strings.Contains(string(old), blockBegin) {
+		if replaced {
 			done = "Updated tasker completion in"
 		}
 		fmt.Fprintf(e.stdout, "%s %s. Open a new shell to use it.\n", done, path)
@@ -161,12 +162,12 @@ func completionBlock(shell string) string {
 }
 
 // withBlock is old with block in place of the one it has, or after its text
-// when it has none.
-func withBlock(old, block string) (string, error) {
+// when it has none; replaced says which. The markers may be indented.
+func withBlock(old, block string) (text string, replaced bool, err error) {
 	lines := strings.SplitAfter(old, "\n")
 	begin, end, markers := -1, -1, 0
 	for i, line := range lines {
-		switch strings.TrimRight(line, "\r\n") {
+		switch strings.TrimSpace(line) {
 		case blockBegin:
 			begin = i
 			markers++
@@ -177,19 +178,20 @@ func withBlock(old, block string) (string, error) {
 	}
 	switch {
 	case markers == 0 && old == "":
-		return block, nil
+		return block, false, nil
 	case markers == 0 && strings.HasSuffix(old, "\n"):
-		return old + "\n" + block, nil
+		return old + "\n" + block, false, nil
 	case markers == 0:
-		return old + "\n\n" + block, nil
+		return old + "\n\n" + block, false, nil
 	case markers != 2 || begin < 0 || end < begin:
-		return "", errBrokenMarkers
+		return "", false, errBrokenMarkers
 	}
-	return strings.Join(lines[:begin], "") + block + strings.Join(lines[end+1:], ""), nil
+	return strings.Join(lines[:begin], "") + block + strings.Join(lines[end+1:], ""), true, nil
 }
 
 // replaceFile gives the file at path the content text, through a symlink and
-// with its permissions kept. A failed write leaves the old file whole.
+// with its permissions kept. A failed write leaves the old file whole. A file
+// that may not be written is refused, though a rename could replace it.
 func replaceFile(path, text string) error {
 	mode := fs.FileMode(0o644)
 	if _, err := os.Lstat(path); err == nil {
@@ -202,6 +204,16 @@ func replaceFile(path, text string) error {
 			return err
 		}
 		path, mode = target, fi.Mode().Perm()
+		if mode&0o200 == 0 {
+			return errors.New("it is read-only")
+		}
+		f, err := os.OpenFile(target, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
+		}
 	}
 
 	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tasker-*")
@@ -220,6 +232,18 @@ func replaceFile(path, text string) error {
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())
+	}
+	return err
+}
+
+// reason is err without the operation and the file a file error names, as
+// that may be a temporary file the user never heard of.
+func reason(err error) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		return pe.Err
+	}
+	if le, ok := errors.AsType[*os.LinkError](err); ok {
+		return le.Err
 	}
 	return err
 }

@@ -62,8 +62,10 @@ a single one, so that category names with spaces complete to one word.
 
 - **File:** `${ZDOTDIR:-$HOME}/.zshrc` or `~/.bashrc`, created if missing. A symlinked file
   is written through its link; permissions and every byte outside the block stay.
+  A read-only file is left alone; any failure to write names this file and gives the line
+  to add by hand.
 - **Re-run:** an identical block changes nothing and says so; a different one between the
-  markers is replaced in place. Unpaired or repeated markers: write nothing, exit 1 and
+  markers, which may be indented, is replaced in place. Unpaired or repeated markers: write nothing, exit 1 and
   name the file.
 - **bash-completion:** the bash script needs that package. When it is not in the usual
   places (system and Homebrew), the block is still written and a warning says to install it.
