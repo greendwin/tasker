@@ -68,6 +68,64 @@ func (r *Repo) End(message string, ok bool) (warning, err error) {
 	return warning, err
 }
 
+// Mark is the point in the open command scope TakeBack goes back to: after
+// the writes made so far.
+func (r *Repo) Mark() int {
+	return r.board.mark()
+}
+
+// TakeBack undoes the writes the open command scope made since mark, by
+// moving the board ref back to where it was before them. done is false, and
+// the writes stay, when another process wrote among them or after them, or
+// when there are none. This Repo's own cache does not follow: read nothing
+// from it afterwards. Other processes, and a Repo opened later, do.
+func (r *Repo) TakeBack(mark int) (done bool, err error) {
+	return r.board.takeBack(context.Background(), mark)
+}
+
+func (s *boardStorage) mark() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur == nil {
+		return 0
+	}
+	return len(s.cur.writes)
+}
+
+func (s *boardStorage) takeBack(ctx context.Context, mark int) (bool, error) {
+	s.mu.Lock()
+	cur := s.cur
+	var writes []scopeWrite
+	if cur != nil {
+		writes = cur.writes[mark:]
+	}
+	s.mu.Unlock()
+	if len(writes) == 0 || writes[0].parent == "" || !unbroken(writes) {
+		return false, nil
+	}
+	err := s.move(ctx, writes[len(writes)-1].commit, writes[0].parent)
+	if errors.Is(err, repository.ErrRefChanged) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	cur.writes = cur.writes[:mark]
+	s.mu.Unlock()
+	return true, nil
+}
+
+// unbroken reports whether each of writes was made right on the one before.
+func unbroken(writes []scopeWrite) bool {
+	for i := 1; i < len(writes); i++ {
+		if writes[i].parent != writes[i-1].commit {
+			return false
+		}
+	}
+	return true
+}
+
 // Unsquashable marks the open command scope so that End keeps its commits
 // separate. Without a scope it does nothing.
 func (r *Repo) Unsquashable() {
@@ -154,10 +212,8 @@ func (s *boardStorage) end(ctx context.Context, message string, ok bool) (wrote 
 	if !ok || cur.unsquashable {
 		return true, nil
 	}
-	for i := 1; i < len(cur.writes); i++ {
-		if cur.writes[i].parent != cur.writes[i-1].commit {
-			return true, nil
-		}
+	if !unbroken(cur.writes) {
+		return true, nil
 	}
 	// The scope's own hold is gone after a letGo with no write since: a squash
 	// once begun is never cut off either way.

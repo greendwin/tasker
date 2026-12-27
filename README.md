@@ -233,7 +233,8 @@ in `.todo` get the `todo` label when open. It ends with a table of old id to tas
 since imported stories get no category, the command to file them. A malformed tree writes
 nothing and every problem is listed with its file path. `.tasker/` is not changed, and a
 rerun writes nothing and prints the table again. Its writes are one board commit,
-`tasker: upgrade .tasker`.
+`tasker: upgrade .tasker`; an import that fails partway takes back what it wrote. A rerun
+names the old ids the board has no task for, such as those a killed import left out.
 
 ## Where the tasks live
 
