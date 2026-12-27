@@ -350,7 +350,7 @@ func (m *Model) moveKey(k string) tea.Cmd {
 	}
 	switch k {
 	case "q", "ctrl+c":
-		return tea.Quit
+		return m.quit()
 	case "esc":
 		m.closeMove()
 	case "enter":

@@ -368,7 +368,7 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"?"}, show: "?", win: "? q", group: groupView, when: ctxAny, help: "keys / quit",
 			run: act(func(m *Model) { m.mode = modeKeys })},
 		{keys: []string{"q", "ctrl+c"}, show: "q", joined: true, group: groupView, when: ctxAny,
-			run: func(*Model, string) tea.Cmd { return tea.Quit }},
+			run: func(m *Model, _ string) tea.Cmd { return m.quit() }},
 	}
 })
 

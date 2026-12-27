@@ -114,6 +114,9 @@ type Model struct {
 
 	width, height int
 
+	// quitting is set once the user asked to quit; see Run.
+	quitting bool
+
 	// all is A, --all: closed tasks shown, pending markers open.
 	all bool
 	// shown names the stories whose closed tasks a revealed; kept names the
@@ -313,6 +316,12 @@ func (m *Model) View() tea.View {
 	return v
 }
 
+// quit ends the TUI because the user asked to.
+func (m *Model) quit() tea.Cmd {
+	m.quitting = true
+	return tea.Quit
+}
+
 // key applies one key press.
 func (m *Model) key(k string) tea.Cmd {
 	m.clearMsg()
@@ -321,7 +330,7 @@ func (m *Model) key(k string) tea.Cmd {
 		case "esc", "?", "q":
 			m.mode = modeNormal
 		case "ctrl+c":
-			return tea.Quit
+			return m.quit()
 		}
 		return nil
 	}
