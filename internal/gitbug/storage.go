@@ -32,6 +32,8 @@ type boardStorage struct {
 	// mu guards cur, the open command scope, nil outside one (see scope.go).
 	mu  sync.Mutex
 	cur *scope
+	// last is the commits the scope closed last made, also under mu.
+	last []string
 	// newer and hiddenKeys are what unreadable.go knows, also under mu.
 	newer      map[repository.Hash]bool
 	hiddenKeys map[string][]string

@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/git-bug/git-bug/repository"
 
@@ -102,16 +103,49 @@ func (s *boardStorage) record(cur *scope, w scopeWrite) {
 	}
 }
 
+// ScopeCommits is the board commits the scope closed last made, oldest first:
+// the squash commit, or the scope's own writes. nil when it wrote nothing.
+func (r *Repo) ScopeCommits() []string {
+	r.board.mu.Lock()
+	defer r.board.mu.Unlock()
+	return slices.Clone(r.board.last)
+}
+
 // end closes the scope and squashes it when it can; wrote tells whether the
-// scope wrote anything.
+// scope wrote anything. The commits the scope made are kept for ScopeCommits.
 func (s *boardStorage) end(ctx context.Context, message string, ok bool) (wrote bool, err error) {
 	s.mu.Lock()
 	cur := s.cur
 	s.cur = nil
+	if cur != nil {
+		s.last = nil
+	}
 	s.mu.Unlock()
 	if cur == nil || len(cur.writes) == 0 {
 		return false, nil
 	}
+	s.setLast(cur.commits())
+	return s.squash(ctx, cur, message, ok)
+}
+
+// commits are the hashes of the scope's writes, oldest first.
+func (c *scope) commits() []string {
+	hashes := make([]string, len(c.writes))
+	for i, w := range c.writes {
+		hashes[i] = w.commit.String()
+	}
+	return hashes
+}
+
+func (s *boardStorage) setLast(commits []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.last = commits
+}
+
+// squash replaces the writes of cur with one commit when it can, and then
+// the commits of the scope are that one.
+func (s *boardStorage) squash(ctx context.Context, cur *scope, message string, ok bool) (wrote bool, err error) {
 	if !ok || cur.unsquashable {
 		return true, nil
 	}
@@ -141,6 +175,9 @@ func (s *boardStorage) end(ctx context.Context, message string, ok bool) (wrote 
 	// Another writer moving the ref since the tip was read keeps the
 	// command's commits as they are, which is no failure.
 	err = s.ref.move(ctx, last, squash)
+	if err == nil {
+		s.setLast([]string{squash.String()})
+	}
 	if errors.Is(err, repository.ErrRefChanged) {
 		return true, nil
 	}

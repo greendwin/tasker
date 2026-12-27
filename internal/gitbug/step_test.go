@@ -1,0 +1,225 @@
+package gitbug
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/task"
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// boardTip is the board's tip commit.
+func tipOf(t *testing.T, r *Repo) string {
+	t.Helper()
+	tip, _, err := r.board.ref.tip(t.Context())
+	ok(t, err)
+	return string(tip)
+}
+
+func snapshotOfTask(t *testing.T, r *Repo, id string) task.Snapshot {
+	t.Helper()
+	snaps, _, err := r.Snapshots()
+	ok(t, err)
+	for _, s := range snaps {
+		if s.ID == id {
+			return s
+		}
+	}
+	t.Fatalf("task %s is not on the board", id)
+	return task.Snapshot{}
+}
+
+func readStep(t *testing.T, r *Repo, commits []string) Step {
+	t.Helper()
+	s, err := r.ReadStep(commits)
+	ok(t, err)
+	return s
+}
+
+func endScope(t *testing.T, r *Repo, message string, good bool) {
+	t.Helper()
+	warning, err := r.End(message, good)
+	if warning != nil || err != nil {
+		t.Fatalf("End: %v, %v", warning, err)
+	}
+}
+
+func TestScopeCommits(t *testing.T) {
+	t.Parallel()
+
+	t.Run("squashed", func(t *testing.T) {
+		t.Parallel()
+		r := openJournal(t, testrepo.New(t))
+		a := create(t, r, "A")
+		ok(t, r.Begin())
+		ok(t, r.SetTitle(a, "A2"))
+		ok(t, r.SetTitle(a, "A3"))
+		endScope(t, r, "tasker: edit\n", true)
+		if got := r.ScopeCommits(); !slices.Equal(got, []string{tipOf(t, r)}) {
+			t.Errorf("ScopeCommits = %v, want the board tip %s", got, tipOf(t, r))
+		}
+	})
+
+	t.Run("failed", func(t *testing.T) {
+		t.Parallel()
+		r := openJournal(t, testrepo.New(t))
+		a := create(t, r, "A")
+		ok(t, r.Begin())
+		ok(t, r.SetTitle(a, "A2"))
+		first := tipOf(t, r)
+		ok(t, r.SetTitle(a, "A3"))
+		endScope(t, r, "", false)
+		if got := r.ScopeCommits(); !slices.Equal(got, []string{first, tipOf(t, r)}) {
+			t.Errorf("ScopeCommits = %v, want [%s %s]", got, first, tipOf(t, r))
+		}
+	})
+
+	t.Run("interleaved", func(t *testing.T) {
+		t.Parallel()
+		dir := testrepo.New(t)
+		r, other := openJournal(t, dir), openJournal(t, dir)
+		a := create(t, r, "A")
+		b := create(t, r, "B")
+		ok(t, r.Begin())
+		ok(t, r.SetTitle(a, "A2"))
+		first := tipOf(t, r)
+		ok(t, other.SetTitle(b, "B2"))
+		theirs := tipOf(t, other)
+		ok(t, r.SetTitle(a, "A3"))
+		endScope(t, r, "tasker: edit\n", true)
+		got := r.ScopeCommits()
+		if len(got) != 2 || got[0] != first || got[1] == theirs || got[1] != tipOf(t, r) {
+			t.Errorf("ScopeCommits = %v, want [%s, the tip]", got, first)
+		}
+	})
+
+	t.Run("nothing written", func(t *testing.T) {
+		t.Parallel()
+		r := openJournal(t, testrepo.New(t))
+		a := create(t, r, "A")
+		ok(t, r.Begin())
+		endScope(t, r, "tasker: nothing\n", true)
+		if got := r.ScopeCommits(); got != nil {
+			t.Errorf("ScopeCommits = %v, want nil", got)
+		}
+		ok(t, r.Begin())
+		ok(t, r.SetTitle(a, "A2"))
+		endScope(t, r, "tasker: edit\n", true)
+		if r.ScopeCommits() == nil {
+			t.Fatal("ScopeCommits is nil after a scope that wrote")
+		}
+		ok(t, r.Begin())
+		endScope(t, r, "tasker: nothing\n", true)
+		if got := r.ScopeCommits(); got != nil {
+			t.Errorf("ScopeCommits = %v after an empty scope, want nil", got)
+		}
+	})
+}
+
+func TestReadStepIsNetOverItsCommits(t *testing.T) {
+	t.Parallel()
+
+	r := openJournal(t, testrepo.New(t))
+	a := create(t, r, "A")
+	ok(t, r.Begin())
+	ok(t, r.SetLabels(a, []string{"t:status:in-progress"}, nil))
+	ok(t, r.SetLabels(a, []string{"t:status:in-review"}, []string{"t:status:in-progress"}))
+	endScope(t, r, "", false)
+
+	commits := r.ScopeCommits()
+	if len(commits) != 2 {
+		t.Fatalf("ScopeCommits = %v, want two", commits)
+	}
+	step := readStep(t, r, commits)
+	if len(step.Changes) != 1 {
+		t.Fatalf("changes = %+v, want one", step.Changes)
+	}
+	if c := step.Changes[0]; c.ID != a || c.Before.Status != task.StatusPending || c.After.Status != task.StatusInReview {
+		t.Errorf("change = %+v", c)
+	}
+}
+
+func TestReadStepLeavesOutOtherWriters(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	r, other := openJournal(t, dir), openJournal(t, dir)
+	a := create(t, r, "A")
+	b := create(t, r, "B")
+	ok(t, r.Begin())
+	ok(t, r.SetTitle(a, "A2"))
+	ok(t, other.SetTitle(b, "B2"))
+	ok(t, r.SetTitle(a, "A3"))
+	endScope(t, r, "tasker: edit\n", true)
+
+	step := readStep(t, r, r.ScopeCommits())
+	if len(step.Changes) != 1 || step.Changes[0].ID != a || len(step.Removed) != 0 {
+		t.Errorf("step = %+v, want a change of %s alone", step, a)
+	}
+}
+
+func TestReadStepFindsRemovedTasks(t *testing.T) {
+	t.Parallel()
+
+	for _, squash := range []bool{true, false} {
+		name := "unsquashed"
+		if squash {
+			name = "squashed"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := openJournal(t, testrepo.New(t))
+			a := create(t, r, "A")
+			b := create(t, r, "B")
+			head, err := r.board.ResolveRef(t.Context(), bugsNamespace, b)
+			ok(t, err)
+			ok(t, r.Begin())
+			ok(t, r.SetTitle(a, "A2"))
+			ok(t, r.Remove(b))
+			endScope(t, r, "tasker: rm\n", squash)
+
+			step := readStep(t, r, r.ScopeCommits())
+			if want := []Removal{{ID: b, Head: head.String()}}; !slices.Equal(step.Removed, want) {
+				t.Errorf("Removed = %+v, want %+v", step.Removed, want)
+			}
+			if len(step.Changes) != 1 || step.Changes[0].ID != a {
+				t.Errorf("Changes = %+v, want a change of %s alone", step.Changes, a)
+			}
+		})
+	}
+}
+
+func TestRestore(t *testing.T) {
+	t.Parallel()
+
+	r := openJournal(t, testrepo.New(t))
+	id, err := r.Create("Task", "text", []string{"t:alias:a1"})
+	ok(t, err)
+	ok(t, r.AddComment(id, "a comment"))
+	before := snapshotOfTask(t, r, id)
+	head, err := r.board.ResolveRef(t.Context(), bugsNamespace, id)
+	ok(t, err)
+
+	ok(t, r.Remove(id))
+	ok(t, r.Restore(id, head.String()))
+	if got := snapshotOfTask(t, r, id); !reflect.DeepEqual(got, before) {
+		t.Errorf("restored = %+v, want %+v", got, before)
+	}
+	tip := tipOf(t, r)
+	step := readStep(t, r, []string{tip})
+	if len(step.Changes) != 1 || !step.Changes[0].Created {
+		t.Errorf("step of the restoring commit = %+v, want a creation", step)
+	}
+
+	ok(t, r.SetTitle(id, "Renamed"))
+	if got := snapshotOfTask(t, r, id).Title; got != "Renamed" {
+		t.Errorf("title = %q after SetTitle", got)
+	}
+
+	now := tipOf(t, r)
+	ok(t, r.Restore(id, head.String()))
+	if got := tipOf(t, r); got != now {
+		t.Errorf("a second Restore moved the board from %s to %s", now, got)
+	}
+}
