@@ -40,7 +40,7 @@ task: the rules below name its sections and do not repeat them.
 
 ---
 
-### Task 1: gitbug: a command's commits, read back as a step
+### Task 1: gitbug: a command's commits, read back as a step (u4/da7af52)
 
 **Files:**
 - Modify: `internal/gitbug/scope.go`
@@ -87,7 +87,7 @@ func (r *Repo) Restore(id, head string) error // does nothing when the task is o
 - [ ] **Step 4:** `go test ./internal/gitbug` → PASS.
 - [ ] **Step 5:** commit `feat(gitbug): a command's commits, read back as a step`.
 
-### Task 2: app: revert fields, places and statuses
+### Task 2: app: revert fields, places and statuses (d1/8442d93)
 
 **Files:**
 - Create: `internal/task/step.go`, `internal/app/revert.go`
@@ -174,7 +174,7 @@ func (a *App) Revert(step task.Step, force bool) (*task.Reverted, error)
 - [ ] **Step 4:** `go test ./internal/app` → PASS.
 - [ ] **Step 5:** commit `feat(app): put back what a command changed`.
 
-### Task 3: app: revert new tasks and categories
+### Task 3: app: revert new tasks and categories (l5/dc04134)
 
 **Files:**
 - Modify: `internal/app/revert.go`, `internal/task/step.go`
@@ -220,7 +220,7 @@ type OpenSubtasksError struct{ Open int }
 - [ ] **Step 4:** `go test ./internal/app` → PASS.
 - [ ] **Step 5:** commit `feat(app): take back new tasks and categories`.
 
-### Task 4: tui: `u` and `U`
+### Task 4: tui: `u` and `U` (i7/95eceea)
 
 **Files:**
 - Create: `internal/tui/undo.go`
@@ -275,7 +275,7 @@ type OpenSubtasksError struct{ Open int }
   among them.
 - [ ] **Step 6:** commit `feat(tui): u and U undo and redo`.
 
-### Task 5: documentation
+### Task 5: documentation (i7/95eceea)
 
 **Files:** Modify `README.md` (the Editing key table and a paragraph below it), `CHANGELOG.md`
 (`## Unreleased`), `docs/superpowers/specs/2026-11-27-tasker-go-rework-design.md`.
