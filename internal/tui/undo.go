@@ -74,6 +74,8 @@ func (m *Model) revertLast(r reverting, force bool) {
 		if err != nil && !(errors.Is(err, task.ErrReadBack) && wrote(rev)) {
 			(*from)[last].tried, (*from)[last].pulled = made, pulled
 			m.setError(err)
+			m.appendRefs("landed", m.tasksByID(rev.Written))
+			m.appendRefs("pulled back", rev.Pulled)
 			return
 		}
 		*from = (*from)[:last]

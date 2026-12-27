@@ -228,7 +228,7 @@ func TestUndoFailsThenFinishes(t *testing.T) {
 			{err: errors.New("tasker: again")},
 		}
 		send(m, "u")
-		wantMsg(t, m, "boom", true)
+		wantMsg(t, m, "boom · landed: "+headerRefOf(t, src, idZZ1), true)
 		send(m, "U")
 		wantMsg(t, m, "nothing to redo", false)
 		send(m, "u")
@@ -236,6 +236,30 @@ func TestUndoFailsThenFinishes(t *testing.T) {
 		send(m, "u", "U", "u")
 		// c3 and c4 are the failed try's, c5 the one's that finished.
 		wantReverts(t, src, "c2", "c2", "c2", "c3 c4 c5", "c6")
+	})
+	t.Run("a failed try says what it did", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 200)
+		zz1, ae2, ab1 := headerRefOf(t, src, idZZ1), headerRefOf(t, src, idAE2), headerRefOf(t, src, idAB1)
+		pulled := func(id string) []*task.Task { return []*task.Task{src.Board().Tasks[id]} }
+		boom := errors.New("tasker: boom")
+		send(m, "s")
+		src.reverts = []fakeRevert{
+			{rev: task.Reverted{Written: []string{idZZ1}, Pulled: pulled(idAE2)}, err: boom, commits: 2},
+			{rev: task.Reverted{Pulled: pulled(idAB1)}, err: boom, commits: 1},
+			{err: boom},
+			{},
+		}
+		for _, want := range []string{
+			"boom · landed: " + zz1 + " · pulled back: " + ae2,
+			"boom · pulled back: " + ab1,
+			"boom",
+		} {
+			send(m, "u")
+			wantMsg(t, m, want, true)
+		}
+		send(m, "u")
+		wantMsg(t, m, "undid: start "+zz1+"; pulled back "+ae2+", "+ab1, false)
 	})
 	t.Run("the failed try had done it all", func(t *testing.T) {
 		t.Parallel()
