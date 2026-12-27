@@ -116,7 +116,7 @@ func (b *undoBoard) answer(text string) {
 func (b *undoBoard) send(k tea.KeyPressMsg) {
 	b.t.Helper()
 	_, cmd := b.m.Update(k)
-	if cmd != nil && k.Text == "n" {
+	if cmd != nil && (k.Text == "n" || k.Text == "E") {
 		b.runEditor(cmd)
 	}
 }
@@ -245,6 +245,15 @@ func TestUndoEveryAction(t *testing.T) {
 		{"new", func(b *undoBoard) { b.at(1); b.press("c"); b.answer("hi") }},
 		{"new under", func(b *undoBoard) { b.at(2); b.press("C"); b.answer("hi") }},
 		{"edit", func(b *undoBoard) { b.at(6); b.press("e!"); b.enter() }},
+		{"edit the description", func(b *undoBoard) {
+			b.at(6)
+			b.press("E")
+			for _, t := range b.s.Board().Tasks {
+				if t.Title == "Lint" && t.Description != "hi" {
+					b.t.Errorf("description = %q, want the editor's", t.Description)
+				}
+			}
+		}},
 		{"cat new", func(b *undoBoard) { b.press("N"); b.answer("x") }},
 		{"cat rename", func(b *undoBoard) { b.at(5); b.press("ex"); b.enter() }},
 		{"cat order", func(b *undoBoard) { b.at(5); b.press("K") }},

@@ -187,6 +187,22 @@ func TestUndoPassesOver(t *testing.T) {
 		send(m, "u")
 		wantReverts(t, src, "c2", "c1")
 	})
+	// Another writer got between the command's heal and the revert's own: the
+	// only commit is a repair, which is not the step's.
+	t.Run("only a heal was written", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "s", "d", "r")
+		src.reverts = []fakeRevert{
+			{commits: 1},
+			{rev: task.Reverted{Left: []task.Left{{ID: idZZ1, Reason: task.LeftChanged}}}, commits: 1},
+		}
+		send(m, "u")
+		wantReverts(t, src, "c3", "c2")
+		wantMsg(t, m, "not undone: done "+headerRefOf(t, src, idZZ1)+": changed since", true)
+		send(m, "U")
+		wantMsg(t, m, "nothing to redo", false)
+	})
 	t.Run("cancelled by someone else", func(t *testing.T) {
 		t.Parallel()
 		m, src := undoModel(t, 120)
@@ -234,6 +250,34 @@ func TestUndoFailsThenFinishes(t *testing.T) {
 		send(m, "U")
 		wantReverts(t, src, "c2", "c2", "c3")
 	})
+	t.Run("a parent pulled back by a failed try is named", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 200)
+		b := src.Board()
+		ab1, ae2 := b.Tasks[idAB1], b.Tasks[idAE2]
+		undid := "undid: start " + headerRefOf(t, src, idZZ1) + "; pulled back "
+		for _, finish := range []struct {
+			rev     task.Reverted
+			commits int
+			want    string
+		}{
+			{task.Reverted{}, 0, render.HeaderRef(ae2)},
+			{task.Reverted{Written: []string{idZZ1}, Pulled: []*task.Task{ae2, ab1}}, 1,
+				render.HeaderRef(ae2) + ", " + render.HeaderRef(ab1)},
+		} {
+			send(m, "s")
+			src.reverts = []fakeRevert{
+				{rev: task.Reverted{Pulled: []*task.Task{ae2}}, err: errors.New("tasker: boom"), commits: 1},
+				{err: errors.New("tasker: again")},
+				{rev: finish.rev, commits: finish.commits},
+			}
+			send(m, "u", "u", "u")
+			wantMsg(t, m, undid+finish.want, false)
+			// The step made is another one, which pulled nothing back.
+			send(m, "U")
+			wantMsg(t, m, "redid: start "+headerRefOf(t, src, idZZ1), false)
+		}
+	})
 	t.Run("not read back is done", func(t *testing.T) {
 		t.Parallel()
 		m, src := undoModel(t, 120)
@@ -243,6 +287,23 @@ func TestUndoFailsThenFinishes(t *testing.T) {
 		wantLanded(t, m, src, idZZ1)
 		send(m, "U", "u", "u")
 		wantReverts(t, src, "c2", "c3", "c4", "c1")
+	})
+	t.Run("not read back says the rest too", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 200)
+		send(m, "s")
+		src.reverts = []fakeRevert{{rev: task.Reverted{
+			Written: []string{idZZ1},
+			Left:    []task.Left{{ID: idCJ5, Reason: task.LeftChanged}},
+			Pulled:  []*task.Task{src.Board().Tasks[idAB1]},
+			Instead: "cancelled, it is already pushed",
+		}, err: errReadBack, commits: 1}}
+		send(m, "u")
+		wantLanded(t, m, src, idZZ1)
+		want := " · cancelled, it is already pushed; 1 task left as it is: changed since; pulled back " + headerRefOf(t, src, idAB1)
+		if !strings.HasSuffix(m.msg, want) {
+			t.Errorf("status = %q, want it to end with %q", m.msg, want)
+		}
 	})
 }
 
@@ -352,6 +413,24 @@ func TestUndoLongSubject(t *testing.T) {
 				t.Errorf("status %q is %d cells, want all 60 used", got, w)
 			}
 		})
+	}
+}
+
+// After a warning the subject makes room for that too.
+func TestUndoLongSubjectAfterAWarning(t *testing.T) {
+	t.Parallel()
+	src := afterCreate(t, taskSpec{id: idNW1, alias: "nw1", title: strings.Repeat("long title ", 8), ord: "z", status: task.StatusPending})
+	m := sized(New(src, Options{}), 60, 20)
+	send(m, "c", "t", "enter")
+	src.commandWarning = "gc failed"
+	src.reverts = []fakeRevert{{rev: task.Reverted{Written: []string{idZZ1}, Left: []task.Left{{ID: idCJ5, Reason: task.LeftChanged}}}, commits: 1}}
+	send(m, "u")
+	got := statusRow(m)
+	if !strings.HasPrefix(got, "gc failed · undid: n") || !strings.HasSuffix(got, "…; 1 task left as it is: changed since") {
+		t.Errorf("status = %q", got)
+	}
+	if w := ansi.StringWidth(got); w != 60 {
+		t.Errorf("status %q is %d cells, want all 60 used", got, w)
 	}
 }
 

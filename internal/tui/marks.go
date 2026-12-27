@@ -135,10 +135,13 @@ func (m *Model) setNotice(text string) {
 	m.show(text, rankNotice)
 }
 
+// msgSep stands between a message and what is appended to it.
+const msgSep = " · "
+
 // appendMsg adds " · <text>" to the message already on the bar, keeping its
 // rank and style.
 func (m *Model) appendMsg(text string) {
-	m.msg += " · " + text
+	m.msg += msgSep + text
 }
 
 // show replaces the message unless the bar holds a higher rank.

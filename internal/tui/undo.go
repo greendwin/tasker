@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -15,10 +16,12 @@ import (
 )
 
 // undoStep is a step to revert. tried is the commits of the tries that
-// failed: what they took back is part of the step that reverts it at last.
+// failed, and pulled the parents they pulled back: both are part of what the
+// try that finishes it did.
 type undoStep struct {
 	task.Step
-	tried []string
+	tried  []string
+	pulled []*task.Task
 }
 
 // reverting is u or U: the verb of its commit, and how the bar says it.
@@ -67,18 +70,22 @@ func (m *Model) revertLast(r reverting, force bool) {
 			return
 		}
 		made := slices.Concat(step.tried, m.src.LastStep().Commits)
+		pulled := dedupe(slices.Concat(step.pulled, rev.Pulled))
 		if err != nil && !(errors.Is(err, task.ErrReadBack) && wrote(rev)) {
-			(*from)[last].tried = made
+			(*from)[last].tried, (*from)[last].pulled = made, pulled
 			m.setError(err)
 			return
 		}
 		*from = (*from)[:last]
-		if len(made) > 0 {
+		// Not judged by the commits: they may be a repair and nothing else.
+		some := wrote(rev) || len(step.tried) > 0
+		if some {
 			*to = append(*to, undoStep{Step: task.Step{Commits: made, Subject: step.Subject}})
 		} else if len(rev.Left) == 0 && rev.Instead == "" {
 			continue
 		}
-		m.showReverted(r, step.Subject, rev, len(made) > 0, err)
+		rev.Pulled = pulled
+		m.showReverted(r, step.Subject, rev, some, err)
 		return
 	}
 	m.setNotice("nothing to " + r.verb)
@@ -102,14 +109,8 @@ func (m *Model) showReverted(r reverting, subject string, rev *task.Reverted, so
 			break
 		}
 	}
-	if err != nil {
-		m.setError(err)
-		m.reportLanded(err, slices.Concat(m.tasksByID(rev.Written), rev.Pulled))
-		return
-	}
-
 	if !some && rev.Instead == "" {
-		m.setStatus(m.fitSubject(r.notDone+": ", subject, ": "+rev.Left[0].Reason), true)
+		m.setStatus(fitSubject(r.notDone+": ", subject, ": "+rev.Left[0].Reason, m.width), true)
 		return
 	}
 	var rest string
@@ -126,14 +127,26 @@ func (m *Model) showReverted(r reverting, subject string, rev *task.Reverted, so
 	if len(rev.Pulled) > 0 {
 		rest += "; pulled back " + headerRefs(rev.Pulled)
 	}
-	m.setNotice(m.fitSubject(r.done+": ", subject, rest))
+	if err != nil {
+		m.setError(err)
+		m.reportLanded(err, m.tasksByID(rev.Written))
+		if rest != "" {
+			m.appendMsg(strings.TrimPrefix(rest, "; "))
+		}
+		return
+	}
+	room := m.width
+	if m.msg != "" { // a warning, which setNotice appends to
+		room -= ansi.StringWidth(m.msg + msgSep)
+	}
+	m.setNotice(fitSubject(r.done+": ", subject, rest, room))
 }
 
-// fitSubject is head, subject and rest, with subject cut so that the bar has
-// room for all of rest.
-func (m *Model) fitSubject(head, subject, rest string) string {
-	room := m.width - ansi.StringWidth(head+rest)
-	return head + ansi.Truncate(oneLine(subject), max(room, 1), "…") + rest
+// fitSubject is head, subject and rest, with subject cut so that they fit in w
+// cells with all of rest shown.
+func fitSubject(head, subject, rest string, w int) string {
+	w -= ansi.StringWidth(head + rest)
+	return head + ansi.Truncate(oneLine(subject), max(w, 1), "…") + rest
 }
 
 // undoHint and redoHint show while there is something to undo or redo.
