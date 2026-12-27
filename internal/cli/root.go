@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/interrupt"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
@@ -101,11 +102,21 @@ func hintText(n int) string {
 // command runs fn as one user command on a: the board is healed, then fn's
 // writes become one commit named by the summary fn returns. A warning the
 // command raised is printed to stderr, after fn's own output, whether or not
-// the command failed.
+// the command failed. Ctrl+C after the command's first write lets it finish,
+// and then ends tasker with the signal's status; an error of the command is
+// still the one reported.
 func (e *env) command(a *app.App, fn func() (render.Summary, error)) error {
+	restore := interrupt.CallerExits()
 	warning, err := a.Command(fn)
+	restore()
 	if warning != "" {
 		printWarning(e, warning)
+	}
+	if sig := interrupt.Left(); sig != nil {
+		if err == nil {
+			err = errors.New("tasker: interrupted after the write finished")
+		}
+		return &exitStatusError{code: interrupt.ExitStatus(sig), err: err}
 	}
 	return err
 }

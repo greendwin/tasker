@@ -266,6 +266,9 @@ func (s *boardStorage) writeBoard(ctx context.Context, message func() string,
 		if err != nil {
 			return err
 		}
+		if cur != nil {
+			s.hold(cur)
+		}
 		err = s.move(ctx, tip, commit)
 		if errors.Is(err, repository.ErrRefChanged) {
 			continue
