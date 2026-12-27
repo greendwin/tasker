@@ -99,7 +99,22 @@ func journalLines(b *task.Board, cs []task.TaskChange, headline string) (lines [
 			lines = append(lines, journalLine{c, what})
 		}
 	}
+	if len(lines) == 0 && reordered == 0 {
+		// Nothing else to say of the entry, as when it only freed an alias.
+		for _, c := range cs {
+			if from, to := c.Before.Alias, c.After.Alias; from != to {
+				lines = append(lines, journalLine{c, []string{"alias " + orNone(from) + " → " + orNone(to)}})
+			}
+		}
+	}
 	return lines, reordered
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return StripControl(s)
 }
 
 // journalHeadline is what the entry's command was: its commit's subject, or
@@ -160,17 +175,11 @@ func journalWhat(b *task.Board, c task.TaskChange) []string {
 		if from == to {
 			return
 		}
-		none := func(v string) string {
-			if v == "" {
-				return "none"
-			}
-			return v
-		}
 		if c.Created {
 			what = append(what, name+to)
 			return
 		}
-		what = append(what, name+none(from)+" → "+none(to))
+		what = append(what, name+orNone(from)+" → "+orNone(to))
 	}
 
 	if c.Created {

@@ -25,7 +25,8 @@ A read-only, chronological log of what changed on the board, for the user and fo
   after. A field set and set back is not a change.
 - A long title is cut, so that the change stays in sight.
 - Fields: status, title, parent, category, labels added and removed, description edited,
-  comments added. Aliases are left out: most new tasks take over an old one's. Order keys are
+  comments added. Aliases are left out, as most new tasks take over an old one's,
+  unless an entry has nothing else to say. Order keys are
   never printed: a task the command named whose order alone changed reads `reordered`, and
   the others are counted. Categories are changed entities too.
 - A line names its task's `alias/id` unless it is the entry's only one and the headline
@@ -42,7 +43,8 @@ A read-only, chronological log of what changed on the board, for the user and fo
 
 ## Special commits
 
-- Sync merges are hidden; the commits they bring are listed themselves. So are commits that only record
+- Sync merges are hidden; the commits they bring are listed themselves, those of a partial
+  merge once a later sync completes it. So are commits that only record
   an author.
 - Self-heal commits are `heal` entries.
 - An import (`tasker upgrade`) is one entry with its task count. Narrowed to tasks, the
@@ -60,8 +62,8 @@ A read-only, chronological log of what changed on the board, for the user and fo
 - `<ref>...` keeps the entries that touched those tasks or anything now below them; a kept
   entry lists all its changes.
 - Nothing selected prints `No journal entries.`, exit 0.
-- MCP: `task_refs`, `count`, `since`, same meaning and defaults; text, uncolored, a ref on
-  every change line.
+- MCP: `task_refs`, `count`, `since`, same meaning and defaults; text, uncolored, the ref on
+  every task's line.
 
 ## Non-goals
 

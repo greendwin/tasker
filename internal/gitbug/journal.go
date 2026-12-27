@@ -4,6 +4,7 @@
 package gitbug
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -40,12 +41,18 @@ func (c *journalCommit) imports() bool {
 	return strings.HasPrefix(c.subject, "tasker upgrade: ") || strings.HasPrefix(c.subject, "tasker: upgrade ")
 }
 
+// partialMerge reports whether subject is that of keepPartial's commit, a
+// merge with one parent.
+func partialMerge(subject string) bool {
+	return strings.HasPrefix(subject, "Merge ") && strings.HasSuffix(subject, "'s board (partial)")
+}
+
 // Journal is what changed on the board, newest first, as q selects it. Merge
-// commits are left out, as the commits they bring are listed themselves, and
-// so are those that only record an author. An
-// import is one entry with its task count, unless q names tasks: then each
-// imported write of theirs is an entry, at its own time. An operation that
-// cannot be explained, as of a deleted task, gives no change.
+// commits are left out, as the commits they bring are listed themselves (those
+// of a partial merge once the whole one lands), and so are those that only
+// record an author. An import is one entry with its task count, unless q names tasks:
+// then each imported write of theirs is an entry, at its own time. An
+// operation that cannot be explained, as of a deleted task, gives no change.
 func (r *Repo) Journal(q task.JournalQuery) ([]task.JournalEntry, error) {
 	ctx := context.Background()
 	tip, _, err := r.board.ref.tip(ctx)
@@ -82,6 +89,7 @@ func (r *Repo) Journal(q task.JournalQuery) ([]task.JournalEntry, error) {
 		return nil, err
 	}
 	var entries []task.JournalEntry
+	var imported []journalPack
 	for _, c := range commits {
 		switch {
 		case !c.imports():
@@ -93,9 +101,10 @@ func (r *Repo) Journal(q task.JournalQuery) ([]task.JournalEntry, error) {
 			}
 			entries = append(entries, task.JournalEntry{At: c.at, Author: c.author, Subject: c.subject, Imported: len(ids)})
 		default:
-			entries = append(entries, j.unfold(c.packs, q)...)
+			imported = append(imported, c.packs...)
 		}
 	}
+	entries = append(entries, j.unfold(imported, q)...)
 	sort.SliceStable(entries, func(i, k int) bool { return entries[i].At.After(entries[k].At) })
 	if q.Count > 0 && len(entries) > q.Count {
 		entries = entries[:q.Count]
@@ -136,6 +145,9 @@ func (r *Repo) journalCommits(tip repository.Hash, ids []string) ([]*journalComm
 		}
 		if strings.HasPrefix(f[3], boardMessagePrefix+"identities ") {
 			continue // an author was recorded: nothing changed on the board
+		}
+		if partialMerge(f[3]) {
+			continue
 		}
 		secs, err := strconv.ParseInt(f[1], 10, 64)
 		if err != nil {
@@ -327,23 +339,36 @@ func (j *journalReader) opsOf(p journalPack) []int {
 }
 
 // unfold is an entry for each imported write of q's tasks, at the time and by
-// the author of its operations.
+// the author of its operations, a task's newest first. Two clones that each
+// ran the upgrade imported the same writes; those are listed once.
 func (j *journalReader) unfold(packs []journalPack, q task.JournalQuery) []task.JournalEntry {
 	wanted := make(map[string]bool, len(q.IDs))
 	for _, id := range q.IDs {
 		wanted[id] = true
 	}
-	var out []task.JournalEntry
+	type write struct {
+		id string
+		at []int
+	}
+	var writes []write
+	seen := map[journalPack]bool{}
 	for _, p := range packs {
-		if !wanted[p.id] {
+		if !wanted[p.id] || seen[p] {
 			continue
 		}
-		at := j.opsOf(p)
-		if len(at) == 0 {
-			continue
+		seen[p] = true
+		if at := j.opsOf(p); len(at) > 0 {
+			writes = append(writes, write{p.id, at})
 		}
-		t := j.task(p.id)
-		c, last := t.net(p.id, at), t.ops[slices.Max(at)]
+	}
+	// Times are whole seconds, so the operations' own order breaks the ties.
+	slices.SortStableFunc(writes, func(a, b write) int {
+		return cmp.Or(strings.Compare(a.id, b.id), slices.Max(b.at)-slices.Max(a.at))
+	})
+	var out []task.JournalEntry
+	for _, w := range writes {
+		t := j.task(w.id)
+		c, last := t.net(w.id, w.at), t.ops[slices.Max(w.at)]
 		if c.Empty() || last.Time().Before(q.Since) {
 			continue
 		}

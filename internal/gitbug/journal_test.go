@@ -262,6 +262,42 @@ func TestJournalImportFoldsAndUnfolds(t *testing.T) {
 	}
 }
 
+// Two clones that each imported the same tickets bring the same writes twice;
+// each is listed once, and those of one second in their own order.
+func TestJournalUnfoldsATwiceImportedTaskOnce(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	x, y := newClone(t, remote), newClone(t, remote)
+	id := gitbugtest.Ticket(t, x, "Old ticket", "")
+	gitbugtest.Close(t, x, id)
+	runGit(t, y, "fetch", "-q", x, "refs/bugs/*:refs/bugs/*", "refs/identities/*:refs/identities/*")
+	importCopy(t, x)
+	importCopy(t, y)
+	syncOK(t, x)
+	syncOK(t, y)
+
+	got := journal(t, openJournal(t, y), task.JournalQuery{IDs: []string{id}})
+	if len(got) != 2 || got[0].Changes[0].Created || !got[1].Changes[0].Created {
+		t.Errorf("entries = %+v, want the closing and then the creation", got)
+	}
+	if got := journal(t, openJournal(t, y), task.JournalQuery{IDs: []string{id}, Count: 1}); len(got) != 1 || got[0].Changes[0].Created {
+		t.Errorf("the newest = %+v, want the closing", got)
+	}
+}
+
+// A partial merge has one parent, but it is no command either.
+func TestJournalHidesAPartialMerge(t *testing.T) {
+	t.Parallel()
+
+	_, _, b, _, _, _ := failedMerge(t)
+	for _, e := range journal(t, openJournal(t, b), task.JournalQuery{}) {
+		if strings.HasPrefix(e.Subject, "Merge ") {
+			t.Errorf("entry %+v", e)
+		}
+	}
+}
+
 // A command's change leaves out what another clone's write, ordered between
 // its operations, did.
 func TestNetSkipsForeignOperations(t *testing.T) {

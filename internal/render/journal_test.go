@@ -79,6 +79,7 @@ func TestJournalChanges(t *testing.T) {
 		want string
 	}{
 		"rename":        {change(with(func(s *task.JournalState) { s.Title = "Two" })), `Two · was "One"`},
+		"alias alone":   {change(with(func(s *task.JournalState) { s.Alias = "" })), "One · alias d1 → none"},
 		"parent":        {change(with(func(s *task.JournalState) { s.ParentID = "aaaaaaa1111" })), "One · parent none → a1/aaaaaaa"},
 		"parent gone":   {change(with(func(s *task.JournalState) { s.ParentID = "9999999999" })), "One · parent none → 9999999"},
 		"category":      {change(with(func(s *task.JournalState) { s.Cat = "ccccccc1111" })), "One · category none → bugs"},

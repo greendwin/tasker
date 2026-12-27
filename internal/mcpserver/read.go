@@ -97,7 +97,9 @@ func (s *Server) registerRead() {
 			"entries have several, and below it a line per task it changed, " +
 			"`<alias>/<id>  <title> · <change> · <change>`: `created`, `was \"<old title>\"`, `<status> → <status>`, " +
 			"`parent <ref> → <ref>`, `category <name> → <name>`, `+<label>`, `-<label>`, `description edited`, " +
-			"`comment added`, `reordered`. Times are local. task_refs narrows it to some tasks, and then also shows what " +
+			"`comment added` (or `<N> comments added`), `reordered`. A category's line is `category <name> · <change>`, " +
+			"with `deleted` and `restored` too, and `(<N> tasks reordered)` counts the tasks only shifted by the command. " +
+			"An entry can have no lines, as when its task was deleted since. Times are local. task_refs narrows it to some tasks, and then also shows what " +
 			"tasker upgrade imported for them, at its own dates; an entry is always whole. " +
 			"`No journal entries.` when there are none. The result is text.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in journalArgs) (*mcp.CallToolResult, any, error) {
