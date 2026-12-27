@@ -39,8 +39,14 @@ type undoBoard struct {
 
 func newUndoBoard(t *testing.T) *undoBoard {
 	t.Helper()
+	return newUndoBoardOver(t, app.Open)
+}
+
+// newUndoBoardOver is newUndoBoard with the App that open returns.
+func newUndoBoardOver(t *testing.T, open func(dir string) (*app.App, error)) *undoBoard {
+	t.Helper()
 	dir := testrepo.New(t)
-	a, err := app.Open(dir)
+	a, err := open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +305,19 @@ func TestUndoEveryAction(t *testing.T) {
 
 func TestUndoSeveralSteps(t *testing.T) {
 	t.Parallel()
-	b := newUndoBoard(t)
+	t.Run("one-shot", func(t *testing.T) {
+		t.Parallel()
+		undoSeveralSteps(t, newUndoBoard(t))
+	})
+	// As tasker tui opens the board: its cache also follows the writes.
+	t.Run("watching", func(t *testing.T) {
+		t.Parallel()
+		undoSeveralSteps(t, newUndoBoardOver(t, app.OpenWatching))
+	})
+}
+
+func undoSeveralSteps(t *testing.T, b *undoBoard) {
+	t.Helper()
 	states := []map[string]any{b.state()}
 	var subjects []string
 	for _, act := range []func(){
