@@ -41,7 +41,8 @@ A read-only, chronological log of what changed on the board, for the user and fo
 
 ## Special commits
 
-- Sync merges are hidden; the commits they bring are listed themselves.
+- Sync merges are hidden; the commits they bring are listed themselves. So are commits that only record
+  an author.
 - Self-heal commits are `heal` entries.
 - An import (`tasker upgrade`) is one entry with its task count. Narrowed to tasks, the
   journal unfolds it: each imported write of theirs is an entry with its own date and author.
