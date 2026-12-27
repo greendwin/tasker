@@ -36,6 +36,7 @@ func (a *App) Command(fn func() (render.Summary, error)) (warning string, err er
 		return "", ErrCommandOpen
 	}
 	defer func() { a.scope = scopeNone }()
+	a.lastStep = task.Step{}
 
 	a.scope = scopeHeal
 	if err := a.repo.Begin(); err != nil {
@@ -76,6 +77,11 @@ func (a *App) runScoped(fn func() (render.Summary, error)) (ferr, warning, endEr
 	open = false
 	message := summary.Message()
 	warning, endErr = a.repo.End(message, ferr == nil && message != "")
+	subject, _, _ := strings.Cut(message, "\n")
+	a.lastStep = task.Step{
+		Commits: a.repo.ScopeCommits(),
+		Subject: strings.TrimPrefix(subject, "tasker: "),
+	}
 	return ferr, warning, endErr
 }
 

@@ -35,6 +35,8 @@ type App struct {
 	reloadHook func(next func() error) error
 	// scope is which command scope Command has open, scopeNone outside one.
 	scope scopeKind
+	// lastStep is what LastStep returns.
+	lastStep task.Step
 	// snaps is what the board was built from: Heal trims its repairs against
 	// the stored state the board was read from, without reading it again.
 	// Conversions write before the repairs are trimmed, so snaps predates

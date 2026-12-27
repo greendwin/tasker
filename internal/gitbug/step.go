@@ -20,6 +20,9 @@ type Step struct {
 	// none for a task that is off the board.
 	Changes []task.TaskChange
 	Removed []Removal
+	// Missing are the other tasks the commits wrote to that cannot be read
+	// on the board now: gone since, or not readable by this tasker.
+	Missing []string
 }
 
 // Removal is a task a step took off the board, with the head it had.
@@ -27,6 +30,8 @@ type Removal struct{ ID, Head string }
 
 // ReadStep reads the board commits, oldest first, as one step. A task one
 // commit removes and a later one puts back is not removed.
+// A write it cannot read is not an error: its task is in Missing, unless the
+// step removed it, and has no change, not even of the writes it can read.
 func (r *Repo) ReadStep(commits []string) (Step, error) {
 	ctx := context.Background()
 	cs := make([]*journalCommit, len(commits))
@@ -48,7 +53,17 @@ func (r *Repo) ReadStep(commits []string) (Step, error) {
 	if err != nil {
 		return Step{}, err
 	}
-	return Step{Changes: j.changes(packs), Removed: removed}, nil
+	step := Step{Removed: removed}
+	for _, p := range packs {
+		if len(j.opsOf(p)) == 0 && !slices.Contains(step.Missing, p.id) &&
+			!slices.ContainsFunc(removed, func(r Removal) bool { return r.ID == p.id }) {
+			step.Missing = append(step.Missing, p.id)
+		}
+	}
+	step.Changes = j.changes(slices.DeleteFunc(packs, func(p journalPack) bool {
+		return slices.Contains(step.Missing, p.id)
+	}))
+	return step, nil
 }
 
 // removedBy lists, by id, the tasks the commits took off the board: a head in

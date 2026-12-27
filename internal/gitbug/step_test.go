@@ -223,3 +223,35 @@ func TestRestore(t *testing.T) {
 		t.Errorf("a second Restore moved the board from %s to %s", now, got)
 	}
 }
+
+func TestReadStepNamesTasksItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	r := openJournal(t, dir)
+	kept, gone := create(t, r, "Kept"), create(t, r, "Gone")
+	newer, damaged := create(t, r, "Newer"), create(t, r, "Damaged")
+	removed := create(t, r, "Removed by the step")
+	ok(t, r.Begin())
+	for _, id := range []string{kept, gone, newer, damaged, removed} {
+		ok(t, r.SetTitle(id, "Edited"))
+	}
+	ok(t, r.Remove(removed))
+	endScope(t, r, "", false) // apart, so that the edit of removed is seen too
+	commits := r.ScopeCommits()
+	ok(t, r.Remove(gone))
+	testrepo.MakeNewer(t, dir, newer)
+	testrepo.Damage(t, dir, damaged)
+
+	// Opened again: the cache of r still holds the damaged task.
+	step := readStep(t, openJournal(t, dir), commits)
+	if want := []string{gone, newer, damaged}; !slices.Equal(step.Missing, want) {
+		t.Errorf("Missing = %v, want %v", step.Missing, want)
+	}
+	if len(step.Changes) != 1 || step.Changes[0].ID != kept {
+		t.Errorf("Changes = %+v, want a change of %s alone", step.Changes, kept)
+	}
+	if len(step.Removed) != 1 || step.Removed[0].ID != removed {
+		t.Errorf("Removed = %+v, want %s", step.Removed, removed)
+	}
+}
