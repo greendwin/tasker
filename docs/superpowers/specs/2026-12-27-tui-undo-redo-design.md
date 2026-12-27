@@ -85,17 +85,19 @@ Statuses must still fit the tree after the revert **(call)**:
 
 ### New tasks and categories
 
-Undoing the creation of a task:
+Undoing the creation of a task; the first row that fits applies:
 
 | the task now | `u` |
 |---|---|
-| as it was created, no remote holds it | removes it |
-| pushed, or changed or commented on since | cancels it |
+| its status is not the one it was created with | leaves it alone, `changed since`: someone has worked on it (the user's choice) |
 | has subtasks | cancels it; open ones raise the question `x` asks (`close 2 unfinished subtasks too? y/n`); any answer but `y` leaves the step where it was |
+| pushed, or changed or commented on since | cancels it |
+| as it was created, no remote holds it | removes it |
 
-- "Changed" is its title, description, status, labels, parent or category. Its alias and order
+- "Changed" is its title, description, labels, parent or category. Its alias and order
   do not count: other actions shift them.
-- The rest of the step is reverted as usual: a pulled-back parent, an alias taken from a
+- A creation left alone leaves its whole step alone. Otherwise the rest of the step is
+  reverted as usual: a pulled-back parent, an alias taken from a
   closed task.
 - A category: removed when unpushed, unchanged and empty; closed, as `cat rm` does, when
   pushed or renamed and empty; left alone while stories are in it.
