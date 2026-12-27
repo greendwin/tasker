@@ -29,6 +29,27 @@ sha256sum -c --ignore-missing checksums.txt          # Linux
 Put `tasker` in `~/.local/bin`, or `tasker.exe` in `%LOCALAPPDATA%\Programs\tasker`, and
 make sure that folder is on your `PATH`. No `sudo` is needed.
 
+### Shell completion
+
+```
+tasker completion bash --install
+tasker completion zsh --install
+```
+
+Run the one for your shell, then open a new shell. Tab then completes commands and flags,
+the refs of open tasks with their titles, categories, statuses and labels.
+
+The command adds a block between `# >>> tasker completion >>>` and
+`# <<< tasker completion <<<` to `~/.bashrc` or `~/.zshrc`, and changes nothing else.
+Running it again changes nothing; to undo it, delete the block.
+
+- bash needs the `bash-completion` package. On macOS install a newer bash too (the stock
+  3.2 is too old), and since a login bash reads `~/.bash_profile` there, have that file
+  source `~/.bashrc`.
+- zsh: a `ZDOTDIR` is followed only when it is exported.
+- fish and PowerShell: `tasker completion fish --help` and
+  `tasker completion powershell --help` say how to load the script.
+
 ### Setting up a repository
 
 ```
@@ -565,6 +586,7 @@ would show.
 | `tasker sync --status [--remote <name>] [-v]` | say what has not been sent, without the network |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 | `tasker upgrade [--copy\|--move]` | import git-bug tickets, mcp-tasker's `.tasker/`, and superpowers specs and plans onto the board (see [tasker upgrade](#tasker-upgrade)) |
+| `tasker completion bash\|zsh [--install]` | set shell completion up; without `--install`, print the script (see [Shell completion](#shell-completion)) |
 
 `done`, `review` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
 and `NO_COLOR` in the environment turns colour off whatever the terminal is.
