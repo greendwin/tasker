@@ -54,7 +54,11 @@ fi
 # <<< tasker completion <<<
 ```
 
-The bash block has no `compinit` line and names `bash`.
+The bash block has no `compinit` line and names `bash`. It loads bash-completion from where
+`--install` found it when the startup file has not, and loads nothing when it is missing.
+
+The printed bash script is Cobra's but for one change: it escapes every candidate, not only
+a single one, so that category names with spaces complete to one word.
 
 - **File:** `${ZDOTDIR:-$HOME}/.zshrc` or `~/.bashrc`, created if missing. A symlinked file
   is written through its link; permissions and every byte outside the block stay.

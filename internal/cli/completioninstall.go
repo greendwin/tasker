@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -54,6 +55,13 @@ func addCompletionInstall(e *env, root *cobra.Command) {
 			if install {
 				return installCompletion(e, shell)
 			}
+			if shell == "bash" {
+				plain, err := cmd.Flags().GetBool("no-descriptions")
+				if err != nil {
+					return err
+				}
+				return writeBashScript(e.stdout, root, !plain)
+			}
 			return printScript(cmd, args)
 		}
 	}
@@ -102,7 +110,7 @@ func installCompletion(e *env, shell string) error {
 		fmt.Fprintf(e.stdout, "%s %s. Open a new shell to use it.\n", done, path)
 	}
 
-	if shell == "bash" && !anyExists(bashCompletionFiles) {
+	if shell == "bash" && bashCompletionFile() == "" {
 		printWarning(e, "bash-completion was not found; install that package, or Tab will not work in bash")
 	}
 	if text, fix := pathWarning("your shell will run"); text != "" {
@@ -130,17 +138,24 @@ func startupFile(shell string) (string, error) {
 	return filepath.Join(home, "."+shell+"rc"), nil
 }
 
-// completionBlock is what --install writes, markers included. In zsh the
-// script needs compdef, which a startup file without compinit does not have.
+// completionBlock is what --install writes, markers included. Each shell's
+// script needs functions that a startup file may not have loaded: zsh's
+// compdef, and bash-completion's _get_comp_words_by_ref, without which bash
+// would print an error on every Tab.
 func completionBlock(shell string) string {
-	compinit := ""
-	if shell == "zsh" {
-		compinit = "  (( $+functions[compdef] )) || { autoload -Uz compinit && compinit; }\n"
+	load := "  (( $+functions[compdef] )) || { autoload -Uz compinit && compinit; }\n" +
+		"  source <(tasker completion zsh)\n"
+	if shell == "bash" {
+		lib := bashCompletionFile()
+		if lib == "" {
+			lib = bashCompletionFiles[0] // it may be installed later
+		}
+		load = "  if ! declare -F _get_comp_words_by_ref >/dev/null && [[ -r '" + lib + "' ]]; then source '" + lib + "'; fi\n" +
+			"  if declare -F _get_comp_words_by_ref >/dev/null; then source <(tasker completion bash); fi\n"
 	}
 	return blockBegin + "\n" +
 		"if command -v tasker >/dev/null; then\n" +
-		compinit +
-		"  source <(tasker completion " + shell + ")\n" +
+		load +
 		"fi\n" +
 		blockEnd + "\n"
 }
@@ -209,11 +224,36 @@ func replaceFile(path, text string) error {
 	return err
 }
 
-func anyExists(paths []string) bool {
-	for _, p := range paths {
+// bashCompletionFile is the first of bashCompletionFiles that exists, or "".
+func bashCompletionFile() string {
+	for _, p := range bashCompletionFiles {
 		if _, err := os.Stat(p); err == nil {
-			return true
+			return p
 		}
 	}
-	return false
+	return ""
+}
+
+// Cobra's bash script escapes a candidate only when it is the only one. With
+// several, bash inserts the start they share as it is, so a category name
+// with a space would become two words.
+const (
+	escapeOnlyOne = `        if (( ${#COMPREPLY[@]} == 1 )); then
+            COMPREPLY[0]=$(printf "%q" "${COMPREPLY[0]}")
+        fi
+`
+	escapeAll = `        if (( ${#COMPREPLY[@]} > 0 )); then
+            IFS=$'\n' read -ra COMPREPLY -d '' < <(printf "%q\n" "${COMPREPLY[@]}")
+        fi
+`
+)
+
+// writeBashScript prints Cobra's bash script with every candidate escaped.
+func writeBashScript(w io.Writer, root *cobra.Command, descriptions bool) error {
+	var script strings.Builder
+	if err := root.GenBashCompletionV2(&script, descriptions); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, strings.Replace(script.String(), escapeOnlyOne, escapeAll, 1))
+	return err
 }

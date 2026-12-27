@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -18,12 +19,16 @@ fi
 # <<< tasker completion <<<
 `
 
-const bashBlock = `# >>> tasker completion >>>
+// bashBlock is the block for a bash whose bash-completion is the file lib.
+func bashBlock(lib string) string {
+	return `# >>> tasker completion >>>
 if command -v tasker >/dev/null; then
-  source <(tasker completion bash)
+  if ! declare -F _get_comp_words_by_ref >/dev/null && [[ -r '` + lib + `' ]]; then source '` + lib + `'; fi
+  if declare -F _get_comp_words_by_ref >/dev/null; then source <(tasker completion bash); fi
 fi
 # <<< tasker completion <<<
 `
+}
 
 // shellHome is an empty home folder for one test, with this tasker on PATH
 // and bash-completion installed.
@@ -82,12 +87,15 @@ func read(t *testing.T, path string) string {
 func TestInstallNewFile(t *testing.T) {
 	for _, tc := range []struct{ shell, file, block string }{
 		{"zsh", ".zshrc", zshBlock},
-		{"bash", ".bashrc", bashBlock},
+		{"bash", ".bashrc", ""},
 	} {
 		path := filepath.Join(shellHome(t), tc.file)
 		out := install(t, tc.shell)
 		if want := "Added tasker completion to " + path + ". Open a new shell to use it.\n"; out != want {
 			t.Errorf("%s: stdout = %q, want %q", tc.shell, out, want)
+		}
+		if tc.shell == "bash" {
+			tc.block = bashBlock(bashCompletionFiles[0])
 		}
 		if got := read(t, path); got != tc.block {
 			t.Errorf("%s: file =\n%s", tc.shell, got)
@@ -157,7 +165,7 @@ func TestInstallReplaces(t *testing.T) {
 	if out, want := install(t, "bash"), "Updated tasker completion in "+path+". Open a new shell to use it.\n"; out != want {
 		t.Errorf("stdout = %q, want %q", out, want)
 	}
-	if got := read(t, path); got != bashBlock {
+	if got := read(t, path); got != bashBlock(bashCompletionFiles[0]) {
 		t.Errorf("file = %q", got)
 	}
 }
@@ -189,7 +197,7 @@ func TestInstallThroughSymlink(t *testing.T) {
 	if got, err := os.Readlink(path); err != nil || got != target {
 		t.Errorf("the link is now %q, %v", got, err)
 	}
-	if got := read(t, target); got != "a\n\n"+bashBlock {
+	if got := read(t, target); got != "a\n\n"+bashBlock(bashCompletionFiles[0]) {
 		t.Errorf("target = %q", got)
 	}
 
@@ -213,7 +221,7 @@ func TestInstallZdotdir(t *testing.T) {
 	if got := read(t, filepath.Join(zdot, ".zshrc")); got != zshBlock {
 		t.Errorf(".zshrc = %q", got)
 	}
-	if got := read(t, filepath.Join(home, ".bashrc")); got != bashBlock {
+	if got := read(t, filepath.Join(home, ".bashrc")); got != bashBlock(bashCompletionFiles[0]) {
 		t.Errorf(".bashrc = %q", got)
 	}
 }
@@ -227,7 +235,7 @@ func TestInstallWarnings(t *testing.T) {
 	if code != 0 || errOut != want {
 		t.Errorf("exit %d, stderr %q, want %q", code, errOut, want)
 	}
-	if got := read(t, filepath.Join(home, ".bashrc")); got != bashBlock {
+	if got := read(t, filepath.Join(home, ".bashrc")); got != bashBlock(bashCompletionFiles[0]) {
 		t.Errorf(".bashrc = %q", got)
 	}
 
@@ -254,5 +262,22 @@ func TestInstallFlags(t *testing.T) {
 	}
 	if files, _ := os.ReadDir(home); len(files) != 0 {
 		t.Errorf("files were written: %v", files)
+	}
+}
+
+// Without bash-completion the block loads nothing: the script would print
+// errors into the prompt on every Tab.
+func TestBashBlockWithoutBashCompletion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Windows path is not a shell's")
+	}
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	stubBashCompletion(t, filepath.Join(t.TempDir(), "missing"))
+	script := "tasker() { echo 'echo loaded'; }\n" + completionBlock("bash") + "echo status $?\n"
+	out, err := exec.Command("bash", "--norc", "-c", script).CombinedOutput()
+	if got, want := string(out), "status 0\n"; err != nil || got != want {
+		t.Errorf("bash printed %q (%v), want %q", got, err, want)
 	}
 }
