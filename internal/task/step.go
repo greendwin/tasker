@@ -1,5 +1,7 @@
 package task
 
+import "fmt"
+
 // Step is one command, to be reverted later.
 type Step struct {
 	Commits []string
@@ -25,3 +27,15 @@ const (
 	LeftOpen      = "it has open subtasks"
 	LeftNameTaken = "the name is taken"
 )
+
+// OpenSubtasksError says that a revert would cancel a new task over this many
+// open subtasks. App.Revert returns it wrapped together with ErrNeedsForce,
+// before any write; force cancels them too.
+type OpenSubtasksError struct{ Open int }
+
+func (e *OpenSubtasksError) Error() string {
+	if e.Open == 1 {
+		return "the new task has 1 unfinished subtask"
+	}
+	return fmt.Sprintf("the new task has %d unfinished subtasks", e.Open)
+}

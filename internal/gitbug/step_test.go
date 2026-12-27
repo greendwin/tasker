@@ -1,6 +1,7 @@
 package gitbug
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -202,7 +203,7 @@ func TestRestore(t *testing.T) {
 	ok(t, err)
 
 	ok(t, r.Remove(id))
-	ok(t, r.Restore(id, head.String()))
+	ok(t, r.Restore(id, head.String(), nil, nil))
 	if got := snapshotOfTask(t, r, id); !reflect.DeepEqual(got, before) {
 		t.Errorf("restored = %+v, want %+v", got, before)
 	}
@@ -218,7 +219,7 @@ func TestRestore(t *testing.T) {
 	}
 
 	now := tipOf(t, r)
-	ok(t, r.Restore(id, head.String()))
+	ok(t, r.Restore(id, head.String(), nil, nil))
 	if got := tipOf(t, r); got != now {
 		t.Errorf("a second Restore moved the board from %s to %s", now, got)
 	}
@@ -252,5 +253,108 @@ func TestReadStepNamesTasksItCannotRead(t *testing.T) {
 	}
 	if len(step.Removed) != 1 || step.Removed[0].ID != removed {
 		t.Errorf("Removed = %+v, want %s", step.Removed, removed)
+	}
+}
+
+func TestReadStepFindsCreatedTasks(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	r := openJournal(t, dir)
+	old := create(t, r, "Old")
+	oldHead, err := r.Head(old)
+	ok(t, err)
+
+	ok(t, r.Begin())
+	ids := []string{create(t, r, "Kept"), create(t, r, "Gone"), create(t, r, "Newer"), create(t, r, "Came and went")}
+	kept, gone, newer, brief := ids[0], ids[1], ids[2], ids[3]
+	ok(t, r.Remove(brief))
+	ok(t, r.Remove(old))
+	ok(t, r.Restore(old, oldHead, nil, nil))
+	endScope(t, r, "", false)
+	commits := r.ScopeCommits()
+	ok(t, r.Remove(gone))
+	testrepo.MakeNewer(t, dir, newer)
+
+	step := readStep(t, r, commits)
+	want := []string{kept, gone, newer}
+	slices.Sort(want)
+	if !slices.Equal(step.Created, want) {
+		t.Errorf("Created = %v, want %v", step.Created, want)
+	}
+	if len(step.Removed) != 0 {
+		t.Errorf("Removed = %+v, want none", step.Removed)
+	}
+	if !slices.Equal(step.Missing, []string{newer}) {
+		t.Errorf("Missing = %v, want %s", step.Missing, newer)
+	}
+	if len(step.Changes) != 1 || step.Changes[0].ID != kept || !step.Changes[0].Created {
+		t.Errorf("Changes = %+v, want the creation of %s alone", step.Changes, kept)
+	}
+}
+
+func TestRestoreWithLabels(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	r := openJournal(t, dir)
+	id, err := r.Create("Task", "text", []string{"t:alias:a1"})
+	ok(t, err)
+	head, err := r.Head(id)
+	ok(t, err)
+	ok(t, r.Remove(id))
+	if now, err := r.Head(id); err != nil || now != "" {
+		t.Errorf("Head of a removed task = %q, %v, want none", now, err)
+	}
+	if snap, err := r.SnapshotAt(id, head); err != nil || snap.ID != id || snap.Description != "text" {
+		t.Errorf("SnapshotAt = %+v, %v", snap, err)
+	}
+
+	parent := tipOf(t, r)
+	ok(t, r.Restore(id, head, []string{"t:alias:b2"}, []string{"t:alias:a1"}))
+	if got := snapshotOfTask(t, r, id); !slices.Equal(got.Labels, []string{"t:alias:b2"}) || got.Title != "Task" {
+		t.Errorf("restored = %+v, want it with the alias b2", got)
+	}
+	if got := runGit(t, dir, "rev-parse", tipOf(t, r)+"^"); got != parent {
+		t.Errorf("the restore is on %s, want one commit on %s", got, parent)
+	}
+	ok(t, r.SetTitle(id, "Renamed"))
+
+	tip := tipOf(t, r)
+	ok(t, r.Restore(id, head, []string{"t:alias:c3"}, nil))
+	if got := tipOf(t, r); got != tip {
+		t.Error("a Restore of a task on the board wrote to it")
+	}
+}
+
+func TestRemoveAt(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	r, other := openJournal(t, dir), openJournal(t, dir)
+	id := create(t, r, "Task")
+	head, err := r.Head(id)
+	ok(t, err)
+	ok(t, other.AddComment(id, "written meanwhile"))
+	if err := r.RemoveAt(id, head); !errors.Is(err, ErrWrittenSince) {
+		t.Fatalf("RemoveAt = %v, want ErrWrittenSince", err)
+	}
+	if got := snapshotOfTask(t, r, id); len(got.Comments) != 1 {
+		t.Errorf("task = %+v, want it kept with its comment", got)
+	}
+
+	head, err = r.Head(id)
+	ok(t, err)
+	ok(t, r.RemoveAt(id, head))
+	if snaps, unreadable, err := r.Snapshots(); err != nil || len(snaps)+len(unreadable) != 0 {
+		t.Errorf("Snapshots = %+v, %+v, %v, want none", snaps, unreadable, err)
+	}
+	// In one session a task can go and come back any number of times.
+	for range 2 {
+		ok(t, r.Restore(id, head, nil, nil))
+		if got := snapshotOfTask(t, r, id); len(got.Comments) != 1 {
+			t.Errorf("restored = %+v", got)
+		}
+		ok(t, r.RemoveAt(id, head))
 	}
 }

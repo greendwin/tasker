@@ -198,6 +198,21 @@ func (s *boardStorage) RemoveRef(ctx context.Context, namespace string, key stri
 	})
 }
 
+// removeRefAt is RemoveRef for a namespace/key that is at old;
+// repository.ErrRefChanged when it is not.
+func (s *boardStorage) removeRefAt(ctx context.Context, namespace, key string, old repository.Hash) error {
+	return s.writeBoard(ctx, fixedMessage(boardMessage(namespace, key)), func(root repository.Hash) (repository.Hash, bool, error) {
+		head, err := boardHead(ctx, s.objects, s.ref.name(), root, namespace, key)
+		if err != nil {
+			return "", false, err
+		}
+		if head != old {
+			return "", false, repository.ErrRefChanged
+		}
+		return boardWithout(ctx, s.objects, root, namespace, key)
+	})
+}
+
 // writeBoard commits edit's board tree on top of the tip, with the message
 // that message returns after edit in the same round, and moves the board ref
 // to it, starting over from the new tip when another writer moved it first,
