@@ -35,7 +35,7 @@ const (
 var groupNames = [...]string{"moving around", "status", "editing", "labels and comments", "marking and moving", "view"}
 
 // groupNote follows a group's heading in the key window.
-var groupNote = [len(groupNames)]string{groupStatus: "(press again to go back)"}
+var groupNote = [len(groupNames)]string{groupStatus: "(press again to reset)"}
 
 // groupFlow is how many items a group puts side by side on each key window
 // line; 0 is one per line, the key texts in an aligned column.
@@ -69,7 +69,7 @@ func act(f func(m *Model)) func(m *Model, k string) tea.Cmd {
 }
 
 // setStatus is the binding of a key that sets a status; on a task already in
-// that status it goes back to the previous one (see toggled).
+// that status it resets to pending (see toggled).
 func setStatus(s task.Status) func(m *Model, k string) tea.Cmd {
 	return act(func(m *Model) { m.applyStatus(m.toggled(s)) })
 }
@@ -122,17 +122,9 @@ func headerOnly(word string) func(m *Model) string {
 	}
 }
 
-var hintStatusNames = map[task.Status]string{
-	task.StatusPending:    "pending",
-	task.StatusInProgress: "in progress",
-	task.StatusInReview:   "review",
-	task.StatusDone:       "done",
-	task.StatusCancelled:  "cancelled",
-}
-
 // statusHint is the hint of a status key: the verb for a plain set (always
-// with marks), "back to <status>" when the key toggles, nothing when the
-// toggle would change nothing or the cursor is not on a task.
+// with marks), "reset" on a task already in s, nothing when the key would
+// change nothing or the cursor is not on a task.
 func statusHint(s task.Status, verb string) func(m *Model) string {
 	return func(m *Model) string {
 		if len(m.marked) > 0 {
@@ -145,12 +137,11 @@ func statusHint(s task.Status, verb string) func(m *Model) string {
 		if t == nil {
 			return ""
 		}
-		target := m.toggled(s)
 		switch {
-		case target == t.Status:
+		case m.toggled(s) == t.Status:
 			return ""
 		case t.Status == s:
-			return "back to " + hintStatusNames[target]
+			return "reset"
 		}
 		return verb
 	}
@@ -330,11 +321,13 @@ var keyTable = sync.OnceValue(func() []binding {
 				clear(m.marked)
 			})},
 		{keys: []string{"s"}, show: "s", group: groupStatus, when: ctxAny, help: "start", rank: 2, hint: statusHint(task.StatusInProgress, "start"), run: setStatus(task.StatusInProgress)},
-		{keys: []string{"r"}, show: "r", group: groupStatus, when: ctxAny, help: "review", rank: 3, hint: statusHint(task.StatusInReview, "review"), run: setStatus(task.StatusInReview)},
+		{keys: []string{"S"}, show: "S", group: groupStatus, when: ctxAny, help: "review", rank: 3, hint: markedOnly("review"),
+			shiftRank: 7, shiftHint: statusHint(task.StatusInReview, "review"),
+			run: setStatus(task.StatusInReview)},
 		{keys: []string{"d"}, show: "d", group: groupStatus, when: ctxAny, help: "done", rank: 4, hint: statusHint(task.StatusDone, "done"), run: setStatus(task.StatusDone)},
 		{keys: []string{"x"}, show: "x", group: groupStatus, when: ctxAny, help: "cancel", rank: 5, hint: markedOnly("cancel"), run: setStatus(task.StatusCancelled)},
 		{keys: []string{"R"}, show: "R", group: groupStatus, when: ctxAny, help: "reset", rank: 6, hint: markedOnly("reset"),
-			shiftRank: 7, shiftHint: statusHint(task.StatusPending, "reset"),
+			shiftRank: 8, shiftHint: statusHint(task.StatusPending, "reset"),
 			run: setStatus(task.StatusPending)},
 		{keys: []string{"t"}, show: "t", group: groupNotes, when: ctxAny, help: "toggle todo",
 			run: act((*Model).toggleTodo)},
@@ -363,7 +356,7 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"a"}, show: "a", win: "a A", group: groupView, when: ctxAny, help: "closed: subtasks / all",
 			run: act(func(m *Model) { m.toggleShown(m.cursorLine()) })},
 		{keys: []string{"A"}, show: "A", joined: true, group: groupView, when: ctxAny, onStub: true,
-			shiftRank: 8, shiftHint: func(m *Model) string {
+			shiftRank: 9, shiftHint: func(m *Model) string {
 				if m.all {
 					return unmarked("hide closed")(m)
 				}

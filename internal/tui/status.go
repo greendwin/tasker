@@ -75,13 +75,13 @@ func (m *Model) reportLanded(err error, landed []*task.Task) {
 }
 
 // toggled is the status a status key for s sets: s, except that the cursor
-// task already in s goes back to its previous status. Marks never go back.
+// task already in s is reset to pending. With marks it is always s.
 func (m *Model) toggled(s task.Status) task.Status {
 	if len(m.marked) > 0 {
 		return s
 	}
 	if t := m.src.Board().Tasks[m.cursorLine().TaskID]; t != nil && t.Status == s {
-		return t.PrevStatus
+		return task.StatusPending
 	}
 	return s
 }
