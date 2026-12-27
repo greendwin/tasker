@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `tasker journal [<ref>...]` prints what changed on the board, newest first: each command with the tasks it changed and how. `-n` and `--since` say how far back.
+
 ## 0.9.0 — 2026-12-27
 
 - `tasker search [<text>...]` finds tasks by the words in their title, alias or description, and by `--status`, `--label`, `--cat` and `--parent`, and prints them with the tasks above them; `--all` includes closed tasks.

@@ -24,9 +24,10 @@ A read-only, chronological log of what changed on the board, for the user and fo
   task: its title and its **net** change, the state before the command against the state
   after. A field set and set back is not a change.
 - A long title is cut, so that the change stays in sight.
-- Fields: status, title, parent, category, alias, labels added and removed, description
-  edited, comments added. Order keys are never printed: a task whose order alone changed
-  reads `reordered`. Categories are changed entities too.
+- Fields: status, title, parent, category, labels added and removed, description edited,
+  comments added. Aliases are left out: most new tasks take over an old one's. Order keys are
+  never printed: a task the command named whose order alone changed reads `reordered`, and
+  the others are counted. Categories are changed entities too.
 - A line names its task's `alias/id` unless it is the entry's only one and the headline
   has it. Titles and refs are those the task had after that command.
 - The author is shown only when the printed entries have more than one.
