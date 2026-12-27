@@ -7,6 +7,8 @@
 - MCP: the tool `journal` gives an agent the same, with `task_refs`, `count` and `since`.
 - **Changed:** TUI: a status key pressed on a task already in its status resets the task to pending. It used to go back to the previous status from the task's history, which could be any status. `R` on a pending task does nothing.
 - **Changed:** TUI: `S` (`Shift+S`) sets a task to review; `r` does nothing now. It was easy to mix up with `ctrl+r`, which shows the tasks in review.
+- Shell completion offers refs with their titles, categories, statuses and labels, where it used to offer file names. Only open tasks are offered, except for `reset`, which also takes closed ones. `add`, `move --parent` and `order` offer categories beside the tasks. `l0/` completes to `l0/bd90e76`.
+- `tasker completion bash --install` and `tasker completion zsh --install` set completion up in `~/.bashrc` or `~/.zshrc`; running them again changes nothing. A read-only file is left alone.
 
 ## 0.9.0 — 2026-12-27
 

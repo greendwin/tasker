@@ -22,7 +22,8 @@ func newEditCmd(e *env) *cobra.Command {
 			"neither flag, the task opens in git's editor as \"# title\", a blank line,\n" +
 			"then the description; deleting the \"# \" line keeps the title. An empty\n" +
 			"--desc \"\" clears the description.",
-		Args: cobra.ExactArgs(1),
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: e.completeRefs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runEdit(e, args[0], given(cmd, "title", title), given(cmd, "desc", desc))
 		},

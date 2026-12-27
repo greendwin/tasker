@@ -14,7 +14,8 @@ func newTodoCmd(e *env) *cobra.Command {
 		Short: "Mark tasks todo",
 		Long: "Add the todo label, or todo/<scope> with --scope, to one or more tasks and\n" +
 			"print them in context. A task already marked is left as it is.",
-		Args: cobra.MinimumNArgs(1),
+		Args:              cobra.MinimumNArgs(1),
+		ValidArgsFunction: e.completeRefs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			scope, _ := cmd.Flags().GetString("scope")
 			return runTodo(e, args, scope, true)
@@ -30,7 +31,8 @@ func newUntodoCmd(e *env) *cobra.Command {
 		Short: "Clear the todo mark from tasks",
 		Long: "Remove every todo label (todo and todo/*) from one or more tasks, or only\n" +
 			"todo/<scope> with --scope, and print them in context.",
-		Args: cobra.MinimumNArgs(1),
+		Args:              cobra.MinimumNArgs(1),
+		ValidArgsFunction: e.completeRefs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			scope, _ := cmd.Flags().GetString("scope")
 			return runTodo(e, args, scope, false)

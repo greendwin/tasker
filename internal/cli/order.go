@@ -25,7 +25,8 @@ func newOrderCmd(e *env) *cobra.Command {
 			"anchor's parent, in the same operation that places it, under the same\n" +
 			"cycle rule a move applies. With --front, every <ref> (there is no separate\n" +
 			"anchor) is led to the front of the first one's sibling set instead.",
-		Args: cobra.MinimumNArgs(1),
+		Args:              cobra.MinimumNArgs(1),
+		ValidArgsFunction: e.completeOrder,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runOrder(e, args, front)
 		},

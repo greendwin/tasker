@@ -26,13 +26,16 @@ func newLabelCmd(e *env) *cobra.Command {
 			"imported with spaces can go; a value such as a,b is one label there when a task\n" +
 			"named has exactly that label. Adding a label a task has, or removing one it\n" +
 			"lacks, changes nothing. Every label is checked before any task is written.",
-		Args: cobra.MinimumNArgs(1),
+		Args:              cobra.MinimumNArgs(1),
+		ValidArgsFunction: e.completeRefs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runLabel(e, args, splitLabels(flagValues(cmd, "add")), flagValues(cmd, "remove"))
 		},
 	}
 	cmd.Flags().StringArray("add", nil, "labels to add, comma separated")
 	cmd.Flags().StringArray("remove", nil, "labels to remove, comma separated")
+	completeFlag(cmd, "add", e.completeLabels(true, func(l string) bool { return task.ValidateLabel(l) == nil }))
+	completeFlag(cmd, "remove", e.completeLabels(true, func(l string) bool { return !strings.Contains(l, ",") }))
 	return cmd
 }
 

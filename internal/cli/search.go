@@ -50,6 +50,10 @@ func newSearchCmd(e *env) *cobra.Command {
 	cmd.Flags().String("cat", "", "only tasks of the stories in this category")
 	cmd.Flags().String("parent", "", "only tasks below this one")
 	cmd.Flags().BoolVar(&all, "all", false, "include closed tasks, and mark pending ones")
+	completeFlag(cmd, "status", completeStatuses)
+	completeFlag(cmd, "label", e.completeLabels(false, func(string) bool { return true }))
+	completeFlag(cmd, "cat", e.completeCategories)
+	completeFlag(cmd, "parent", e.completeSearchParent)
 	return cmd
 }
 

@@ -25,6 +25,7 @@ func newJournalCmd(e *env) *cobra.Command {
 			"older changes, with their own dates.\n\n" +
 			"--since takes a date, 2026-12-20, or an age: 30m, 12h, 3d, 2w. It shows all\n" +
 			"there is since then, unless -n is given too.",
+		ValidArgsFunction: e.completeRefs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var n *int
 			if cmd.Flags().Changed("count") {
