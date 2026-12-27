@@ -48,7 +48,7 @@ nothing.
 ```sh
 # >>> tasker completion >>>
 if command -v tasker >/dev/null; then
-  (( $+functions[compdef] )) || { autoload -Uz compinit && compinit }
+  (( $+functions[compdef] )) || { autoload -Uz compinit && compinit; }
   source <(tasker completion zsh)
 fi
 # <<< tasker completion <<<
