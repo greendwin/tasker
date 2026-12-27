@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/greendwin/tasker/internal/markdown"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -444,13 +445,15 @@ func (r *reader) parseFile(content, relFile, fileID string) (*Task, []subtask) {
 
 	// Split the rest at "## " lines: the lead block, then one section per
 	// heading. "## Subtasks" is the subtask list; the rest is the description.
+	// Unlike parse.py, a "## " line quoted in a code block is no heading.
 	type section struct {
 		heading string
 		lines   []string
 	}
 	secs := []section{{}}
-	for _, line := range body[1:] {
-		if strings.HasPrefix(line, "## ") {
+	fenced := markdown.Fenced(body[1:])
+	for i, line := range body[1:] {
+		if !fenced[i] && strings.HasPrefix(line, "## ") {
 			secs = append(secs, section{heading: line})
 			continue
 		}

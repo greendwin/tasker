@@ -307,6 +307,34 @@ func TestImportTaskerRefusesBadTitleBeforeWriting(t *testing.T) {
 	}
 }
 
+// Every title and description the board refuses is reported in one go.
+func TestImportTaskerCollectsEveryBadText(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	writeTasker(t, dir, "s01-a.md", "---\nid: s01\n---\n\n# Bad \x1b title\n\nBad \x1b text.\n")
+	writeTasker(t, dir, "s02-b.md", "---\nid: s02\n---\n\n# Fine\n\n## Subtasks\n\n- [ ] s02t01: Bad \x1b child\n")
+	before := commitsOrNone(t, dir)
+
+	_, err := tryImportTasker(t, dir)
+
+	var pe *dottasker.ProblemsError
+	if !errors.As(err, &pe) {
+		t.Fatalf("err = %v, want a *dottasker.ProblemsError", err)
+	}
+	want := []string{
+		".tasker/s01-a.md: s01: title must be printable text",
+		".tasker/s01-a.md: s01: description must be printable text",
+		".tasker/s02-b.md: s02t01: title must be printable text",
+	}
+	if !slices.Equal(pe.Problems, want) {
+		t.Errorf("problems = %q, want %q", pe.Problems, want)
+	}
+	if n := commitsOrNone(t, dir); n != before {
+		t.Errorf("board commits %d → %d, want unchanged", before, n)
+	}
+}
+
 func TestImportTaskerNoDir(t *testing.T) {
 	t.Parallel()
 

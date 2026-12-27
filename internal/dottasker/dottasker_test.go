@@ -192,3 +192,90 @@ func TestReadDuplicateID(t *testing.T) {
 		t.Fatalf("problems = %q, want one naming s01", pe.Problems)
 	}
 }
+
+// problems reads dir and returns the problems found, failing when there are
+// none.
+func problems(t *testing.T, dir string) []string {
+	t.Helper()
+	_, err := Read(dir)
+	var pe *ProblemsError
+	if !errors.As(err, &pe) {
+		t.Fatalf("err = %v, want *ProblemsError", err)
+	}
+	return pe.Problems
+}
+
+// A "## " line inside a closed code fence is text, not a section.
+func TestReadKeepsFencedHeadings(t *testing.T) {
+	for _, fence := range []string{"```", "~~~"} {
+		t.Run(fence, func(t *testing.T) {
+			dir := t.TempDir()
+			desc := "Format:\n\n" + fence + "md\n## Notes\n\n\n## Subtasks\n\n- [ ] not a subtask\n" + fence
+			write(t, dir, ".tasker/s01-a.md",
+				"---\nid: s01\n---\n\n# A\n\n"+desc+"\n\n## Subtasks\n\n- [x] s01t01: Real\n")
+
+			tree, err := Read(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			eq(t, "order", flatten(tree), []string{"s01:pending:0", "s01t01:done:1"})
+			eq(t, "description", find(t, tree, "s01").Description, desc)
+		})
+	}
+}
+
+// A fence that never closes hides nothing: the subtasks after it are read.
+func TestReadUnclosedFenceStillSplits(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, ".tasker/s01-a.md",
+		"---\nid: s01\n---\n\n# A\n\n~~~\nx\n~~~\n\n```\nnever closed\n\n## Subtasks\n\n- [x] s01t01: Real\n")
+
+	tree, err := Read(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "order", flatten(tree), []string{"s01:pending:0", "s01t01:done:1"})
+	eq(t, "description", find(t, tree, "s01").Description, "~~~\nx\n~~~\n\n```\nnever closed")
+}
+
+// Problems parse.py let pass are refused, each naming its file.
+func TestReadRefusesStricterProblems(t *testing.T) {
+	const child = "---\nid: s01t01\n---\n\n# Child\n"
+	readme := func(line string) string { return "---\nid: s01\n---\n\n# A\n\n## Subtasks\n\n" + line + "\n" }
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"unknown front-matter key",
+			map[string]string{"s01-a.md": "---\nid: s01\nowner: me\n---\n\n# A\n"},
+			`.tasker/s01-a.md: unknown front matter key "owner"`},
+		{"id differs from the file name",
+			map[string]string{"s01-a.md": "---\nid: s02\n---\n\n# A\n"},
+			`.tasker/s01-a.md: front matter id "s02" differs from the file name's id s01`},
+		{"unknown checkbox",
+			map[string]string{"s01-a.md": readme("- [?] s01t01: X")},
+			`.tasker/s01-a.md: unknown checkbox [?] in '## Subtasks': "- [?] s01t01: X"`},
+		{"link out of the directory",
+			map[string]string{"s01-a/README.md": readme("- [ ] [s01t01](../s01t01-x.md): X")},
+			`.tasker/s01-a/README.md: subtask s01t01 links ../s01t01-x.md outside the task directory`},
+		{"link from a basic file",
+			map[string]string{"s01-a.md": readme("- [ ] [s01t01](s01t01-x.md): X")},
+			`.tasker/s01-a.md: subtask s01t01 links s01t01-x.md, but only an extended task can link`},
+		{"listed child of another parent",
+			map[string]string{"s01-a.md": readme("- [ ] s02t01: X")},
+			`.tasker/s01-a.md: subtask s02t01 does not extend s01`},
+		{"unlisted child of another parent",
+			map[string]string{"s01-a/README.md": "---\nid: s01\n---\n\n# A\n",
+				"s01-a/s02t01-x.md": strings.Replace(child, "s01t01", "s02t01", 1)},
+			`.tasker/s01-a/s02t01-x.md: id s02t01 does not extend its parent s01`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, content := range c.files {
+				write(t, dir, ".tasker/"+name, content)
+			}
+			eq(t, "problems", problems(t, dir), []string{c.want})
+		})
+	}
+}
