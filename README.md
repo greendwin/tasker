@@ -657,7 +657,7 @@ View:
 
 An empty title creates nothing, and the status bar says so.
 
-`u` undoes the actions made in this TUI session, one per press, and `U` brings them back until you make a new action. Only this session's own actions count, and every kind that writes to the board is covered except comments, which stay. What someone else changed since is left alone, and the status bar says so. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled. A new task whose status has moved on is left alone.
+`u` undoes the actions made in this TUI session, one per press, and `U` brings them back until you make a new action. Only this session's own actions count, and every kind that writes to the board is covered except comments, which stay, and a sync, which is not undone. What someone else changed since is left alone, and the status bar says so. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled, and open subtasks are closed with it once you answer `y` to the question. A new task whose status has moved on is left alone.
 
 `/` narrows the tree while you type. `enter` keeps the filter and goes to the
 first match, `/` again edits its text, and `esc` drops the text. `esc` on a
