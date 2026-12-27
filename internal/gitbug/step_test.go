@@ -243,8 +243,7 @@ func TestReadStepNamesTasksItCannotRead(t *testing.T) {
 	testrepo.MakeNewer(t, dir, newer)
 	testrepo.Damage(t, dir, damaged)
 
-	// Opened again: the cache of r still holds the damaged task.
-	step := readStep(t, openJournal(t, dir), commits)
+	step := readStep(t, r, commits)
 	if want := []string{gone, newer, damaged}; !slices.Equal(step.Missing, want) {
 		t.Errorf("Missing = %v, want %v", step.Missing, want)
 	}

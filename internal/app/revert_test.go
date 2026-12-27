@@ -312,10 +312,10 @@ func TestRevertLeavesWhatChangedSince(t *testing.T) {
 				row.other(t, b, x, elsewhere)
 				theirs := b.Board().Tasks[x]
 
-				got, _ := revert(t, b, step)
+				got, _ := revert(t, a, step)
 				wantReverted(t, got, []string{x}, task.Left{ID: x, Reason: task.LeftChanged})
 				row.want(&want, elsewhere)
-				now := *b.Board().Tasks[x]
+				now := *secondApp(t, dir).Board().Tasks[x]
 				if row.name == "place" {
 					want.Ord = theirs.Ord
 				}
@@ -329,17 +329,18 @@ func TestRevertLeavesWhatChangedSince(t *testing.T) {
 
 	t.Run("label", func(t *testing.T) {
 		t.Parallel()
-		withApp(t, testrepo.New(t), func(a *app.App) {
+		dir := testrepo.New(t)
+		withApp(t, dir, func(a *app.App) {
 			x := mustCreate(t, a, "X", "")
 			label(t, a, x, []string{"old1", "old2"}, nil)
 			step := act(t, a, func() error {
 				label(t, a, x, []string{"new1", "new2"}, []string{"old1", "old2"})
 				return nil
 			})
-			label(t, a, x, []string{"old1", "theirs"}, []string{"new1"})
+			label(t, secondApp(t, dir), x, []string{"old1", "theirs"}, []string{"new1"})
 			got, _ := revert(t, a, step)
 			wantReverted(t, got, []string{x})
-			if got, want := a.Board().Tasks[x].Labels, []string{"old1", "old2", "theirs"}; !slices.Equal(got, want) {
+			if got, want := secondApp(t, dir).Board().Tasks[x].Labels, []string{"old1", "old2", "theirs"}; !slices.Equal(got, want) {
 				t.Errorf("labels = %v, want %v", got, want)
 			}
 		})
@@ -689,7 +690,6 @@ func TestRevertInterleaved(t *testing.T) {
 		if len(step.Commits) != 3 { // a label, then a label and the closed state
 			t.Fatalf("test setup: the step has %d commits, want 3 of its own", len(step.Commits))
 		}
-		a = secondApp(t, dir) // an app from Open does not follow b's writes
 		got, undo := revert(t, a, step)
 		wantReverted(t, got, []string{x})
 		check := func(what string, s task.Status) {
@@ -717,6 +717,11 @@ func TestRevertGoneTask(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		"removed by another": func(t *testing.T, dir string, _ *app.App, id string) {
+			if _, err := secondApp(t, dir).Delete(id, false); err != nil {
+				t.Fatal(err)
+			}
+		},
 		"newer":   func(t *testing.T, dir string, _ *app.App, id string) { testrepo.MakeNewer(t, dir, id) },
 		"damaged": func(t *testing.T, dir string, _ *app.App, id string) { testrepo.Damage(t, dir, id) },
 	}
@@ -731,11 +736,6 @@ func TestRevertGoneTask(t *testing.T) {
 					return nil
 				})
 				lose(t, dir, a, y)
-				if name == "damaged" {
-					// An app from Open does not follow this one; the others
-					// must be seen without the caller reloading.
-					a = secondApp(t, dir)
-				}
 
 				got, _ := revert(t, a, step)
 				if len(got.Written) != 2 || !slices.Contains(got.Written, x) || !slices.Contains(got.Written, z) {
