@@ -29,7 +29,7 @@
 
 ---
 
-### Task 1: Tab completes refs and names (e0/4e2564f)
+### Task 1: Tab completes refs and names (u1/a4bc0ad)
 
 **Files:**
 - Create: `internal/cli/complete.go`
@@ -109,10 +109,10 @@ Under `## Unreleased`: "Shell completion offers refs with their titles, categori
 
 ```bash
 git add internal/cli CHANGELOG.md
-git commit -m "cli: Tab completes refs, categories, statuses and labels (e0/4e2564f)"
+git commit -m "cli: Tab completes refs, categories, statuses and labels (u1/a4bc0ad)"
 ```
 
-### Task 2: `completion bash|zsh --install` (e0/4e2564f)
+### Task 2: `completion bash|zsh --install` (p5/05ef73b)
 
 **Files:**
 - Create: `internal/cli/completioninstall.go`
@@ -199,5 +199,5 @@ Expected: PASS
 
 ```bash
 git add internal/cli README.md CHANGELOG.md skills
-git commit -m "cli: completion bash|zsh --install (e0/4e2564f)"
+git commit -m "cli: completion bash|zsh --install (p5/05ef73b)"
 ```
