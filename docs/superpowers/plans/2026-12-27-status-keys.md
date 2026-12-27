@@ -29,7 +29,7 @@
 
 ---
 
-### Task 1: A second press resets to pending (c2/0e28553)
+### Task 1: A second press resets to pending
 
 **Files:**
 - Modify: `internal/tui/status.go` (`toggled`), `internal/tui/keys.go` (`groupNote`, `setStatus` comment, `statusHint`, `hintStatusNames`)
@@ -149,7 +149,7 @@ git add internal/tui README.md CHANGELOG.md
 git commit -m "tui: a status key pressed again resets to pending (c2/0e28553)"
 ```
 
-### Task 2: Review on Shift+S (c2/0e28553)
+### Task 2: Review on Shift+S
 
 **Files:**
 - Modify: `internal/tui/keys.go` (`keyTable`)
