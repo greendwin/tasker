@@ -1,0 +1,1 @@
+{"author":{"id":"87fa3255b55ca85a6a1f021b6c8d6511f29e3649f60e6de1b062b2c2f097635a"},"ops":[{"type":2,"timestamp":1798411492,"nonce":"+W50CHS2B7JKnk1AS4fYjMmRP7A=","title":"a write under load fails: data.lock stays held past git-bug's one-second wait","was":"a write fails at once while another process holds data.lock"}]}
