@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- TUI: `u` undoes the last action made in this session and `U` brings it back, one action per press, for every kind that writes to the board except comments. What someone else changed since is left alone, and the status bar says so. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled.
 - `tasker journal [<ref>...]` prints what changed on the board, newest first: each command with the tasks it changed and how. `-n` and `--since` say how far back.
 - MCP: the tool `journal` gives an agent the same, with `task_refs`, `count` and `since`.
 
