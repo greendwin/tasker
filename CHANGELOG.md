@@ -5,6 +5,8 @@
 - TUI: `u` undoes the last action made in this session and `U` brings it back, one action per press, for every kind that writes to the board except comments. What someone else changed since is left alone, and the status bar says so. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled.
 - `tasker journal [<ref>...]` prints what changed on the board, newest first: each command with the tasks it changed and how. `-n` and `--since` say how far back.
 - MCP: the tool `journal` gives an agent the same, with `task_refs`, `count` and `since`.
+- **Changed:** TUI: a status key pressed on a task already in its status resets the task to pending. It used to go back to the previous status from the task's history, which could be any status. `R` on a pending task does nothing.
+- **Changed:** TUI: `S` (`Shift+S`) sets a task to review; `r` does nothing now. It was easy to mix up with `ctrl+r`, which shows the tasks in review.
 
 ## 0.9.0 — 2026-12-27
 

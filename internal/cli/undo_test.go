@@ -231,7 +231,7 @@ func TestUndoEveryAction(t *testing.T) {
 	}{
 		{"start", func(b *undoBoard) { b.at(4); b.press("s") }},
 		{"start two", func(b *undoBoard) { b.at(6); b.press(" j s") }},
-		{"review", func(b *undoBoard) { b.at(2); b.press("r") }},
+		{"review", func(b *undoBoard) { b.at(2); b.press("S") }},
 		{"done", func(b *undoBoard) { b.at(2); b.press("d") }},
 		{"done with subtasks", func(b *undoBoard) { b.at(1); b.press("dy") }},
 		{"cancel", func(b *undoBoard) { b.at(3); b.press("xy") }},

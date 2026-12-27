@@ -528,6 +528,9 @@ func shiftUp(m *Model) { m.Update(tea.KeyReleaseMsg{Code: tea.KeyLeftShift}) }
 func sendShifted(m *Model, k string) tea.Cmd {
 	msg := press(k)
 	msg.Mod |= tea.ModShift
+	if len(k) == 1 && k[0] >= 'A' && k[0] <= 'Z' {
+		msg.Code, msg.ShiftedCode = rune(k[0]-'A'+'a'), rune(k[0])
+	}
 	_, cmd := m.Update(msg)
 	return cmd
 }

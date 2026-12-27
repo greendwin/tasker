@@ -125,7 +125,7 @@ func TestHintsShowTheMarkCount(t *testing.T) {
 	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 100, 12)
 	send(m, "space", "space")
-	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s start  r review") {
+	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s start  S review") {
 		t.Errorf("status bar = %q", got)
 	}
 }

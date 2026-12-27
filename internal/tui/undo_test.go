@@ -85,7 +85,7 @@ func TestUndoLists(t *testing.T) {
 	t.Run("newest first and back", func(t *testing.T) {
 		t.Parallel()
 		m, src := undoModel(t, 80)
-		send(m, "s", "d", "r")
+		send(m, "s", "d", "S")
 		send(m, "u", "u", "U", "u")
 		// c4 undid c3, c5 undid c2 and c6 redid it.
 		wantReverts(t, src, "c3", "c2", "c5", "c6")
@@ -192,7 +192,7 @@ func TestUndoPassesOver(t *testing.T) {
 	t.Run("only a heal was written", func(t *testing.T) {
 		t.Parallel()
 		m, src := undoModel(t, 80)
-		send(m, "s", "d", "r")
+		send(m, "s", "d", "S")
 		src.reverts = []fakeRevert{
 			{commits: 1},
 			{rev: task.Reverted{Left: []task.Left{{ID: idZZ1, Reason: task.LeftChanged}}}, commits: 1},

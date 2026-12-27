@@ -604,13 +604,12 @@ Moving around:
 | `←` `h` / `→` `l` | fold or unfold the category under the cursor |
 
 Status. Each key sets its status; pressed on a task already in that status, it
-goes back to the task's previous status (from its history; pending if it has
-none). With marked rows the keys only set.
+resets the task to pending. With marked rows the keys only set.
 
 | keys | what they do |
 | --- | --- |
-| `s` `r` `d` `x` | start / review / done / cancel, or back |
-| `R` | reset to pending, or back |
+| `s` `S` `d` `x` | start / review / done / cancel, or reset to pending |
+| `R` | reset to pending |
 
 Editing:
 

@@ -30,7 +30,7 @@ func TestEachWritingActionIsOneCommandWithItsSubject(t *testing.T) {
 		{"start", markedPair, []string{"s"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: start " + headerRefOf(t, src, idCJ5) + " " + headerRefOf(t, src, idZZ1)
 		}},
-		{"review", markedPair, []string{"r"}, func(t *testing.T, src *fakeSource) string {
+		{"review", markedPair, []string{"S"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: review " + headerRefOf(t, src, idCJ5) + " " + headerRefOf(t, src, idZZ1)
 		}},
 		{"done", markedPair, []string{"d"}, func(t *testing.T, src *fakeSource) string {

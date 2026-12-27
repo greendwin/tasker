@@ -14,28 +14,26 @@ func TestHintsOnTaskRow(t *testing.T) {
 	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	cursorTo(t, m, idAE2, "")
-	want := "s start  r review  d done  enter edit  c new  space mark  m move  ? keys"
+	want := "s start  d done  enter edit  c new  space mark  m move  ? keys"
 	if got := statusLine(m); !strings.HasPrefix(got, want) {
 		t.Errorf("status bar = %q", got)
 	}
 }
 
-func TestHintsSayBack(t *testing.T) {
+func TestHintsSayReset(t *testing.T) {
 	t.Parallel()
-	src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusInProgress, prev: task.StatusInReview}))
-	m := sized(New(src, Options{}), 200, 12)
-	if got := statusLine(m); !strings.HasPrefix(got, "s back to review  ") {
-		t.Errorf("status bar = %q", got)
+	bar := func(s task.Status) string {
+		src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: s, prev: task.StatusInReview}))
+		m := sized(New(src, Options{}), 200, 12)
+		send(m, "A")
+		cursorTo(t, m, idAB1, "")
+		return statusLine(m)
 	}
-}
-
-func TestHintsSkipANoOpToggle(t *testing.T) {
-	t.Parallel()
-	// A done task whose previous status is done too: d would toggle to done.
-	src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusDone, prev: task.StatusDone}))
-	m := sized(New(src, Options{}), 200, 12)
-	if got := statusLine(m); strings.Contains(got, "d done") || strings.Contains(got, "back to done") {
-		t.Errorf("status bar = %q offers a no-op", got)
+	if got := bar(task.StatusInProgress); !strings.HasPrefix(got, "s reset  ") || strings.Contains(got, "back to") {
+		t.Errorf("in progress: status bar = %q", got)
+	}
+	if got := bar(task.StatusDone); !strings.Contains(got, "d reset") || strings.Contains(got, "d done") || strings.Contains(got, "back to") {
+		t.Errorf("done: status bar = %q", got)
 	}
 }
 
@@ -74,7 +72,7 @@ func TestBadgeWithMarks(t *testing.T) {
 	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	send(m, "space", "space")
-	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s start  r review  d done  x cancel  R reset  m move  # cat  ? keys") {
+	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s start  S review  d done  x cancel  R reset  m move  # cat  ? keys") {
 		t.Errorf("status bar = %q", got)
 	}
 	c := sized(New(source(standardBoard(t)), Options{Color: true}), 200, 12)
