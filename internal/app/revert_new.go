@@ -121,8 +121,9 @@ func (p *revertPlan) planRestores() error {
 // category is closed likewise. An id returned with a reason was worked on
 // since: the whole step is to be left alone.
 //
-// What is cancelled or closed already reads as this would leave it, as after
-// a try that failed further on.
+// What is cancelled or closed already, by another or by a try that failed
+// further on, needs no write, but is still there: it goes in settled, with
+// the reason a cancel would have now.
 func (p *revertPlan) planCreated(force bool) (id, reason string, err error) {
 	var tasks, cats []task.TaskChange
 	for _, c := range p.step.Changes {
@@ -146,12 +147,12 @@ func (p *revertPlan) planCreated(force bool) (id, reason string, err error) {
 			return "", "", err
 		}
 		t := p.tree.Tasks[c.ID]
-		if t.Status = n.status; n.status != c.After.Status {
-			if n.status == task.StatusCancelled {
-				continue
-			}
+		t.Status = n.status
+		cancelled := n.status == task.StatusCancelled && n.status != c.After.Status
+		if n.status != c.After.Status && !cancelled && !n.cancelling {
 			return c.ID, task.LeftChanged, nil
 		}
+		p.settled[c.ID] = cancelled
 		subs := p.tree.Descendants(c.ID)
 		switch {
 		case len(subs) > 0:
@@ -165,7 +166,7 @@ func (p *revertPlan) planCreated(force bool) (id, reason string, err error) {
 			p.instead.leave(c.ID, insteadHasSubtasks)
 		case n.pushed:
 			p.instead.leave(c.ID, insteadCancelPushed)
-		case n.changed:
+		case n.changed || cancelled || n.cancelling:
 			p.instead.leave(c.ID, insteadCancelChanged)
 		default:
 			delete(p.tree.Tasks, c.ID)
@@ -182,18 +183,21 @@ func (p *revertPlan) planCreated(force bool) (id, reason string, err error) {
 		if err != nil {
 			return "", "", err
 		}
+		closed := n.status.Closed() && !c.After.Status.Closed()
+		p.settled[c.ID] = closed
 		switch {
-		case n.status.Closed() && !c.After.Status.Closed():
-		case p.hasStories(c.ID):
+		case !closed && p.hasStories(c.ID):
 			return c.ID, task.LeftStories, nil
 		case n.pushed:
 			p.instead.leave(c.ID, insteadClosePushed)
-			p.closed = append(p.closed, c.ID)
-		case n.changed:
+		case n.changed || closed:
 			p.instead.leave(c.ID, insteadCloseChanged)
-			p.closed = append(p.closed, c.ID)
 		default:
 			p.removed = append(p.removed, gitbug.Removal{ID: c.ID, Head: n.head})
+			continue
+		}
+		if !closed {
+			p.closed = append(p.closed, c.ID)
 		}
 	}
 
@@ -208,6 +212,10 @@ type newNow struct {
 	head            string
 	status          task.Status
 	pushed, changed bool
+	// cancelling is an open task with the label of a cancelled one: a cancel
+	// writes that first, and this one stopped before it closed the task. The
+	// status the task had is lost.
+	cancelling bool
 }
 
 // look compares what c created with how it is now. Alias and order do not
@@ -227,6 +235,7 @@ func (p *revertPlan) look(c task.TaskChange) (n newNow, err error) {
 	}
 	m := task.ParseLabels(s.Labels)
 	n.status = task.DeriveStatus(s.Closed, m.Status)
+	n.cancelling = !s.Closed && m.Status == task.StatusCancelled.String()
 	n.changed = s.Title != c.After.Title || s.Description != c.After.Description ||
 		m.Parent != c.After.ParentID || m.Cat != c.After.Cat ||
 		!slices.Equal(m.Labels, c.LabelsAdded) || len(s.Comments) != c.Comments

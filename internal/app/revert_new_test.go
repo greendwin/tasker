@@ -200,8 +200,10 @@ func TestRevertNewTask(t *testing.T) {
 					wantStatus(t, a.Board(), "P", n.p, task.StatusInReview)
 				}
 				for _, id := range append([]string{n.x, n.p}, subs...) {
-					if row.name != "closed subtasks" && !slices.Contains(got.Written, id) {
-						t.Errorf("Written = %v, want %s in it", got.Written, id)
+					// The subtask in "closed subtasks" is cancelled already.
+					want := row.name != "closed subtasks" || !slices.Contains(subs, id)
+					if slices.Contains(got.Written, id) != want {
+						t.Errorf("Written = %v, want %s in it: %v", got.Written, id, want)
 					}
 				}
 
@@ -294,12 +296,116 @@ func TestRevertNewTaskFailsMidway(t *testing.T) {
 			first := a.LastStep()
 			wantStatus(t, a.Board(), "X", n.x, task.StatusCancelled)
 			a.SetWriteForTest(nil)
-			_, second := revert(t, a, n.step)
+			got, second := revert(t, a, n.step)
+			wantReverted(t, got, []string{n.p})
+			if got.Instead != cancelChanged {
+				t.Errorf("Instead = %q, want %q", got.Instead, cancelChanged)
+			}
 			wantStatus(t, a.Board(), "P", n.p, task.StatusInReview)
 			revert(t, a, task.Step{Commits: append(first.Commits, second.Commits...)})
 			wantState(t, "redone", a, since)
 		})
 	})
+}
+
+// A cancel writes the label, then closes. One that stopped in between leaves
+// a task that was not created pending reading as pending.
+func TestRevertNewTaskHalfCancelled(t *testing.T) {
+	for _, status := range []task.Status{task.StatusPending, task.StatusInProgress, task.StatusInReview} {
+		t.Run(status.String(), func(t *testing.T) {
+			dir := testrepo.New(t)
+			withApp(t, dir, func(a *app.App) {
+				x := mustCreate(t, a, "X", "")
+				if status != task.StatusPending {
+					setStatusIn(t, a, status, false, x)
+				}
+				rm := act(t, a, func() error { _, err := a.Delete(x, false); return err })
+				_, step := revert(t, a, rm) // X is created as status
+				wantStatus(t, a.Board(), "X", x, status)
+				edit(t, a, x, "X2", "")
+
+				boom := errors.New("boom")
+				a.SetWriteForTest(func(id string, to task.Status, _ func() error) error {
+					_, name := task.StatusLabel(to)
+					setRawLabels(t, dir, id, []string{task.StatusPrefix + name}, task.StatusLabelsExcept(name))
+					return boom
+				})
+				if _, err := tryRevert(a, step, false); !errors.Is(err, boom) {
+					t.Fatalf("err = %v, want boom", err)
+				}
+				wantStatus(t, a.Board(), "X", x, task.StatusPending)
+
+				a.SetWriteForTest(nil)
+				got, _ := revert(t, a, step)
+				wantReverted(t, got, []string{x})
+				if got.Instead != cancelChanged {
+					t.Errorf("Instead = %q, want %q", got.Instead, cancelChanged)
+				}
+				wantStatus(t, a.Board(), "X", x, task.StatusCancelled)
+			})
+		})
+	}
+}
+
+// What another has cancelled or closed is not to be taken for nothing there.
+func TestRevertNewClosedByAnother(t *testing.T) {
+	t.Parallel()
+
+	cancel := func(t *testing.T, b *app.App, id string) { setStatusIn(t, b, task.StatusCancelled, true, id) }
+	rmCat := func(t *testing.T, b *app.App, _ string) {
+		if err := b.RemoveCategory("ideas"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := []struct {
+		name    string
+		cat     bool
+		since   func(t *testing.T, dir string, b *app.App, id string)
+		instead string
+	}{
+		{name: "task", instead: cancelChanged, since: func(t *testing.T, _ string, b *app.App, id string) { cancel(t, b, id) }},
+		{name: "task with a subtask", instead: hasSubtasks, since: func(t *testing.T, _ string, b *app.App, id string) {
+			mustCreate(t, b, "Sub", id)
+			cancel(t, b, id)
+		}},
+		{name: "pushed task", instead: cancelPushed, since: func(t *testing.T, dir string, b *app.App, id string) {
+			push(t, dir)
+			cancel(t, b, id)
+		}},
+		{name: "category", cat: true, instead: closeChanged, since: func(t *testing.T, _ string, b *app.App, id string) { rmCat(t, b, id) }},
+		{name: "pushed category", cat: true, instead: closePushed, since: func(t *testing.T, dir string, b *app.App, id string) {
+			push(t, dir)
+			rmCat(t, b, id)
+		}},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			dir := testrepo.New(t)
+			withApp(t, dir, func(a *app.App) {
+				var id string
+				step := act(t, a, func() error {
+					if row.cat {
+						id = newCat(t, a, "ideas")
+					} else {
+						id = mustCreate(t, a, "X", "")
+					}
+					return nil
+				})
+				row.since(t, dir, secondApp(t, dir), id)
+				tip := boardTip(t, dir)
+
+				got, _ := revert(t, a, step)
+				wantReverted(t, got, nil)
+				if got.Instead != row.instead {
+					t.Errorf("Instead = %q, want %q", got.Instead, row.instead)
+				}
+				if boardTip(t, dir) != tip {
+					t.Error("the board moved")
+				}
+			})
+		})
+	}
 }
 
 func TestRedoNewTask(t *testing.T) {
@@ -438,6 +544,55 @@ func TestRedoNewTask(t *testing.T) {
 	})
 }
 
+// fillAliases has open tasks hold every two-character alias but one.
+func fillAliases(t *testing.T, dir string) {
+	t.Helper()
+	// So many objects start a gc, which goes on behind the test's back.
+	gitIn(t, dir, "config", "gc.auto", "0")
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range task.AliasSpace2 - 1 {
+		if _, err := r.Create("Filler", "", []string{task.AliasPrefix + task.AliasSeq(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Bringing a task back takes no alias from a closed task.
+func TestRestoreReclaimsNoAlias(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	fillAliases(t, dir)
+	withApp(t, dir, func(a *app.App) {
+		x := mustCreate(t, a, "X", "")
+		alias := a.Board().Tasks[x].Alias
+		step := act(t, a, func() error { _, err := a.Delete(x, false); return err })
+		closed := mustCreate(t, a, "Closed", "")
+		setStatusIn(t, a, task.StatusDone, false, closed)
+		if got := a.Board().Tasks[closed].Alias; got != alias {
+			t.Fatalf("the closed task holds %q, want %q", got, alias)
+		}
+
+		got, undo := revert(t, a, step)
+		wantReverted(t, got, []string{x})
+		if got := a.Board().Tasks[closed].Alias; got != alias {
+			t.Errorf("the closed task holds %q, want it to keep %q", got, alias)
+		}
+		if got := a.Board().Tasks[x].Alias; len(got) != 3 {
+			t.Errorf("X holds %q, want one of three characters", got)
+		}
+		if len(undo.Commits) != 1 {
+			t.Errorf("the undo made %d commits, want one", len(undo.Commits))
+		}
+	})
+}
+
 func TestRevertNewTaskAlias(t *testing.T) {
 	t.Parallel()
 
@@ -450,18 +605,7 @@ func TestRevertNewTaskAlias(t *testing.T) {
 			t.Parallel()
 			dir := testrepo.New(t)
 			// Every two-character alias is held, and one of them by a closed task.
-			r, err := gitbug.Open(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for i := range task.AliasSpace2 - 1 {
-				if _, err := r.Create("Filler", "", []string{task.AliasPrefix + task.AliasSeq(i)}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := r.Close(); err != nil {
-				t.Fatal(err)
-			}
+			fillAliases(t, dir)
 			withApp(t, dir, func(a *app.App) {
 				closed := mustCreate(t, a, "Closed", "")
 				setStatusIn(t, a, task.StatusDone, false, closed)

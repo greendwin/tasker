@@ -11,12 +11,14 @@ type Step struct {
 // Left is a task or category a revert left alone, and why.
 type Left struct{ ID, Reason string }
 
-// Reverted is what a revert did.
+// Reverted is what a revert did. There was nothing to take back only when all
+// of it is empty: Instead alone says that a new task is still there, cancelled
+// before the revert.
 type Reverted struct {
 	Written []string // tasks and categories changed, removed ones included, in step order
 	Left    []Left   // at most one per task, its first reason
 	Pulled  []*Task  // parents pulled back, as they read now
-	Instead string   // what was done to a new task in place of removing it, or ""
+	Instead string   // what was done to a new task or category in place of removing it, now or before, or ""
 }
 
 // The reasons to leave something alone.

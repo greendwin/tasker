@@ -71,6 +71,8 @@ type revertPlan struct {
 	forced []string
 	// instead is what is done to a new task in place of removing it.
 	instead reasons
+	// settled are the new ones that were cancelled or closed before.
+	settled map[string]bool
 
 	// left is why a field or the place of an id was left alone, leftStatus why
 	// its status was: a pull-back settles the latter.
@@ -106,7 +108,8 @@ func newRevertPlan(a *App, step gitbug.Step) *revertPlan {
 	return &revertPlan{
 		a: a, step: step, cats: map[string]bool{},
 		left: reasons{}, leftStatus: reasons{}, instead: reasons{},
-		landed: map[string]bool{}, pulledBack: map[string]bool{},
+		settled: map[string]bool{},
+		landed:  map[string]bool{}, pulledBack: map[string]bool{},
 	}
 }
 
@@ -539,9 +542,9 @@ func (p *revertPlan) report() *task.Reverted {
 	for _, id := range append(ids, p.forced...) {
 		if p.landed[id] {
 			out.Written = append(out.Written, id)
-			if out.Instead == "" {
-				out.Instead = p.instead[id]
-			}
+		}
+		if out.Instead == "" && (p.landed[id] || p.settled[id]) {
+			out.Instead = p.instead[id]
 		}
 		reason, ok := p.left[id]
 		if !ok && !p.pulledBack[id] {
