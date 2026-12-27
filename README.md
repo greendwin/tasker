@@ -97,6 +97,7 @@ Every ref accepts what the CLI does: an alias, an id, an id prefix or `alias/id`
 | `create_task` | `title`, `parent?`, `description?`, `category?` | mutation |
 | `list_tasks` | `todo?` (bool), `todo_scope?`, `text?`, `status?[]`, `label?[]`, `category?`, `parent?`, `all?` (bool) | text |
 | `view_tasks` | `task_refs[]` | text |
+| `journal` | `task_refs?[]`, `count?`, `since?` | text, as `tasker journal` prints it, with the ref on every task's line |
 | `edit_task` | `task_ref`, `title?`, `description?` | mutation |
 | `start_task` | `task_ref` | mutation |
 | `review_task`, `reset_task`, `cancel_task`, `finish_task` | `task_ref`, `force?` | mutation |
@@ -546,6 +547,7 @@ would show.
 | `tasker list [<ref>...] [--all] [--rev] [--todo[=<scope>\|all]]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them; `--todo` (or `--todo=all`) only the tasks marked todo in any scope (`--todo=<scope>`: only `todo/<scope>`), with the tasks above them, and with `--all` the closed ones still marked; give only one of the three |
 | `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
 | `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
+| `tasker journal [<ref>...] [-n <count>] [--since <date\|age>]` | print what changed on the board, newest first, each command with the tasks it changed; the last 20, or all since a date (`2026-12-20`) or an age (`30m`, `12h`, `3d`, `2w`); `<ref>...` only the commands that touched those tasks or anything below them, and also shows what `tasker upgrade` imported for them |
 | `tasker new <title> [--cat <cat>] [-d/--desc <text>] [-e]` | create a story, in an existing category; `-e` then opens it in git's editor |
 | `tasker add <parent> <title> [-d/--desc <text>] [-e]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it; `-e` then opens it in git's editor |
 | `tasker edit <ref> [-t/--title <text>] [-d/--desc <text>]` | change a title or a description; `--desc ""` clears it, and with neither flag the task opens in git's editor as `# title`, a blank line, then the description (deleting the `# ` line keeps the title) |

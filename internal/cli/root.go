@@ -276,6 +276,7 @@ func newRootCmd(e *env) *cobra.Command {
 	cmd.AddCommand(newListCmd(e))
 	cmd.AddCommand(newSearchCmd(e))
 	cmd.AddCommand(newViewCmd(e))
+	cmd.AddCommand(newJournalCmd(e))
 	cmd.AddCommand(newNewCmd(e))
 	cmd.AddCommand(newAddCmd(e))
 	cmd.AddCommand(newEditCmd(e))

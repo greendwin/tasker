@@ -349,6 +349,8 @@ last month is most of why you search.
 
 ## Journal
 
+Outdated: see 2026-12-27-journal-design.md (story a1/c5b61fe).
+
 Read-only, and nearly free: every git-bug entity already carries its full operation log
 with author and timestamp. `tasker journal` reads them across all tasks and shows recent
 operations in time order — who changed what, on which task. Ordering is by wall-clock
