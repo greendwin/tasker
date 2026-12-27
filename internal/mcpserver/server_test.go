@@ -86,6 +86,7 @@ func TestListToolsNamesReadTools(t *testing.T) {
 	for tool, params := range map[string][]string{
 		"list_tasks": {"todo", "todo_scope"},
 		"view_tasks": {"task_refs"},
+		"journal":    {"task_refs", "count", "since"},
 	} {
 		p, ok := props[tool]
 		if !ok {

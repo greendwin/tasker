@@ -174,6 +174,10 @@ var duringMove func()
 // Tests only.
 var onRenameRefused func()
 
+// boardMessagePrefix opens the message of every board commit but a merge's and
+// an import's.
+const boardMessagePrefix = "tasker: "
+
 // boardMessage is the commit message for a change to one entity: the namespace
 // and the first 7 characters of its key, or the whole key when shorter. It
 // ends in a newline, as git's own commit messages do.
@@ -181,5 +185,5 @@ func boardMessage(ns, key string) string {
 	if len(key) > shortKeyLen {
 		key = key[:shortKeyLen]
 	}
-	return "tasker: " + ns + " " + key + "\n"
+	return boardMessagePrefix + ns + " " + key + "\n"
 }
