@@ -21,9 +21,9 @@ type App struct {
 	// the global source so that a test can seed it and get the same aliases
 	// every run.
 	rand *rand.Rand
-	// remove, when set, replaces repo.Remove in Delete: SetRemoveForTest's
-	// seam for a removal that fails part-way through a run.
-	remove func(id string) error
+	// remove, when set, wraps each removal of a task or category:
+	// SetRemoveForTest's seam for one that fails part-way through a run.
+	remove func(id string, next func(string) error) error
 	// writeHook, when set, wraps each status write: SetWriteForTest's seam
 	// for a status write that fails part-way.
 	writeHook func(id string, to task.Status, next func() error) error
@@ -35,6 +35,8 @@ type App struct {
 	reloadHook func(next func() error) error
 	// scope is which command scope Command has open, scopeNone outside one.
 	scope scopeKind
+	// lastStep is what LastStep returns.
+	lastStep task.Step
 	// snaps is what the board was built from: Heal trims its repairs against
 	// the stored state the board was read from, without reading it again.
 	// Conversions write before the repairs are trimmed, so snaps predates
@@ -45,6 +47,10 @@ type App struct {
 	// against the stored snapshot relies on this. Repairs are trimmed,
 	// conversions are not: a conversion always writes.
 	snaps []task.Snapshot
+	// tip is the board's tip from just before snaps was read, so a write that
+	// landed meanwhile shows as a moved tip; or the commit that tip was then
+	// squashed into (see end).
+	tip string
 }
 
 // place runs one placement write through placeHook when a test set one.
@@ -155,11 +161,25 @@ func (c readBackCause) Unwrap() error { return c.err }
 // Reload rebuilds the board from the repository, replacing the one Board
 // returns. A command that writes calls it to see its own writes.
 func (a *App) Reload() error {
+	tip, err := a.repo.BoardTip()
+	if err != nil {
+		return err
+	}
 	snaps, unreadable, err := a.repo.Snapshots()
 	if err != nil {
 		return err
 	}
 	a.board = task.NewBoardWith(snaps, unreadable)
 	a.snaps = snaps
+	a.tip = tip
 	return nil
+}
+
+// reloadIfMoved is Reload when the board's tip moved since the last load.
+func (a *App) reloadIfMoved() error {
+	tip, err := a.repo.BoardTip()
+	if err != nil || tip == a.tip {
+		return err
+	}
+	return a.Reload()
 }

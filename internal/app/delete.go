@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -119,9 +120,16 @@ func (a *App) Delete(ref string, force bool) ([]*task.Task, error) {
 
 // removeTask removes one task from the repository, through the hook a test
 // set with SetRemoveForTest when there is one.
-func (a *App) removeTask(id string) error {
+func (a *App) removeTask(id string) error { return a.removeWith(id, a.repo.Remove) }
+
+// removeAt is removeTask for one that must still have the head r names.
+func (a *App) removeAt(r gitbug.Removal) error {
+	return a.removeWith(r.ID, func(id string) error { return a.repo.RemoveAt(id, r.Head) })
+}
+
+func (a *App) removeWith(id string, remove func(string) error) error {
 	if a.remove != nil {
-		return a.remove(id)
+		return a.remove(id, remove)
 	}
-	return a.repo.Remove(id)
+	return remove(id)
 }

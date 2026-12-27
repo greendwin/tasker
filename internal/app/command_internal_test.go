@@ -70,6 +70,103 @@ func TestHealInsideACommandLeavesItUnsquashed(t *testing.T) {
 	}
 }
 
+// reloaded reports whether a command that does nothing loads a's board again.
+func reloaded(t *testing.T, a *App) bool {
+	t.Helper()
+	before := a.Board()
+	if _, err := a.Command(func() (render.Summary, error) { return render.Summary{}, nil }); err != nil {
+		t.Fatalf("Command: %v", err)
+	}
+	return a.Board() != before
+}
+
+// A squash moves the tip off the commit the board was loaded at. The next
+// command loads the board again only when it does not have what the tip has.
+//
+// This is a white-box test because a command that writes after its last
+// reload has to be made through a.repo.
+func TestReloadAfterASquash(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		// during runs last in the command, and after once it is over.
+		during, after func(t *testing.T, a, other *App, id string)
+		// title is what the task has to be called on a's board in the end.
+		title                string
+		squashed, wantReload bool
+	}{
+		{name: "nobody else wrote", title: "Mine", squashed: true},
+		{name: "another wrote during the command", title: "Theirs", wantReload: true,
+			during: func(t *testing.T, _, other *App, id string) { rename(t, other, id, "Theirs") }},
+		{name: "another wrote after the command", title: "Theirs", squashed: true, wantReload: true,
+			after: func(t *testing.T, _, other *App, id string) { rename(t, other, id, "Theirs") }},
+		{name: "a write of its own after the last reload", title: "Later", squashed: true, wantReload: true,
+			during: func(t *testing.T, a, _ *App, id string) { rename(t, a, id, "Later") }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := testrepo.New(t)
+			a, other := openForTest(t, dir), openForTest(t, dir)
+			c, err := a.Create("Task", "", "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := c.Task.ID
+			before := countBoardCommits(t, dir)
+
+			_, err = a.Command(func() (render.Summary, error) {
+				title, description := "Mine", "two writes"
+				if _, err := a.Edit(id, &title, &description); err != nil {
+					return render.Summary{}, err
+				}
+				if tt.during != nil {
+					tt.during(t, a, other, id)
+				}
+				return render.Summary{Verb: "edit"}, nil
+			})
+			if err != nil {
+				t.Fatalf("Command: %v", err)
+			}
+			if got := countBoardCommits(t, dir) == before+1; got != tt.squashed {
+				t.Fatalf("test setup: squashed = %v, want %v", got, tt.squashed)
+			}
+			if tt.after != nil {
+				tt.after(t, a, other, id)
+			}
+
+			if got := reloaded(t, a); got != tt.wantReload {
+				t.Errorf("reloaded = %v, want %v", got, tt.wantReload)
+			}
+			if got := a.Board().Tasks[id].Title; got != tt.title {
+				t.Errorf("title = %q, want %q", got, tt.title)
+			}
+		})
+	}
+}
+
+// rename writes a title without loading a's board again.
+func rename(t *testing.T, a *App, id, title string) {
+	t.Helper()
+	if err := a.repo.SetTitle(id, title); err != nil {
+		t.Fatalf("SetTitle: %v", err)
+	}
+}
+
+func openForTest(t *testing.T, dir string) *App {
+	t.Helper()
+	a, err := OpenWithRand(dir, rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatalf("OpenWithRand: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := a.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	return a
+}
+
 func countBoardCommits(t *testing.T, dir string) int {
 	t.Helper()
 	out, err := exec.Command("git", "-C", dir, "rev-list", "--count", "refs/tasker/data").Output()

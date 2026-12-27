@@ -231,3 +231,33 @@ func TestCommandWithAnEmptySummaryDoesNotSquash(t *testing.T) {
 		}
 	}
 }
+
+// A repair another process made necessary after the board was loaded goes into
+// the heal's commit, not into the command's.
+func TestCommandReloadsAStaleBoardBeforeItHeals(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		parent, child := mustCreate(t, a, "Parent", ""), mustCreate(t, a, "Child", "")
+		setStatusIn(t, a, task.StatusDone, false, parent)
+		setRawLabels(t, dir, child, []string{task.ParentPrefix + parent}, nil)
+
+		_, err := a.Command(func() (render.Summary, error) {
+			if got := a.Board().Tasks[child].ParentID; got != parent {
+				t.Errorf("inside the command the child's parent is %q, want the other's write", got)
+			}
+			if n := len(a.Board().Repairs); n != 0 {
+				t.Errorf("inside the command: %d repairs, want none", n)
+			}
+			return render.Summary{Verb: "noop"}, nil
+		})
+		if err != nil {
+			t.Fatalf("Command: %v", err)
+		}
+		if got := boardSubjects(t, dir)[0]; got != "tasker: heal" {
+			t.Errorf("the last commit is %q, want the heal", got)
+		}
+		wantStatus(t, a.Board(), "the parent", parent, task.StatusInProgress)
+	})
+}

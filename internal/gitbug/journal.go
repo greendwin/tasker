@@ -196,20 +196,16 @@ func (r *Repo) journalPacks(commits []*journalCommit) error {
 type journalReader struct {
 	r     *Repo
 	ctx   context.Context
-	newer map[string]bool
+	heads map[string]repository.Hash // of the tasks this tasker can read
 	tasks map[string]*replayedTask
 }
 
 func (r *Repo) newJournalReader(ctx context.Context) (*journalReader, error) {
-	// Listing is what finds the tasks a newer tasker wrote.
-	if _, err := r.board.ListRefs(ctx, bugsNamespace); err != nil {
+	heads, err := r.board.ListRefs(ctx, bugsNamespace)
+	if err != nil {
 		return nil, fmt.Errorf("tasker: listing tasks: %w", err)
 	}
-	j := &journalReader{r: r, ctx: ctx, newer: map[string]bool{}, tasks: map[string]*replayedTask{}}
-	for _, id := range r.board.hidden(bugsNamespace) {
-		j.newer[id] = true
-	}
-	return j, nil
+	return &journalReader{r: r, ctx: ctx, heads: heads, tasks: map[string]*replayedTask{}}, nil
 }
 
 // replayedTask is a task's operations with the state around each of them.
@@ -228,9 +224,9 @@ func (j *journalReader) task(id string) *replayedTask {
 	if ok {
 		return t
 	}
-	if !j.newer[id] {
-		if cached, err := j.r.cache.Bugs().Resolve(j.ctx, entity.Id(id)); err == nil {
-			t = replay(cached.Snapshot())
+	if head, ok := j.heads[id]; ok {
+		if snap, err := j.r.taskAt(j.ctx, entity.Id(id), head); err == nil {
+			t = replay(snap)
 		}
 	}
 	j.tasks[id] = t

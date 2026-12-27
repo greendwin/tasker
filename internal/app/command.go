@@ -25,6 +25,8 @@ const (
 
 // Command runs fn as one user command. The board is healed first, in a
 // commit of its own ("tasker: heal"); a heal error returns before fn runs.
+// A board written to since it was loaded is loaded again before that, so that
+// a repair those writes need is in the heal's commit and not in fn's.
 // fn's writes then become one commit carrying the summary fn returns, when
 // fn succeeds and nothing else wrote to the board meanwhile; fn's error is
 // returned as is, its writes staying as separate commits.
@@ -36,13 +38,17 @@ func (a *App) Command(fn func() (render.Summary, error)) (warning string, err er
 		return "", ErrCommandOpen
 	}
 	defer func() { a.scope = scopeNone }()
+	a.lastStep = task.Step{}
 
+	if err := a.reloadIfMoved(); err != nil {
+		return "", err
+	}
 	a.scope = scopeHeal
 	if err := a.repo.Begin(); err != nil {
 		return "", err
 	}
 	repairs, err := a.Heal()
-	healWarn, endErr := a.repo.End(healMessage(a.board, repairs), err == nil)
+	healWarn, endErr := a.end(healMessage(a.board, repairs), err == nil)
 	if err != nil {
 		return joinWarnings(healWarn, nil), err
 	}
@@ -75,8 +81,24 @@ func (a *App) runScoped(fn func() (render.Summary, error)) (ferr, warning, endEr
 	summary, ferr := fn()
 	open = false
 	message := summary.Message()
-	warning, endErr = a.repo.End(message, ferr == nil && message != "")
+	warning, endErr = a.end(message, ferr == nil && message != "")
+	subject, _, _ := strings.Cut(message, "\n")
+	a.lastStep = task.Step{
+		Commits: a.repo.ScopeCommits(),
+		Subject: strings.TrimPrefix(subject, "tasker: "),
+	}
 	return ferr, warning, endErr
+}
+
+// end closes the board scope. A squash of the very commit the board was loaded
+// at leaves the board as it is, so the next command need not load it again.
+// Any other tip may hold a write the board lacks, and a.tip then stays behind.
+func (a *App) end(message string, ok bool) (warning, err error) {
+	warning, err = a.repo.End(message, ok)
+	if from, to := a.repo.Squashed(); to != "" && from == a.tip {
+		a.tip = to
+	}
+	return warning, err
 }
 
 // healMessage is the commit message of a heal: "tasker: heal", then the
