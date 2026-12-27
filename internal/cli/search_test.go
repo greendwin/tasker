@@ -100,6 +100,10 @@ func TestSearchRefusals(t *testing.T) {
 		{[]string{"--parent", "zz9"}, `"zz9"`},
 		{[]string{"--parent", ""}, `""`},
 		{[]string{"--cat", "nosuch"}, `"nosuch"`},
+		{[]string{"held", "--label", ""}, "--label is empty"},
+		{[]string{"held", "--label", "ui", "--label", " "}, "--label is empty"},
+		{[]string{"held", "--status", ""}, "--status is empty"},
+		{[]string{"--status", "done,"}, "--status is empty"},
 	} {
 		out, stderr, code := run(t, dir, append([]string{"search"}, c.args...)...)
 		if code != 1 || out != "" || !strings.HasPrefix(stderr, "tasker: ") || !strings.Contains(stderr, c.want) {
