@@ -47,6 +47,9 @@ type App struct {
 	// against the stored snapshot relies on this. Repairs are trimmed,
 	// conversions are not: a conversion always writes.
 	snaps []task.Snapshot
+	// tip is the board's tip from just before snaps was read, so a write that
+	// landed meanwhile shows as a moved tip.
+	tip string
 }
 
 // place runs one placement write through placeHook when a test set one.
@@ -157,11 +160,25 @@ func (c readBackCause) Unwrap() error { return c.err }
 // Reload rebuilds the board from the repository, replacing the one Board
 // returns. A command that writes calls it to see its own writes.
 func (a *App) Reload() error {
+	tip, err := a.repo.BoardTip()
+	if err != nil {
+		return err
+	}
 	snaps, unreadable, err := a.repo.Snapshots()
 	if err != nil {
 		return err
 	}
 	a.board = task.NewBoardWith(snaps, unreadable)
 	a.snaps = snaps
+	a.tip = tip
 	return nil
+}
+
+// reloadIfMoved is Reload when the board's tip moved since the last load.
+func (a *App) reloadIfMoved() error {
+	tip, err := a.repo.BoardTip()
+	if err != nil || tip == a.tip {
+		return err
+	}
+	return a.Reload()
 }

@@ -857,3 +857,233 @@ func TestRevertFailsBetweenMoves(t *testing.T) {
 		}
 	})
 }
+
+// A repair another process made necessary is no part of the undo.
+func TestRevertOnAStaleBoardThatNeedsARepair(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		p, child, x := mustCreate(t, a, "P", ""), mustCreate(t, a, "Child", ""), mustCreate(t, a, "X", "")
+		setStatusIn(t, a, task.StatusDone, false, p)
+		step := act(t, a, func() error { edit(t, a, x, "X2", ""); return nil })
+		setRawLabels(t, dir, child, []string{task.ParentPrefix + p}, nil)
+
+		got, undo := revert(t, a, step)
+		wantReverted(t, got, []string{x})
+		if len(undo.Commits) != 1 {
+			t.Errorf("the undo made %d commits, want 1", len(undo.Commits))
+		}
+		wantStatus(t, a.Board(), "P", p, task.StatusInProgress)
+
+		got, _ = revert(t, a, undo)
+		wantReverted(t, got, []string{x})
+		wantStatus(t, a.Board(), "P", p, task.StatusInProgress)
+	})
+}
+
+// Wherever a revert that moves work under a closed parent fails, no heal is
+// needed after it, so the tries together redo to the board as it was.
+func TestRevertFailsAroundAMove(t *testing.T) {
+	boom := errors.New("boom")
+	cases := []struct {
+		name string
+		// step makes the step to revert: it puts the open C1 back under P,
+		// which is closed, and so is S above it.
+		step func(t *testing.T, a *app.App, f revertFixture) task.Step
+	}{
+		{"parents closed since", func(t *testing.T, a *app.App, f revertFixture) task.Step {
+			step := act(t, a, func() error { move(t, a, f.c1, f.q); return nil })
+			setStatusIn(t, a, task.StatusDone, false, f.c2, f.p, f.s)
+			return step
+		}},
+		{"parents closed by the step", func(t *testing.T, a *app.App, f revertFixture) task.Step {
+			move(t, a, f.c1, f.q)
+			setStatusIn(t, a, task.StatusDone, false, f.c2, f.p, f.s)
+			step := act(t, a, func() error { move(t, a, f.c1, f.p); return nil })
+			_, undo := revert(t, a, step)
+			return undo
+		}},
+	}
+	fails := []struct {
+		name string
+		set  func(a *app.App)
+	}{
+		{"between the parents", func(a *app.App) {
+			writes := 0
+			a.SetWriteForTest(func(_ string, _ task.Status, next func() error) error {
+				if writes++; writes == 2 {
+					return boom
+				}
+				return next()
+			})
+		}},
+		{"before the move", func(a *app.App) {
+			a.SetPlaceForTest(func(string, func() error) error { return boom })
+		}},
+		{"after the move", func(a *app.App) {
+			a.SetPlaceForTest(func(_ string, next func() error) error { return errors.Join(next(), boom) })
+		}},
+	}
+	for _, c := range cases {
+		for _, fail := range fails {
+			t.Run(c.name+", "+fail.name, func(t *testing.T) {
+				dir := testrepo.New(t)
+				withApp(t, dir, func(a *app.App) {
+					f := newRevertFixture(t, a)
+					step := c.step(t, a, f)
+					act(t, a, func() error { return nil }) // heals what the setup left
+					after := stateOf(a.Board())
+					subjects := len(boardSubjects(t, dir))
+
+					fail.set(a)
+					_, err := a.Command(func() (render.Summary, error) {
+						_, err := a.Revert(step, false)
+						return render.Summary{Verb: "undo x"}, err
+					})
+					if !errors.Is(err, boom) {
+						t.Fatalf("Command err = %v, want boom", err)
+					}
+					first := a.LastStep()
+					if n := len(boardOf(t, dir).Repairs); n != 0 {
+						t.Errorf("the failed try left %d repairs, want none", n)
+					}
+
+					a.SetWriteForTest(nil)
+					a.SetPlaceForTest(nil)
+					_, second := revert(t, a, step)
+					wantStatus(t, a.Board(), "P", f.p, task.StatusInProgress)
+					if got := a.Board().Tasks[f.c1].ParentID; got != f.p {
+						t.Errorf("C1 is under %q, want P", got)
+					}
+					all := task.Step{Commits: slices.Concat(first.Commits, second.Commits)}
+					if n := len(boardSubjects(t, dir)) - subjects; n != len(all.Commits) {
+						t.Errorf("the tries made %d commits, want only their own %d", n, len(all.Commits))
+					}
+
+					revert(t, a, all)
+					wantState(t, "redone", a, after)
+				})
+			})
+		}
+	}
+}
+
+// A parent the undo pulls back is reported as that alone, unless something
+// else of it was left.
+func TestRevertPullsBackATaskOfTheStep(t *testing.T) {
+	t.Parallel()
+
+	for _, renamed := range []bool{false, true} {
+		name := "status alone"
+		if renamed {
+			name = "title changed since too"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			withApp(t, testrepo.New(t), func(a *app.App) {
+				f := newRevertFixture(t, a)
+				step := act(t, a, func() error {
+					edit(t, a, f.p, "P2", "")
+					setStatusIn(t, a, task.StatusDone, true, f.p)
+					return nil
+				})
+				title, written := "P2", []string{f.p, f.c1, f.c2}
+				var left []task.Left
+				if renamed {
+					title, written = "Theirs", []string{f.c1, f.c2}
+					left = []task.Left{{ID: f.p, Reason: task.LeftChanged}}
+				}
+				edit(t, a, f.p, title, "")
+				setStatusIn(t, a, task.StatusCancelled, false, f.p)
+
+				got, _ := revert(t, a, step)
+				slices.Sort(got.Written)
+				slices.Sort(written)
+				wantReverted(t, got, written, left...)
+				if want := []string{f.p}; !slices.Equal(idsOf(got.Pulled), want) {
+					t.Errorf("Pulled = %v, want P", idsOf(got.Pulled))
+				}
+				wantStatus(t, a.Board(), "P", f.p, task.StatusInProgress)
+			})
+		})
+	}
+
+	t.Run("nothing else written", func(t *testing.T) {
+		t.Parallel()
+		withApp(t, testrepo.New(t), func(a *app.App) {
+			f := newRevertFixture(t, a)
+			step := act(t, a, func() error { setStatusIn(t, a, task.StatusDone, true, f.p); return nil })
+			setStatusIn(t, a, task.StatusCancelled, false, f.p)
+			got, _ := revert(t, a, step)
+			if slices.Contains(got.Written, f.p) || len(got.Written) != 2 || len(got.Left) != 0 {
+				t.Errorf("Reverted = %+v, want C1 and C2 written and nothing left", got)
+			}
+			if want := []string{f.p}; !slices.Equal(idsOf(got.Pulled), want) {
+				t.Errorf("Pulled = %v, want P", idsOf(got.Pulled))
+			}
+		})
+	})
+}
+
+// The alias a reopened task got goes when the task is closed again, and not
+// before: an open task has one.
+func TestRevertKeepsTheAliasOfAnOpenTask(t *testing.T) {
+	setup := func(t *testing.T, a *app.App, dir string) (x string, undo task.Step) {
+		x = mustCreate(t, a, "X", "")
+		step := act(t, a, func() error { setStatusIn(t, a, task.StatusDone, false, x); return nil })
+		setRawLabels(t, dir, x, nil, []string{task.AliasPrefix + a.Board().Tasks[x].Alias})
+		_, undo = revert(t, a, step)
+		return x, undo
+	}
+
+	t.Run("status changed since", func(t *testing.T) {
+		dir := testrepo.New(t)
+		withApp(t, dir, func(a *app.App) {
+			x, undo := setup(t, a, dir)
+			setStatusIn(t, a, task.StatusInProgress, false, x)
+			alias := a.Board().Tasks[x].Alias
+
+			got, _ := revert(t, a, undo)
+			wantReverted(t, got, nil, task.Left{ID: x, Reason: task.LeftChanged})
+			if now := a.Board().Tasks[x].Alias; now != alias {
+				t.Errorf("alias = %q, want %q kept", now, alias)
+			}
+		})
+	})
+
+	t.Run("closing it fails", func(t *testing.T) {
+		dir := testrepo.New(t)
+		withApp(t, dir, func(a *app.App) {
+			_, undo := setup(t, a, dir)
+			a.SetWriteForTest(func(string, task.Status, func() error) error { return errors.New("boom") })
+			if _, err := a.Command(func() (render.Summary, error) {
+				_, err := a.Revert(undo, false)
+				return render.Summary{Verb: "redo x"}, err
+			}); err == nil {
+				t.Fatal("Command err = nil, want boom")
+			}
+			if b := boardOf(t, dir); len(b.Repairs) != 0 {
+				t.Errorf("repairs = %+v, want none", b.Repairs)
+			}
+		})
+	})
+}
+
+// A write that fails may have landed in part, so the board is read again.
+func TestRevertReloadsAfterItsFirstWriteFails(t *testing.T) {
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		x := mustCreate(t, a, "X", "")
+		step := act(t, a, func() error { setStatusIn(t, a, task.StatusDone, false, x); return nil })
+		boom := errors.New("boom")
+		a.SetWriteForTest(func(_ string, _ task.Status, next func() error) error { return errors.Join(next(), boom) })
+		_, err := a.Command(func() (render.Summary, error) {
+			_, err := a.Revert(step, false)
+			return render.Summary{Verb: "undo x"}, err
+		})
+		if !errors.Is(err, boom) {
+			t.Fatalf("Command err = %v, want boom", err)
+		}
+		wantStatus(t, a.Board(), "X", x, task.StatusPending)
+	})
+}

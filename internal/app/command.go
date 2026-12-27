@@ -25,6 +25,8 @@ const (
 
 // Command runs fn as one user command. The board is healed first, in a
 // commit of its own ("tasker: heal"); a heal error returns before fn runs.
+// A board written to since it was loaded is loaded again before that, so that
+// a repair those writes need is in the heal's commit and not in fn's.
 // fn's writes then become one commit carrying the summary fn returns, when
 // fn succeeds and nothing else wrote to the board meanwhile; fn's error is
 // returned as is, its writes staying as separate commits.
@@ -38,6 +40,9 @@ func (a *App) Command(fn func() (render.Summary, error)) (warning string, err er
 	defer func() { a.scope = scopeNone }()
 	a.lastStep = task.Step{}
 
+	if err := a.reloadIfMoved(); err != nil {
+		return "", err
+	}
 	a.scope = scopeHeal
 	if err := a.repo.Begin(); err != nil {
 		return "", err
