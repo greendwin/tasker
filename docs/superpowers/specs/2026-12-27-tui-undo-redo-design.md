@@ -40,7 +40,8 @@ step back through history, and leave slips to undo.
 - A step is one TUI action that wrote to the board: one key press or one submitted prompt,
   with all its side effects. All of them count: status, title, description, labels, todo,
   move, order, category, new task, new category, new category name or order.
-- An action that failed midway but wrote something is a step too, of what it wrote.
+- An action that failed midway but wrote something is a step too, of what it wrote. Every
+  action therefore gives its summary on failure as well; a few return an empty one today.
 - The heal commit that can precede an action is not part of the step.
 - `u` takes the newest step off the undo list and reverts it; the step it makes goes on the
   redo list. `U` does the same the other way. A new action empties the redo list.
@@ -72,9 +73,15 @@ else → *changed since*, left alone.
 - **Category name**: left alone when another live category has the old name now.
 - A task that is gone from the board, or that this tasker cannot read, is left alone.
 
-The writes that follow can leave a parent ahead of its open subtask, as when an agent closed
-the parent meanwhile. The board's usual repair settles it in the same commit
-(`healFolded`), so a revert always ends on a valid board.
+Statuses must still fit the tree after the revert **(call)**:
+
+- A status that would put a task ahead of a subtask the step did not touch, as *done* over a
+  subtask an agent has opened since, is left alone: `it has open subtasks`. The same goes
+  for redoing a done, a review or a cancel. Only undoing a creation asks (below).
+- Work reopened under a parent that was closed meanwhile pulls the parent back, as every
+  status command does, and the message names it: `pulled back a1/…`.
+- The board's usual repair runs last, in the same commit (`healFolded`), as a safety net.
+  With the two rules above it should find no status to correct.
 
 ### New tasks and categories
 
@@ -92,8 +99,11 @@ Undoing the creation of a task:
   closed task.
 - A category: removed when unpushed, unchanged and empty; closed, as `cat rm` does, when
   pushed or renamed and empty; left alone while stories are in it.
-- `U` after a removal brings the same task back: same id, history and alias. If the task is on
-  the board again by itself, there is nothing to do. `U` after a cancel reopens it.
+- `U` after a removal brings the same task back: same id and history. If its alias has been
+  given to another task, it gets a new one, and the other keeps its own **(call)**. If the
+  task is on the board again by itself, there is nothing to do. `U` after a cancel reopens it.
+- `U` does not bring back, or reopen, a category while another has its name: `the name is
+  taken` **(call)**. The board's repair would otherwise merge the two.
 - "Pushed" is what `Repo.Pushed` knows, as for `Delete`. A push it does not know of, or one
   running at that moment, can bring a removed task back at the next sync **(call)**.
 
@@ -130,7 +140,7 @@ creation has no lines below it, since the task is gone; its subject names the ta
 | empty list | `nothing to undo` / `nothing to redo` |
 
 - Other reasons to leave something read in the same place: `the parent is gone`,
-  `it has stories`, `the name is taken`. With several reasons, the first is given.
+  `it has stories`, `it has open subtasks`, `the name is taken`. With several reasons, the first is given.
 - The cursor goes to the first task the revert changed that has a row, else it stays
   **(call)**. Marks, folds and filters stay as they are.
 
