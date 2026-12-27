@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/git-bug/git-bug/cache"
-	gbidentity "github.com/git-bug/git-bug/entities/identity"
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
 	"github.com/git-bug/gitconfig"
@@ -49,13 +48,13 @@ func (r *Repo) Identity() (string, error) {
 //
 //  1. tasker.identity (its last value, as git config --get reads it) names an
 //     identity on the board: that one. A value the board lacks is as if unset.
-//  2. git-bug.identity names git-bug's own identity under refs/identities: it
+//  2. git-bug.identity (its last value too) names git-bug's own identity under refs/identities: it
 //     is carried onto the board if the board lacks it (see
 //     carryConfiguredIdentity) and named in tasker.identity; git-bug.identity
 //     is left as git-bug set it.
 //  3. git-bug.identity names an identity found only on the board, which tasker
 //     0.5 set there: it is named in tasker.identity and git-bug.identity is
-//     unset, since it breaks git-bug.
+//     unset, since it breaks git-bug, unless it holds another value too.
 //  4. Otherwise a new identity is created from git config user.name and
 //     user.email and named in tasker.identity alone.
 func (r *Repo) author() (*cache.IdentityCache, error) {
@@ -107,19 +106,35 @@ func (r *Repo) author() (*cache.IdentityCache, error) {
 // names, nil when it is unset, not an id, or names an identity the board does
 // not hold (the board deleted, or the config copied from another clone).
 func (r *Repo) configuredIdentity(ctx context.Context) (*cache.IdentityCache, error) {
-	cfg, err := r.git.Config().Read()
-	if err != nil {
-		return nil, fmt.Errorf("tasker: reading %s: %w", identityKey, err)
-	}
-	entries := cfg.GetAll(identityKey)
-	if len(entries) == 0 {
-		return nil, nil
-	}
-	id := entity.Id(entries[len(entries)-1].Value)
-	if id.Validate() != nil {
-		return nil, nil
+	id, _, err := r.identityID(identityKey)
+	if err != nil || id == "" {
+		return nil, err
 	}
 	return r.boardIdentity(ctx, id)
+}
+
+// identityID is the last value of the git config key, as git config --get
+// reads it, and whether it is the only one the key has. It is "" when the key
+// is unset or that value is not an id.
+func (r *Repo) identityID(key string) (id entity.Id, only bool, err error) {
+	cfg, err := r.git.Config().Read()
+	if err != nil {
+		return "", false, fmt.Errorf("tasker: reading %s: %w", key, err)
+	}
+	entries := cfg.GetAll(key)
+	if len(entries) == 0 {
+		return "", false, nil
+	}
+	last := entries[len(entries)-1].Value
+	if entity.Id(last).Validate() != nil {
+		return "", false, nil
+	}
+	for _, e := range entries {
+		if e.Value != last {
+			return entity.Id(last), false, nil
+		}
+	}
+	return entity.Id(last), true, nil
 }
 
 // boardIdentity is the identity id on the board, nil when the board lacks it.
@@ -135,16 +150,14 @@ func (r *Repo) boardIdentity(ctx context.Context, id entity.Id) (*cache.Identity
 }
 
 // gitBugIdentity is the board identity git-bug.identity names, carrying it
-// from refs/identities onto the board when the board lacks it, and whether it
-// is found only on the board (path 3 of author). It is nil when the config is
-// unset, names an identity found nowhere, or one whose history is signed.
+// from refs/identities onto the board when the board lacks it, and whether
+// the config is to be unset: it names that identity alone, and only the board
+// holds it (path 3 of author). It is nil when the config is unset, is not an
+// id, names an identity found nowhere, or one whose history is signed.
 func (r *Repo) gitBugIdentity(ctx context.Context) (*cache.IdentityCache, bool, error) {
-	id, err := gbidentity.GetUserIdentityId(r.git)
-	if errors.Is(err, gbidentity.ErrNoIdentitySet) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("tasker: reading %s: %w", gitBugIdentityKey, err)
+	id, only, err := r.identityID(gitBugIdentityKey)
+	if err != nil || id == "" {
+		return nil, false, err
 	}
 	head, err := optionalRef(ctx, r.board.objects, "identities", id.String())
 	if err != nil {
@@ -152,7 +165,7 @@ func (r *Repo) gitBugIdentity(ctx context.Context) (*cache.IdentityCache, bool, 
 	}
 	onBoard, err := r.boardIdentity(ctx, id)
 	if err != nil || onBoard != nil {
-		return onBoard, head == "", err
+		return onBoard, head == "" && only, err
 	}
 	if head == "" {
 		return nil, false, nil
