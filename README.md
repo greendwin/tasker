@@ -97,6 +97,7 @@ Every ref accepts what the CLI does: an alias, an id, an id prefix or `alias/id`
 | `create_task` | `title`, `parent?`, `description?`, `category?` | mutation |
 | `list_tasks` | `todo?` (bool), `todo_scope?`, `text?`, `status?[]`, `label?[]`, `category?`, `parent?`, `all?` (bool) | text |
 | `view_tasks` | `task_refs[]` | text |
+| `journal` | `task_refs?[]`, `count?`, `since?` | text, as `tasker journal` prints it, with a ref on every line |
 | `edit_task` | `task_ref`, `title?`, `description?` | mutation |
 | `start_task` | `task_ref` | mutation |
 | `review_task`, `reset_task`, `cancel_task`, `finish_task` | `task_ref`, `force?` | mutation |

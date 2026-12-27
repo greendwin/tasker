@@ -3,6 +3,8 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -27,6 +29,12 @@ type viewArgs struct {
 	TaskRefs []string `json:"task_refs" jsonschema:"tasks to show: alias, id, id prefix or alias/id"`
 }
 
+type journalArgs struct {
+	TaskRefs []string `json:"task_refs,omitempty" jsonschema:"only the commands that touched these tasks or anything below them: alias, id, id prefix or alias/id"`
+	Count    *int     `json:"count,omitempty" jsonschema:"how many entries, the newest first; at least 1; the default is 20, or all of them with since"`
+	Since    string   `json:"since,omitempty" jsonschema:"only what changed since this date (2026-12-20, midnight local time) or age (30m, 12h, 3d, 2w)"`
+}
+
 const lineFormat = "A task is one line, `<sign> <alias>/<id>  <title>`, with ` (...)` after the title " +
 	"when it has a description; the sign is `.` pending, `~` in-progress, `?` in-review, " +
 	"`x` done, `-` cancelled. A task this tasker cannot read is `! <id>  (<why>)`."
@@ -34,7 +42,7 @@ const lineFormat = "A task is one line, `<sign> <alias>/<id>  <title>`, with ` (
 // errNoRefs refuses a view_tasks that names no task.
 var errNoRefs = errors.New("tasker: name at least one task in task_refs")
 
-// registerRead adds list_tasks and view_tasks.
+// registerRead adds list_tasks, view_tasks and journal.
 func (s *Server) registerRead() {
 	mcp.AddTool(s.srv, &mcp.Tool{
 		Name: "list_tasks",
@@ -74,6 +82,36 @@ func (s *Server) registerRead() {
 				return errNoRefs
 			}
 			text = viewText(a.Board(), in.TaskRefs)
+			return nil
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return textResult(text), nil, nil
+	})
+
+	mcp.AddTool(s.srv, &mcp.Tool{
+		Name: "journal",
+		Description: "Show what changed on the board, newest first: under a `YYYY-MM-DD` heading for each day, " +
+			"one `<HH:MM>  <command>` entry per command that wrote, with the author after it when the " +
+			"entries have several, and below it a line per task it changed, " +
+			"`<alias>/<id>  <title> · <change> · <change>`: `created`, `was \"<old title>\"`, `<status> → <status>`, " +
+			"`parent <ref> → <ref>`, `category <name> → <name>`, `+<label>`, `-<label>`, `description edited`, " +
+			"`comment added`, `reordered`. Times are local. task_refs narrows it to some tasks, and then also shows what " +
+			"tasker upgrade imported for them, at its own dates; an entry is always whole. " +
+			"`No journal entries.` when there are none. The result is text.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in journalArgs) (*mcp.CallToolResult, any, error) {
+		var text string
+		err := s.do(func(a *app.App) error {
+			q, err := task.NewJournalQuery(a.Board(), in.TaskRefs, in.Since, in.Count, time.Now())
+			if err != nil {
+				return err
+			}
+			entries, err := a.Journal(q)
+			if err != nil {
+				return err
+			}
+			text = strings.TrimSuffix(render.Journal(a.Board(), entries, true, render.Options{}), "\n")
 			return nil
 		})
 		if err != nil {

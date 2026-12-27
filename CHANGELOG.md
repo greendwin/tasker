@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `tasker journal [<ref>...]` prints what changed on the board, newest first: each command with the tasks it changed and how. `-n` and `--since` say how far back.
+- MCP: the tool `journal` gives an agent the same, with `task_refs`, `count` and `since`.
 
 ## 0.9.0 — 2026-12-27
 
