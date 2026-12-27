@@ -32,6 +32,8 @@ type boardStorage struct {
 	// mu guards cur, the open command scope, nil outside one (see scope.go).
 	mu  sync.Mutex
 	cur *scope
+	// loaded is LoadedTip, also under mu.
+	loaded repository.Hash
 	// newer and hiddenKeys are what unreadable.go knows, also under mu.
 	newer      map[repository.Hash]bool
 	hiddenKeys map[string][]string
@@ -40,7 +42,32 @@ type boardStorage struct {
 var _ repository.RepoData = (*boardStorage)(nil)
 
 func newBoardStorage(objects *repository.GoGitRepo, ref *boardRef) *boardStorage {
-	return &boardStorage{objects: objects, ref: ref}
+	s := &boardStorage{objects: objects, ref: ref}
+	// A tip that cannot be read stays "", which matches no board: a reader
+	// then loads it again.
+	s.loaded, _, _ = ref.tip(context.Background())
+	return s
+}
+
+// move moves the board ref from old to next, this storage's own commit, and
+// keeps loaded at the tip when that is where old was.
+func (s *boardStorage) move(ctx context.Context, old, next repository.Hash) error {
+	if err := s.ref.move(ctx, old, next); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loaded == old {
+		s.loaded = next
+	}
+	return nil
+}
+
+// loadedTip is loaded, read under the lock.
+func (s *boardStorage) loadedTip() repository.Hash {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loaded
 }
 
 func (s *boardStorage) StoreData(ctx context.Context, data []byte) (repository.Hash, error) {
@@ -239,7 +266,7 @@ func (s *boardStorage) writeBoard(ctx context.Context, message func() string,
 		if err != nil {
 			return err
 		}
-		err = s.ref.move(ctx, tip, commit)
+		err = s.move(ctx, tip, commit)
 		if errors.Is(err, repository.ErrRefChanged) {
 			continue
 		}

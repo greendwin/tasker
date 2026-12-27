@@ -140,7 +140,7 @@ func (s *boardStorage) end(ctx context.Context, message string, ok bool) (wrote 
 	}
 	// Another writer moving the ref since the tip was read keeps the
 	// command's commits as they are, which is no failure.
-	err = s.ref.move(ctx, last, squash)
+	err = s.move(ctx, last, squash)
 	if errors.Is(err, repository.ErrRefChanged) {
 		return true, nil
 	}
