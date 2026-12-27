@@ -108,6 +108,25 @@ type Conversion struct {
 	Stories   []StorySlug
 }
 
+// dropSubtaskCategories clears the category of every task under a parent,
+// recording a repair for each: only a root story carries one, and a concurrent
+// move, or data older than that rule, can leave a label behind. ids is walked
+// in order, after the parent links are settled.
+func dropSubtaskCategories(b *Board, ids []string) {
+	for _, id := range ids {
+		t := b.Tasks[id]
+		if t.ParentID == "" || t.Cat == "" {
+			continue
+		}
+		b.Repairs = append(b.Repairs, Repair{
+			TaskID:  t.ID,
+			Remove:  []string{CatPrefix + t.Cat},
+			Message: fmt.Sprintf("task %s: a subtask has no category, dropped %s", t.ID, t.Cat),
+		})
+		t.Cat = ""
+	}
+}
+
 // healCategories sets CatID on every root story and records the category
 // repairs, in this order: legacy slugs matching a live name are repointed,
 // stories of a duplicate-name loser are repointed and the loser closed,

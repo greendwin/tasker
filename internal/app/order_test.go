@@ -888,8 +888,9 @@ func TestOrderMixedMoversOnlyMovesTheOtherCategory(t *testing.T) {
 
 // A subtask can carry a stray category label (one clone sets the category
 // while another moves the story under a parent). Ordered out to the root
-// beside a story of that same category, it keeps the label.
-func TestOrderStrayCategorySubtaskToRootKeepsItsCategory(t *testing.T) {
+// beside a story of that same category, it ends up in it, though healing takes
+// the stray label off first.
+func TestOrderStrayCategorySubtaskToRootJoinsTheCategory(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
@@ -904,9 +905,6 @@ func TestOrderStrayCategorySubtaskToRootKeepsItsCategory(t *testing.T) {
 	setRawLabels(t, dir, child, []string{task.CatPrefix + catID}, nil)
 
 	withApp(t, dir, func(a *app.App) {
-		if got := a.Board().Tasks[child].Cat; got != catID {
-			t.Fatalf("test setup: child's category = %q, want the stray %q", got, catID)
-		}
 		if _, err := a.Order(anchor, []string{child}); err != nil {
 			t.Fatalf("Order: %v", err)
 		}

@@ -78,6 +78,19 @@ func (t *Task) CatToWrite() string {
 	return t.CatID
 }
 
+// CatToCarry is CatToWrite of root story t for a task leaving its subtree for
+// the root: it also names a category this clone has not fetched, which the
+// board can only list as none. A deleted category is not carried.
+func (b *Board) CatToCarry(t *Task) string {
+	if cat := t.CatToWrite(); cat != "" {
+		return cat
+	}
+	if IsIDShaped(t.Cat) && !b.ClosedCategories[t.Cat] {
+		return t.Cat
+	}
+	return ""
+}
+
 // Stubs returns the unreadable entities' stub tasks in id order.
 func (b *Board) Stubs() []*Task {
 	var out []*Task
