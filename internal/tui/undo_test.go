@@ -1,0 +1,525 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+)
+
+// undoModel is the standard board with the cursor on zz1, w cells wide.
+func undoModel(t *testing.T, w int) (*Model, *fakeSource) {
+	t.Helper()
+	src := source(standardBoard(t))
+	m := sized(New(src, Options{}), w, 20)
+	cursorTo(t, m, idZZ1, "")
+	return m, src
+}
+
+// wantReverts fails the test unless the source was asked to revert the steps
+// with these commits, in order.
+func wantReverts(t *testing.T, src *fakeSource, want ...string) {
+	t.Helper()
+	if !slices.Equal(src.reverted, want) {
+		t.Errorf("reverted %q, want %q", src.reverted, want)
+	}
+}
+
+func wantMsg(t *testing.T, m *Model, want string, warn bool) {
+	t.Helper()
+	if m.msg != want || m.msgWarn != warn {
+		t.Errorf("status = %q (warning: %v), want %q (%v)", m.msg, m.msgWarn, want, warn)
+	}
+}
+
+// An action that failed is named as it would be had it succeeded, for the
+// writes it made can be undone.
+func TestFailedActionsNameTheirStep(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		act  func(m *Model)
+		// failed is the subject of a failed run when it is not the success's.
+		failed string
+	}{
+		{"new category", func(m *Model) { send(m, "N", "x", "enter") }, ""},
+		{"rename", func(m *Model) { _ = m.writeRename("legacy:tooling", " toolingx ") }, ""},
+		{"create", func(m *Model) { m.writeCreate("", "", "New story", "") }, `tasker: new "New story"`},
+		{"create under", func(m *Model) { m.writeCreate(idAB1, "", "New story", "") }, `tasker: new "New story"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			run := func(err error) string {
+				src := newCommandSource(t)
+				src.writeErr = err
+				tt.act(sized(New(src, Options{}), 80, 16))
+				if src.commands != 1 {
+					t.Fatalf("%d commands, want 1", src.commands)
+				}
+				return firstLine(src.summary.Message())
+			}
+			want := run(nil)
+			if want == "" {
+				t.Fatal("the success has no subject")
+			}
+			if tt.failed != "" {
+				want = tt.failed
+			}
+			if got := run(errors.New("boom")); got != want {
+				t.Errorf("subject = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestUndoLists(t *testing.T) {
+	t.Parallel()
+
+	t.Run("newest first and back", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "s", "d", "r")
+		send(m, "u", "u", "U", "u")
+		// c4 undid c3, c5 undid c2 and c6 redid it.
+		wantReverts(t, src, "c3", "c2", "c5", "c6")
+		if len(src.outside) != 0 {
+			t.Errorf("reverts outside a command: %q", src.outside)
+		}
+	})
+	t.Run("a new action empties the redo list", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "s", "u", "d", "U")
+		wantReverts(t, src, "c1")
+		wantMsg(t, m, "nothing to redo", false)
+	})
+	t.Run("an action without commits changes neither list", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "s", "d", "u")
+		src.writeErr, src.failAfter = errors.New("boom"), src.writeCount
+		send(m, "x")
+		send(m, "U", "u", "u")
+		wantReverts(t, src, "c2", "c3", "c4", "c1")
+	})
+	t.Run("a command that never ran changes neither list", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "s", "d", "u")
+		src.commandErr = errReadBack // the heal's own
+		send(m, "x", "u", "U")
+		src.commandErr = nil
+		send(m, "U", "u", "u")
+		wantReverts(t, src, "c2", "c3", "c4", "c1")
+	})
+	t.Run("a failed action with commits is a step", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		src.writeErr, src.landedOnFail = errors.New("boom"), true
+		send(m, "s", "u")
+		wantReverts(t, src, "c1")
+		wantMsg(t, m, "undid: start "+headerRefOf(t, src, idZZ1), false)
+	})
+}
+
+func TestUndoSubject(t *testing.T) {
+	t.Parallel()
+	m, src := undoModel(t, 80)
+	done := "done " + headerRefOf(t, src, idZZ1)
+	send(m, "d")
+	for _, step := range []struct{ key, want string }{{"u", "undo " + done}, {"U", "redo " + done}, {"u", "undo " + done}} {
+		send(m, step.key)
+		if got := firstLine(src.summary.Message()); got != "tasker: "+step.want {
+			t.Errorf("%s: subject = %q, want %q", step.key, got, "tasker: "+step.want)
+		}
+	}
+}
+
+func TestUndoPassesOver(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nothing to take back", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "s", "d")
+		src.reverts = []fakeRevert{{}}
+		send(m, "u")
+		wantReverts(t, src, "c2", "c1")
+		wantMsg(t, m, "undid: start "+headerRefOf(t, src, idZZ1), false)
+		send(m, "u")
+		wantMsg(t, m, "nothing to undo", false)
+		send(m, "U", "U")
+		wantReverts(t, src, "c2", "c1", "c3")
+		wantMsg(t, m, "nothing to redo", false)
+	})
+	t.Run("nothing left after passing over", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "s")
+		src.reverts = []fakeRevert{{}}
+		send(m, "u")
+		wantReverts(t, src, "c1")
+		wantMsg(t, m, "nothing to undo", false)
+		if got := src.summary.Message(); got != "" {
+			t.Errorf("message = %q, want none: nothing was written", got)
+		}
+	})
+	t.Run("all left as it is", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "s", "d")
+		src.reverts = []fakeRevert{{rev: task.Reverted{Left: []task.Left{{ID: idZZ1, Reason: task.LeftChanged}}}}}
+		send(m, "u")
+		wantReverts(t, src, "c2")
+		wantMsg(t, m, "not undone: done "+headerRefOf(t, src, idZZ1)+": changed since", true)
+		if got := src.summary.Message(); got != "" {
+			t.Errorf("message = %q, want none: nothing was written", got)
+		}
+		send(m, "U")
+		wantMsg(t, m, "nothing to redo", false)
+		send(m, "u")
+		wantReverts(t, src, "c2", "c1")
+	})
+	t.Run("cancelled by someone else", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 120)
+		send(m, "s", "d")
+		src.reverts = []fakeRevert{{rev: task.Reverted{Instead: "cancelled, it has changed since"}}}
+		send(m, "u")
+		wantReverts(t, src, "c2")
+		wantMsg(t, m, "undid: done "+headerRefOf(t, src, idZZ1)+"; cancelled, it has changed since", false)
+		send(m, "U")
+		wantMsg(t, m, "nothing to redo", false)
+	})
+}
+
+func TestUndoFailsThenFinishes(t *testing.T) {
+	t.Parallel()
+
+	t.Run("an error keeps the step", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "s", "d")
+		src.reverts = []fakeRevert{
+			{rev: task.Reverted{Written: []string{idZZ1}}, err: errors.New("tasker: boom"), commits: 2},
+			{err: errors.New("tasker: again")},
+		}
+		send(m, "u")
+		wantMsg(t, m, "boom", true)
+		send(m, "U")
+		wantMsg(t, m, "nothing to redo", false)
+		send(m, "u")
+		wantMsg(t, m, "again", true)
+		send(m, "u", "U", "u")
+		// c3 and c4 are the failed try's, c5 the one's that finished.
+		wantReverts(t, src, "c2", "c2", "c2", "c3 c4 c5", "c6")
+	})
+	t.Run("the failed try had done it all", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "s", "d")
+		src.reverts = []fakeRevert{
+			{rev: task.Reverted{Written: []string{idZZ1}}, err: errors.New("tasker: boom"), commits: 1},
+			{},
+		}
+		send(m, "u", "u")
+		wantMsg(t, m, "undid: done "+headerRefOf(t, src, idZZ1), false)
+		send(m, "U")
+		wantReverts(t, src, "c2", "c2", "c3")
+	})
+	t.Run("not read back is done", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 120)
+		send(m, "s", "d")
+		src.reverts = []fakeRevert{{rev: task.Reverted{Written: []string{idZZ1}}, err: errReadBack, commits: 1}}
+		send(m, "u")
+		wantLanded(t, m, src, idZZ1)
+		send(m, "U", "u", "u")
+		wantReverts(t, src, "c2", "c3", "c4", "c1")
+	})
+}
+
+func TestUndoMessages(t *testing.T) {
+	t.Parallel()
+	b := standardBoard(t)
+	ref := func(id string) string { return render.HeaderRef(b.Tasks[id]) }
+	done := "done " + ref(idZZ1)
+	changed := task.Left{ID: idCJ5, Reason: task.LeftChanged}
+	open := task.Left{ID: idAB1, Reason: task.LeftOpen}
+	written := []string{idZZ1}
+	for _, tt := range []struct {
+		name string
+		rev  task.Reverted
+		// want follows "undid: " or "redid: ", or "not undone: " or
+		// "not redone: " when warn.
+		want string
+		warn bool
+	}{
+		{"done", task.Reverted{Written: written}, done, false},
+		{"partly", task.Reverted{Written: written, Left: []task.Left{changed}},
+			done + "; 1 task left as it is: changed since", false},
+		{"partly, several reasons", task.Reverted{Written: written, Left: []task.Left{open, changed}},
+			done + "; 2 tasks left as they are: it has open subtasks", false},
+		{"not at all", task.Reverted{Left: []task.Left{changed, open}}, done + ": changed since", true},
+		{"pulled back", task.Reverted{Written: written, Pulled: []*task.Task{b.Tasks[idAE2], b.Tasks[idAB1]}},
+			done + "; pulled back " + ref(idAE2) + ", " + ref(idAB1), false},
+		{"partly and pulled back", task.Reverted{Written: written, Left: []task.Left{changed}, Pulled: []*task.Task{b.Tasks[idAB1]}},
+			done + "; 1 task left as it is: changed since; pulled back " + ref(idAB1), false},
+		{"cancelled, pushed", task.Reverted{Written: written, Instead: "cancelled, it is already pushed"},
+			done + "; cancelled, it is already pushed", false},
+		{"cancelled, changed", task.Reverted{Written: written, Instead: "cancelled, it has changed since"},
+			done + "; cancelled, it has changed since", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m, src := undoModel(t, 200)
+			send(m, "d")
+			commits := 1
+			if tt.warn {
+				commits = 0
+			}
+			did, redid := "undid: ", "redid: "
+			if tt.warn {
+				did, redid = "not undone: ", "not redone: "
+			}
+			answer := fakeRevert{rev: tt.rev, commits: commits}
+			src.reverts = []fakeRevert{answer}
+			send(m, "u")
+			wantMsg(t, m, did+tt.want, tt.warn)
+
+			send(m, "d", "u")
+			src.reverts = []fakeRevert{answer}
+			send(m, "U")
+			wantMsg(t, m, redid+tt.want, tt.warn)
+		})
+	}
+
+	t.Run("nothing", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "u")
+		wantMsg(t, m, "nothing to undo", false)
+		send(m, "U")
+		wantMsg(t, m, "nothing to redo", false)
+		if src.commands != 0 {
+			t.Errorf("%d commands, want none", src.commands)
+		}
+	})
+	t.Run("until the next key", func(t *testing.T) {
+		t.Parallel()
+		m, _ := undoModel(t, 80)
+		send(m, "d", "u", "up")
+		wantMsg(t, m, "", false)
+	})
+}
+
+func TestUndoLongSubject(t *testing.T) {
+	t.Parallel()
+	title := strings.Repeat("long title ", 8)
+	for _, tt := range []struct {
+		name       string
+		rev        task.Reverted
+		commits    int
+		head, tail string
+	}{
+		{"alone", task.Reverted{Written: []string{idZZ1}}, 1, `undid: new nw1/`, "…"},
+		{"instead", task.Reverted{Written: []string{idZZ1}, Instead: "cancelled, it is already pushed"}, 1,
+			`undid: new nw1/`, "…; cancelled, it is already pushed"},
+		{"partly", task.Reverted{Written: []string{idZZ1}, Left: []task.Left{{ID: idCJ5, Reason: task.LeftChanged}}}, 1,
+			`undid: new nw1/`, "…; 1 task left as it is: changed since"},
+		{"not at all", task.Reverted{Left: []task.Left{{ID: idCJ5, Reason: task.LeftOpen}}}, 0,
+			`not undone: new nw1/`, "…: it has open subtasks"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			src := afterCreate(t, taskSpec{id: idNW1, alias: "nw1", title: title, ord: "z", status: task.StatusPending})
+			m := sized(New(src, Options{}), 60, 20)
+			send(m, "c", "t", "enter")
+			src.reverts = []fakeRevert{{rev: tt.rev, commits: tt.commits}}
+			send(m, "u")
+			got := statusRow(m)
+			if !strings.HasPrefix(got, tt.head) || !strings.HasSuffix(got, tt.tail) {
+				t.Errorf("status = %q, want %q...%q", got, tt.head, tt.tail)
+			}
+			if w := ansi.StringWidth(got); w != 60 {
+				t.Errorf("status %q is %d cells, want all 60 used", got, w)
+			}
+		})
+	}
+}
+
+func TestUndoAsksAboutSubtasks(t *testing.T) {
+	t.Parallel()
+	refusal := func(n int) fakeRevert {
+		return fakeRevert{err: fmt.Errorf("%w: %w", &task.OpenSubtasksError{Open: n}, app.ErrNeedsForce)}
+	}
+	m, src := undoModel(t, 80)
+	send(m, "s", "d")
+	src.reverts = []fakeRevert{refusal(2), refusal(1)}
+
+	send(m, "u")
+	if got := statusRow(m); got != "close 2 unfinished subtasks too? y/n" {
+		t.Errorf("question = %q", got)
+	}
+	send(m, "n")
+	wantReverts(t, src, "c2")
+	wantMsg(t, m, "", false)
+
+	send(m, "u")
+	if got := statusRow(m); got != "close 1 unfinished subtask too? y/n" {
+		t.Errorf("question = %q", got)
+	}
+	// The answer is for this step only: with nothing to take back in it, the
+	// one before is not forced.
+	src.reverts = []fakeRevert{{}}
+	send(m, "y")
+	wantReverts(t, src, "c2", "c2", "c2 force", "c1")
+
+	send(m, "U")
+	wantReverts(t, src, "c2", "c2", "c2 force", "c1", "c3")
+}
+
+func TestUndoCursor(t *testing.T) {
+	t.Parallel()
+
+	undone := func(t *testing.T, m *Model, src *fakeSource, written ...string) {
+		t.Helper()
+		send(m, "d")
+		src.reverts = []fakeRevert{{rev: task.Reverted{Written: written}, commits: 1}}
+		send(m, "u")
+	}
+
+	t.Run("first with a row", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		undone(t, m, src, "gone", idAE2, idAB1)
+		if got := m.cursorLine().TaskID; got != idAE2 {
+			t.Errorf("cursor on %q, want ae2", got)
+		}
+	})
+	t.Run("a category", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		cat := src.Board().Tasks[idCJ5].CatID
+		undone(t, m, src, cat, idAE2)
+		if l := m.cursorLine(); l.TaskID != "" || l.Cat != cat {
+			t.Errorf("cursor on %+v, want the header of tooling", l)
+		}
+	})
+	t.Run("none with a row", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		undone(t, m, src, "gone")
+		if got := m.cursorLine().TaskID; got != idZZ1 {
+			t.Errorf("cursor on %q, want it to stay on zz1", got)
+		}
+	})
+	t.Run("marks, folds and filter stay", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		cat := src.Board().Tasks[idCJ5].CatID
+		send(m, "d")
+		m.fold(cat, true)
+		cursorTo(t, m, idAF9, "")
+		send(m, "space")
+		src.reverts = []fakeRevert{{rev: task.Reverted{Written: []string{idCJ5, idAB1}}, commits: 1}}
+		send(m, "u")
+		if !m.folded[cat] || !m.marked[idAF9] || len(m.marked) != 1 {
+			t.Errorf("folded %v, marked %v", m.folded, m.marked)
+		}
+		if got := m.cursorLine().TaskID; got != idAB1 {
+			t.Errorf("cursor on %q, want ab1: cj5 is folded away", got)
+		}
+	})
+	t.Run("filter", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "/")
+		typeText(m, "tokens")
+		send(m, "enter")
+		cursorTo(t, m, idAD7, "")
+		want := plainScreen(m)[:18]
+		undone(t, m, src, idZZ1)
+		if got := plainScreen(m)[:18]; !m.filter.on() || !slices.Equal(got, want) {
+			t.Errorf("filter on: %v, tree\n%s\nwant\n%s", m.filter.on(), strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	})
+}
+
+func TestUndoKeys(t *testing.T) {
+	t.Parallel()
+
+	works := func(t *testing.T, m *Model, src *fakeSource) {
+		t.Helper()
+		send(m, "u", "U")
+		wantReverts(t, src, "a", "c1")
+	}
+	step := undoStep{Step: task.Step{Commits: []string{"a"}, Subject: "done a1"}}
+	t.Run("on a header", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		cursorTo(t, m, "", "")
+		m.undos = []undoStep{step}
+		src.reverts = []fakeRevert{{rev: task.Reverted{Written: []string{"gone"}}, commits: 1}}
+		if !m.isHeader(m.cursorLine()) {
+			t.Fatal("not on a header")
+		}
+		works(t, m, src)
+	})
+	t.Run("on an empty board", func(t *testing.T) {
+		t.Parallel()
+		src := source(board(t))
+		m := sized(New(src, Options{}), 80, 20)
+		m.undos = []undoStep{step}
+		works(t, m, src)
+	})
+	t.Run("on an unreadable row", func(t *testing.T) {
+		t.Parallel()
+		src := source(newerBoard(t))
+		m := sized(New(src, Options{}), 200, 20)
+		cursorTo(t, m, idNewer, "")
+		m.undos = []undoStep{step}
+		if got := lastHint(m); got != "u undo" {
+			t.Errorf("last hint = %q, want u undo", got)
+		}
+		works(t, m, src)
+	})
+	t.Run("hints", func(t *testing.T) {
+		t.Parallel()
+		m, _ := undoModel(t, 200)
+		wantHints := func(when string, plain, shifted bool) {
+			t.Helper()
+			if got := lastHint(m) == "u undo"; got != plain {
+				t.Errorf("%s: last hint = %q, want u undo: %v", when, lastHint(m), plain)
+			}
+			shiftDown(m)
+			if got := lastHint(m) == "U redo"; got != shifted {
+				t.Errorf("%s: last hint with Shift = %q, want U redo: %v", when, lastHint(m), shifted)
+			}
+			shiftUp(m)
+		}
+		wantHints("at the start", false, false)
+		send(m, "s", "d")
+		wantHints("after two actions", true, false)
+		send(m, "u")
+		wantHints("after one undo", true, true)
+		send(m, "u")
+		wantHints("after both undone", false, true)
+	})
+}
+
+// lastHint is the last hint of the bar as drawn, "u undo".
+func lastHint(m *Model) string {
+	h := m.hintEntries()
+	if len(h) == 0 {
+		return ""
+	}
+	return h[len(h)-1].key + " " + h[len(h)-1].word
+}

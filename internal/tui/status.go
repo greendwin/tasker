@@ -57,11 +57,16 @@ func (m *Model) appendRefs(label string, ts []*task.Task) {
 	if len(ts) == 0 {
 		return
 	}
+	m.appendMsg(label + ": " + headerRefs(ts))
+}
+
+// headerRefs is the refs of ts as the status bar lists them.
+func headerRefs(ts []*task.Task) string {
 	refs := make([]string, len(ts))
 	for i, t := range ts {
 		refs[i] = render.HeaderRef(t)
 	}
-	m.appendMsg(label + ": " + strings.Join(refs, ", "))
+	return strings.Join(refs, ", ")
 }
 
 // reportLanded lists landed after the error setError just showed, when err
@@ -99,13 +104,9 @@ func (m *Model) applyStatus(s task.Status) {
 		return
 	}
 	if n := m.subtasksBehind(targets, s); n > 0 {
-		noun := "subtasks"
-		if n == 1 {
-			noun = "subtask"
-		}
-		question := fmt.Sprintf("close %d unfinished %s too? y/n", n, noun)
+		question := closeQuestion(n)
 		if s == task.StatusInReview {
-			question = fmt.Sprintf("move %d open %s to review too? y/n", n, noun)
+			question = fmt.Sprintf("move %d open %s to review too? y/n", n, subtaskNoun(n))
 		}
 		m.confirm(question, func() tea.Cmd {
 			if live := m.visible(targets); len(live) > 0 {
@@ -116,6 +117,18 @@ func (m *Model) applyStatus(s task.Status) {
 		return
 	}
 	m.writeStatus(targets, s, false)
+}
+
+// closeQuestion asks whether to close n unfinished subtasks with their parent.
+func closeQuestion(n int) string {
+	return fmt.Sprintf("close %d unfinished %s too? y/n", n, subtaskNoun(n))
+}
+
+func subtaskNoun(n int) string {
+	if n == 1 {
+		return "subtask"
+	}
+	return "subtasks"
 }
 
 // subtasksBehind counts the descendants of targets that are behind s in rank,

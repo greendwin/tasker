@@ -31,6 +31,16 @@ type Source interface {
 	// warning is something the run noticed that did not fail it.
 	Command(fn func() (render.Summary, error)) (warning string, err error)
 
+	// LastStep is what the last Command wrote, also when its fn failed; it has
+	// no Commits when nothing was written.
+	LastStep() task.Step
+	// Revert takes back what step wrote, inside a Command. It never returns
+	// nil: what landed is there next to an error too, and after an
+	// ErrReadBack it is complete. Without force it refuses to cancel a new
+	// task over open subtasks, with a *task.OpenSubtasksError and before any
+	// write.
+	Revert(step task.Step, force bool) (*task.Reverted, error)
+
 	// Create makes a task, as tasker new/add does. reclaimedFrom is the task
 	// that lost an alias the new task took, or nil.
 	Create(title, parentRef, description, cat string) (created, reclaimedFrom *task.Task, pulled []*task.Task, err error)
@@ -171,6 +181,10 @@ type Model struct {
 	edit *inlineEdit
 	// move is the move-mode state, while mode is modeMove.
 	move *moveState
+
+	// undos and redos are the steps u and U revert next, the newest last. They
+	// last for the session.
+	undos, redos []undoStep
 
 	// sync is the sync in the background and what the bar says about it.
 	sync syncState

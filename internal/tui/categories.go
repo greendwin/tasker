@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/greendwin/tasker/internal/render"
@@ -15,10 +17,7 @@ func (m *Model) newCategory() {
 		err := m.command(func() (render.Summary, error) {
 			var err error
 			c, err = m.src.NewCategory(name)
-			if err != nil {
-				return render.Summary{}, err
-			}
-			return render.Summary{Verb: "cat new", Words: []string{c.Name}}, nil
+			return render.Summary{Verb: "cat new", Words: []string{strings.TrimSpace(name)}}, err
 		})
 		m.rebuild()
 		if err != nil {
@@ -58,11 +57,9 @@ func notACategoryMsg(cat string) string {
 // writeRename renames category id to name, as one command.
 func (m *Model) writeRename(id, name string) error {
 	return m.command(func() (render.Summary, error) {
-		old := m.categoryName(id)
-		if _, err := m.src.RenameCategory(id, name); err != nil {
-			return render.Summary{}, err
-		}
-		return render.Summary{Verb: "cat rename", Words: []string{old, m.categoryName(id)}}, nil
+		summary := render.Summary{Verb: "cat rename", Words: []string{m.categoryName(id), strings.TrimSpace(name)}}
+		_, err := m.src.RenameCategory(id, name)
+		return summary, err
 	})
 }
 

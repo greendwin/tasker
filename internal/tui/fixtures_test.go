@@ -72,12 +72,62 @@ type fakeSource struct {
 	outside        []string
 	// heal runs first in Command, as the real heal that may reload the board.
 	heal func()
+	// commandErr fails Command before its fn runs, as a failed heal does.
+	commandErr error
+
+	// step is what LastStep returns: the commits c1, c2, ... of the last
+	// Command, one per write that landed. landedCommits counts them all.
+	step          task.Step
+	landedCommits int
+	// reverts is what the next calls of Revert do, in order; with none left
+	// each writes zz1. reverted logs the calls.
+	reverts  []fakeRevert
+	reverted []string
+}
+
+// fakeRevert is one answer of Revert: what it returns and how many commits it
+// makes.
+type fakeRevert struct {
+	rev     task.Reverted
+	err     error
+	commits int
+}
+
+// land adds n commits to the running command's step.
+func (s *fakeSource) land(n int) {
+	for range n {
+		s.landedCommits++
+		s.step.Commits = append(s.step.Commits, fmt.Sprintf("c%d", s.landedCommits))
+	}
+}
+
+func (s *fakeSource) LastStep() task.Step { return s.step }
+
+func (s *fakeSource) Revert(step task.Step, force bool) (*task.Reverted, error) {
+	line := strings.Join(step.Commits, " ")
+	if force {
+		line += " force"
+	}
+	s.reverted = append(s.reverted, line)
+	if !s.open {
+		s.outside = append(s.outside, "Revert "+line)
+	}
+	r := fakeRevert{rev: task.Reverted{Written: []string{idZZ1}}, commits: 1}
+	if len(s.reverts) > 0 {
+		r, s.reverts = s.reverts[0], s.reverts[1:]
+	}
+	s.land(r.commits)
+	return &r.rev, r.err
 }
 
 // Command runs fn as the real source does, minus the board: it counts the
 // call, keeps the summary, and reports commandWarning.
 func (s *fakeSource) Command(fn func() (render.Summary, error)) (string, error) {
 	s.commands++
+	s.step = task.Step{}
+	if s.commandErr != nil {
+		return "", s.commandErr
+	}
 	if s.heal != nil {
 		s.heal()
 	}
@@ -85,6 +135,7 @@ func (s *fakeSource) Command(fn func() (render.Summary, error)) (string, error) 
 	defer func() { s.open = false }()
 	summary, err := fn()
 	s.summary = summary
+	s.step.Subject = strings.TrimPrefix(firstLine(summary.Message()), "tasker: ")
 	return s.commandWarning, err
 }
 
@@ -96,11 +147,15 @@ func (s *fakeSource) write(line string) error {
 	}
 	s.writeCount++
 	if s.writeErr != nil && s.writeCount == s.failAfter+1 {
+		if s.landedOnFail || errors.Is(s.writeErr, task.ErrReadBack) {
+			s.land(1)
+		}
 		if s.landedOnFail && len(s.boards) > 1 {
 			s.boards = s.boards[1:]
 		}
 		return s.writeErr
 	}
+	s.land(1)
 	if len(s.boards) > 1 {
 		s.boards = s.boards[1:]
 	}
