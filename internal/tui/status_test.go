@@ -294,6 +294,9 @@ func TestStatusKeyTable(t *testing.T) {
 				send(m, key)
 				if key == "R" && cur == p {
 					wantCalls(t, src)
+					if m.msg != "" || m.mode != modeNormal {
+						t.Errorf("R on pending: msg %q, mode %v", m.msg, m.mode)
+					}
 					continue
 				}
 				wantCalls(t, src, "SetStatuses ["+idAB1+"] "+names[want]+" force=false")
@@ -316,17 +319,6 @@ func TestResettingAParentDoesNotAsk(t *testing.T) {
 		t.Fatalf("asked: %q", statusRow(m))
 	}
 	wantCalls(t, src, "SetStatuses ["+idAB1+"] pending force=false")
-}
-
-func TestResetOnPendingWithNoHistoryWritesNothing(t *testing.T) {
-	t.Parallel()
-	src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusPending}))
-	m := sized(New(src, Options{}), 80, 12)
-	send(m, "R")
-	wantCalls(t, src)
-	if m.msg != "" || m.mode != modeNormal {
-		t.Errorf("msg %q mode %v", m.msg, m.mode)
-	}
 }
 
 func TestMarkedStatusKeysOnlySet(t *testing.T) {
