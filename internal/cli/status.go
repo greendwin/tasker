@@ -134,11 +134,12 @@ func newStatusCmds(e *env) []*cobra.Command {
 			use = v.name + " [<ref>...] [--rev]"
 		}
 		cmd := &cobra.Command{
-			Use:     use,
-			Aliases: v.aliases,
-			Short:   v.short,
-			Long:    long,
-			Args:    args,
+			Use:               use,
+			Aliases:           v.aliases,
+			Short:             v.short,
+			Long:              long,
+			Args:              args,
+			ValidArgsFunction: e.completeRefs(0),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return runStatus(e, v, args, force, rev)
 			},

@@ -271,6 +271,9 @@ func newRootCmd(e *env) *cobra.Command {
 
 	cmd.PersistentFlags().StringVar(&e.colorMode, "color", "auto",
 		`when to colorize output: "auto", "always" or "never"`)
+	completeFlag(cmd, "color", cobra.FixedCompletions([]cobra.Completion{"auto", "always", "never"}, noFileNames))
+	// Nothing tasker takes is a file name.
+	cmd.CompletionOptions.SetDefaultShellCompDirective(noFileNames)
 	cmd.Flags().BoolVarP(&showVersion, "version", "V", false, "print the tasker version and exit")
 
 	cmd.AddCommand(newListCmd(e))

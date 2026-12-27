@@ -48,9 +48,10 @@ func newCatCmd(e *env) *cobra.Command {
 	})
 
 	cmd.AddCommand(&cobra.Command{
-		Use:   "rename <cat> <name>",
-		Short: "Rename a category",
-		Args:  cobra.ExactArgs(2),
+		Use:               "rename <cat> <name>",
+		Short:             "Rename a category",
+		Args:              cobra.ExactArgs(2),
+		ValidArgsFunction: e.completeCategoryArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withApp(e, func(a *app.App) error {
 				return e.command(a, func() (render.Summary, error) {
@@ -89,7 +90,8 @@ func newCatCmd(e *env) *cobra.Command {
 		Short: "Remove a category no story uses",
 		Long: "Remove a category. It is refused while any story, open or closed, still\n" +
 			"uses the category.",
-		Args: cobra.ExactArgs(1),
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: e.completeCategoryArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withApp(e, func(a *app.App) error {
 				return e.command(a, func() (render.Summary, error) {
