@@ -76,14 +76,16 @@ a single one, so that category names with spaces complete to one word.
 
 | Where | Offers |
 |---|---|
-| refs of `view`, `list`, `journal`, `edit`, `comment`, `label`, `todo`, `untodo`, `move`, `order`, the status commands; the parent of `add`; `--parent` | aliases of open tasks, described by title |
+| refs of `view`, `list`, `journal`, `edit`, `comment`, `label`, `todo`, `untodo`, `move`, the status commands; `search --parent` | aliases of open tasks, described by title |
+| the parent of `add`; `move --parent`; the first ref of `order` | the same, then category names |
+| the next refs of `order` | tasks after a task, categories after a category |
 | `--cat`; the category of `cat rename` and `cat rm` | category names |
 | `search --status` | statuses, without reading the board |
 | `label --add`, `label --remove`, `search --label` | labels in use, never `t:` ones |
 | `--color` | `auto`, `always`, `never` |
 
-- Open means not done and not cancelled, for every command: a closed task's ref is typed by
-  hand. An open task with no alias is offered by its id; stubs are left out.
+- Open means not done and not cancelled. Only `reset` offers closed tasks too, those that
+  still have an alias; for the other commands a closed task's ref is typed by hand. An open task with no alias is offered by its id; stubs are left out.
 - A ref typed up to its slash completes to `alias/id`: `l0/` to `l0/bd90e76`.
 - Refs already on the line are not offered again. A command that takes one ref offers
   nothing after it.

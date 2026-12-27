@@ -40,18 +40,20 @@ func TestBashScript(t *testing.T) {
 	taskerOnPath(t, "bash")
 	dir := testrepo.New(t)
 	seedCategories(t, dir, "feature complete", "feature x", "bugs")
+	mustRun(t, dir, "new", "Story A")
 
-	for _, tc := range []struct{ flags, typed, want string }{
-		{"", "bu", "bugs\n"},
-		{"", "fe", "feature\\ complete\nfeature\\ x\n"},
-		{"", `feature\ `, "feature\\ complete\nfeature\\ x\n"},
-		{"", `feature\ c`, "feature\\ complete\n"},
-		{"--no-descriptions", "fe", "feature\\ complete\nfeature\\ x\n"},
+	for _, tc := range []struct{ words, flags, typed, want string }{
+		{"new --cat", "", "bu", "bugs\n"},
+		{"new --cat", "", "fe", "feature\\ complete\nfeature\\ x\n"},
+		{"add", "", "fe", "feature\\ complete\nfeature\\ x\n"}, // beside tasks
+		{"new --cat", "", `feature\ `, "feature\\ complete\nfeature\\ x\n"},
+		{"new --cat", "", `feature\ c`, "feature\\ complete\n"},
+		{"new --cat", "--no-descriptions", "fe", "feature\\ complete\nfeature\\ x\n"},
 	} {
 		cmd := exec.Command("bash", "--norc", "-c", `
 source `+bashCompletion+`
 source <(tasker completion bash `+tc.flags+`)
-COMP_WORDS=(tasker new --cat "$1") COMP_CWORD=3 COMP_TYPE=9
+COMP_WORDS=(tasker `+tc.words+` "$1") COMP_CWORD=$((${#COMP_WORDS[@]}-1)) COMP_TYPE=9
 COMP_LINE="${COMP_WORDS[*]}"
 COMP_POINT=${#COMP_LINE}
 __start_tasker 2>/dev/null
@@ -62,7 +64,7 @@ printf '%s\n' "${COMPREPLY[@]}"`, "bash", tc.typed)
 			t.Fatalf("bash: %v\n%s", err, out)
 		}
 		if got := string(out); got != tc.want {
-			t.Errorf("%s: bash completes %q to %q, want %q", tc.flags, tc.typed, got, tc.want)
+			t.Errorf("%s %s: bash completes %q to %q, want %q", tc.words, tc.flags, tc.typed, got, tc.want)
 		}
 	}
 }

@@ -53,7 +53,7 @@ func newSearchCmd(e *env) *cobra.Command {
 	completeFlag(cmd, "status", completeStatuses)
 	completeFlag(cmd, "label", e.completeLabels(false, func(string) bool { return true }))
 	completeFlag(cmd, "cat", e.completeCategories)
-	completeFlag(cmd, "parent", e.completeParent(false))
+	completeFlag(cmd, "parent", e.completeSearchParent)
 	return cmd
 }
 

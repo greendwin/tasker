@@ -45,7 +45,7 @@ func newMoveCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&dest.noCat, "no-cat", false, "make the task(s) root stories with no category")
 	cmd.Flags().BoolVar(&dest.delete, "delete", false, "remove the task(s) from this clone, if not yet pushed")
 	cmd.Flags().BoolVar(&dest.force, "force", false, "with --delete, remove the subtasks too")
-	completeFlag(cmd, "parent", e.completeParent(true))
+	completeFlag(cmd, "parent", e.completeMoveParent)
 	completeFlag(cmd, "cat", e.completeCategories)
 
 	return cmd

@@ -9,8 +9,12 @@ import (
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// noFiles is the directive line that keeps the shell from offering file names.
-const noFiles = ":4"
+// The directive lines that keep the shell from offering file names; keepOrder
+// also has it list the candidates in tasker's order.
+const (
+	noFiles   = ":4"
+	keepOrder = ":36"
+)
 
 // completions asks tasker, as a shell does on Tab, what may stand in place of
 // the last argument; it returns the candidates, sorted, and the directive.
@@ -32,7 +36,7 @@ func wantCompletions(t *testing.T, dir string, args, want []string) {
 	if !slices.Equal(got, want) {
 		t.Errorf("%q offers %q, want %q", args, got, want)
 	}
-	if directive != noFiles {
+	if directive != noFiles && directive != keepOrder {
 		t.Errorf("%q directive = %s, want %s", args, directive, noFiles)
 	}
 }
@@ -45,15 +49,19 @@ func TestCompleteRefs(t *testing.T) {
 	b := refOf(t, mustRun(t, dir, "add", a, "Task B"), "added")
 	c := refOf(t, mustRun(t, dir, "add", a, "Task C"), "added")
 	mustRun(t, dir, "done", c)
-	rowA, rowB := a+"\tStory A", b+"\tTask B"
+	rowA, rowB, rowC := a+"\tStory A", b+"\tTask B", c+"\tTask C"
 	aID := resolveTask(t, boardOf(t, dir), a).ID
 	fullA := a + "/" + aID[:7]
 
 	for _, cmd := range []string{
 		"view", "list", "journal", "edit", "comment", "label", "todo", "untodo", "move",
-		"order", "start", "review", "reset", "done", "cancel", "add",
+		"order", "start", "review", "done", "cancel", "add",
 	} {
 		wantCompletions(t, dir, []string{cmd, ""}, []string{rowA, rowB})
+	}
+	// Reopening closed tasks is what reset is for.
+	for _, cmd := range []string{"reset", "reopen"} {
+		wantCompletions(t, dir, []string{cmd, ""}, []string{rowA, rowB, rowC})
 	}
 
 	for _, tc := range []struct {
@@ -104,6 +112,46 @@ func TestCompleteCategories(t *testing.T) {
 	wantCompletions(t, dir, []string{"new", "--cat", "fe"}, []string{"feature complete"})
 	wantCompletions(t, dir, []string{"cat", "rename", "bugs", ""}, nil)
 	wantCompletions(t, dir, []string{"cat", "rm", "bugs", ""}, nil)
+}
+
+// A category may stand in place of a task for some commands: Tab offers the
+// categories after the tasks, and order does not mix the two.
+func TestCompleteTasksAndCategories(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	seedCategories(t, dir, "feature complete", "bugs", "zebra")
+	a := refOf(t, mustRun(t, dir, "new", "Story A"), "created")
+	b := refOf(t, mustRun(t, dir, "new", "Story B"), "created")
+	rowA, rowB := a+"\tStory A", b+"\tStory B"
+	const complete, bugs, zebra = "feature complete", "bugs", "zebra"
+
+	// Tasks first.
+	rows := []string{rowA, rowB}
+	slices.Sort(rows)
+	want := strings.Join(append(rows, complete, bugs, zebra, keepOrder), "\n") + "\n"
+	if got := mustRun(t, dir, "__complete", "add", ""); got != want {
+		t.Errorf("add offers\n%s, want\n%s", got, want)
+	}
+
+	for _, tc := range []struct {
+		args, want []string
+	}{
+		{[]string{"order", ""}, []string{rowA, rowB, complete, bugs, zebra}},
+		{[]string{"order", "--front", ""}, []string{rowA, rowB, complete, bugs, zebra}},
+		{[]string{"order", "zebra", ""}, []string{complete, bugs}},
+		{[]string{"order", "zebra", "bugs", ""}, []string{complete}},
+		{[]string{"move", a, "--parent", ""}, []string{rowB, complete, bugs, zebra}},
+		{[]string{"add", "fe"}, []string{complete}},
+	} {
+		got, directive := completions(t, dir, tc.args...)
+		if want := slices.Sorted(slices.Values(tc.want)); !slices.Equal(got, want) || directive != keepOrder {
+			t.Errorf("%q offers %q %s, want %q", tc.args, got, directive, want)
+		}
+	}
+	wantCompletions(t, dir, []string{"order", a, ""}, []string{rowB})
+	wantCompletions(t, dir, []string{"add", "bugs", ""}, nil)
+	wantCompletions(t, dir, []string{"search", "--parent", ""}, []string{rowA, rowB})
 }
 
 func TestCompleteNames(t *testing.T) {

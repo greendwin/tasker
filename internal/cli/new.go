@@ -47,7 +47,7 @@ func newAddCmd(e *env) *cobra.Command {
 			"view prints it. A category is accepted too, when <parent> names no task:\n" +
 			"the new task is then a root story in it. Tasks nest without a depth limit.",
 		Args:              cobra.ExactArgs(2),
-		ValidArgsFunction: e.completeRefs(1),
+		ValidArgsFunction: e.completeAddParent,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCreate(e, args[0], args[1], desc, "", "added", edit)
 		},

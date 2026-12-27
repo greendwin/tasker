@@ -37,7 +37,8 @@ tasker completion zsh --install
 ```
 
 Run the one for your shell, then open a new shell. Tab then completes commands and flags,
-the refs of open tasks with their titles, categories, statuses and labels.
+the refs of open tasks with their titles, categories, statuses and labels. After `reset` it
+offers closed tasks as well.
 
 The command adds a block between `# >>> tasker completion >>>` and
 `# <<< tasker completion <<<` to `~/.bashrc` or `~/.zshrc`, and changes nothing else.
