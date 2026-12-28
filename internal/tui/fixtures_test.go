@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -370,7 +369,7 @@ const (
 
 type taskSpec struct {
 	id, alias, title, parent, ord, cat, desc string
-	status, prev                             task.Status
+	status                                   task.Status
 	labels                                   []string
 }
 
@@ -407,14 +406,6 @@ func boardWithRepairs(specs ...taskSpec) *task.Board {
 			labels = append(labels, task.StatusPrefix+statusLabel)
 		}
 		snap := task.Snapshot{ID: s.id, Title: s.title, Closed: closed, Labels: labels, Description: s.desc}
-		if s.prev != task.StatusPending {
-			at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-			for i, st := range []task.Status{s.prev, s.status} {
-				c, l := task.StatusLabel(st)
-				snap.StatusSteps = append(snap.StatusSteps, task.StatusStep{State: true, Closed: c, Label: l,
-					Author: "a", At: at.Add(time.Duration(i) * 10 * time.Second)})
-			}
-		}
 		snaps = append(snaps, snap)
 	}
 	return task.NewBoard(snaps)

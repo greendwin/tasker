@@ -80,5 +80,7 @@ When to update the board:
 
 - After superpowers:writing-plans saves a plan, run `/prepare-plan` on it.
 - When a plan task's commit lands, `tasker review` the tickets named in its heading.
+- When a story's last open subtask goes to review, `tasker review` the story too, but only
+  if all of its work is finished; tasker never does it for you. Otherwise leave it in progress.
 - Before superpowers:finishing-a-development-branch, run `/finalize-plan`.
 <!-- tasker:end -->

@@ -129,7 +129,7 @@ func tuiSyncEnd(dir string, res gitbug.SyncResult, err error) syncEnd {
 		end.summary = syncSummary(res, moved)
 	}
 	if err == nil {
-		text := strings.Join(append([]string{syncSummary(res, moved)}, res.Warnings...), " · ")
+		text := strings.Join(append([]string{syncStatusText(res, moved)}, res.Warnings...), " · ")
 		end.line = tui.SyncResult{Text: text, Warn: len(res.Warnings) > 0}
 		return end
 	}

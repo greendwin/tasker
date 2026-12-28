@@ -91,7 +91,7 @@ func TestInstallNewFile(t *testing.T) {
 	} {
 		path := filepath.Join(shellHome(t), tc.file)
 		out := install(t, tc.shell)
-		if want := "Added tasker completion to " + path + ". Open a new shell to use it.\n"; out != want {
+		if want := "Added tasker completion to " + path + ". Open a new shell to use it, or run exec " + tc.shell + ".\n"; out != want {
 			t.Errorf("%s: stdout = %q, want %q", tc.shell, out, want)
 		}
 		if tc.shell == "bash" {
@@ -163,7 +163,7 @@ func TestInstallAgain(t *testing.T) {
 func TestInstallReplaces(t *testing.T) {
 	path := filepath.Join(shellHome(t), ".bashrc")
 	write(t, path, "# >>> tasker completion >>>\nold\n# <<< tasker completion <<<\n")
-	if out, want := install(t, "bash"), "Updated tasker completion in "+path+". Open a new shell to use it.\n"; out != want {
+	if out, want := install(t, "bash"), "Updated tasker completion in "+path+". Open a new shell to use it, or run exec bash.\n"; out != want {
 		t.Errorf("stdout = %q, want %q", out, want)
 	}
 	if got := read(t, path); got != bashBlock(bashCompletionFiles[0]) {
@@ -176,7 +176,7 @@ func TestInstallMarkerInText(t *testing.T) {
 	path := filepath.Join(shellHome(t), ".zshrc")
 	old := "echo '# >>> tasker completion >>>'\n"
 	write(t, path, old)
-	if out, want := install(t, "zsh"), "Added tasker completion to "+path+". Open a new shell to use it.\n"; out != want {
+	if out, want := install(t, "zsh"), "Added tasker completion to "+path+". Open a new shell to use it, or run exec zsh.\n"; out != want {
 		t.Errorf("stdout = %q, want %q", out, want)
 	}
 	if got := read(t, path); got != old+"\n"+zshBlock {

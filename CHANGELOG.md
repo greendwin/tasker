@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 — 2026-12-28
 
 - TUI: `u` undoes the last action made in this session and `U` brings it back, one action per press, for every edit except comments; a sync is not one. What someone else changed since is left alone, and the status bar says so. That holds also for a change made in the very moment of the undo: it is refused, and the next `u` leaves that field alone. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled. For one that someone else cancelled the bar says `already cancelled`.
 - `tasker journal [<ref>...]` prints what changed on the board, newest first: each command with the tasks it changed and how. `-n` and `--since` say how far back.
@@ -9,6 +9,11 @@
 - **Changed:** TUI: `S` (`Shift+S`) sets a task to review; `r` does nothing now. It was easy to mix up with `ctrl+r`, which shows the tasks in review.
 - Shell completion offers refs with their titles, categories, statuses and labels, where it used to offer file names. Only open tasks are offered, except for `reset`, which also takes closed ones. `add`, `move --parent` and `order` offer categories beside the tasks. `l0/` completes to `l0/bd90e76`.
 - `tasker completion bash --install` and `tasker completion zsh --install` set completion up in `~/.bashrc` or `~/.zshrc`; running them again changes nothing. A read-only file is left alone.
+- **Changed:** a parent that rework pulled back stays in progress when that work is reviewed, done or cancelled, since its subtasks may not be all of its work: review it by name when it is ready. It used to return to review by itself. The results of the MCP tools `finish_task` and `cancel_task` no longer have `back_in_review`.
+- **Changed:** the `/finalize-plan` skill and the tasker rules in `CLAUDE.md` tell the agent to review a story by name once all of its work is finished. Run `npx skills add greendwin/tasker`, then `/setup-tasker`, to update a repository's rules; `/setup-tasker` also names the command that sets completion up.
+- **Changed:** TUI: hiding closed tasks with `a` or `A` also hides those that closed during the session, which used to stay until you quit. `a` hides at once when every closed task of the story, or of the category, is on screen already.
+- **Changed:** TUI: the result of a sync reads like the other status messages: `synced with origin: sent 1 task`.
+- **Fixed:** Tab in a shell that still has mcp-tasker's completion loaded no longer prints `unmatched '`. Open a new shell to have refs and commands completed.
 - **Changed:** `Ctrl+C` or SIGTERM during a command that has begun to write lets the whole command finish, so its writes still become one commit; tasker then exits with 130 or 143. A second one exits at once. It used to stop between two writes. `$EDITOR` is not affected.
 - **Changed:** `tasker search` refuses an empty `--label` or `--status`, which matched nothing or everything.
 - **Fixed:** a `tasker upgrade` whose `.tasker/` import fails partway takes back what it wrote, so the next run imports everything. When the board lacks tasks of `.tasker/`, a rerun names their old ids instead of saying "already imported".

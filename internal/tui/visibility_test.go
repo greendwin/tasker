@@ -66,24 +66,100 @@ func TestTaskClosedElsewhereKeepsItsRow(t *testing.T) {
 	}
 }
 
-func TestKeptRowSurvivesFoldAndToggles(t *testing.T) {
+// keptAF9 is a model where af9 closed after it was drawn open.
+func keptAF9(t *testing.T) *Model {
+	t.Helper()
 	done := board(t, specsWith(map[string]task.Status{idAF9: task.StatusDone})...)
 	m := sized(New(source(standardBoard(t), done), Options{}), 100, 20)
 	m.Update(changedMsg{})
-	check := func(step string) {
-		t.Helper()
-		if _, ok := drawn(m, idAF9); !ok {
-			t.Fatalf("after %s af9 gone:\n%s", step, plainTree(m))
-		}
+	wantDrawn(t, m, "the reload", idAF9, true)
+	return m
+}
+
+func wantDrawn(t *testing.T, m *Model, after, id string, want bool) {
+	t.Helper()
+	if _, ok := drawn(m, id); ok != want {
+		t.Fatalf("after %s: %s drawn %t, want %t:\n%s", after, id, ok, want, plainTree(m))
 	}
+}
+
+func TestKeptRowSurvivesFold(t *testing.T) {
+	m := keptAF9(t)
 	cursorTo(t, m, "", "legacy:backend")
 	send(m, "h", "l")
-	check("fold")
+	wantDrawn(t, m, "fold", idAF9, true)
+}
+
+func TestCapitalAOffHidesKeptRows(t *testing.T) {
+	m := keptAF9(t)
+	send(m, "A")
+	wantDrawn(t, m, "A", idAF9, true)
+	send(m, "A")
+	wantDrawn(t, m, "A twice", idAF9, false)
+	wantDrawn(t, m, "A twice", idAB1, true)
+}
+
+// Hiding ends what was kept so far; a task closed later is kept again.
+func TestTaskClosedAfterHidingIsKept(t *testing.T) {
+	done := board(t, specsWith(map[string]task.Status{idAF9: task.StatusDone})...)
+	m := sized(New(source(standardBoard(t), done), Options{}), 100, 20)
 	send(m, "A", "A")
-	check("A twice")
-	cursorTo(t, m, idAB1, "")
-	send(m, "a", "a")
-	check("a twice")
+	m.Update(changedMsg{})
+	wantDrawn(t, m, "the reload", idAF9, true)
+}
+
+func TestAHidesKeptRowsOfItsStory(t *testing.T) {
+	for _, on := range []struct{ name, id, cat string }{
+		{"story", idAB1, ""}, {"header", "", "legacy:backend"},
+	} {
+		t.Run(on.name, func(t *testing.T) {
+			m := keptAF9(t)
+			cursorTo(t, m, on.id, on.cat)
+			send(m, "a") // ac3 was still hidden
+			wantDrawn(t, m, "a", idAF9, true)
+			wantDrawn(t, m, "a", idAC3, true)
+			send(m, "a")
+			wantDrawn(t, m, "a twice", idAF9, false)
+			wantDrawn(t, m, "a twice", idAC3, false)
+		})
+	}
+}
+
+func TestAHidesAtOnceWhenAllClosedAreDrawn(t *testing.T) {
+	open := []taskSpec{
+		{id: idAB1, alias: "ab1", title: "One", ord: "a", cat: "tooling"},
+		{id: idAC3, alias: "ac3", title: "Sub one", parent: idAB1, ord: "a"},
+		{id: idCJ5, alias: "cj5", title: "Two", ord: "b", cat: "tooling"},
+		{id: idCJ6, alias: "cj6", title: "Sub two", parent: idCJ5, ord: "a"},
+	}
+	closed := append([]taskSpec(nil), open...)
+	closed[1].status, closed[3].status = task.StatusDone, task.StatusDone
+	for _, tc := range []struct {
+		name, id, cat string
+		other         bool // whether the other story's row stays
+	}{
+		{"story", idAB1, "", true}, {"header", "", "legacy:tooling", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := sized(New(source(board(t, open...), board(t, closed...)), Options{}), 100, 20)
+			m.Update(changedMsg{})
+			cursorTo(t, m, tc.id, tc.cat)
+			send(m, "a")
+			wantDrawn(t, m, "a", idAC3, false)
+			wantDrawn(t, m, "a", idCJ6, tc.other)
+			send(m, "a")
+			wantDrawn(t, m, "a twice", idAC3, true)
+		})
+	}
+}
+
+// An explicit hide also ends what a filter keeps on screen.
+func TestHidingUnderAFilter(t *testing.T) {
+	m := keptAF9(t)
+	send(m, "/", "r", "e", "v", "o", "k", "e", "enter")
+	wantDrawn(t, m, "the filter", idAF9, true)
+	send(m, "A", "A")
+	wantDrawn(t, m, "A twice", idAF9, false)
 }
 
 func TestKeptRowUnderClosedStory(t *testing.T) {

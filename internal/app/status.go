@@ -69,10 +69,8 @@ func (a *App) CheckStatuses(refs []string, s task.Status, force bool) error {
 //
 // Nothing moves a parent ahead unless it is named or carried by --force under
 // a named task: starting a subtask leaves its pending parent pending, and
-// finishing the last one leaves its parent where it is.
-// There is one exception: review, done and cancel return to review a parent
-// that was in review or closed before it went back to in-progress, once
-// nothing beneath it is open; it is never closed for the user.
+// finishing the last one leaves its parent where it is, also when work beneath
+// it had pulled it back out of review: the subtasks need not be all of its work.
 //
 // It returns every task written, in write order, read off the board as it
 // stands afterwards; a command with nothing to change writes nothing and
@@ -109,9 +107,9 @@ func (a *App) SetStatuses(refs []string, s task.Status, force bool) ([]*task.Tas
 // to be written, or the refusal that stops it before any write.
 //
 // The order of the steps is the decision: the targets (the named tasks and
-// what --force carries), then the ancestors the lowered targets pull back, the
-// ones review and a close return to review, and only then the judge, so that it sees the board as the whole
-// command leaves it — a descendant that is also a target counts at s.
+// what --force carries), then the ancestors the lowered targets pull back, and
+// only then the judge, so that it sees the board as the whole command leaves
+// it — a descendant that is also a target counts at s.
 func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, error) {
 	named, err := a.resolveAll(refs)
 	if err != nil {
@@ -132,15 +130,6 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 		}
 	}
 	back = append(back, pullBacks(a.board, lowered, after)...)
-	if s.Rank() > 0 {
-		var finished []change // not done to cancelled, which finishes no work
-		for _, c := range ahead {
-			if c.task.Status.Rank() < s.Rank() {
-				finished = append(finished, c)
-			}
-		}
-		ahead = append(ahead, a.returns(finished, after, status)...)
-	}
 
 	if s.Rank() > 0 {
 		for _, t := range named {
@@ -164,35 +153,6 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 		return a.board.Depth(y.task.ID) - a.board.Depth(x.task.ID)
 	})
 	return append(back, ahead...), nil
-}
-
-// returns is the changes that put back in review the ancestors of moved, the
-// tasks a review or a close moves ahead: each one in progress whose previous
-// status was in-review or closed, once nothing beneath it is open. Such a
-// parent was pulled back by rework, and the rework is over. It goes to review
-// even when it was closed before: closing it again is the user's to say.
-//
-// Each PullChain is walked nearest first, past the ancestors that are not
-// open, and ends at the first open one that stays. after is updated as it
-// goes, so a parent counts as in review for the one above it, and an ancestor
-// two tasks share is returned once.
-func (a *App) returns(moved []change, after map[string]task.Status, status func(*task.Task) task.Status) []change {
-	open := func(t *task.Task) bool { return status(t).Rank() == 0 }
-	var out []change
-	for _, c := range moved {
-		for _, anc := range a.board.PullChain(c.task.ID) {
-			if !open(anc) {
-				continue
-			}
-			if status(anc) != task.StatusInProgress || anc.PrevStatus.Rank() == 0 ||
-				slices.ContainsFunc(a.board.Descendants(anc.ID), open) {
-				break
-			}
-			after[anc.ID] = task.StatusInReview
-			out = append(out, change{task: anc, to: task.StatusInReview})
-		}
-	}
-	return out
 }
 
 // shallowFirst sorts cs in place by depth on b, shallowest first, keeping the

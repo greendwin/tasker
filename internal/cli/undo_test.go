@@ -170,7 +170,6 @@ func (b *undoBoard) state() map[string]any {
 	out := map[string]any{}
 	for id, t := range a.Board().Tasks {
 		c := *t
-		c.PrevStatus = 0
 		if len(c.Labels) == 0 {
 			c.Labels = nil
 		}
