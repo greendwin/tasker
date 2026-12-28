@@ -6,10 +6,21 @@ import (
 )
 
 // command runs one user action as one source Command, so that all its source
-// calls, checks included, see the healed board and land in one commit. A
-// warning with no error shows in the status bar; callers show an error after
-// it, which wins. Update then counts what is unsynced again.
+// calls, checks included, see the healed board and land in one commit. What it
+// wrote is the next step to undo, a failure's writes too, so fn gives its
+// summary on failure as well.
 func (m *Model) command(fn func() (render.Summary, error)) error {
+	err := m.run(fn)
+	if step := m.src.LastStep(); len(step.Commits) > 0 {
+		m.undos, m.redos = append(m.undos, undoStep{Step: step}), nil
+	}
+	return err
+}
+
+// run is command without the step to undo. A warning with no error shows in
+// the status bar; callers show an error after it, which wins. Update then
+// counts what is unsynced again.
+func (m *Model) run(fn func() (render.Summary, error)) error {
 	warning, err := m.src.Command(fn)
 	m.sync.wrote = true
 	if err == nil && warning != "" {

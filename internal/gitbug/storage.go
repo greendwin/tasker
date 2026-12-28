@@ -34,6 +34,10 @@ type boardStorage struct {
 	cur *scope
 	// loaded is LoadedTip, also under mu.
 	loaded repository.Hash
+	// last is the commits the scope closed last made, also under mu.
+	last []string
+	// squashedFrom and squashedTo are what Squashed returns, also under mu.
+	squashedFrom, squashedTo repository.Hash
 	// newer and hiddenKeys are what unreadable.go knows, also under mu.
 	newer      map[repository.Hash]bool
 	hiddenKeys map[string][]string
@@ -219,6 +223,21 @@ func (s *boardStorage) UpdateRef(ctx context.Context, namespace string, key stri
 // is not there.
 func (s *boardStorage) RemoveRef(ctx context.Context, namespace string, key string) error {
 	return s.writeBoard(ctx, fixedMessage(boardMessage(namespace, key)), func(root repository.Hash) (repository.Hash, bool, error) {
+		return boardWithout(ctx, s.objects, root, namespace, key)
+	})
+}
+
+// removeRefAt is RemoveRef for a namespace/key that is at old;
+// repository.ErrRefChanged when it is not.
+func (s *boardStorage) removeRefAt(ctx context.Context, namespace, key string, old repository.Hash) error {
+	return s.writeBoard(ctx, fixedMessage(boardMessage(namespace, key)), func(root repository.Hash) (repository.Hash, bool, error) {
+		head, err := boardHead(ctx, s.objects, s.ref.name(), root, namespace, key)
+		if err != nil {
+			return "", false, err
+		}
+		if head != old {
+			return "", false, repository.ErrRefChanged
+		}
 		return boardWithout(ctx, s.objects, root, namespace, key)
 	})
 }

@@ -119,7 +119,8 @@ validates on read and self-heals (below).
 A second decision, on isolating and undoing an agent's edits, was settled the same way:
 **tasker behaves as a global tracker and does not fight git-bug's model.** A journal of
 recent operations is provided for visibility; there is no undo command, and putting tasks
-back is a manual (if batched) action.
+back is a manual (if batched) action. (The TUI has an undo since
+`2026-12-27-tui-undo-redo-design.md`.)
 
 ## Data model
 
@@ -358,7 +359,8 @@ timestamp with the Lamport clock as a tiebreak, which is approximate across mach
 good enough for a display. Self-healing repairs appear here too.
 
 There is no undo. Putting tasks back after an abandoned branch is a status change, done in
-bulk from the TUI.
+bulk from the TUI. (The TUI has an undo since `2026-12-27-tui-undo-redo-design.md`;
+the CLI still has none.)
 
 ## CLI
 

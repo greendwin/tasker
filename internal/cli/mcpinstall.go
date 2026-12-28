@@ -95,7 +95,7 @@ func runMcpInstall(e *env) {
 	command(mcpInstallJSON)
 	fmt.Fprint(w, "\nOutside a git repository the server starts but refuses each call.\n")
 
-	if text, fix := pathWarning(); text != "" {
+	if text, fix := pathWarning("the client will start"); text != "" {
 		if fix != "" {
 			text += ":\n    " + render.NewStyles(e.colorFor(e.stderr)).Command(fix)
 		}
@@ -103,9 +103,10 @@ func runMcpInstall(e *env) {
 	}
 }
 
-// pathWarning is the warning about the tasker an MCP client would start and
-// the command that fixes it, if one does; text is "" when that is this binary.
-func pathWarning() (text, fix string) {
+// pathWarning is the warning about the tasker on PATH and the command that
+// fixes it, if one does; text is "" when that is this binary. runs says who
+// would run the one on PATH, as in "the client will start".
+func pathWarning(runs string) (text, fix string) {
 	onPath, err := lookTasker()
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
@@ -120,7 +121,7 @@ func pathWarning() (text, fix string) {
 	if sameFile(onPath, self) {
 		return "", ""
 	}
-	return fmt.Sprintf("tasker on PATH is %s, not this binary (%s); the client will start the one on PATH", onPath, self), ""
+	return fmt.Sprintf("tasker on PATH is %s, not this binary (%s); %s the one on PATH", onPath, self, runs), ""
 }
 
 // sameFile reports whether a and b name one file: by file identity, which

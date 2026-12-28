@@ -130,7 +130,7 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 			ahead = append(ahead, c)
 		}
 	}
-	back = append(back, a.pullBacks(lowered, after)...)
+	back = append(back, pullBacks(a.board, lowered, after)...)
 	if s.Rank() > 0 {
 		var finished []change // not done to cancelled, which finishes no work
 		for _, c := range ahead {
@@ -158,7 +158,7 @@ func (a *App) planStatuses(refs []string, s task.Status, force bool) ([]change, 
 	// Moves back go shallowest first and moves ahead deepest first: a parent
 	// drops before the work beneath it does and rises only after it, so a
 	// failure part way never leaves a task ahead of its work.
-	a.shallowFirst(back)
+	shallowFirst(a.board, back)
 	slices.SortStableFunc(ahead, func(x, y change) int {
 		return a.board.Depth(y.task.ID) - a.board.Depth(x.task.ID)
 	})
@@ -194,12 +194,12 @@ func (a *App) returns(moved []change, after map[string]task.Status, status func(
 	return out
 }
 
-// shallowFirst sorts cs in place by depth, shallowest first, keeping the
+// shallowFirst sorts cs in place by depth on b, shallowest first, keeping the
 // order of changes at the same depth: the order every move back is written
 // in, so that a parent drops before the work beneath it does.
-func (a *App) shallowFirst(cs []change) {
+func shallowFirst(b *task.Board, cs []change) {
 	slices.SortStableFunc(cs, func(x, y change) int {
-		return a.board.Depth(x.task.ID) - a.board.Depth(y.task.ID)
+		return b.Depth(x.task.ID) - b.Depth(y.task.ID)
 	})
 }
 
@@ -238,22 +238,22 @@ func (a *App) statusTargets(named []*task.Task, s task.Status, force bool) []cha
 	return out
 }
 
-// pullBacks is the ancestor changes that bring each id's chain in line with
+// pullBacks is the ancestor changes that bring each id's chain on b in line with
 // its status: every ancestor ahead of the task drops to in-review when the
 // task is in review, to in-progress when it is open, nearest first, stopping
 // at the first ancestor not ahead of it — everything above that one already
 // satisfies the rule against it. Pending and in-progress ancestors are never
 // written.
 //
-// A task's status is after[id] when present, else the board's. after must not
+// A task's status is after[id] when present, else b's. after must not
 // be nil: pullBacks records its own changes in it, so later ids and the
 // caller see them. An ancestor two ids pull back is one change, at the status
 // the later one left it.
-func (a *App) pullBacks(ids []string, after map[string]task.Status) []change {
+func pullBacks(b *task.Board, ids []string, after map[string]task.Status) []change {
 	var chains []pullChain
 	for _, id := range ids {
-		if t, ok := a.board.Tasks[id]; ok {
-			chains = append(chains, pullChain{task: t, above: a.board.PullChain(id)})
+		if t, ok := b.Tasks[id]; ok {
+			chains = append(chains, pullChain{task: t, above: b.PullChain(id)})
 		}
 	}
 	return pullAlong(chains, after)
@@ -331,7 +331,7 @@ func (a *App) pullBackUnder(parentID string, under []*task.Task) ([]*task.Task, 
 	}
 
 	ordered := slices.Clone(planned)
-	a.shallowFirst(ordered)
+	shallowFirst(a.board, ordered)
 	written, writeErr := a.writeAll(ordered)
 	landed := make(map[string]bool, len(written))
 	for _, id := range written {

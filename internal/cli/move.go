@@ -32,7 +32,8 @@ func newMoveCmd(e *env) *cobra.Command {
 			"delete in the TUI. A remote is known to hold a task once a fetch or push\n" +
 			"has recorded its tracking ref, so a task pushed by a plain `git push` and\n" +
 			"never fetched back can still be deleted here.",
-		Args: cobra.MinimumNArgs(1),
+		Args:              cobra.MinimumNArgs(1),
+		ValidArgsFunction: e.completeRefs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMove(e, args, dest)
 		},
@@ -44,6 +45,8 @@ func newMoveCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&dest.noCat, "no-cat", false, "make the task(s) root stories with no category")
 	cmd.Flags().BoolVar(&dest.delete, "delete", false, "remove the task(s) from this clone, if not yet pushed")
 	cmd.Flags().BoolVar(&dest.force, "force", false, "with --delete, remove the subtasks too")
+	completeFlag(cmd, "parent", e.completeMoveParent)
+	completeFlag(cmd, "cat", e.completeCategories)
 
 	return cmd
 }

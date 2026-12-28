@@ -95,6 +95,11 @@ Windows):
 
 Until the new tasker is first on PATH, run the later steps with its full path.
 
+**Shell completion.** When the user's shell is bash or zsh and its startup file
+(`~/.bashrc`, or `.zshrc` in `$ZDOTDIR` or the home folder) has no
+`# >>> tasker completion >>>` line, put `tasker completion <shell> --install` under
+needs-you. Don't run it: it edits a shell profile.
+
 ## 2. Old data
 
 Look for each, and say what `tasker upgrade` does with it:
@@ -215,7 +220,7 @@ Code's Git Graph) still show the board; there, exclude `refs/tasker/*`.
 ## 6. Report
 
 Sum the steps up in three lines - found, changed, needs-you - then list everything
-the steps put under needs-you, for example the PATH line from step 1, alias commands
-from step 5, restarting Claude
+the steps put under needs-you, for example the PATH line and the completion
+command from step 1, alias commands from step 5, restarting Claude
 Code so the MCP server loads, committing the file the block went into, or sharing the board
 (`tasker sync`).

@@ -42,7 +42,8 @@ func newListCmd(e *env) *cobra.Command {
 			"only the tasks marked todo, in any scope, are shown, with the tasks above them;\n" +
 			"--todo=<scope> shows those marked todo/<scope>. --todo --all also shows the\n" +
 			"closed tasks still marked todo.",
-		Args: cobra.ArbitraryArgs,
+		Args:              cobra.ArbitraryArgs,
+		ValidArgsFunction: e.completeRefs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			todoSet := cmd.Flags().Changed("todo")
 			n := 0

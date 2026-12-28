@@ -23,7 +23,8 @@ func newCommentCmd(e *env) *cobra.Command {
 		Long: "Add a comment to a task and print it in context.\n\n" +
 			"With -m the comment is the given text; -m - reads it from stdin. Without -m\n" +
 			"git's editor opens on an empty file. An empty comment writes nothing.",
-		Args: cobra.ExactArgs(1),
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: e.completeRefs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runComment(e, cmd.InOrStdin(), args[0], given(cmd, "message", message))
 		},

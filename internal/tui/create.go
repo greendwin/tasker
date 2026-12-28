@@ -198,10 +198,10 @@ func (m *Model) writeCreate(parentRef, cat, title, description string) createRes
 		}
 		var err error
 		r.created, r.reclaimed, r.pulled, err = m.src.Create(title, parentRef, description, cat)
-		if r.created == nil {
-			return render.Summary{}, err
+		summary := render.Summary{Verb: "new", Words: []string{strconv.Quote(title)}}
+		if r.created != nil {
+			summary.Named, summary.Words, summary.Target = []*task.Task{r.created}, []string{strconv.Quote(r.created.Title)}, target
 		}
-		summary := render.Summary{Verb: "new", Named: []*task.Task{r.created}, Words: []string{strconv.Quote(r.created.Title)}, Target: target}
 		if len(r.pulled) > 0 {
 			summary.Also = []render.SummaryGroup{{Label: "pulled back", Tasks: r.pulled}}
 		}

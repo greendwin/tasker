@@ -29,6 +29,7 @@ func newNewCmd(e *env) *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&cat, "cat", "", "category to group the story under")
+	completeFlag(cmd, "cat", e.completeCategories)
 	descFlag(cmd, &desc, "description of the story")
 	editorFlag(cmd, &edit)
 
@@ -46,7 +47,8 @@ func newAddCmd(e *env) *cobra.Command {
 			"<parent> is an alias, a task id, an unambiguous id prefix, or alias/id as\n" +
 			"view prints it. A category is accepted too, when <parent> names no task:\n" +
 			"the new task is then a root story in it. Tasks nest without a depth limit.",
-		Args: cobra.ExactArgs(2),
+		Args:              cobra.ExactArgs(2),
+		ValidArgsFunction: e.completeAddParent,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCreate(e, args[0], args[1], desc, "", "added", edit)
 		},

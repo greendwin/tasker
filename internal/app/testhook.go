@@ -2,16 +2,12 @@ package app
 
 import "github.com/greendwin/tasker/internal/task"
 
-// SetRemoveForTest wraps how Delete removes one task from the repository, so
-// a test can make a removal fail part-way through a run: f is called for
-// each removal with the repository's own removal as next. Tests only: nil
-// restores the repository's own removal.
+// SetRemoveForTest wraps how Delete and Revert remove one task from the
+// repository, so a test can make a removal fail part-way through a run: f is
+// called for each removal with the repository's own removal as next. Tests
+// only: nil restores the repository's own removal.
 func (a *App) SetRemoveForTest(f func(id string, next func(string) error) error) {
-	if f == nil {
-		a.remove = nil
-		return
-	}
-	a.remove = func(id string) error { return f(id, a.repo.Remove) }
+	a.remove = f
 }
 
 // SetWriteForTest wraps each status write SetStatuses makes, so a test can
@@ -23,9 +19,9 @@ func (a *App) SetWriteForTest(f func(id string, to task.Status, next func() erro
 }
 
 // SetPlaceForTest wraps each placement write, so a test can make one fail
-// after the pull-back before it landed: a move's SetLabels and each of an
-// order's are called with the task's id, a create's Create with "". Tests
-// only: nil restores the plain write.
+// after the pull-back before it landed: a move's SetLabels, each of an
+// order's and a revert's Restore are called with the task's id, a create's
+// Create with "". Tests only: nil restores the plain write.
 func (a *App) SetPlaceForTest(f func(id string, next func() error) error) {
 	a.placeHook = f
 }

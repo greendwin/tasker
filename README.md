@@ -29,6 +29,28 @@ sha256sum -c --ignore-missing checksums.txt          # Linux
 Put `tasker` in `~/.local/bin`, or `tasker.exe` in `%LOCALAPPDATA%\Programs\tasker`, and
 make sure that folder is on your `PATH`. No `sudo` is needed.
 
+### Shell completion
+
+```
+tasker completion bash --install
+tasker completion zsh --install
+```
+
+Run the one for your shell, then open a new shell. Tab then completes commands and flags,
+the refs of open tasks with their titles, categories, statuses and labels. After `reset` it
+offers closed tasks as well.
+
+The command adds a block between `# >>> tasker completion >>>` and
+`# <<< tasker completion <<<` to `~/.bashrc` or `~/.zshrc`, and changes nothing else.
+Running it again changes nothing; to undo it, delete the block.
+
+- bash needs the `bash-completion` package. On macOS install a newer bash too (the stock
+  3.2 is too old), and since a login bash reads `~/.bash_profile` there, have that file
+  source `~/.bashrc`.
+- zsh: a `ZDOTDIR` is followed only when it is exported.
+- fish and PowerShell: `tasker completion fish --help` and
+  `tasker completion powershell --help` say how to load the script.
+
 ### Setting up a repository
 
 ```
@@ -566,6 +588,7 @@ would show.
 | `tasker sync --status [--remote <name>] [-v]` | say what has not been sent, without the network |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 | `tasker upgrade [--copy\|--move]` | import git-bug tickets, mcp-tasker's `.tasker/`, and superpowers specs and plans onto the board (see [tasker upgrade](#tasker-upgrade)) |
+| `tasker completion bash\|zsh [--install]` | set shell completion up; without `--install`, print the script (see [Shell completion](#shell-completion)) |
 
 `done`, `review` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
 and `NO_COLOR` in the environment turns colour off whatever the terminal is.
@@ -620,6 +643,7 @@ Editing:
 | `E` | edit the title and description (the editor) |
 | `c` / `C` | new task / new subtask: an empty row, `**: ` and an edit box, opens where the task will land; `enter` creates it, `ctrl+e` opens the editor with the title as typed |
 | `N` | new category |
+| `u` / `U` | undo / redo the last action made in this TUI |
 
 Labels and comments:
 
@@ -656,6 +680,8 @@ View:
 | `q` `ctrl+c` | quit |
 
 An empty title creates nothing, and the status bar says so.
+
+`u` undoes the actions made in this TUI session, one per press, and `U` brings them back until you make a new action. Only this session's own actions count, and every kind that writes to the board is covered except comments, which stay, and a sync, which is not undone. What someone else changed since is left alone, and the status bar says so. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled, and open subtasks are closed with it once you answer `y` to the question. A new task whose status has moved on is left alone.
 
 `/` narrows the tree while you type. `enter` keeps the filter and goes to the
 first match, `/` again edits its text, and `esc` drops the text. `esc` on a

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/git-bug/git-bug/cache"
+	"github.com/git-bug/git-bug/entities/bug"
 	"github.com/git-bug/git-bug/entities/common"
 	"github.com/git-bug/git-bug/entities/identity"
 	"github.com/git-bug/git-bug/entity"
@@ -80,15 +81,15 @@ func (r *Repo) SetLabels(id string, add, remove []string) error {
 
 	ctx := context.Background()
 
-	cached, err := r.cache.Bugs().Resolve(ctx, entity.Id(id))
+	cached, now, err := r.toWrite(ctx, id)
 	if err != nil {
-		return fmt.Errorf("tasker: reading task %s: %w", id, err)
+		return err
 	}
 
 	// git-bug appends a ForceChangeLabels operation whatever it says, without
 	// comparing it to the labels the task has, so the comparison is made here.
 	held := make(map[string]bool)
-	for _, label := range cached.Snapshot().Labels {
+	for _, label := range now.Labels {
 		held[label.String()] = true
 	}
 	// git-bug adds before it removes, so a label named on both sides would be
@@ -131,15 +132,15 @@ func labelsWhere(in []string, keep func(string) bool) []string {
 // this state plus a t:status: label, which is why the two writes are separate
 // calls — see task.DeriveStatus.
 func (r *Repo) SetClosed(id string, closed bool) error {
-	return r.change(id, "state", func(cached *cache.BugCache, author identity.Interface, now int64) (bool, error) {
-		if (cached.Snapshot().Status == common.ClosedStatus) == closed {
+	return r.change(id, "state", func(cached *cache.BugCache, now *bug.Snapshot, author identity.Interface, at int64) (bool, error) {
+		if (now.Status == common.ClosedStatus) == closed {
 			return false, nil
 		}
 		var err error
 		if closed {
-			_, err = cached.CloseRaw(author, now, nil)
+			_, err = cached.CloseRaw(author, at, nil)
 		} else {
-			_, err = cached.OpenRaw(author, now, nil)
+			_, err = cached.OpenRaw(author, at, nil)
 		}
 		if err != nil {
 			return false, err
@@ -150,11 +151,11 @@ func (r *Repo) SetClosed(id string, closed bool) error {
 
 // SetTitle renames one task.
 func (r *Repo) SetTitle(id, title string) error {
-	return r.change(id, "title", func(cached *cache.BugCache, author identity.Interface, now int64) (bool, error) {
-		if cached.Snapshot().Title == title {
+	return r.change(id, "title", func(cached *cache.BugCache, now *bug.Snapshot, author identity.Interface, at int64) (bool, error) {
+		if now.Title == title {
 			return false, nil
 		}
-		if _, err := cached.SetTitleRaw(author, now, title, nil); err != nil {
+		if _, err := cached.SetTitleRaw(author, at, title, nil); err != nil {
 			return false, err
 		}
 		return true, nil
@@ -169,11 +170,11 @@ func (r *Repo) SetTitle(id, title string) error {
 // of the bug in any other git-bug client. It is emphatically not a new comment:
 // a task whose description has been rewritten still has none.
 func (r *Repo) SetDescription(id, body string) error {
-	return r.change(id, "description", func(cached *cache.BugCache, author identity.Interface, now int64) (bool, error) {
-		if comments := cached.Snapshot().Comments; len(comments) > 0 && comments[0].Message == body {
+	return r.change(id, "description", func(cached *cache.BugCache, now *bug.Snapshot, author identity.Interface, at int64) (bool, error) {
+		if comments := now.Comments; len(comments) > 0 && comments[0].Message == body {
 			return false, nil
 		}
-		if _, _, err := cached.EditCreateCommentRaw(author, now, body, nil); err != nil {
+		if _, _, err := cached.EditCreateCommentRaw(author, at, body, nil); err != nil {
 			return false, err
 		}
 		return true, nil
@@ -184,21 +185,46 @@ func (r *Repo) SetDescription(id, body string) error {
 // the first, which is the description, so Task.Comments reads it back. It
 // always writes: two identical comments are two comments.
 func (r *Repo) AddComment(id, body string) error {
-	return r.change(id, "comment", func(cached *cache.BugCache, author identity.Interface, now int64) (bool, error) {
-		if _, _, err := cached.AddCommentRaw(author, now, body, nil, nil); err != nil {
+	return r.change(id, "comment", func(cached *cache.BugCache, _ *bug.Snapshot, author identity.Interface, at int64) (bool, error) {
+		if _, _, err := cached.AddCommentRaw(author, at, body, nil, nil); err != nil {
 			return false, err
 		}
 		return true, nil
 	})
 }
 
-// change applies one edit to a task and commits it. apply stages the edit,
-// authored by author at now, and reports whether it had anything to do; an
-// edit with no effect writes nothing at all — not even an operation recording
-// that nothing happened, which git-bug would otherwise keep in the entity's
-// timeline for good. what names the field being written, for the error a
-// failure reads as.
-func (r *Repo) change(id, what string, apply func(cached *cache.BugCache, author identity.Interface, now int64) (bool, error)) error {
+// toWrite is the cache's copy of a task, to stage a write on, and the task's
+// state now, to compare the write with: the copy can be behind another
+// process. A commit through it lands on top of what that process wrote.
+func (r *Repo) toWrite(ctx context.Context, id string) (*cache.BugCache, *bug.Snapshot, error) {
+	fail := func(err error) (*cache.BugCache, *bug.Snapshot, error) {
+		return nil, nil, fmt.Errorf("tasker: reading task %s: %w", id, err)
+	}
+	cached, err := r.cache.Bugs().Resolve(ctx, entity.Id(id))
+	if err != nil {
+		return fail(err)
+	}
+	head, err := r.git.ResolveRef(ctx, bugsNamespace, id)
+	if errors.Is(err, repository.ErrNotFound) {
+		return fail(errVanished)
+	}
+	if err != nil {
+		return fail(err)
+	}
+	now, err := r.taskAt(ctx, entity.Id(id), head)
+	if err != nil {
+		return fail(err)
+	}
+	return cached, now, nil
+}
+
+// change applies one edit to a task and commits it. apply compares the edit
+// with now, the task's state, stages it on cached, authored by author at the
+// time at, and reports whether it had anything to do; an edit with no effect
+// writes nothing at all — not even an operation recording that nothing
+// happened, which git-bug would otherwise keep in the entity's timeline for
+// good. what names the field being written, for the error a failure reads as.
+func (r *Repo) change(id, what string, apply func(cached *cache.BugCache, now *bug.Snapshot, author identity.Interface, at int64) (bool, error)) error {
 	defer interrupt.Hold()()
 	author, err := r.author()
 	if err != nil {
@@ -207,12 +233,12 @@ func (r *Repo) change(id, what string, apply func(cached *cache.BugCache, author
 
 	ctx := context.Background()
 
-	cached, err := r.cache.Bugs().Resolve(ctx, entity.Id(id))
+	cached, now, err := r.toWrite(ctx, id)
 	if err != nil {
-		return fmt.Errorf("tasker: reading task %s: %w", id, err)
+		return err
 	}
 
-	changed, err := apply(cached, author, time.Now().Unix())
+	changed, err := apply(cached, now, author, time.Now().Unix())
 	if err != nil {
 		return fmt.Errorf("tasker: changing the %s of task %s: %w", what, id, err)
 	}

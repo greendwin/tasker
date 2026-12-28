@@ -45,6 +45,9 @@ type verb struct {
 	// rev is whether the command offers --rev, which adds every task
 	// awaiting review to the refs given.
 	rev bool
+	// reopens is whether the command is mostly given closed tasks, so that
+	// Tab offers them too.
+	reopens bool
 	// refusal words the refusal over those subtasks. Only open work blocks a
 	// review; work in review blocks the others too.
 	refusal render.Refusal
@@ -77,7 +80,7 @@ var verbs = []verb{
 	},
 	{
 		name: "reset", aliases: []string{"reopen"}, short: "Reset tasks to pending",
-		target: task.StatusPending, changed: "reset to pending",
+		target: task.StatusPending, changed: "reset to pending", reopens: true,
 		already: "was already pending", forcible: true,
 		forceHelp: "reset the subtasks to pending too",
 		forceLong: "With --force the subtasks are reset to pending too.",
@@ -134,14 +137,18 @@ func newStatusCmds(e *env) []*cobra.Command {
 			use = v.name + " [<ref>...] [--rev]"
 		}
 		cmd := &cobra.Command{
-			Use:     use,
-			Aliases: v.aliases,
-			Short:   v.short,
-			Long:    long,
-			Args:    args,
+			Use:               use,
+			Aliases:           v.aliases,
+			Short:             v.short,
+			Long:              long,
+			Args:              args,
+			ValidArgsFunction: e.completeRefs(0),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return runStatus(e, v, args, force, rev)
 			},
+		}
+		if v.reopens {
+			cmd.ValidArgsFunction = e.completeAnyRefs
 		}
 		if v.rev {
 			cmd.Flags().BoolVar(&rev, "rev", false, "also finish every task awaiting review")
