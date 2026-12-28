@@ -285,11 +285,22 @@ func backupOldRefs(gitDir string, refs []string) (path string, err error) {
 	if path, err = reserveBackup(folder, stamp); err != nil {
 		return "", err
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := renameWaiting(tmpPath, path); err != nil {
 		_ = os.Remove(path)
 		return "", fmt.Errorf("tasker: renaming the backup to %s: %w", path, err)
 	}
 	return path, nil
+}
+
+// renameWaiting is os.Rename that tries again for up to renameRetryWindow
+// while Windows refuses it, as it does while another program has either file
+// open, such as a virus scanner the one just written.
+func renameWaiting(from, to string) error {
+	for giveUp := time.Now().Add(renameRetryWindow); ; time.Sleep(renameRetryPause) {
+		if err := os.Rename(from, to); err == nil || !renameRefused(err) || time.Now().After(giveUp) {
+			return err
+		}
+	}
 }
 
 // removeTemporaries removes from folder the backup-*.tmp and
