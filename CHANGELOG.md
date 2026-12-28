@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `/setup-tasker` offers to import a hand-written task list, such as `TODO.md`: it shows the open items as a tree of tasks and creates them on a yes. The file is left for you to delete.
 - `/setup-tasker` offers the release archive when `go install` fails on Linux or Windows, and suggests `tasker completion --install` only for a tasker that has it.
 
 ## 0.10.0 — 2026-12-28

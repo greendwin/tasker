@@ -62,9 +62,13 @@ installs three agent skills: `setup-tasker`, `prepare-plan` and `finalize-plan`.
 from a release archive on Linux and Windows without it), runs `tasker upgrade`, registers
 the MCP server, and writes a `<!-- tasker:begin -->` block into CLAUDE.md that tells agents
 how this repository uses the board. It also offers to keep the board's commits out of your
-`git log --all` aliases. It asks before
-anything it changes outside the repository, and re-running it changes nothing. It needs
-tasker 0.6.0 or later.
+`git log --all` aliases. It asks before anything it changes outside the repository, and
+re-running it changes nothing. It needs tasker 0.6.0 or later.
+
+When the repository keeps its tasks in a hand-written list, such as a `TODO.md`, it shows the
+open items as a tree of tasks and creates them on a yes. The file stays as it is: delete it
+once you have looked at the board. A rule in CLAUDE.md that sends agents to the file is
+replaced too, if you agree. A re-run offers only the items that are not on the board yet.
 
 `/prepare-plan` makes the board match a superpowers spec and its implementation plan
 before the plan runs: the story, a subtask per piece of work, links from the plan's task
