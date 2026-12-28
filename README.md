@@ -638,7 +638,8 @@ resets the task to pending. With marked rows the keys only set.
 When a key would also move unfinished subtasks, the tree shows them and the task
 in their new status, and the status bar asks. Press the same key again to go
 ahead, or `esc` to cancel. The key answers 0.7 seconds after its last press, so
-a double press by accident changes nothing.
+a double press by accident changes nothing; after the answer it rests as long
+before it acts again, unless you press another key in between.
 
 | keys | what they do |
 | --- | --- |

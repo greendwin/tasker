@@ -214,3 +214,82 @@ func TestQuestionFollowsTheBoard(t *testing.T) {
 		t.Error("the subtask's row is gone")
 	}
 }
+
+// One press too many, or a key still held, must not act on the answer's result.
+func TestTheAnswerSwallowsMorePressesOfItsKey(t *testing.T) {
+	t.Parallel()
+	const done = "SetStatuses [" + idAE2 + "] done force=true"
+	m, src, after := questionModel(t, Options{})
+	send(m, "d")
+	after(confirmDelay)
+	send(m, "d")
+	said := statusRow(m)
+	for range 100 {
+		after(30 * ms)
+		send(m, "d")
+	}
+	wantCalls(t, src, done)
+	if got := statusRow(m); got != said {
+		t.Errorf("status row = %q, want it to stay %q", got, said)
+	}
+
+	after(confirmDelay)
+	send(m, "d")
+	if m.mode != modeConfirm {
+		t.Error("the key does nothing after it rested")
+	}
+}
+
+func TestAnotherKeyEndsTheRestOfTheAnswersKey(t *testing.T) {
+	t.Parallel()
+	m, src, after := questionModel(t, Options{})
+	send(m, "d")
+	after(confirmDelay)
+	send(m, "d", "k", "d")
+	if len(src.calls) == 1 && m.mode != modeConfirm {
+		t.Error("d does nothing on another row")
+	}
+}
+
+// A task that leaves the tree takes its question along, and the key that was
+// to answer does not act on the row the cursor went to.
+func TestQuestionClosesWhenItsTaskLeavesTheTree(t *testing.T) {
+	t.Parallel()
+	without := func(edit func([]taskSpec) []taskSpec) *task.Board { return board(t, edit(standardSpecs())...) }
+	for name, next := range map[string]*task.Board{
+		"deleted": without(func(s []taskSpec) []taskSpec {
+			return slices.DeleteFunc(s, func(s taskSpec) bool { return s.id == idAE2 || s.id == idAF9 })
+		}),
+		"in a folded category": without(func(s []taskSpec) []taskSpec {
+			for i := range s {
+				if s[i].id == idAB1 {
+					s[i].cat = "tooling"
+				}
+			}
+			return s
+		}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src := watched(standardBoard(t), next)
+			m := sized(New(src, Options{}), 80, 14)
+			at := time.Unix(1000, 0)
+			m.now = func() time.Time { return at }
+			m.fold("legacy:tooling", true)
+			cursorTo(t, m, idAE2, "")
+			send(m, "d")
+			m.Update(changedMsg{})
+			if m.mode != modeNormal || m.question != nil {
+				t.Fatalf("mode = %v, want the question closed", m.mode)
+			}
+			if got := statusRow(m); !strings.Contains(got, questionGone) {
+				t.Errorf("status row = %q, want %q in it", got, questionGone)
+			}
+			send(m, "d")
+			wantCalls(t, src)
+			if m.mode != modeNormal {
+				t.Error("the answer asked about another row")
+			}
+		})
+	}
+}

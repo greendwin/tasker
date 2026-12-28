@@ -171,6 +171,7 @@ type Model struct {
 	// which is nil in the other modes.
 	mode     mode
 	question *question
+	resting  resting
 
 	// shift is whether Shift is held, as far as the terminal reports it: the
 	// status bar then hints the capital keys. It is only set in normal mode.
@@ -353,6 +354,9 @@ func (m *Model) quit() tea.Cmd {
 
 // key applies one key press.
 func (m *Model) key(k string) tea.Cmd {
+	if m.rests(k) {
+		return nil
+	}
 	m.clearMsg()
 	if m.mode == modeKeys {
 		switch k {
@@ -452,10 +456,8 @@ func (m *Model) rebuild() {
 	if m.move != nil {
 		place = m.placeBeforeRebuild()
 	}
-	if q := m.question; q != nil && q.look != nil {
-		q.text, q.as = q.look()
-	}
 	b := m.src.Board()
+	m.lookAgain(b)
 	v := m.visibility(m.filterMatch())
 	m.lines = render.Lines(b, v, render.Options{Color: m.opts.Color})
 	m.plain = render.Lines(b, v, render.Options{})

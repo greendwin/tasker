@@ -24,7 +24,8 @@ type question struct {
 	yes   func()
 
 	// look, when set, gives the text and what the tree draws tasks as while
-	// the question is open. Every rebuild calls it.
+	// the question is open; with no such tasks the question closes. Every
+	// rebuild calls it.
 	look func() (text string, as map[string]task.Status)
 	as   map[string]task.Status
 
@@ -34,8 +35,30 @@ type question struct {
 	waking  bool
 }
 
+// resting is the key of a question that closed and when it was last pressed.
+// Until it has rested for confirmDelay it does nothing, so that one press too
+// many does not act on what the answer left. Another key ends the rest.
+type resting struct {
+	key     string
+	pressed time.Time
+}
+
+// rests reports whether k is to be ignored as the key of the question that
+// just closed.
+func (m *Model) rests(k string) bool {
+	if m.mode != modeNormal || k != m.resting.key || m.now().Sub(m.resting.pressed) >= confirmDelay {
+		m.resting = resting{}
+		return false
+	}
+	m.resting.pressed = m.now()
+	return true
+}
+
 // wakeMsg only makes the program draw the model again.
 type wakeMsg struct{}
+
+// questionGone is said when an open question closes because the board changed.
+const questionGone = "the task is no longer in the tree, nothing changed"
 
 // confirm opens q. Nothing is written until it is answered.
 func (m *Model) confirm(q *question) {
@@ -76,6 +99,7 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 			return nil
 		}
 		m.closeQuestion()
+		m.resting = resting{q.key, m.now()}
 		q.yes()
 	}
 	return nil
@@ -84,6 +108,24 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 func (m *Model) closeQuestion() {
 	m.mode, m.question = modeNormal, nil
 	m.rebuild()
+}
+
+// lookAgain has the open question look at the board b, before its tree is
+// built. It closes when the tree no longer has a task it is about.
+func (m *Model) lookAgain(b *task.Board) {
+	q := m.question
+	if q == nil || q.look == nil {
+		return
+	}
+	// look goes by the rows, so those must be the board's.
+	q.as = nil
+	m.lines = render.Lines(b, m.visibility(m.filterMatch()), render.Options{})
+	if q.text, q.as = q.look(); len(q.as) > 0 {
+		return
+	}
+	m.mode, m.question = modeNormal, nil
+	m.resting = resting{q.key, m.now()}
+	m.setStatus(questionGone, true)
 }
 
 // questionBar is the open question as the status row draws it, in at most w
