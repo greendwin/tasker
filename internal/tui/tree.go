@@ -252,7 +252,8 @@ func (m *Model) statusBar() string {
 	case rw >= m.width:
 		return ansi.Truncate(right, m.width, "…")
 	}
-	return pad(m.behindGutter(m.statusLeft(max(left-rw-2, 0), "…")), m.width-rw) + right
+	hints := m.behindGutter(m.statusLeft(max(left-rw-2, 0), "…"))
+	return pad(ansi.Truncate(hints, m.width-rw, ""), m.width-rw) + right
 }
 
 // behindGutter is s with the tree's gutter before it, cut to the window.

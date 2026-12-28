@@ -452,3 +452,16 @@ func TestCtrlArrowsOnAnEmptyBoard(t *testing.T) {
 	}
 	m.screen()
 }
+
+func TestStatusBarFitsWithAMessageOfAnyLength(t *testing.T) {
+	t.Parallel()
+
+	m, _ := undoModel(t, 40)
+	for n := 1; n <= 45; n++ {
+		m.clearMsg()
+		m.setNotice(strings.Repeat("x", n))
+		if w := ansi.StringWidth(m.statusBar()); w > 40 {
+			t.Errorf("a message of %d cells: the bar is %d cells wide, want at most 40", n, w)
+		}
+	}
+}
