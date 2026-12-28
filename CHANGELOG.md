@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Changed:** a word `#tag` in the TUI's filter, in `tasker search` and in the `text` of the MCP tool `list_tasks` finds the tasks with a label that starts with it, in any case; with other words, all must match. It used to be searched as plain text.
+- TUI: in the filter `tab` completes a `#tag`, and the labels to choose from are listed beside the text.
+
 ## 0.10.0 — 2026-12-28
 
 - TUI: `u` undoes the last action made in this session and `U` brings it back, one action per press, for every edit except comments; a sync is not one. What someone else changed since is left alone, and the status bar says so. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled.
@@ -7,7 +12,6 @@
 - MCP: the tool `journal` gives an agent the same, with `task_refs`, `count` and `since`.
 - **Changed:** TUI: a status key pressed on a task already in its status resets the task to pending. It used to go back to the previous status from the task's history, which could be any status. `R` on a pending task does nothing.
 - **Changed:** TUI: `S` (`Shift+S`) sets a task to review; `r` does nothing now. It was easy to mix up with `ctrl+r`, which shows the tasks in review.
-- A word `#tag` in the TUI's filter, in `tasker search` and in the `text` of the MCP tool `list_tasks` finds the tasks with a label that starts with it, in any case; with other words, all must match. It used to be searched as plain text. In the TUI's filter `tab` completes it, and the labels to choose from are listed beside the text.
 - Shell completion offers refs with their titles, categories, statuses and labels, where it used to offer file names. Only open tasks are offered, except for `reset`, which also takes closed ones. `add`, `move --parent` and `order` offer categories beside the tasks. `l0/` completes to `l0/bd90e76`.
 - `tasker completion bash --install` and `tasker completion zsh --install` set completion up in `~/.bashrc` or `~/.zshrc`; running them again changes nothing. A read-only file is left alone.
 - **Changed:** a parent that rework pulled back stays in progress when that work is reviewed, done or cancelled, since its subtasks may not be all of its work: review it by name when it is ready. It used to return to review by itself. The results of the MCP tools `finish_task` and `cancel_task` no longer have `back_in_review`.
