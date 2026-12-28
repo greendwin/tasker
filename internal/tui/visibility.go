@@ -1,13 +1,17 @@
 package tui
 
-import "github.com/greendwin/tasker/internal/render"
+import (
+	"maps"
+
+	"github.com/greendwin/tasker/internal/render"
+)
 
 // allShowsEverything is what a says while A is on: per-story choices would
 // change nothing on screen.
 const allShowsEverything = "A shows everything; press A to go back"
 
 // recordKept adds every open task the tree draws to kept, so a task that had
-// a row while open keeps it once it closes, for the rest of the session.
+// a row while open keeps it once it closes, until closed tasks are hidden.
 func (m *Model) recordKept() {
 	b := m.src.Board()
 	for _, l := range m.lines {
@@ -17,49 +21,60 @@ func (m *Model) recordKept() {
 	}
 }
 
-// toggleShown is a: on a task row it toggles the closed tasks of the row's
-// story; on a header it shows every story of the category, or hides them all
-// when every one is shown already.
+// toggleShown is a: on a task row it shows the closed tasks of the row's
+// story, on a header those of every story in the category. When all of them
+// are on screen already it hides them, those kept since they closed too.
 func (m *Model) toggleShown(l render.Line) {
 	if m.all {
 		m.setStatus(allShowsEverything, false)
 		return
 	}
 	b := m.src.Board()
+	stories := map[string]bool{}
 	if l.TaskID != "" {
-		s := render.StoryOf(b, l.TaskID)
-		if m.shown[s] {
-			delete(m.shown, s)
-		} else {
-			m.shown[s] = true
-		}
-		m.rebuild()
-		return
-	}
-	var stories []string
-	every := true
-	for _, r := range b.Roots {
-		if m.rootCat(r.ID) == l.Cat {
-			stories = append(stories, r.ID)
-			every = every && m.shown[r.ID]
+		stories[render.StoryOf(b, l.TaskID)] = true
+	} else {
+		for _, r := range b.Roots {
+			if m.rootCat(r.ID) == l.Cat {
+				stories[r.ID] = true
+			}
 		}
 	}
-	for _, s := range stories {
-		if every {
-			delete(m.shown, s)
-		} else {
+
+	var closed []string
+	hidden := false
+	for id, t := range b.Tasks {
+		if s := render.StoryOf(b, id); t.Status.Closed() && stories[s] {
+			closed = append(closed, id)
+			hidden = hidden || !m.shown[s] && !m.kept[id]
+		}
+	}
+	for s := range stories {
+		if hidden {
 			m.shown[s] = true
+		} else {
+			delete(m.shown, s)
+		}
+	}
+	if !hidden {
+		for _, id := range closed {
+			delete(m.kept, id)
 		}
 	}
 	m.rebuild()
 }
 
-// toggleAll is A, list --all; turning it off also drops every per-story
-// choice.
+// toggleAll is A, list --all; turning it off hides every closed task: it
+// drops the per-story choices and what was kept.
 func (m *Model) toggleAll() {
 	m.all = !m.all
 	if !m.all {
 		clear(m.shown)
+		b := m.src.Board()
+		maps.DeleteFunc(m.kept, func(id string, _ bool) bool {
+			t := b.Tasks[id]
+			return t == nil || t.Status.Closed()
+		})
 	}
 	m.rebuild()
 }

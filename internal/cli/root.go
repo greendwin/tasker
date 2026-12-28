@@ -172,6 +172,11 @@ func (e *env) color() bool { return e.colorFor(e.stdout) }
 // Execute runs the tasker command tree against the real process and exits with
 // its status.
 func Execute() {
+	// mcp-tasker's completion files call tasker with this set and evaluate
+	// what it prints, in shells that have not loaded the new completion.
+	if os.Getenv("_TASKER_COMPLETE") != "" {
+		return
+	}
 	dir, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tasker: %s\n", err)
@@ -259,8 +264,7 @@ func newRootCmd(e *env) *cobra.Command {
 			"meant to last should name a task by alias/id or by id. Labels beginning\n" +
 			"\"t:\" are tasker's own and are never shown.\n\n" +
 			"A parent is never closed for you: close it yourself once its work is done.\n" +
-			"Work picked back up beneath a closed parent pulls it back to match, and it\n" +
-			"returns to review once nothing beneath it is open.",
+			"Work picked back up beneath a closed parent pulls it back to match.",
 		SilenceUsage: true,
 		// Run prints errors itself, with the one prefix tasker uses.
 		SilenceErrors: true,

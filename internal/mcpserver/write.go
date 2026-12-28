@@ -65,9 +65,8 @@ var statusVerbs = []statusVerb{
 		desc: "Mark a task cancelled. A task with unfinished subtasks is refused unless force is true, which carries those subtasks with it."},
 }
 
-const mutationText = " The result is JSON `{id, alias, status, affected?, back_in_review?}`: the task's permanent id, " +
-	"its alias, its status, and, as alias/id, every other task whose status the call changed; back_in_review names " +
-	"those of them, parents of the task, that a close returned to review and did not close."
+const mutationText = " The result is JSON `{id, alias, status, affected?}`: the task's permanent id, " +
+	"its alias, its status, and, as alias/id, every other task whose status the call changed."
 
 // registerWrite adds the tools that create, edit and set the status of tasks.
 //
@@ -202,16 +201,9 @@ func (s *Server) setStatus(v statusVerb, ref string, force bool) (Mutation, erro
 					also = append(also, w)
 				}
 			}
-			summary.Also = render.AlsoGroups(v.target, v.changed, dedupeTasks(also))
+			summary.Also = render.AlsoGroups(v.changed, dedupeTasks(also))
 			if cur := a.Board().Tasks[prior.ID]; cur != nil && !errors.Is(writeErr, app.ErrReadBack) {
 				out = mutation(cur, dedupeTasks(also))
-				if v.target.Closed() {
-					for _, w := range dedupeTasks(also) {
-						if w.Status == task.StatusInReview {
-							out.BackInReview = append(out.BackInReview, taskRef(w))
-						}
-					}
-				}
 			}
 			return summary, writeErr
 		})

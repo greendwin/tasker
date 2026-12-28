@@ -108,7 +108,7 @@ func installCompletion(e *env, shell string) error {
 		if replaced {
 			done = "Updated tasker completion in"
 		}
-		fmt.Fprintf(e.stdout, "%s %s. Open a new shell to use it.\n", done, path)
+		fmt.Fprintf(e.stdout, "%s %s. Open a new shell to use it, or run exec %s.\n", done, path, shell)
 	}
 
 	if shell == "bash" && bashCompletionFile() == "" {

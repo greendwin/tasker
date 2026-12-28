@@ -64,8 +64,9 @@ the user can cancel a task; a finding that is not filed is lost.
     category - no `--cat`.
 - After the adds, `view` each parent story. If tasker moved it out of the status it had
   (e.g. out of review because of the new pending subtask), report that - never put it back
-  with `review --force`, which would pull the follow-ups into review unread. tasker returns
-  it to review itself once the last of them is in review or closed.
+  with `review --force`, which would pull the follow-ups into review unread. tasker
+  does not return it to review when the follow-ups are finished: whoever finishes the
+  last one reviews the story by name, if all of its work is finished.
 - Title: the problem in one line; an open product question starts with `decide:`.
 - Description: `Found by: <reviewer/stage> while doing <alias/id>.` + the finding in full +
   for `decide:`, the options someone raised, or `Options: not discussed yet`.
@@ -88,8 +89,8 @@ Nothing else moves.
   no story fit.
 - The command to run after merging: `tasker done <alias/id list>` - the tickets, plan
   tasks and stories in review from this plan, **minus stories with open follow-ups**:
-  list those as "stays in review until follow-ups <alias/id list> close or are
-  cancelled". Say which stories stay open awaiting later plans.
+  list those as "in progress until follow-ups <alias/id list> are finished or cancelled
+  and the story is reviewed again". Say which stories stay open awaiting later plans.
 
 **8. Hand over the branch.** After the report, invoke `superpowers:finishing-a-development-branch`
 with the Skill tool and follow it to the end. Its test step runs the full suite the way the

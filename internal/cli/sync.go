@@ -293,10 +293,17 @@ func syncMoved(res gitbug.SyncResult, board *task.Board) string {
 
 // syncSummary is the line a sync that moved what moved says ends with.
 func syncSummary(res gitbug.SyncResult, moved string) string {
+	s := syncStatusText(res, moved)
+	return strings.ToUpper(s[:1]) + s[1:] + "."
+}
+
+// syncStatusText is syncSummary as the TUI's status bar words it: in lower
+// case and without the period, like its other messages.
+func syncStatusText(res gitbug.SyncResult, moved string) string {
 	if len(res.Received)+len(res.Merged)+len(res.Sent) == 0 && !res.Landed {
-		return fmt.Sprintf("Up to date with %s.", res.Remote)
+		return "up to date with " + res.Remote
 	}
-	return fmt.Sprintf("Synced with %s: %s.", res.Remote, moved)
+	return fmt.Sprintf("synced with %s: %s", res.Remote, moved)
 }
 
 // syncLines is what a sync says: the summary line, then the task lines.

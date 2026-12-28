@@ -275,32 +275,30 @@ func TestFailedBatchShowsTheErrorAndKeepsMarks(t *testing.T) {
 }
 
 // A status key's result depends on the key and the status on screen alone:
-// every cell, under every previous status the history can hold.
+// every cell.
 func TestStatusKeyTable(t *testing.T) {
 	t.Parallel()
 	const p, s, r, d, x = task.StatusPending, task.StatusInProgress, task.StatusInReview, task.StatusDone, task.StatusCancelled
 	names := map[task.Status]string{p: "pending", s: "in-progress", r: "in-review", d: "done", x: "cancelled"}
 	for key, sets := range map[string]task.Status{"s": s, "S": r, "d": d, "x": x, "R": p} {
 		for cur := range names {
-			for prev := range names {
-				want := sets
-				if cur == sets {
-					want = p
-				}
-				src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: cur, prev: prev}))
-				m := sized(New(src, Options{}), 80, 12)
-				send(m, "A")
-				cursorTo(t, m, idAB1, "")
-				send(m, key)
-				if key == "R" && cur == p {
-					wantCalls(t, src)
-					if m.msg != "" || m.mode != modeNormal {
-						t.Errorf("R on pending: msg %q, mode %v", m.msg, m.mode)
-					}
-					continue
-				}
-				wantCalls(t, src, "SetStatuses ["+idAB1+"] "+names[want]+" force=false")
+			want := sets
+			if cur == sets {
+				want = p
 			}
+			src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: cur}))
+			m := sized(New(src, Options{}), 80, 12)
+			send(m, "A")
+			cursorTo(t, m, idAB1, "")
+			send(m, key)
+			if key == "R" && cur == p {
+				wantCalls(t, src)
+				if m.msg != "" || m.mode != modeNormal {
+					t.Errorf("R on pending: msg %q, mode %v", m.msg, m.mode)
+				}
+				continue
+			}
+			wantCalls(t, src, "SetStatuses ["+idAB1+"] "+names[want]+" force=false")
 		}
 	}
 }
@@ -309,7 +307,7 @@ func TestStatusKeyTable(t *testing.T) {
 func TestResettingAParentDoesNotAsk(t *testing.T) {
 	t.Parallel()
 	src := source(board(t,
-		taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusInReview, prev: task.StatusDone},
+		taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: task.StatusInReview},
 		taskSpec{id: idAC3, alias: "ac3", title: "S", parent: idAB1, ord: "a", status: task.StatusInReview},
 	))
 	m := sized(New(src, Options{}), 80, 12)
@@ -324,8 +322,8 @@ func TestResettingAParentDoesNotAsk(t *testing.T) {
 func TestMarkedStatusKeysOnlySet(t *testing.T) {
 	t.Parallel()
 	src := source(board(t,
-		taskSpec{id: idAB1, alias: "ab1", title: "A", ord: "a", status: task.StatusInProgress, prev: task.StatusInReview},
-		taskSpec{id: idCJ5, alias: "cj5", title: "B", ord: "b", status: task.StatusInProgress, prev: task.StatusInReview},
+		taskSpec{id: idAB1, alias: "ab1", title: "A", ord: "a", status: task.StatusInProgress},
+		taskSpec{id: idCJ5, alias: "cj5", title: "B", ord: "b", status: task.StatusInProgress},
 	))
 	m := sized(New(src, Options{}), 80, 12)
 	send(m, "space", "space", "s")

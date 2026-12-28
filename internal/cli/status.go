@@ -115,8 +115,7 @@ func newStatusCmds(e *env) []*cobra.Command {
 		long := v.short + ".\n\n" +
 			"Each <ref> is an alias, a task id, an unambiguous id prefix, or alias/id\n" +
 			"as view prints it. A parent closes only when you close it; work picked\n" +
-			"back up beneath a closed or reviewed parent pulls it back to match, and\n" +
-			"the parent returns to review once nothing beneath it is open."
+			"back up beneath a closed or reviewed parent pulls it back to match."
 		if v.forcible {
 			long += "\n\n" + v.forceLong
 		}
@@ -275,7 +274,7 @@ func statusRun(e *env, a *app.App, v verb, refs []string, force, rev bool) (rend
 		printTree(e, a.Board(), tasksOf(a.Board(), named, changed), printed, o)
 	}
 	summary := render.Summary{Verb: v.name, Named: dedupe(namedTasks)}
-	summary.Also = render.AlsoGroups(v.target, v.changed, notNamed(a.Board(), changed, ids))
+	summary.Also = render.AlsoGroups(v.changed, notNamed(a.Board(), changed, ids))
 	return summary, writeErr
 }
 
@@ -313,8 +312,7 @@ func printTree(e *env, b *task.Board, affected []*task.Task, below bool, o rende
 
 // printAlsoWritten prints a headline for each written task that was not
 // named, saying what the write did to it: "pulled back" for an ancestor of a
-// named task whose status was lowered, "back in review" for one a review or a
-// close returned to review, the verb's own action otherwise (a
+// named task whose status was lowered, the verb's own action otherwise (a
 // subtask --force carried along, up or down). It stands in for the tree when the board could not be read back, so b is the
 // board as it was before the write.
 func printAlsoWritten(e *env, b *task.Board, v verb, written []*task.Task, named []string, o render.Options) {
@@ -332,11 +330,8 @@ func printAlsoWritten(e *env, b *task.Board, v verb, written []*task.Task, named
 		action := v.changed
 		if prior := b.Tasks[t.ID]; prior != nil {
 			action = v.action(prior.Status)
-			switch {
-			case above[t.ID] && t.Status.Rank() < prior.Status.Rank():
+			if above[t.ID] && t.Status.Rank() < prior.Status.Rank() {
 				action = "pulled back"
-			case above[t.ID] && t.Status == task.StatusInReview:
-				action = "back in review"
 			}
 		}
 		fmt.Fprint(e.stdout, render.Headline(b, t, action, o))

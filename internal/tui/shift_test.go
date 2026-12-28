@@ -23,10 +23,6 @@ func TestShiftHints(t *testing.T) {
 		}
 	}
 	empty := func(t *testing.T) *task.Board { return board(t) }
-	wasInReview := func(t *testing.T) *task.Board {
-		return board(t, taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a",
-			status: task.StatusPending, prev: task.StatusInReview})
-	}
 	inReview := func(t *testing.T) *task.Board {
 		return board(t, taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a", status: task.StatusInReview})
 	}
@@ -35,16 +31,15 @@ func TestShiftHints(t *testing.T) {
 		at   func(*testing.T, *Model)
 		want string
 	}{
-		"in progress":            {standardBoard, on(idAB1, ""), "C new subtask  E editor  L labels  M move under  J K order  S review  R reset  A show closed  ? keys"},
-		"pending":                {standardBoard, on(idAE2, ""), "C new subtask  E editor  L labels  M move under  J K order  S review  A show closed  ? keys"},
-		"pending, was in review": {wasInReview, on(idAB1, ""), "C new subtask  E editor  L labels  M move under  J K order  S review  A show closed  ? keys"},
-		"in review":              {inReview, on(idAB1, ""), "C new subtask  E editor  L labels  M move under  J K order  S reset  R reset  A show closed  ? keys"},
-		"header":                 {standardBoard, on("", "legacy:backend"), "N new category  J K order  A show closed  ? keys"},
-		"uncategorized":          {standardBoard, on("", ""), "N new category  A show closed  ? keys"},
-		"empty tree":             {empty, func(*testing.T, *Model) {}, "N new category  A show closed  ? keys"},
-		"marked siblings":        {standardBoard, mark(idAD7, idAE2), "[2 MARKED]  L labels  M move under  J K order  S review  R reset  ? keys"},
-		"marked strangers":       {standardBoard, mark(idAD7, idCJ5), "[2 MARKED]  L labels  M move under  S review  R reset  ? keys"},
-		"stub":                   {newerBoard, on(idNewer, ""), "A show closed  ? keys"},
+		"in progress":      {standardBoard, on(idAB1, ""), "C new subtask  E editor  L labels  M move under  J K order  S review  R reset  A show closed  ? keys"},
+		"pending":          {standardBoard, on(idAE2, ""), "C new subtask  E editor  L labels  M move under  J K order  S review  A show closed  ? keys"},
+		"in review":        {inReview, on(idAB1, ""), "C new subtask  E editor  L labels  M move under  J K order  S reset  R reset  A show closed  ? keys"},
+		"header":           {standardBoard, on("", "legacy:backend"), "N new category  J K order  A show closed  ? keys"},
+		"uncategorized":    {standardBoard, on("", ""), "N new category  A show closed  ? keys"},
+		"empty tree":       {empty, func(*testing.T, *Model) {}, "N new category  A show closed  ? keys"},
+		"marked siblings":  {standardBoard, mark(idAD7, idAE2), "[2 MARKED]  L labels  M move under  J K order  S review  R reset  ? keys"},
+		"marked strangers": {standardBoard, mark(idAD7, idCJ5), "[2 MARKED]  L labels  M move under  S review  R reset  ? keys"},
+		"stub":             {newerBoard, on(idNewer, ""), "A show closed  ? keys"},
 		"closed shown": {standardBoard, func(t *testing.T, m *Model) {
 			send(m, "A")
 			cursorTo(t, m, idAB1, "")

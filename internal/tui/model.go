@@ -130,8 +130,8 @@ type Model struct {
 	// all is A, --all: closed tasks shown, pending markers open.
 	all bool
 	// shown names the stories whose closed tasks a revealed; kept names the
-	// tasks that had a row while open and keep it once closed. Both are
-	// never nil and last for the session.
+	// tasks that had a row while open and keep it once closed, until a or A
+	// hides closed tasks. Both are never nil and last for the session.
 	shown, kept map[string]bool
 	// folded names the categories whose rows are hidden. It is never nil,
 	// which is what gives headers their disclosure glyph.
