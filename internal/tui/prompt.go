@@ -125,16 +125,16 @@ func promptText(s string) []rune {
 }
 
 // promptBar is the status row while a prompt is open: the label and the
-// input, never wider than the window. When both do not fit the label is kept
+// input, never wider than w cells. When both do not fit the label is kept
 // and the input scrolls, so the cursor stays visible; a label wider than the
 // row is cut.
-func (m *Model) promptBar() string {
+func (m *Model) promptBar(w int) string {
 	p := m.prompt
 	label := p.label
 	if p.badge != "" {
 		label, _ = m.drawBadge(p.badge, m.styles().Mark)
 		label += " "
 	}
-	label = ansi.Truncate(label, m.width, "")
-	return label + p.line.view(m.width-ansi.StringWidth(label))
+	label = ansi.Truncate(label, w, "")
+	return label + p.line.view(w-ansi.StringWidth(label))
 }

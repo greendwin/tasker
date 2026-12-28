@@ -51,7 +51,7 @@ func TestNewCategoryKey(t *testing.T) {
 	src.newCategory = b2.CategoryByID[catDocs]
 	m := sized(New(src, Options{}), 80, 20)
 	send(m, "N")
-	if got := strings.TrimRight(plainScreen(m)[19], " "); got != "new category:" {
+	if got := statusRow(m); got != "new category:" {
 		t.Fatalf("prompt = %q", got)
 	}
 	send(m, "D", "o", "c", "s", "enter")

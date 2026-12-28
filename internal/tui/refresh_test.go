@@ -19,7 +19,7 @@ func watched(boards ...*task.Board) *fakeSource {
 
 func statusLine(m *Model) string {
 	s := plainScreen(m)
-	return s[len(s)-1]
+	return strings.TrimPrefix(s[len(s)-1], gutterPlain)
 }
 
 func TestInitWaitsOnTheChangeSignal(t *testing.T) {

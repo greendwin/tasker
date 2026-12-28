@@ -68,7 +68,7 @@ func TestPromptNeverExceedsTheWidth(t *testing.T) {
 	}
 	send(m, "漢")
 	row := statusRow(m)
-	if w := ansi.StringWidth(row); w > 20 {
+	if w := ansi.StringWidth(gutterPlain + row); w > 20 {
 		t.Errorf("status row is %d columns wide: %q", w, row)
 	}
 	if !strings.HasPrefix(row, "x: ") || !strings.HasSuffix(row, "漢") {

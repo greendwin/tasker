@@ -231,30 +231,33 @@ func (m *Model) treeLines(w int) []string {
 	return out
 }
 
-// statusBar is the bottom line: the key hints on the left and statusRight
+// statusBar is the bottom line: the key hints on the left, behind the tree's
+// gutter so that they line up with the category headers, and statusRight
 // right-aligned. When both do not fit the hints are cut first, then the
 // right-hand text, so the line is never wider than the window.
 func (m *Model) statusBar() string {
-	if m.mode == modeConfirm {
-		return ansi.Truncate(m.question, m.width, "…")
-	}
-	if m.mode == modePrompt {
-		if m.msg != "" {
-			// A message from the prompt itself, such as an editor that would
-			// not start, stands in for the prompt until the next key.
-			right, _ := m.statusRight()
-			return ansi.Truncate(right, m.width, "…")
-		}
-		return m.promptBar()
-	}
 	right, rw := m.statusRight()
-	if rw == 0 {
-		return m.statusLeft(m.width, "")
-	}
-	if rw >= m.width {
+	left := max(m.width-len(gutterPlain), 0) // cells
+	switch {
+	case m.mode == modeConfirm:
+		return m.behindGutter(ansi.Truncate(m.question, left, "…"))
+	case m.mode == modePrompt && m.msg != "":
+		// A message from the prompt itself, such as an editor that would
+		// not start, stands in for the prompt until the next key.
+		return m.behindGutter(ansi.Truncate(right, left, "…"))
+	case m.mode == modePrompt:
+		return m.behindGutter(m.promptBar(left))
+	case rw == 0:
+		return m.behindGutter(m.statusLeft(left, ""))
+	case rw >= m.width:
 		return ansi.Truncate(right, m.width, "…")
 	}
-	return pad(m.statusLeft(max(m.width-rw-2, 0), "…"), m.width-rw) + right
+	return pad(m.behindGutter(m.statusLeft(max(left-rw-2, 0), "…")), m.width-rw) + right
+}
+
+// behindGutter is s with the tree's gutter before it, cut to the window.
+func (m *Model) behindGutter(s string) string {
+	return ansi.Truncate(gutterPlain, m.width, "") + s
 }
 
 // statusLeft is the badge and the hints cut to w cells. The badge is kept

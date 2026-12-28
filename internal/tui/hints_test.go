@@ -139,7 +139,7 @@ func TestBadgeForModes(t *testing.T) {
 
 func TestBadgeSurvivesANarrowBar(t *testing.T) {
 	t.Parallel()
-	m := sized(New(source(standardBoard(t)), Options{}), 30, 12)
+	m := sized(New(source(standardBoard(t)), Options{}), 32, 12)
 	send(m, "space", "space")
 	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  ") {
 		t.Errorf("narrow bar = %q", got)
@@ -398,7 +398,7 @@ func TestNarrowBarDropsHintsButKeepsTheRightSide(t *testing.T) {
 	if !strings.HasSuffix(bar, msg) || strings.Contains(bar, "…") {
 		t.Fatalf("right side cut: %q", bar)
 	}
-	left := strings.TrimRight(strings.TrimSuffix(bar, msg), " ")
+	left := strings.TrimSpace(strings.TrimSuffix(bar, msg))
 	if !strings.HasSuffix(left, keys) {
 		t.Fatalf("keys hint lost: %q", bar)
 	}
@@ -411,4 +411,57 @@ func TestNarrowBarDropsHintsButKeepsTheRightSide(t *testing.T) {
 			t.Errorf("entry %q is not %q in %q", p, full[i], bar)
 		}
 	}
+}
+
+// o0: what stands on the left of the status bar starts where the category
+// headers do, in every mode.
+func TestStatusBarAlignsWithTheHeaders(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		keys []string
+		want string
+	}{
+		"hints":  {nil, "s start"},
+		"badge":  {[]string{"space"}, "[1 MARKED]"},
+		"move":   {[]string{"m"}, "[MOVE]"},
+		"edit":   {[]string{"enter"}, "[EDIT]"},
+		"filter": {[]string{"/"}, "[FILTER]"},
+		"keys":   {[]string{"?"}, "esc ? q close"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := sized(New(source(standardBoard(t)), Options{}), 80, 30)
+			cursorTo(t, m, idAE2, "")
+			top := plainScreen(m)[0]
+			header := len(top) - len(strings.TrimLeft(top, " "))
+			send(m, tt.keys...)
+			s := plainScreen(m)
+			if got := s[len(s)-1]; header != 2 || strings.Index(got, tt.want) != header {
+				t.Errorf("status bar %q, want %q in column %d", got, tt.want, header)
+			}
+		})
+	}
+	t.Run("question", func(t *testing.T) {
+		t.Parallel()
+		m := sized(New(source(standardBoard(t)), Options{}), 80, 30)
+		m.confirm("sure? y/n", nil)
+		s := plainScreen(m)
+		if got := s[len(s)-1]; !strings.HasPrefix(got, "  sure?") {
+			t.Errorf("status bar %q", got)
+		}
+	})
+	t.Run("narrow", func(t *testing.T) {
+		t.Parallel()
+		for w := 1; w < 60; w++ {
+			for _, keys := range [][]string{nil, {"space"}, {"m"}, {"/"}} {
+				m := sized(New(source(standardBoard(t)), Options{}), w, 10)
+				cursorTo(t, m, idAE2, "")
+				send(m, keys...)
+				s := plainScreen(m)
+				if got := s[len(s)-1]; ansi.StringWidth(got) > w {
+					t.Errorf("status bar %q is wider than %d", got, w)
+				}
+			}
+		}
+	})
 }

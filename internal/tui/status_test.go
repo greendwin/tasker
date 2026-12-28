@@ -55,7 +55,7 @@ func wantCalls(t *testing.T, src *fakeSource, want ...string) {
 
 func statusRow(m *Model) string {
 	s := plainScreen(m)
-	return strings.TrimRight(s[len(s)-1], " ")
+	return strings.TrimRight(strings.TrimPrefix(s[len(s)-1], gutterPlain), " ")
 }
 
 func TestStatusKeysCallSetStatuses(t *testing.T) {

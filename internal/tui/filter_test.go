@@ -105,11 +105,11 @@ func TestFilterMarkerStandsApartInColour(t *testing.T) {
 	m.opts.Color = true
 	send(m, "/")
 	typed(m, "revo")
-	if got := ansi.Strip(m.statusBar()); !strings.HasPrefix(got, " FILTER  revo") {
+	if got := ansi.Strip(m.statusBar()); !strings.HasPrefix(got, "   FILTER  revo") {
 		t.Errorf("while typed: %q", got)
 	}
 	send(m, "enter")
-	if got := ansi.Strip(m.statusBar()); !strings.HasPrefix(got, " FILTER revo ") {
+	if got := ansi.Strip(m.statusBar()); !strings.HasPrefix(got, "   FILTER revo ") {
 		t.Errorf("once kept: %q", got)
 	}
 }
