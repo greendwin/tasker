@@ -422,8 +422,8 @@ it into the anchor's category.
 Wherever a command takes a category, it resolves by exact name or by a unique
 prefix of at least three characters. Where a ref could be either a task or a
 category (`add`, `move --parent`, `order`), the task wins. `tasker list` hides a
-category with no visible stories unless `--all` is given; the TUI always shows
-every category, an empty one marked `empty`.
+category with no visible stories unless `--all` is given; the TUI hides only one
+whose stories are all closed, until `A`, and marks one without stories `empty`.
 
 ### Upgrading to first-class categories
 
@@ -581,7 +581,7 @@ row would show.
 | `tasker edit <ref> [-t/--title <text>] [-d/--desc <text>]` | change a title or a description; `--desc ""` clears it, and with neither flag the task opens in git's editor as `# title`, a blank line, then the description (deleting the `# ` line keeps the title) |
 | `tasker label <ref>... [--add <l,...>] [--remove <l,...>]` | add or remove labels; an added label is not empty, has no whitespace, comma or control character and does not start with `t:`; removal accepts any label except `t:` ones, and takes `a,b` as one label when a named task has it |
 | `tasker comment <ref> [-m <text> \| -m -]` | add a comment; without `-m` git's editor opens, `-m -` reads stdin |
-| `tasker todo \| untodo <ref>... [--scope <s>]` | mark tasks `todo`, or `todo/<s>`; `untodo` removes every todo label, or only `todo/<s>`; the scope `all` is reserved |
+| `tasker todo \| untodo <ref>... [--scope <s>]` | mark tasks `todo`, or `todo/<s>`; without `--scope` a task with any todo label is left as it is; `untodo` removes every todo label, or only `todo/<s>`; the scope `all` is reserved |
 | `tasker cat new <name>` | create a category, ordered last |
 | `tasker cat rename <cat> <name>` | rename a category |
 | `tasker cat rm <cat>` | delete a category; refused while any story uses it |
