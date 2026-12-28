@@ -264,6 +264,18 @@ func TestLogViewsExcludeTheBoard(t *testing.T) {
 	}
 }
 
+// setup-tasker's import of a hand-written list leaves the file alone, asks
+// first, and marks each story with the line a re-run finds it by.
+func TestTaskListImportRules(t *testing.T) {
+	skill := read(t, "setup-tasker/SKILL.md")
+	for _, want := range []string{"### Hand-written task lists", "`Imported from: <path in the repository>`",
+		"Import nothing without a yes", "Never edit or delete the file"} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("setup-tasker/SKILL.md does not say %q", want)
+		}
+	}
+}
+
 // where.exe also searches the current folder, ahead of PATH (checked on
 // Windows 11): run at a checkout that holds a built tasker.exe, a plain
 // `where.exe tasker` names that file first. `$PATH:tasker` searches PATH alone.
