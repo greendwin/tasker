@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/task"
@@ -386,6 +387,10 @@ func TestEditIf(t *testing.T) {
 	err := r.EditIf(id, Edit{Title: new(string)}, func(task.Snapshot) bool { return false })
 	if !errors.Is(err, ErrWrittenSince) || tipOf(t, r) != tip {
 		t.Errorf("EditIf = %v, want ErrWrittenSince and nothing written", err)
+	}
+	// Short, for the TUI's bar has more to say after it.
+	if err != nil && !strings.HasSuffix(err.Error(), ": "+id[:7]) {
+		t.Errorf("EditIf = %v, want it to end with the short id %s", err, id[:7])
 	}
 
 	// A write that lands after the check is checked in turn.

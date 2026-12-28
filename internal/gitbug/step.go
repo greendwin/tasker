@@ -243,7 +243,7 @@ func (r *Repo) RemoveAt(id, head string) error {
 	defer interrupt.Hold()()
 	err := r.board.removeRefAt(context.Background(), bugsNamespace, id, repository.Hash(head))
 	if errors.Is(err, repository.ErrRefChanged) {
-		return fmt.Errorf("%w: %s", ErrWrittenSince, id)
+		return fmt.Errorf("%w: %s", ErrWrittenSince, entity.Id(id).Human())
 	}
 	if err != nil {
 		return fmt.Errorf("tasker: removing task %s: %w", id, err)
@@ -297,7 +297,7 @@ func (r *Repo) editIf(ctx context.Context, id string, e Edit, ok func(task.Snaps
 	}
 	now := b.Compile()
 	if !ok(toTaskSnapshot(now)) {
-		return fmt.Errorf("%w: %s", ErrWrittenSince, id)
+		return fmt.Errorf("%w: %s", ErrWrittenSince, entity.Id(id).Human())
 	}
 	author, err := r.author()
 	if err != nil {
