@@ -35,6 +35,7 @@ type undoBoard struct {
 	dir string
 	s   tuiSource
 	m   *tui.Model
+	cmd tea.Cmd // what the last key press returned
 }
 
 func newUndoBoard(t *testing.T) *undoBoard {
@@ -110,6 +111,17 @@ func (b *undoBoard) press(keys string) {
 	}
 }
 
+// again answers the question the last key press opened: it runs the command
+// that wakes the model once the key counts, and presses key.
+func (b *undoBoard) again(key string) {
+	b.t.Helper()
+	if b.cmd == nil {
+		b.t.Fatalf("no question is open:\n%s", b.m.View().Content)
+	}
+	b.m.Update(b.cmd())
+	b.press(key)
+}
+
 func (b *undoBoard) enter() { b.send(tea.KeyPressMsg{Code: tea.KeyEnter}) }
 
 // answer empties the open prompt, types text into it and confirms.
@@ -122,6 +134,7 @@ func (b *undoBoard) answer(text string) {
 func (b *undoBoard) send(k tea.KeyPressMsg) {
 	b.t.Helper()
 	_, cmd := b.m.Update(k)
+	b.cmd = cmd
 	if cmd != nil && (k.Text == "n" || k.Text == "E") {
 		b.runEditor(cmd)
 	}
@@ -238,8 +251,8 @@ func TestUndoEveryAction(t *testing.T) {
 		{"start two", func(b *undoBoard) { b.at(6); b.press(" j s") }},
 		{"review", func(b *undoBoard) { b.at(2); b.press("S") }},
 		{"done", func(b *undoBoard) { b.at(2); b.press("d") }},
-		{"done with subtasks", func(b *undoBoard) { b.at(1); b.press("dy") }},
-		{"cancel", func(b *undoBoard) { b.at(3); b.press("xy") }},
+		{"done with subtasks", func(b *undoBoard) { b.at(1); b.press("d"); b.again("d") }},
+		{"cancel", func(b *undoBoard) { b.at(3); b.press("x"); b.again("x") }},
 		{"reset", func(b *undoBoard) { b.at(2); b.press("R") }},
 		{"move under", func(b *undoBoard) { b.at(8); b.press("M"); b.answer(b.ref("Lint")) }},
 		{"move to root", func(b *undoBoard) { b.at(3); b.press("M"); b.answer("") }},
@@ -321,7 +334,7 @@ func undoSeveralSteps(t *testing.T, b *undoBoard) {
 	var subjects []string
 	for _, act := range []func(){
 		func() { b.at(2); b.press("C"); b.answer("hi") },
-		func() { b.at(1); b.press("dy") },
+		func() { b.at(1); b.press("d"); b.again("d") },
 		func() { b.at(0); b.press("J") },
 		func() { b.press("N"); b.answer("x") },
 	} {
@@ -363,16 +376,16 @@ func TestUndoNewWithASubtask(t *testing.T) {
 	}
 	before := b.state()
 
-	const question = "close 1 unfinished subtask too? y/n"
+	const question = "close 1 unfinished subtask too?"
 	b.press("u")
 	b.wantShown("undo", question)
-	b.press("n")
-	b.wantState("answered n", before)
+	b.send(tea.KeyPressMsg{Code: tea.KeyEscape})
+	b.wantState("cancelled", before)
 
 	b.press("u")
 	b.wantShown("undo again", question)
-	b.press("y")
-	b.wantShown("answered y", "undid: "+subject+"; cancelled, it has subtasks")
+	b.again("u")
+	b.wantShown("answered", "undid: "+subject+"; cancelled, it has subtasks")
 	for _, task := range b.s.Board().Tasks {
 		if closed := task.Status.Closed(); closed != (task.Title == "hi" || task.Title == "theirs") {
 			t.Errorf("%s: closed = %v", task.Title, closed)
