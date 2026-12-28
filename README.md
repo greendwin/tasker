@@ -673,11 +673,13 @@ View:
 | `F3` `ctrl+t` / `F4` `ctrl+r` | the same for the tasks marked todo / in review |
 | `tab` | show or hide the detail panel |
 | `ctrl+u` / `ctrl+d` | scroll the detail panel |
-| `a` | show or hide the closed tasks of the story under the cursor; on a category header, of every story in it |
-| `A` | show every closed task, like `list --all`, or go back |
+| `a` | show the closed tasks of the story under the cursor, or hide them when all are on screen; on a category header, of every story in it |
+| `A` | show every closed task, like `list --all`, or hide them all |
 | `F5` | sync the board with the default remote (see [Sharing the board](#sharing-the-board)) |
 | `?` | list every key |
 | `q` `ctrl+c` | quit |
+
+A task that closes while you watch keeps its row until you hide closed tasks with `a` or `A`.
 
 An empty title creates nothing, and the status bar says so.
 
