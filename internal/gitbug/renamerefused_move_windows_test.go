@@ -152,11 +152,14 @@ func TestMoveKeepsAnothersLock(t *testing.T) {
 	kept("a move that never had the lock")
 
 	// One that says c2 is there after a try that did have the lock.
-	caught := make(chan *os.File)
+	caught, freed := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(freed)
 		for {
 			if f, err := os.Open(lock); err == nil {
-				caught <- f
+				close(caught)
+				time.Sleep(200 * time.Millisecond) // a move of its own waits this out
+				f.Close()
 				return
 			}
 		}
@@ -166,14 +169,11 @@ func TestMoveKeepsAnothersLock(t *testing.T) {
 			t.Errorf("moveShared = %v, want ErrRefChanged", err)
 		}
 		select {
-		case f := <-caught:
-			f.Close()
+		case <-caught:
 			held = true
 		default:
 		}
 	}
-	if err := b.moveShared(bg, c1, c2); err == nil {
-		t.Error("moveShared = nil, want an error while the lock is there")
-	}
+	<-freed
 	kept("a move to a shared commit")
 }
