@@ -164,3 +164,31 @@ func TestViewForgetsARowThatLeft(t *testing.T) {
 	send(m, "f4")
 	wantPlace(t, m, 2, 0)
 }
+
+// c9: / and enter with the text it opened with leave the cursor where it is.
+func TestEnterInAnUnchangedPromptKeepsThePlace(t *testing.T) {
+	t.Parallel()
+	for name, typing := range map[string][]string{
+		"untouched":        nil,
+		"typed and erased": {"x", "backspace"},
+	} {
+		for view, open := range map[string][]string{
+			"view": {"f4"},
+			"text": {"/", "t", "a", "s", "k", "enter"},
+		} {
+			t.Run(name+" in a "+view, func(t *testing.T) {
+				t.Parallel()
+				m := longModel(t)
+				send(m, open...)
+				send(m, "G", "up")
+				at, top := m.cursorLine().TaskID, m.top
+				send(m, "/")
+				send(m, typing...)
+				send(m, "enter")
+				if got := m.cursorLine().TaskID; got != at || m.top != top {
+					t.Errorf("cursor on %s at top %d, want %s at top %d", got, m.top, at, top)
+				}
+			})
+		}
+	}
+}

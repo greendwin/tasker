@@ -229,7 +229,8 @@ func (m *Model) startFilter() {
 		}
 		m.marked = maps.Clone(marks)
 		m.applyFilter(f, want...)
-		if strings.TrimSpace(text) != "" {
+		// The text the prompt opened with keeps the place it opened at.
+		if text != orig.text && strings.TrimSpace(text) != "" {
 			m.toFirstMatch()
 		}
 	}
@@ -245,7 +246,7 @@ func (m *Model) startFilter() {
 			change("", at, orig.home)
 		},
 		submit: func(string) tea.Cmd {
-			if m.filter.on() {
+			if m.filter.on() && m.filter.text != orig.text {
 				m.toFirstMatch()
 			}
 			return nil
