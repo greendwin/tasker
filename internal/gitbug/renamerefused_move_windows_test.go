@@ -158,7 +158,10 @@ func TestMoveKeepsAnothersLock(t *testing.T) {
 		for {
 			if f, err := os.Open(lock); err == nil {
 				close(caught)
-				time.Sleep(200 * time.Millisecond) // a move of its own waits this out
+				// A move of its own would wait this out, which is shorter than
+				// renameRetryWindow. A busy machine needs it to be long: once the
+				// file is closed, the move may still get to remove its lock.
+				time.Sleep(renameRetryWindow * 6 / 10)
 				f.Close()
 				return
 			}
