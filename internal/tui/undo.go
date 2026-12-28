@@ -97,7 +97,22 @@ func (m *Model) revertLast(r reverting, force bool) {
 		m.showReverted(r, step.Subject, rev, some, err)
 		return
 	}
-	m.setNotice("nothing to " + r.verb)
+	stays := ""
+	if r == undoing {
+		stays = m.commentStays(r)
+	}
+	m.setNotice("nothing to " + r.verb + stays)
+}
+
+// commentStays is what u says, once, of a comment added since the action it
+// takes back, "" when there is none. A redone action is newer than the comment.
+func (m *Model) commentStays(r reverting) string {
+	was := m.commented
+	m.commented = false
+	if was && r == undoing {
+		return "; the comment stays"
+	}
+	return ""
 }
 
 // wrote reports whether rev changed anything.
@@ -135,6 +150,7 @@ func (m *Model) showReverted(r reverting, subject string, rev *task.Reverted, so
 	if len(rev.Pulled) > 0 {
 		rest += "; pulled back " + headerRefs(rev.Pulled)
 	}
+	rest += m.commentStays(r)
 	if err != nil {
 		m.setError(err)
 		m.reportLanded(err, m.tasksByID(rev.Written))

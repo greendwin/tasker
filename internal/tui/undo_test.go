@@ -129,6 +129,57 @@ func TestUndoLists(t *testing.T) {
 	})
 }
 
+// u passes over a comment, which cannot be taken back, and says so once.
+func TestUndoSaysACommentStays(t *testing.T) {
+	t.Parallel()
+	model := func(t *testing.T) (*Model, *fakeSource, func()) {
+		t.Helper()
+		src := source(standardBoard(t))
+		m := editorModel(t, src, &fakeEditor{saved: "note"})
+		cursorTo(t, m, idAF9, "")
+		return m, src, func() { edited(t, m, send(m, "n")) }
+	}
+	t.Run("before an action", func(t *testing.T) {
+		m, src, comment := model(t)
+		did := "undid: start " + headerRefOf(t, src, idAF9)
+		send(m, "s")
+		comment()
+		send(m, "U") // nothing to redo
+		send(m, "u")
+		wantMsg(t, m, did+"; the comment stays", false)
+		send(m, "U", "u")
+		wantMsg(t, m, did, false)
+	})
+	t.Run("before another action", func(t *testing.T) {
+		m, src, comment := model(t)
+		comment()
+		send(m, "s", "u")
+		wantMsg(t, m, "undid: start "+headerRefOf(t, src, idAF9), false)
+	})
+	t.Run("alone", func(t *testing.T) {
+		m, _, comment := model(t)
+		comment()
+		send(m, "u")
+		wantMsg(t, m, "nothing to undo; the comment stays", false)
+	})
+	t.Run("redo", func(t *testing.T) {
+		m, src, comment := model(t)
+		send(m, "s", "u")
+		comment()
+		send(m, "U")
+		wantMsg(t, m, "redid: start "+headerRefOf(t, src, idAF9), false)
+	})
+	t.Run("not written", func(t *testing.T) {
+		m, src, comment := model(t)
+		send(m, "s")
+		src.writeErr, src.failAfter = errors.New("boom"), src.writeCount
+		comment()
+		src.writeErr = nil
+		send(m, "u")
+		wantMsg(t, m, "undid: start "+headerRefOf(t, src, idAF9), false)
+	})
+}
+
 func TestUndoSubject(t *testing.T) {
 	t.Parallel()
 	m, src := undoModel(t, 80)

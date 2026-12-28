@@ -13,6 +13,7 @@ func (m *Model) command(fn func() (render.Summary, error)) error {
 	err := m.run(fn)
 	if step := m.src.LastStep(); len(step.Commits) > 0 {
 		m.undos, m.redos = append(m.undos, undoStep{Step: step}), nil
+		m.commented = false
 	}
 	return err
 }

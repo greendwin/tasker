@@ -149,6 +149,9 @@ func (m *Model) addComment() tea.Cmd {
 		err := m.command(func() (render.Summary, error) {
 			return render.Summary{Verb: "comment", Named: m.tasksByID([]string{t.ID})}, m.src.AddComment(t.ID, text)
 		})
+		if err == nil || errors.Is(err, task.ErrReadBack) {
+			m.commented = true
+		}
 		m.rebuild()
 		if err != nil {
 			m.setError(err)

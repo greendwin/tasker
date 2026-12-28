@@ -12,6 +12,7 @@
 - **Changed:** TUI: a category whose stories are all closed is left out; `A` shows it. One without any stories still shows as empty.
 - **New:** TUI: a row says how many closed subtasks it hides, as `(+3 closed)`.
 - **New:** TUI: in the `L` prompt `tab` completes a label from those on the board, which are listed beside the text, the most used first.
+- **Changed:** TUI: `u` right after a comment still undoes the action before it, and now adds `the comment stays`.
 - **Fixed:** TUI: `u` no longer gives a task a second alias when another process gave it one in the same moment.
 - **Fixed:** TUI: in a terminal that reports every key but not the text it types, capitals and symbols work; the hints for `Shift` do not show there.
 - TUI: the status bar's key hints and prompts line up with the category headers.

@@ -268,7 +268,9 @@ func (s *fakeSource) AddComment(ref, body string) error {
 	if err := s.refuseStub(ref); err != nil {
 		return err
 	}
-	return s.write(fmt.Sprintf("AddComment %s %q", ref, body))
+	err := s.write(fmt.Sprintf("AddComment %s %q", ref, body))
+	s.step.Commits = nil // a comment is not a step to undo
+	return err
 }
 
 func (s *fakeSource) MoveToCategory(ref, catRef string) (bool, error) {

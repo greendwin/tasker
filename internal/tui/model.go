@@ -190,6 +190,9 @@ type Model struct {
 	// undos and redos are the steps u and U revert next, the newest last. They
 	// last for the session.
 	undos, redos []undoStep
+	// commented is whether a comment was added since the newest step: u passes
+	// over it and says so.
+	commented bool
 
 	// sync is the sync in the background and what the bar says about it.
 	sync syncState
