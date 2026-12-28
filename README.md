@@ -564,7 +564,7 @@ would show.
 | command | what it does |
 | --- | --- |
 | `tasker list [<ref>...] [--all] [--rev] [--todo[=<scope>\|all]]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them; `--todo` (or `--todo=all`) only the tasks marked todo in any scope (`--todo=<scope>`: only `todo/<scope>`), with the tasks above them, and with `--all` the closed ones still marked; give only one of the three |
-| `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
+| `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case, and a word `'#tag'` must start one of the labels; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
 | `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
 | `tasker journal [<ref>...] [-n <count>] [--since <date\|age>]` | print what changed on the board, newest first, each command with the tasks it changed; the last 20, or all since a date (`2026-12-20`) or an age (`30m`, `12h`, `3d`, `2w`); `<ref>...` only the commands that touched those tasks or anything below them, and also shows what `tasker upgrade` imported for them |
 | `tasker new <title> [--cat <cat>] [-d/--desc <text>] [-e]` | create a story, in an existing category; `-e` then opens it in git's editor |
@@ -685,7 +685,9 @@ An empty title creates nothing, and the status bar says so.
 first match, `/` again edits its text, and `esc` drops the text. `esc` on a
 filter goes back to the row and the scroll position you had before it; the
 view's own key pressed again stays on the row under the cursor and shows it in
-the whole tree. Each view remembers its place until you quit. A text and `F2`,
+the whole tree. Each view remembers its place until you quit. A word `#tag`
+narrows to the tasks with a label that starts with it, in any case, and a lone
+`#` to those with any label; every word and every tag must match. A text and `F2`,
 `F3` or `F4` narrow each other. The tasks above a match are drawn dimmed,
 folded categories with a match are open, and closed tasks are found when `a`
 or `A` shows them. A task that matched, or that you created, stays until the

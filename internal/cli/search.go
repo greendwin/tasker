@@ -25,11 +25,13 @@ func newSearchCmd(e *env) *cobra.Command {
 		Short: "Print the tasks that match a text or filters",
 		Long: "Print the open tasks that match, with the tasks above them, as the tree list prints.\n\n" +
 			"Every word of <text> must be found, in any case and order, in the title, the\n" +
-			"alias or the description; comments are not searched. The filters narrow each\n" +
-			"other and the text. --status takes pending, in-progress, in-review, done or\n" +
-			"cancelled; several, repeated or comma separated, mean any of them. --label\n" +
-			"matches a label exactly; several mean all of them. --parent finds the tasks\n" +
-			"below a task, at any depth.\n\n" +
+			"alias or the description; comments are not searched. A word '#tag' finds the\n" +
+			"tasks with a label that starts with tag; quote it, since # starts a comment in\n" +
+			"the shell.\n\n" +
+			"The filters narrow each other and the text. --status takes pending,\n" +
+			"in-progress, in-review, done or cancelled; several, repeated or comma\n" +
+			"separated, mean any of them. --label matches a label exactly; several mean all\n" +
+			"of them. --parent finds the tasks below a task, at any depth.\n\n" +
 			"Closed tasks are left out unless --all is given or --status asks for them.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
