@@ -56,14 +56,19 @@ install:** with no tasker, or one below 0.6.0, stop here and report; otherwise g
 the one there.
 
 **Install.** With `go` on PATH:
-`go install github.com/greendwin/tasker/cmd/tasker@latest`.
+`go install github.com/greendwin/tasker/cmd/tasker@latest`. When it fails (Go too old to
+fetch the toolchain tasker needs, a blocked module proxy), show its error; on Linux or
+Windows, offer the release archive below instead, on a yes. On macOS, or when
+that fails or is declined too, stop here with the error under needs-you; a tasker at 0.6.0
+or later stays instead, and the steps go on with it.
 
 On macOS without Go, stop here: releases have no macOS binary. Report under needs-you that
 the user installs Go (https://go.dev/dl/), then runs `/setup-tasker` again. A tasker at
 0.6.0 or later stays instead: say so under needs-you and go on with it.
 
-On Linux or Windows without Go (or when the latest release can't be read, only `go install` works), download a release archive. `<version>` is the latest tag without its `v`;
-`<os>` is `linux` or `windows`; `<arch>` is `amd64` (from `x86_64`/`AMD64`) or
+On Linux or Windows without Go, or after a failed `go install`, download a release archive
+(when the latest release can't be read, only `go install` works). `<version>` is
+the latest tag without its `v`; `<os>` is `linux` or `windows`; `<arch>` is `amd64` (from `x86_64`/`AMD64`) or
 `arm64` (from `aarch64`/`arm64`). From
 `https://github.com/greendwin/tasker/releases/download/v<version>/` fetch
 `tasker_<version>_<os>_<arch>.tar.gz` (`tasker_<version>_windows_<arch>.zip` on Windows)
@@ -95,7 +100,8 @@ Windows):
 
 Until the new tasker is first on PATH, run the later steps with its full path.
 
-**Shell completion.** When the user's shell is bash or zsh and its startup file
+**Shell completion.** Only with tasker 0.10.0 or later, or a build from a checkout: older ones
+have no `--install`. When the user's shell is bash or zsh and its startup file
 (`~/.bashrc`, or `.zshrc` in `$ZDOTDIR` or the home folder) has no
 `# >>> tasker completion >>>` line, put `tasker completion <shell> --install` under
 needs-you. Don't run it: it edits a shell profile.

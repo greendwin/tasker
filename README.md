@@ -58,9 +58,11 @@ npx skills add greendwin/tasker
 ```
 
 installs three agent skills: `setup-tasker`, `prepare-plan` and `finalize-plan`. Then run
-`/setup-tasker` in Claude Code, in the repository. It installs or updates tasker, runs
-`tasker upgrade`, registers the MCP server, and writes a `<!-- tasker:begin -->` block
-into CLAUDE.md that tells agents how this repository uses the board. It asks before
+`/setup-tasker` in Claude Code, in the repository. It installs or updates tasker (with Go, or
+from a release archive on Linux and Windows without it), runs `tasker upgrade`, registers
+the MCP server, and writes a `<!-- tasker:begin -->` block into CLAUDE.md that tells agents
+how this repository uses the board. It also offers to keep the board's commits out of your
+`git log --all` aliases. It asks before
 anything it changes outside the repository, and re-running it changes nothing. It needs
 tasker 0.6.0 or later.
 
@@ -128,9 +130,10 @@ Every ref accepts what the CLI does: an alias, an id, an id prefix or `alias/id`
 | `comment_task` | `task_ref`, `body` | mutation |
 | `label_task` | `task_ref`, `add?[]`, `remove?[]` | mutation |
 
-A mutation is JSON `{id, alias, status, affected?}`: the task's permanent id, its alias,
+A mutation is JSON `{id, alias, status, affected?, reclaimed?}`: the task's permanent id, its alias,
 its status (`pending`, `in-progress`, `in-review`, `done` or `cancelled`) and, as
-`alias/id`, every other task whose status the call changed. A refused call is a tool
+`alias/id`, every other task whose status the call changed; `reclaimed` is the closed task a new one
+took its alias from. A refused call is a tool
 error carrying tasker's own message. Text results list tasks as
 `<sign> <alias>/<id>  <title>`, with ` (...)` after the title of a task that has a
 description. The signs are `.` pending, `~` in-progress, `?` in-review, `x` done and `-`
@@ -359,6 +362,8 @@ version is out, sync ends with:
 ```
 tasker 0.8.0 is available (this is 0.7.1): go install github.com/greendwin/tasker/cmd/tasker@latest
 ```
+
+A tasker from a release archive names the releases page there instead of `go install`.
 
 The TUI says `0.8.0 available` at the bottom right, and how to get it on the
 bottom edge of the `?` window. The answer is kept in `tasker/update.json` in your
@@ -705,7 +710,7 @@ keeping the marks. Below a category header it means the first story of that
 category; below `(uncategorized)`, no category. A refusal is shown and the mode
 stays, so another place can be picked.
 
-A task you finish keeps its row until you quit. The status bar names the
+The status bar names the
 mode on its left (`EDIT`, `MOVE`, or the filter and the number of marks) and lists the keys
 of the row under the cursor.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `/setup-tasker` offers the release archive when `go install` fails on Linux or Windows, and suggests `tasker completion --install` only for a tasker that has it.
+
 ## 0.10.0 — 2026-12-28
 
 - TUI: `u` undoes the last action made in this session and `U` brings it back, one action per press, for every edit except comments; a sync is not one. What someone else changed since is left alone, and the status bar says so. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled.
