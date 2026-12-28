@@ -140,8 +140,9 @@ func (b *boardRef) commitParents(ctx context.Context, tree repository.Hash, pare
 //
 // UpdateRef ignores that Windows can also refuse to remove its lock file, which
 // would fail every later write, so a try that had the lock waits up to another
-// renameRetryWindow until it is gone. With git-bug's own wait for the lock, a
-// move can take a few seconds.
+// renameRetryWindow until it is gone. UpdateRef gives up on a lock others hold
+// after a second, which busy writers can exceed on a loaded machine; move goes
+// on for lockWaitWindow. So a move can take several seconds.
 //
 // next must be a commit this process made or had: a lock that holds it is then
 // this process's. See moveShared for others.
@@ -162,7 +163,8 @@ func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own b
 		duringMove()
 	}
 	lock := filepath.Join(b.gitDir, filepath.FromSlash(b.name())+".lock")
-	deadline := time.Now().Add(renameRetryWindow)
+	lockDeadline := time.Now().Add(lockWaitWindow)
+	var deadline time.Time // of the refused renames, from the first
 	for {
 		err := b.git.UpdateRef(ctx, b.ns, b.key, old, next)
 		if err == nil {
@@ -174,7 +176,16 @@ func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own b
 				time.Sleep(renameRetryPause) // whatever ctx says: a lock left behind is worse
 			}
 		}
-		if !renameRefused(err) || time.Now().After(deadline) {
+		if lockHeld(err) && time.Now().Before(lockDeadline) {
+			continue // UpdateRef paused between its own tries
+		}
+		if !renameRefused(err) {
+			return err
+		}
+		if deadline.IsZero() {
+			deadline = time.Now().Add(renameRetryWindow)
+		}
+		if time.Now().After(deadline) {
 			return err
 		}
 		if onRenameRefused != nil {
@@ -188,7 +199,16 @@ func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own b
 	}
 }
 
+// lockHeld reports whether err is UpdateRef giving up on a lock file that
+// stayed. git-bug has no error value for it.
+func lockHeld(err error) bool {
+	return strings.Contains(err.Error(), ".lock exists: another process is updating refs")
+}
+
 const (
+	// lockWaitWindow bounds how long move waits for a lock others hold; a lock
+	// a crash left behind delays the error that names it by as much.
+	lockWaitWindow = 5 * time.Second
 	// renameRetryWindow bounds how long move waits out a refused rename; a
 	// reader holds the ref for microseconds, so running out means it stays
 	// refused (a read-only ref, say).

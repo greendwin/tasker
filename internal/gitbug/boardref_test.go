@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/git-bug/git-bug/repository"
 
@@ -115,6 +116,38 @@ func TestMoveIsCompareAndSwap(t *testing.T) {
 	c, tr, err := b.tip(ctx)
 	if err != nil || c != c2 || tr != tree {
 		t.Fatalf("tip = %q %q %v", c, tr, err)
+	}
+}
+
+// Under load others can hold the lock for longer than the second git-bug waits.
+func TestMoveWaitsForASlowWriter(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	b, dir := newBoardRef(t)
+	tree := emptyTree(t, b)
+	c1, err := b.commit(ctx, tree, "", "one", testWho)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, err := b.commit(ctx, tree, c1, "two", testWho)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.move(ctx, "", c1); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(dir, ".git", "refs", "tasker", "data.lock")
+	if err := os.WriteFile(lock, []byte(c1.String()+"\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan error, 1)
+	time.AfterFunc(1500*time.Millisecond, func() { released <- os.Remove(lock) })
+	if err := b.move(ctx, c1, c2); err != nil {
+		t.Errorf("move = %v, want it to wait for the lock", err)
+	}
+	if err := <-released; err != nil {
+		t.Error(err)
 	}
 }
 

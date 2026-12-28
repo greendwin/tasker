@@ -25,6 +25,7 @@
 - **Fixed:** with several values of git config `git-bug.identity`, tasker reads the last one, as git does, and no longer removes them all.
 - **Fixed:** `(+N subtasks)` counts only the subtasks not shown beneath the row; it used to count the shown ones too.
 - **Fixed:** Windows: a write no longer leaves `refs/tasker/data.lock` behind when another program, such as a virus scanner, has it open; every later write then failed with "data.lock exists".
+- **Fixed:** a write on a busy machine waits up to 5 seconds for other tasker processes instead of failing after one with "data.lock exists".
 - **Fixed:** TUI: `enter` in a `/` prompt whose text was not changed leaves the cursor where it was.
 - TUI: the status bar's key hints and prompts line up with the category headers.
 
