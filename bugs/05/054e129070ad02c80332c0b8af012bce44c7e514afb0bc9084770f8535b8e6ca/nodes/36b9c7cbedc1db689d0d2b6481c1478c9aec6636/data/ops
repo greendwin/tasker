@@ -1,0 +1,1 @@
+{"author":{"id":"87fa3255b55ca85a6a1f021b6c8d6511f29e3649f60e6de1b062b2c2f097635a"},"ops":[{"type":3,"timestamp":1798492934,"nonce":"2j7nP9ulawAWV/qfWkWno2yf5kE=","message":"Commit 3c2b253c retries the rename of the backup. What is left is the cleanup of the test's TempDir, refused on .git/hooks/applypatch-msg.sample.","files":null}]}
