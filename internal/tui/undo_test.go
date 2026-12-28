@@ -533,21 +533,21 @@ func TestUndoAsksAboutSubtasks(t *testing.T) {
 	src.reverts = []fakeRevert{refusal(2), refusal(1)}
 
 	send(m, "u")
-	if got := statusRow(m); got != "close 2 unfinished subtasks too? y/n" {
+	if got := statusRow(m); got != "[UNDO]  close 2 unfinished subtasks too?  u again  esc cancel" {
 		t.Errorf("question = %q", got)
 	}
-	send(m, "n")
+	send(m, "esc")
 	wantReverts(t, src, "c2")
 	wantMsg(t, m, "", false)
 
 	send(m, "u")
-	if got := statusRow(m); got != "close 1 unfinished subtask too? y/n" {
+	if got := statusRow(m); got != "[UNDO]  close 1 unfinished subtask too?  u again  esc cancel" {
 		t.Errorf("question = %q", got)
 	}
 	// The answer is for this step only: with nothing to take back in it, the
 	// one before is not forced.
 	src.reverts = []fakeRevert{{}}
-	send(m, "y")
+	again(m, "u")
 	wantReverts(t, src, "c2", "c2", "c2 force", "c1")
 
 	send(m, "U")

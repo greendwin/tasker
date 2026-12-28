@@ -119,7 +119,7 @@ func TestSyncResultWaits(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ open, close string }{
 		"prompt":   {"L", "esc"},
-		"question": {"d", "n"},
+		"question": {"d", "esc"},
 		"edit":     {"e", "esc"},
 		"move":     {"m", "esc"},
 	} {

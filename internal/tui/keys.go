@@ -71,7 +71,10 @@ func act(f func(m *Model)) func(m *Model, k string) tea.Cmd {
 // setStatus is the binding of a key that sets a status; on a task already in
 // that status it resets to pending (see toggled).
 func setStatus(s task.Status) func(m *Model, k string) tea.Cmd {
-	return act(func(m *Model) { m.applyStatus(m.toggled(s)) })
+	return func(m *Model, k string) tea.Cmd {
+		m.applyStatus(m.toggled(s), k)
+		return nil
+	}
 }
 
 // unmarked is a hint that shows only while there are no marks.

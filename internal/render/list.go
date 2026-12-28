@@ -96,6 +96,9 @@ type Visibility struct {
 	// Kept names tasks drawn whatever their status, with their ancestors;
 	// they change no count.
 	Kept map[string]bool
+	// As draws tasks as if they had another status, by id. It changes neither
+	// which tasks are drawn nor any count.
+	As map[string]task.Status
 	// Match, when set, narrows the tree to the tasks it accepts among those
 	// the other fields show. Their ancestors are drawn dimmed, categories
 	// without a match are left out, and Folded is ignored.
@@ -132,7 +135,7 @@ func Lines(b *task.Board, v Visibility, o Options) []Line {
 		vis = MatchSet(b, v.matchIn(vis))
 		folded = nil
 	}
-	l := listing{b: b, vis: vis, keep: v.filter(b), showPending: v.All, empties: v.Match == nil, tui: v.TUI, folded: folded, match: v.Match}
+	l := listing{b: b, vis: vis, keep: v.filter(b), showPending: v.All, empties: v.Match == nil, tui: v.TUI, folded: folded, match: v.Match, as: v.As}
 	return l.lines(o)
 }
 
@@ -202,6 +205,8 @@ type listing struct {
 	folded map[string]bool
 	// match, when set, dims the rows it does not accept.
 	match func(*task.Task) bool
+	// as is Visibility.As.
+	as map[string]task.Status
 
 	starts map[string]int
 }
@@ -297,8 +302,13 @@ func (l listing) appendTree(out []Line, t *task.Task, cat string, level int, st 
 	if !l.vis[t.ID] {
 		return out
 	}
-	text, at := "", 2*level
 	dim := l.match != nil && !l.match(t)
+	if status, ok := l.as[t.ID]; ok {
+		drawn := *t
+		drawn.Status = status
+		t = &drawn
+	}
+	text, at := "", 2*level
 	rst := st
 	if dim {
 		rst = NewStyles(false) // one dim style over the whole row

@@ -69,7 +69,7 @@ func TestStatusKeysCallSetStatuses(t *testing.T) {
 		send(m, key)
 		// ae2 has an open subtask, so x and S ask first; the others write at once.
 		if key == "x" || key == "S" {
-			send(m, "y")
+			again(m, key)
 			wantCalls(t, src, "SetStatuses ["+idAE2+"] "+status+" force=true")
 			continue
 		}
@@ -92,10 +92,10 @@ func TestReviewOnAParentAsksForItsOpenSubtasks(t *testing.T) {
 	cursorTo(t, m, idAE2, "")
 	send(m, "S")
 	wantCalls(t, src)
-	if got := statusRow(m); got != "move 1 open subtask to review too? y/n" {
+	if got := statusRow(m); got != "[REVIEW]  1 open subtask too?  S again  esc cancel" {
 		t.Errorf("status row = %q", got)
 	}
-	send(m, "y")
+	again(m, "S")
 	wantCalls(t, src, "SetStatuses ["+idAE2+"] in-review force=true")
 }
 
@@ -110,11 +110,10 @@ func TestInReviewDescendantCountsForCloseButNotForReview(t *testing.T) {
 	cursorTo(t, m, idAB1, "")
 	send(m, "d")
 	wantCalls(t, src)
-	if got := statusRow(m); got != "close 1 unfinished subtask too? y/n" {
+	if got := statusRow(m); got != "[DONE]  1 unfinished subtask too?  d again  esc cancel" {
 		t.Errorf("status row = %q", got)
 	}
-	send(m, "n")
-	send(m, "S")
+	send(m, "esc", "S")
 	if m.mode != modeNormal {
 		t.Fatalf("review asked: %q", statusRow(m))
 	}
@@ -161,15 +160,16 @@ func TestDoneWithOpenSubtasksAsksOnce(t *testing.T) {
 	cursorTo(t, m, idZZ1, "")
 	send(m, "space", "d")
 	wantCalls(t, src)
-	if got := statusRow(m); got != "close 3 unfinished subtasks too? y/n" {
+	if got := statusRow(m); got != "[DONE]  3 unfinished subtasks too?  d again  esc cancel" {
 		t.Errorf("status row = %q", got)
 	}
-	send(m, "n")
+	send(m, "esc")
 	wantCalls(t, src)
 	if m.mode != modeNormal || len(m.marked) != 2 {
-		t.Errorf("after n: mode %v, marks %v", m.mode, m.marked)
+		t.Errorf("after esc: mode %v, marks %v", m.mode, m.marked)
 	}
-	send(m, "d", "y")
+	send(m, "d")
+	again(m, "d")
 	wantCalls(t, src, "SetStatuses ["+idAB1+" "+idZZ1+"] done force=true")
 }
 
@@ -213,23 +213,6 @@ func TestNonClosingStatusNeverForces(t *testing.T) {
 	cursorTo(t, m, idAE2, "")
 	send(m, "space", "space", "R")
 	wantCalls(t, src, "SetStatuses ["+idAE2+" "+idAF9+"] pending force=false")
-}
-
-func TestConfirmSwallowsOtherKeys(t *testing.T) {
-	src := source(standardBoard(t))
-	m := sized(New(src, Options{}), 80, 12)
-	cursorTo(t, m, idAB1, "")
-	send(m, "d")
-	if m.mode != modeConfirm {
-		t.Fatal("no confirm")
-	}
-	if cmd := send(m, "q"); cmd != nil {
-		t.Error("q quit from the confirm")
-	}
-	wantCalls(t, src)
-	if m.mode != modeNormal {
-		t.Error("q did not cancel")
-	}
 }
 
 func TestConfirmRowFitsTheWidth(t *testing.T) {

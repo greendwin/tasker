@@ -297,7 +297,7 @@ func hintedKeysNeverRefuse(t *testing.T, shift bool) {
 						f.moveTo(i)
 						if shift {
 							shiftDown(f)
-							if cmd := sendShifted(f, k); cmd != nil {
+							if cmd := sendShifted(f, k); cmd != nil && f.mode != modeConfirm {
 								f.Update(cmd())
 							}
 						} else {
@@ -444,9 +444,9 @@ func TestStatusBarAlignsWithTheHeaders(t *testing.T) {
 	t.Run("question", func(t *testing.T) {
 		t.Parallel()
 		m := sized(New(source(standardBoard(t)), Options{}), 80, 30)
-		m.confirm("sure? y/n", nil)
+		send(m, "x")
 		s := plainScreen(m)
-		if got := s[len(s)-1]; !strings.HasPrefix(got, "  sure?") {
+		if got := s[len(s)-1]; !strings.HasPrefix(got, "  [CANCEL]") {
 			t.Errorf("status bar %q", got)
 		}
 	})

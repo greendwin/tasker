@@ -167,11 +167,10 @@ type Model struct {
 	msgWarn bool
 	msgRank msgRank
 
-	// mode says what keys mean. In modeConfirm the status row shows question
-	// and a y runs pending; see confirm.
+	// mode says what keys mean. In modeConfirm the status row shows question,
+	// which is nil in the other modes.
 	mode     mode
-	question string
-	pending  func() tea.Cmd
+	question *question
 
 	// shift is whether Shift is held, as far as the terminal reports it: the
 	// status bar then hints the capital keys. It is only set in normal mode.
@@ -237,6 +236,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, m.requestCount())
 	}
 	m.settleResult()
+	if wake := m.wake(); wake != nil {
+		cmd = tea.Batch(cmd, wake)
+	}
 	return m, cmd
 }
 
@@ -431,7 +433,11 @@ func keyOf(l render.Line) lineKey { return lineKey{l.TaskID, l.Cat} }
 
 // visibility is what the tree shows, narrowed to what match accepts.
 func (m *Model) visibility(match func(*task.Task) bool) render.Visibility {
-	return render.Visibility{All: m.all, TUI: true, Folded: m.folded, Shown: m.shown, Kept: m.kept, Match: match}
+	v := render.Visibility{All: m.all, TUI: true, Folded: m.folded, Shown: m.shown, Kept: m.kept, Match: match}
+	if m.question != nil {
+		v.As = m.question.as
+	}
+	return v
 }
 
 // rebuild recomputes the lines from the board and the visibility choices. The cursor
@@ -442,6 +448,9 @@ func (m *Model) rebuild() {
 	var place movePlace
 	if m.move != nil {
 		place = m.placeBeforeRebuild()
+	}
+	if q := m.question; q != nil && q.look != nil {
+		q.text, q.as = q.look()
 	}
 	b := m.src.Board()
 	v := m.visibility(m.filterMatch())

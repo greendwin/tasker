@@ -635,6 +635,11 @@ Moving around:
 Status. Each key sets its status; pressed on a task already in that status, it
 resets the task to pending. With marked rows the keys only set.
 
+When a key would also move unfinished subtasks, the tree shows them and the task
+in their new status, and the status bar asks. Press the same key again to go
+ahead, or `esc` to cancel. The key answers 0.7 seconds after its last press, so
+a double press by accident changes nothing.
+
 | keys | what they do |
 | --- | --- |
 | `s` `S` `d` `x` | start / review / done / cancel, or reset to pending |
@@ -688,7 +693,7 @@ A task that closes while you watch keeps its row until you hide closed tasks wit
 
 An empty title creates nothing, and the status bar says so.
 
-`u` undoes the actions made in this TUI session, one per press, and `U` brings them back until you make a new action. Only this session's own actions count, and every kind that writes to the board is covered except comments, which stay, and a sync, which is not undone. What someone else changed since is left alone, and the status bar says so. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled, and open subtasks are closed with it once you answer `y` to the question. A new task whose status has moved on is left alone.
+`u` undoes the actions made in this TUI session, one per press, and `U` brings them back until you make a new action. Only this session's own actions count, and every kind that writes to the board is covered except comments, which stay, and a sync, which is not undone. What someone else changed since is left alone, and the status bar says so. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled, and open subtasks are closed with it once you press the key again to answer the question. A new task whose status has moved on is left alone.
 
 `/` narrows the tree while you type. `enter` keeps the filter and goes to the
 first match, `/` again edits its text, and `esc` drops the text. `esc` on a

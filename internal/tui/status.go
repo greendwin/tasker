@@ -5,13 +5,11 @@ import (
 	"fmt"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
 
-// mode is what the keyboard currently means: normal keys, a y/n question in
+// mode is what the keyboard currently means: normal keys, a question in
 // the status row, or a line prompt in it.
 type mode int
 
@@ -27,23 +25,6 @@ const (
 	// modeKeys shows the key window; esc, ? and q close it and ctrl+c quits.
 	modeKeys
 )
-
-// confirm asks question in the status row. A y runs yes; any other key
-// cancels, so nothing is written by accident.
-func (m *Model) confirm(question string, yes func() tea.Cmd) {
-	m.mode, m.question, m.pending = modeConfirm, question, yes
-}
-
-// confirmKey answers the open question. The key is consumed either way:
-// nothing but y has a meaning here, and q is no exception.
-func (m *Model) confirmKey(k string) tea.Cmd {
-	yes := m.pending
-	m.mode, m.question, m.pending = modeNormal, "", nil
-	if k == "y" && yes != nil {
-		return yes()
-	}
-	return nil
-}
 
 // setError shows a write error in the status bar, in warn style. The error
 // is cut to one line and loses its "tasker: " prefix, as the CLI's does.
@@ -93,9 +74,10 @@ func (m *Model) toggled(s task.Status) task.Status {
 
 // applyStatus sets every target's status in one call, so the source judges
 // the whole batch at once. A close or a review that would also move subtasks
-// which are not targets asks once for the whole batch, and writes with force
-// when the user says yes.
-func (m *Model) applyStatus(s task.Status) {
+// which are not targets asks once for the whole batch, for k, the key pressed,
+// to answer, and then writes with force. Until then the tree draws them all as
+// they would be.
+func (m *Model) applyStatus(s task.Status, k string) {
 	targets := m.targets()
 	if len(targets) == 0 || m.refuseStubs(targets...) {
 		return
@@ -103,25 +85,45 @@ func (m *Model) applyStatus(s task.Status) {
 	if len(m.marked) == 0 && targets[0].Status == s {
 		return
 	}
-	if n := m.subtasksBehind(targets, s); n > 0 {
-		question := closeQuestion(n)
-		if s == task.StatusInReview {
-			question = fmt.Sprintf("move %d open %s to review too? y/n", n, subtaskNoun(n))
-		}
-		m.confirm(question, func() tea.Cmd {
-			if live := m.visible(targets); len(live) > 0 {
-				m.writeStatus(live, s, true)
-			}
-			return nil
+	if len(m.subtasksBehind(targets, s)) > 0 {
+		words := askWords[s]
+		m.confirm(&question{
+			badge: words.badge, style: words.style(m.styles()), key: k,
+			look: func() (string, map[string]task.Status) {
+				live := m.visible(targets)
+				behind := m.subtasksBehind(live, s)
+				as := make(map[string]task.Status, len(live)+len(behind))
+				for id := range behind {
+					as[id] = s
+				}
+				for _, t := range live {
+					as[t.ID] = s
+				}
+				if len(behind) == 0 {
+					return "no " + words.open + " subtasks left", as
+				}
+				return fmt.Sprintf("%d %s %s too?", len(behind), words.open, subtaskNoun(len(behind))), as
+			},
+			yes: func() {
+				if live := m.visible(targets); len(live) > 0 {
+					m.writeStatus(live, s, true)
+				}
+			},
 		})
 		return
 	}
 	m.writeStatus(targets, s, false)
 }
 
-// closeQuestion asks whether to close n unfinished subtasks with their parent.
-func closeQuestion(n int) string {
-	return fmt.Sprintf("close %d unfinished %s too? y/n", n, subtaskNoun(n))
+// askWords are the badge of the question a status asks, its style, and what
+// it calls the subtasks it would move too.
+var askWords = map[task.Status]struct {
+	badge, open string
+	style       func(render.Styles) func(string) string
+}{
+	task.StatusInReview:  {"REVIEW", "open", func(st render.Styles) func(string) string { return st.Review }},
+	task.StatusDone:      {"DONE", "unfinished", func(st render.Styles) func(string) string { return st.Done }},
+	task.StatusCancelled: {"CANCEL", "unfinished", func(st render.Styles) func(string) string { return st.Mark }},
 }
 
 func subtaskNoun(n int) string {
@@ -131,24 +133,23 @@ func subtaskNoun(n int) string {
 	return "subtasks"
 }
 
-// subtasksBehind counts the descendants of targets that are behind s in rank,
-// each once, leaving out those that are targets: the batch moves them itself.
-// A status that is not a review or a close has nothing behind it.
-func (m *Model) subtasksBehind(targets []*task.Task, s task.Status) int {
+// subtasksBehind is the ids of the descendants of targets that are behind s in
+// rank, leaving out those that are targets: the batch moves them itself. A
+// status that is not a review or a close has nothing behind it.
+func (m *Model) subtasksBehind(targets []*task.Task, s task.Status) map[string]bool {
 	b := m.src.Board()
-	isTarget := make(map[string]bool, len(targets))
-	for _, t := range targets {
-		isTarget[t.ID] = true
-	}
-	seen := map[string]bool{}
+	behind := map[string]bool{}
 	for _, t := range targets {
 		for _, d := range b.Descendants(t.ID) {
-			if d.Status.Rank() < s.Rank() && !isTarget[d.ID] {
-				seen[d.ID] = true
+			if d.Status.Rank() < s.Rank() {
+				behind[d.ID] = true
 			}
 		}
 	}
-	return len(seen)
+	for _, t := range targets {
+		delete(behind, t.ID)
+	}
+	return behind
 }
 
 // writeStatus sets the status of all targets in one source call, then

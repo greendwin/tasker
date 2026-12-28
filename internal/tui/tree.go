@@ -240,7 +240,7 @@ func (m *Model) statusBar() string {
 	left := max(m.width-len(gutterPlain), 0) // cells
 	switch {
 	case m.mode == modeConfirm:
-		return m.behindGutter(ansi.Truncate(m.question, left, "…"))
+		return m.behindGutter(m.questionBar(left))
 	case m.mode == modePrompt && m.msg != "":
 		// A message from the prompt itself, such as an editor that would
 		// not start, stands in for the prompt until the next key.

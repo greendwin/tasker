@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/greendwin/tasker/internal/render"
@@ -24,12 +23,12 @@ type undoStep struct {
 	pulled []*task.Task
 }
 
-// reverting is u or U: the verb of its commit, and how the bar says it.
-type reverting struct{ verb, done, notDone, partly string }
+// reverting is u or U: its key, the verb of its commit, and how the bar says it.
+type reverting struct{ key, verb, done, notDone, partly string }
 
 var (
-	undoing = reverting{"undo", "undid", "not undone", "partly undone"}
-	redoing = reverting{"redo", "redid", "not redone", "partly redone"}
+	undoing = reverting{"u", "undo", "undid", "not undone", "partly undone"}
+	redoing = reverting{"U", "redo", "redid", "not redone", "partly redone"}
 )
 
 // steps is the list r takes its steps from and the one they then go to.
@@ -42,9 +41,9 @@ func (m *Model) steps(r reverting) (from, to *[]undoStep) {
 
 // revertLast reverts the newest step of r's list. One with nothing to take
 // back is dropped and the step before it reverted instead; one left alone
-// whole is dropped too, with a warning. A failure, and any answer but y about
-// the subtasks of a new task, keep the step. force is that y; it is for the
-// newest step only.
+// whole is dropped too, with a warning. A failure, and a question about the
+// subtasks of a new task that is not answered yes, keep the step. force is that
+// yes; it is for the newest step only.
 func (m *Model) revertLast(r reverting, force bool) {
 	from, to := m.steps(r)
 	for ; len(*from) > 0; force = false {
@@ -63,9 +62,10 @@ func (m *Model) revertLast(r reverting, force bool) {
 
 		var open *task.OpenSubtasksError
 		if errors.As(err, &open) {
-			m.confirm(closeQuestion(open.Open), func() tea.Cmd {
-				m.revertLast(r, true)
-				return nil
+			m.confirm(&question{
+				badge: strings.ToUpper(r.verb), style: m.styles().Mark, key: r.key,
+				text: fmt.Sprintf("close %d unfinished %s too?", open.Open, subtaskNoun(open.Open)),
+				yes:  func() { m.revertLast(r, true) },
 			})
 			return
 		}
