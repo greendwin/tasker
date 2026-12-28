@@ -314,3 +314,26 @@ func TestQuestionKeepsItsKeysInANarrowWindow(t *testing.T) {
 		}
 	}
 }
+
+// The tree cannot show what would change in a row the filter hides, so the
+// question says that there are such rows.
+func TestQuestionCountsTheSubtasksAFilterHides(t *testing.T) {
+	t.Parallel()
+	specs := append(standardSpecs(), taskSpec{id: "hidden1", alias: "hh1", title: "Out of sight", parent: idAE2, ord: "x"})
+	for _, tt := range []struct{ filter, want string }{
+		{"", "[DONE]  2 unfinished subtasks too?  d again  esc cancel"},
+		{"revoke", "[DONE]  2 unfinished subtasks too, 1 hidden?  d again  esc cancel"},
+	} {
+		m := sized(New(source(board(t, specs...)), Options{}), 100, 20)
+		if tt.filter != "" {
+			send(m, "/")
+			typeText(m, tt.filter)
+			send(m, "enter")
+		}
+		cursorTo(t, m, idAE2, "")
+		send(m, "d")
+		if got := statusRow(m); got != tt.want {
+			t.Errorf("filter %q: status row = %q, want %q", tt.filter, got, tt.want)
+		}
+	}
+}

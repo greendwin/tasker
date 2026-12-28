@@ -102,7 +102,11 @@ func (m *Model) applyStatus(s task.Status, k string) {
 				if len(behind) == 0 {
 					return "no " + words.open + " subtasks left", as
 				}
-				return fmt.Sprintf("%d %s %s too?", len(behind), words.open, subtaskNoun(len(behind))), as
+				hidden := ""
+				if n := m.outOfSight(behind); n > 0 {
+					hidden = fmt.Sprintf(", %d hidden", n)
+				}
+				return fmt.Sprintf("%d %s %s too%s?", len(behind), words.open, subtaskNoun(len(behind)), hidden), as
 			},
 			yes: func() {
 				if live := m.visible(targets); len(live) > 0 {
@@ -150,6 +154,17 @@ func (m *Model) subtasksBehind(targets []*task.Task, s task.Status) map[string]b
 		delete(behind, t.ID)
 	}
 	return behind
+}
+
+// outOfSight is how many of the tasks ids have no row, as a filter hides them.
+func (m *Model) outOfSight(ids map[string]bool) int {
+	n := len(ids)
+	for _, l := range m.lines {
+		if ids[l.TaskID] {
+			n--
+		}
+	}
+	return n
 }
 
 // writeStatus sets the status of all targets in one source call, then
