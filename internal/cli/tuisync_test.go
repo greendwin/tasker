@@ -37,10 +37,10 @@ func TestTUISyncLines(t *testing.T) {
 		want string
 		warn bool
 	}{
-		{"nothing", gitbug.SyncResult{Remote: "origin"}, nil, "Up to date with origin.", false},
-		{"moved", both, nil, "Synced with origin: received 3 tasks, sent 1 task.", false},
-		{"board only", gitbug.SyncResult{Remote: "origin", Landed: true}, nil, "Synced with origin: board changes only.", false},
-		{"warning", warned, nil, "Synced with origin: received 3 tasks, sent 1 task. · could not remove scratch refs: locked", true},
+		{"nothing", gitbug.SyncResult{Remote: "origin"}, nil, "up to date with origin", false},
+		{"moved", both, nil, "synced with origin: received 3 tasks, sent 1 task", false},
+		{"board only", gitbug.SyncResult{Remote: "origin", Landed: true}, nil, "synced with origin: board changes only", false},
+		{"warning", warned, nil, "synced with origin: received 3 tasks, sent 1 task · could not remove scratch refs: locked", true},
 		{"failed", gitbug.SyncResult{}, timeout, "cannot reach origin: timed out after 60s", true},
 		{"moved, then failed", gitbug.SyncResult{}, &gitbug.PartialSyncError{Result: moved, Err: timeout},
 			"received 3 tasks, then: cannot reach origin: timed out after 60s", true},

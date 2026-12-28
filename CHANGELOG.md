@@ -9,6 +9,7 @@
 - **Changed:** TUI: `S` (`Shift+S`) sets a task to review; `r` does nothing now. It was easy to mix up with `ctrl+r`, which shows the tasks in review.
 - Shell completion offers refs with their titles, categories, statuses and labels, where it used to offer file names. Only open tasks are offered, except for `reset`, which also takes closed ones. `add`, `move --parent` and `order` offer categories beside the tasks. `l0/` completes to `l0/bd90e76`.
 - `tasker completion bash --install` and `tasker completion zsh --install` set completion up in `~/.bashrc` or `~/.zshrc`; running them again changes nothing. A read-only file is left alone.
+- **Changed:** TUI: the result of a sync reads like the other status messages: `synced with origin: sent 1 task`.
 - **Fixed:** Tab in a shell that still has mcp-tasker's completion loaded no longer prints `unmatched '`; it offers nothing until you open a new shell.
 - **Changed:** `Ctrl+C` or SIGTERM during a command that has begun to write lets the whole command finish, so its writes still become one commit; tasker then exits with 130 or 143. A second one exits at once. It used to stop between two writes. `$EDITOR` is not affected.
 - **Changed:** `tasker search` refuses an empty `--label` or `--status`, which matched nothing or everything.
