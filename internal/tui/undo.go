@@ -42,17 +42,18 @@ func (m *Model) steps(r reverting) (from, to *[]undoStep) {
 // revertLast reverts the newest step of r's list. One with nothing to take
 // back is dropped and the step before it reverted instead; one left alone
 // whole is dropped too, with a warning. A failure, and a question about the
-// subtasks of a new task that is not answered yes, keep the step. force is that
-// yes; it is for the newest step only.
-func (m *Model) revertLast(r reverting, force bool) {
+// subtasks of a new task that is not answered yes, keep the step. over is
+// how many subtasks that yes was for, 0 before it; it is for the newest step
+// only.
+func (m *Model) revertLast(r reverting, over int) {
 	from, to := m.steps(r)
-	for ; len(*from) > 0; force = false {
+	for ; len(*from) > 0; over = 0 {
 		last := len(*from) - 1
 		step := (*from)[last]
 		rev := &task.Reverted{} // for a command that fails before it reverts
 		err := m.run(func() (render.Summary, error) {
 			var err error
-			rev, err = m.src.Revert(step.Step, force)
+			rev, err = m.src.Revert(step.Step, over)
 			if !wrote(rev) {
 				return render.Summary{}, err
 			}
@@ -62,11 +63,7 @@ func (m *Model) revertLast(r reverting, force bool) {
 
 		var open *task.OpenSubtasksError
 		if errors.As(err, &open) {
-			m.confirm(&question{
-				badge: strings.ToUpper(r.verb), style: m.styles().Mark, key: r.key,
-				text: fmt.Sprintf("close %d unfinished %s too?", open.Open, subtaskNoun(open.Open)),
-				yes:  func() { m.revertLast(r, true) },
-			})
+			m.askToRevert(r, open)
 			return
 		}
 		made := slices.Concat(step.tried, m.src.LastStep().Commits)
@@ -102,6 +99,47 @@ func (m *Model) revertLast(r reverting, force bool) {
 		stays = m.commentStays(r)
 	}
 	m.setNotice("nothing to " + r.verb + stays)
+}
+
+// askToRevert asks whether to take back the newest step of r's list over the
+// open subtasks of what it created. The answer is for as many as the question
+// says; with more by then it is asked again.
+func (m *Model) askToRevert(r reverting, open *task.OpenSubtasksError) {
+	// The revert may count otherwise than the board, as it also moves tasks
+	// back. The question starts at its count and follows the board's.
+	seen, _ := m.openBelow(open.New)
+	over := open.Open
+	m.confirm(&question{
+		badge: strings.ToUpper(r.verb), style: m.styles().Mark, key: r.key,
+		look: func() (string, map[string]task.Status, bool) {
+			n, there := m.openBelow(open.New)
+			over = max(open.Open+n-seen, 0)
+			if over == 0 {
+				return "no unfinished subtasks left", nil, there
+			}
+			return fmt.Sprintf("close %d unfinished %s too?", over, subtaskNoun(over)), nil, there
+		},
+		yes: func() { m.revertLast(r, over) },
+	})
+}
+
+// openBelow is how many open tasks the board has below the tasks ids, not
+// counting those, and whether it still has any of them.
+func (m *Model) openBelow(ids []string) (open int, there bool) {
+	b := m.src.Board()
+	below := map[string]bool{}
+	for _, id := range ids {
+		if b.Tasks[id] == nil {
+			continue
+		}
+		there = true
+		for _, d := range b.Descendants(id) {
+			if !d.Status.Closed() && !slices.Contains(ids, d.ID) {
+				below[d.ID] = true
+			}
+		}
+	}
+	return len(below), there
 }
 
 // commentStays is what u says, once, of a comment added since the action it

@@ -89,7 +89,7 @@ func (m *Model) applyStatus(s task.Status, k string) {
 		words := askWords[s]
 		m.confirm(&question{
 			badge: words.badge, style: words.style(m.styles()), key: k,
-			look: func() (string, map[string]task.Status) {
+			look: func() (string, map[string]task.Status, bool) {
 				live := m.visible(targets)
 				behind := m.subtasksBehind(live, s)
 				as := make(map[string]task.Status, len(live)+len(behind))
@@ -100,13 +100,13 @@ func (m *Model) applyStatus(s task.Status, k string) {
 					as[t.ID] = s
 				}
 				if len(behind) == 0 {
-					return "no " + words.open + " subtasks left", as
+					return "no " + words.open + " subtasks left", as, len(live) > 0
 				}
 				hidden := ""
 				if n := m.outOfSight(behind); n > 0 {
 					hidden = fmt.Sprintf(", %d hidden", n)
 				}
-				return fmt.Sprintf("%d %s %s too%s?", len(behind), words.open, subtaskNoun(len(behind)), hidden), as
+				return fmt.Sprintf("%d %s %s too%s?", len(behind), words.open, subtaskNoun(len(behind)), hidden), as, true
 			},
 			yes: func() {
 				if live := m.visible(targets); len(live) > 0 {

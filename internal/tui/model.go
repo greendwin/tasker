@@ -36,10 +36,10 @@ type Source interface {
 	LastStep() task.Step
 	// Revert takes back what step wrote, inside a Command. It never returns
 	// nil: what landed is there next to an error too, and after an
-	// ErrReadBack it is complete. Without force it refuses to cancel a new
-	// task over open subtasks, with a *task.OpenSubtasksError and before any
+	// ErrReadBack it is complete. It refuses to cancel a new task over more
+	// than over open subtasks, with a *task.OpenSubtasksError and before any
 	// write.
-	Revert(step task.Step, force bool) (*task.Reverted, error)
+	Revert(step task.Step, over int) (*task.Reverted, error)
 
 	// Create makes a task, as tasker new/add does. reclaimedFrom is the task
 	// that lost an alias the new task took, or nil.

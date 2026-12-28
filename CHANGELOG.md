@@ -8,6 +8,7 @@
 - **Fixed:** a write on a busy machine waits up to 5 seconds for other tasker processes instead of failing after one with "data.lock exists".
 - **Fixed:** TUI: `enter` in a `/` prompt whose text was not changed leaves the cursor where it was.
 - **Fixed:** TUI: `u` and `U` no longer overwrite what another process writes to the same field in the very moment of the undo: it is refused, and the next `u` goes by what is there then.
+- **Fixed:** TUI: the question of `u` and `U` about the subtasks of a new task follows the board while it is open, and the answer never closes more of them than it says.
 - **Fixed:** TUI: undoing a new task that someone else cancelled says `already cancelled`, not `undid`.
 - **Changed:** TUI: the question before subtasks are closed or moved to review with their parent is answered by the same key pressed again, not by `y`. The key counts 0.7 seconds after its last press, so a double press does nothing, and rests as long after the answer; `esc` cancels and other keys do nothing. The tree shows the task and its subtasks in their new status while the question is open. The question says how many of the subtasks a filter hides. A narrow window shortens the question, not the keys that answer it.
 - **Changed:** TUI: a category whose stories are all closed is left out; `A` shows it. One without any stories still shows as empty.

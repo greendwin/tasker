@@ -38,8 +38,11 @@ const (
 
 // OpenSubtasksError says that a revert would cancel a new task over this many
 // open subtasks. App.Revert returns it wrapped together with ErrNeedsForce,
-// before any write; force cancels them too.
-type OpenSubtasksError struct{ Open int }
+// before any write; called over that many, it cancels them too.
+type OpenSubtasksError struct {
+	Open int
+	New  []string // the ids of the tasks the step created
+}
 
 func (e *OpenSubtasksError) Error() string {
 	if e.Open == 1 {

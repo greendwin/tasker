@@ -577,7 +577,7 @@ func TestUndoAlreadyClosed(t *testing.T) {
 func TestUndoAsksAboutSubtasks(t *testing.T) {
 	t.Parallel()
 	refusal := func(n int) fakeRevert {
-		return fakeRevert{err: fmt.Errorf("%w: %w", &task.OpenSubtasksError{Open: n}, app.ErrNeedsForce)}
+		return fakeRevert{err: fmt.Errorf("%w: %w", &task.OpenSubtasksError{Open: n, New: []string{idAE2}}, app.ErrNeedsForce)}
 	}
 	m, src := undoModel(t, 80)
 	send(m, "s", "d")
@@ -599,10 +599,84 @@ func TestUndoAsksAboutSubtasks(t *testing.T) {
 	// one before is not forced.
 	src.reverts = []fakeRevert{{}}
 	again(m, "u")
-	wantReverts(t, src, "c2", "c2", "c2 force", "c1")
+	wantReverts(t, src, "c2", "c2", "c2 over 1", "c1")
 
 	send(m, "U")
-	wantReverts(t, src, "c2", "c2", "c2 force", "c1", "c3")
+	wantReverts(t, src, "c2", "c2", "c2 over 1", "c1", "c3")
+}
+
+// The question counts the subtasks as the board changes, and the answer closes
+// no more than it said.
+func TestUndoQuestionFollowsTheBoard(t *testing.T) {
+	t.Parallel()
+	with := func(af9 task.Status, extra ...taskSpec) *task.Board {
+		return board(t, specsWith(map[string]task.Status{idAF9: af9}, extra...)...)
+	}
+	more := taskSpec{id: "more1", alias: "mo1", title: "One more", parent: idAE2, ord: "x"}
+	gone := func() *task.Board {
+		return board(t, slices.DeleteFunc(standardSpecs(), func(s taskSpec) bool { return s.id == idAE2 || s.id == idAF9 })...)
+	}
+	const keys = "  u again  esc cancel"
+	// The refusal counts 2 where the board has 1: the plan of a revert may
+	// see more subtasks than the board, and the difference stays.
+	ask := func(t *testing.T, open int, next ...*task.Board) (*Model, *fakeSource) {
+		t.Helper()
+		src := watched(append([]*task.Board{with(task.StatusPending)}, next...)...)
+		m := sized(New(src, Options{}), 100, 20)
+		cursorTo(t, m, idCJ5, "")
+		m.undos = []undoStep{{Step: task.Step{Commits: []string{"c1"}, Subject: "new ae2"}}}
+		src.reverts = []fakeRevert{{err: fmt.Errorf("%w: %w", &task.OpenSubtasksError{Open: open, New: []string{idAE2}}, app.ErrNeedsForce)}}
+		send(m, "u")
+		return m, src
+	}
+	wantBar := func(t *testing.T, m *Model, want string) {
+		t.Helper()
+		if got := statusRow(m); got != want {
+			t.Errorf("status row = %q, want %q", got, want)
+		}
+	}
+
+	t.Run("more", func(t *testing.T) {
+		t.Parallel()
+		m, src := ask(t, 1, with(task.StatusPending, more))
+		wantBar(t, m, "[UNDO]  close 1 unfinished subtask too?"+keys)
+		m.Update(changedMsg{})
+		wantBar(t, m, "[UNDO]  close 2 unfinished subtasks too?"+keys)
+		again(m, "u")
+		wantReverts(t, src, "c1", "c1 over 2")
+	})
+	t.Run("none left", func(t *testing.T) {
+		t.Parallel()
+		m, src := ask(t, 1, with(task.StatusDone))
+		m.Update(changedMsg{})
+		wantBar(t, m, "[UNDO]  no unfinished subtasks left"+keys)
+		again(m, "u")
+		wantReverts(t, src, "c1", "c1")
+	})
+	t.Run("the revert counts another", func(t *testing.T) {
+		t.Parallel()
+		m, src := ask(t, 2, with(task.StatusPending, more))
+		wantBar(t, m, "[UNDO]  close 2 unfinished subtasks too?"+keys)
+		m.Update(changedMsg{})
+		again(m, "u")
+		wantReverts(t, src, "c1", "c1 over 3")
+	})
+	t.Run("more than it said", func(t *testing.T) {
+		t.Parallel()
+		m, src := ask(t, 1)
+		src.reverts = []fakeRevert{{err: fmt.Errorf("%w: %w", &task.OpenSubtasksError{Open: 3, New: []string{idAE2}}, app.ErrNeedsForce)}}
+		again(m, "u")
+		wantReverts(t, src, "c1", "c1 over 1")
+		wantBar(t, m, "[UNDO]  close 3 unfinished subtasks too?"+keys)
+	})
+	t.Run("the new task is gone", func(t *testing.T) {
+		t.Parallel()
+		m, src := ask(t, 1, gone())
+		m.Update(changedMsg{})
+		wantMsg(t, m, questionGone, true)
+		send(m, "u")
+		wantReverts(t, src, "c1")
+	})
 }
 
 func TestUndoCursor(t *testing.T) {

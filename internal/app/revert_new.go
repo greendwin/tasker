@@ -128,7 +128,7 @@ func (p *revertPlan) planRestores() error {
 // What is cancelled or closed already, by another or by a try that failed
 // further on, needs no write, but is still there: it goes in settled, with
 // the reason a cancel would have now.
-func (p *revertPlan) planCreated(force bool) (id, reason string, err error) {
+func (p *revertPlan) planCreated(over int) (id, reason string, err error) {
 	var tasks, cats []task.TaskChange
 	for _, c := range p.step.Changes {
 		switch {
@@ -206,8 +206,12 @@ func (p *revertPlan) planCreated(force bool) (id, reason string, err error) {
 		}
 	}
 
-	if open > 0 && !force {
-		return "", "", fmt.Errorf("%w: %w", ErrNeedsForce, &task.OpenSubtasksError{Open: open})
+	if open > over {
+		created := make([]string, len(tasks))
+		for i, c := range tasks {
+			created[i] = c.ID
+		}
+		return "", "", fmt.Errorf("%w: %w", ErrNeedsForce, &task.OpenSubtasksError{Open: open, New: created})
 	}
 	return "", "", nil
 }

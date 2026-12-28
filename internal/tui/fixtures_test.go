@@ -102,10 +102,10 @@ func (s *fakeSource) land(n int) {
 
 func (s *fakeSource) LastStep() task.Step { return s.step }
 
-func (s *fakeSource) Revert(step task.Step, force bool) (*task.Reverted, error) {
+func (s *fakeSource) Revert(step task.Step, over int) (*task.Reverted, error) {
 	line := strings.Join(step.Commits, " ")
-	if force {
-		line += " force"
+	if over > 0 {
+		line += fmt.Sprintf(" over %d", over)
 	}
 	s.reverted = append(s.reverted, line)
 	if !s.open {

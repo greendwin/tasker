@@ -23,10 +23,10 @@ func (a *App) LastStep() task.Step { return a.lastStep }
 //
 // What the step created is removed, or closed when it cannot be: see
 // planCreated. One that someone has worked on since is left alone, and the
-// whole step with it. Cancelling a new task over open subtasks needs force;
-// without it the error is ErrNeedsForce and a *task.OpenSubtasksError, and
-// nothing of the step was written. What the step removed is brought back.
-func (a *App) Revert(step task.Step, force bool) (*task.Reverted, error) {
+// whole step with it. A new task is cancelled over at most over open subtasks,
+// which are cancelled too; with more of them the error is ErrNeedsForce and a
+// *task.OpenSubtasksError, and nothing of the step was written. What the step removed is brought back.
+func (a *App) Revert(step task.Step, over int) (*task.Reverted, error) {
 	// Another process may have written since the last load, and its writes
 	// must read as changed since.
 	if err := a.reloadIfMoved(); err != nil {
@@ -39,7 +39,7 @@ func (a *App) Revert(step task.Step, force bool) (*task.Reverted, error) {
 	if err != nil {
 		return &task.Reverted{}, err
 	}
-	p, err := a.planRevert(did, force)
+	p, err := a.planRevert(did, over)
 	if err != nil {
 		return &task.Reverted{}, err
 	}
@@ -126,7 +126,7 @@ func newRevertPlan(a *App, step gitbug.Step) *revertPlan {
 }
 
 // planRevert plans every write against the healed board.
-func (a *App) planRevert(step gitbug.Step, force bool) (*revertPlan, error) {
+func (a *App) planRevert(step gitbug.Step, over int) (*revertPlan, error) {
 	p := newRevertPlan(a, step)
 	p.tree = &task.Board{Tasks: make(map[string]*task.Task, len(a.board.Tasks))}
 	for id, t := range a.board.Tasks {
@@ -185,7 +185,7 @@ func (a *App) planRevert(step gitbug.Step, force bool) (*revertPlan, error) {
 			p.tree.Children[t.ParentID] = append(p.tree.Children[t.ParentID], t)
 		}
 	}
-	if id, reason, err := p.planCreated(force); err != nil {
+	if id, reason, err := p.planCreated(over); err != nil {
 		return nil, err
 	} else if reason != "" {
 		return p.alone(id, reason), nil

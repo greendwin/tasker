@@ -23,10 +23,10 @@ type question struct {
 	key   string
 	yes   func()
 
-	// look, when set, gives the text and what the tree draws tasks as while
-	// the question is open; with no such tasks the question closes. Every
-	// rebuild calls it.
-	look func() (text string, as map[string]task.Status)
+	// look gives the text and what the tree draws tasks as while the question
+	// is open, and whether the board still has what it is about; if not, the
+	// question closes. Every rebuild calls it.
+	look func() (text string, as map[string]task.Status, there bool)
 	as   map[string]task.Status
 
 	// pressed is when key was last pressed. waking is whether the model still
@@ -114,13 +114,14 @@ func (m *Model) closeQuestion() {
 // built. It closes when the tree no longer has a task it is about.
 func (m *Model) lookAgain(b *task.Board) {
 	q := m.question
-	if q == nil || q.look == nil {
+	if q == nil {
 		return
 	}
 	// look goes by the rows, so those must be the board's.
 	q.as = nil
 	m.lines = render.Lines(b, m.visibility(m.filterMatch()), render.Options{})
-	if q.text, q.as = q.look(); len(q.as) > 0 {
+	var there bool
+	if q.text, q.as, there = q.look(); there {
 		return
 	}
 	m.mode, m.question = modeNormal, nil

@@ -30,7 +30,7 @@ func revert(t *testing.T, a *app.App, step task.Step) (*task.Reverted, task.Step
 	var out *task.Reverted
 	if _, err := a.Command(func() (render.Summary, error) {
 		var err error
-		out, err = a.Revert(step, false)
+		out, err = a.Revert(step, 0)
 		return render.Summary{Verb: "undo x"}, err
 	}); err != nil {
 		t.Fatalf("Revert: %v", err)
@@ -767,7 +767,7 @@ func TestRevertFailsMidway(t *testing.T) {
 		var got *task.Reverted
 		_, err := a.Command(func() (render.Summary, error) {
 			var err error
-			got, err = a.Revert(step, false)
+			got, err = a.Revert(step, 0)
 			return render.Summary{Verb: "undo x"}, err
 		})
 		if !errors.Is(err, boom) {
@@ -804,7 +804,7 @@ func TestRevertFailedReadBack(t *testing.T) {
 		var got *task.Reverted
 		_, err := a.Command(func() (render.Summary, error) {
 			var err error
-			got, err = a.Revert(step, false)
+			got, err = a.Revert(step, 0)
 			return render.Summary{Verb: "undo x"}, err
 		})
 		if !errors.Is(err, app.ErrReadBack) {
@@ -841,7 +841,7 @@ func TestRevertFailsBetweenMoves(t *testing.T) {
 		var got *task.Reverted
 		_, err := a.Command(func() (render.Summary, error) {
 			var err error
-			got, err = a.Revert(step, false)
+			got, err = a.Revert(step, 0)
 			return render.Summary{Verb: "undo x"}, err
 		})
 		if !errors.Is(err, boom) || errors.Is(err, app.ErrReadBack) {
@@ -871,7 +871,7 @@ func TestRevertReloadsWhenAnotherWrote(t *testing.T) {
 				before := a.Board()
 				first()
 				var err error
-				got, err = a.Revert(step, false)
+				got, err = a.Revert(step, 0)
 				reloaded = a.Board() != before
 				return render.Summary{Verb: "undo x"}, err
 			}); err != nil {
@@ -976,7 +976,7 @@ func TestRevertFailsAroundAMove(t *testing.T) {
 
 					fail.set(a)
 					_, err := a.Command(func() (render.Summary, error) {
-						_, err := a.Revert(step, false)
+						_, err := a.Revert(step, 0)
 						return render.Summary{Verb: "undo x"}, err
 					})
 					if !errors.Is(err, boom) {
@@ -1096,7 +1096,7 @@ func TestRevertKeepsTheAliasOfAnOpenTask(t *testing.T) {
 			_, undo := setup(t, a, dir)
 			a.SetWriteForTest(func(string, task.Status, func() error) error { return errors.New("boom") })
 			if _, err := a.Command(func() (render.Summary, error) {
-				_, err := a.Revert(undo, false)
+				_, err := a.Revert(undo, 0)
 				return render.Summary{Verb: "redo x"}, err
 			}); err == nil {
 				t.Fatal("Command err = nil, want boom")
@@ -1116,7 +1116,7 @@ func TestRevertReloadsAfterItsFirstWriteFails(t *testing.T) {
 		boom := errors.New("boom")
 		a.SetWriteForTest(func(_ string, _ task.Status, next func() error) error { return errors.Join(next(), boom) })
 		_, err := a.Command(func() (render.Summary, error) {
-			_, err := a.Revert(step, false)
+			_, err := a.Revert(step, 0)
 			return render.Summary{Verb: "undo x"}, err
 		})
 		if !errors.Is(err, boom) {
@@ -1185,7 +1185,7 @@ func TestRevertFieldWrittenToMeanwhile(t *testing.T) {
 					}
 					return next()
 				})
-				if _, err := tryRevert(a, step, false); !errors.Is(err, gitbug.ErrWrittenSince) {
+				if _, err := tryRevert(a, step, 0); !errors.Is(err, gitbug.ErrWrittenSince) {
 					t.Fatalf("err = %v, want ErrWrittenSince", err)
 				}
 				if board := a.Board(); !row.theirs(board, board.Tasks[x]) {

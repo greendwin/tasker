@@ -33,12 +33,12 @@ func push(t *testing.T, dir string) {
 	}
 }
 
-// tryRevert is revert with force and the error given to the caller.
-func tryRevert(a *app.App, step task.Step, force bool) (*task.Reverted, error) {
+// tryRevert is revert over open subtasks, with the error given to the caller.
+func tryRevert(a *app.App, step task.Step, over int) (*task.Reverted, error) {
 	var out *task.Reverted
 	_, err := a.Command(func() (render.Summary, error) {
 		var err error
-		out, err = a.Revert(step, force)
+		out, err = a.Revert(step, over)
 		return render.Summary{Verb: "undo x"}, err
 	})
 	return out, err
@@ -79,7 +79,7 @@ func TestRevertNewTask(t *testing.T) {
 		since   func(t *testing.T, dir string, a *app.App, n newTask) []string
 		instead string
 		left    bool // left alone, and with it the whole step
-		force   bool
+		over    int  // the open subtasks it is cancelled over
 	}{
 		{name: "started", left: true, since: func(t *testing.T, _ string, a *app.App, n newTask) []string {
 			setStatusIn(t, a, task.StatusInProgress, false, n.x)
@@ -95,7 +95,7 @@ func TestRevertNewTask(t *testing.T) {
 			setStatusIn(t, a, task.StatusCancelled, false, sub)
 			return []string{sub}
 		}},
-		{name: "open subtasks", instead: hasSubtasks, force: true, since: func(t *testing.T, _ string, a *app.App, n newTask) []string {
+		{name: "open subtasks", instead: hasSubtasks, over: 2, since: func(t *testing.T, _ string, a *app.App, n newTask) []string {
 			sub := mustCreate(t, a, "Sub", n.x)
 			return []string{sub, mustCreate(t, a, "Subsub", sub)}
 		}},
@@ -160,17 +160,17 @@ func TestRevertNewTask(t *testing.T) {
 				}
 				since, tip := stateOf(a.Board()), boardTip(t, dir)
 
-				if row.force {
-					_, err := tryRevert(a, n.step, false)
+				for less := range row.over {
+					_, err := tryRevert(a, n.step, less)
 					var open *task.OpenSubtasksError
-					if !errors.Is(err, app.ErrNeedsForce) || !errors.As(err, &open) || open.Open != 2 {
-						t.Fatalf("err = %v, want ErrNeedsForce over 2 open subtasks", err)
+					if !errors.Is(err, app.ErrNeedsForce) || !errors.As(err, &open) || open.Open != row.over || !slices.Equal(open.New, []string{n.x}) {
+						t.Fatalf("over %d: err = %v, want ErrNeedsForce over %d open subtasks of X", less, err, row.over)
 					}
 					if boardTip(t, dir) != tip {
 						t.Error("the question came after a write")
 					}
 				}
-				got, err := tryRevert(a, n.step, row.force)
+				got, err := tryRevert(a, n.step, row.over)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -227,7 +227,7 @@ func TestRevertNewTaskWrittenToMeanwhile(t *testing.T) {
 			}
 			return next(id)
 		})
-		if _, err := tryRevert(a, n.step, false); !errors.Is(err, gitbug.ErrWrittenSince) {
+		if _, err := tryRevert(a, n.step, 0); !errors.Is(err, gitbug.ErrWrittenSince) {
 			t.Fatalf("err = %v, want ErrWrittenSince", err)
 		}
 		if x := a.Board().Tasks[n.x]; x == nil || len(x.Comments) != 1 {
@@ -251,7 +251,7 @@ func TestRevertNewTaskFailsMidway(t *testing.T) {
 		withApp(t, testrepo.New(t), func(a *app.App) {
 			n := newNewTask(t, a)
 			a.SetRemoveForTest(func(string, func(string) error) error { return boom })
-			if _, err := tryRevert(a, n.step, false); !errors.Is(err, boom) {
+			if _, err := tryRevert(a, n.step, 0); !errors.Is(err, boom) {
 				t.Fatalf("err = %v, want boom", err)
 			}
 			first := a.LastStep()
@@ -271,7 +271,7 @@ func TestRevertNewTaskFailsMidway(t *testing.T) {
 				}
 				return boom
 			})
-			if _, err := tryRevert(a, n.step, false); !errors.Is(err, boom) {
+			if _, err := tryRevert(a, n.step, 0); !errors.Is(err, boom) {
 				t.Fatalf("err = %v, want boom", err)
 			}
 			a.SetRemoveForTest(nil)
@@ -291,7 +291,7 @@ func TestRevertNewTaskFailsMidway(t *testing.T) {
 				}
 				return next()
 			})
-			if _, err := tryRevert(a, n.step, false); !errors.Is(err, boom) {
+			if _, err := tryRevert(a, n.step, 0); !errors.Is(err, boom) {
 				t.Fatalf("err = %v, want boom", err)
 			}
 			first := a.LastStep()
@@ -331,7 +331,7 @@ func TestRevertNewTaskHalfCancelled(t *testing.T) {
 					setRawLabels(t, dir, id, []string{task.StatusPrefix + name}, task.StatusLabelsExcept(name))
 					return boom
 				})
-				if _, err := tryRevert(a, step, false); !errors.Is(err, boom) {
+				if _, err := tryRevert(a, step, 0); !errors.Is(err, boom) {
 					t.Fatalf("err = %v, want boom", err)
 				}
 				wantStatus(t, a.Board(), "X", x, task.StatusPending)
