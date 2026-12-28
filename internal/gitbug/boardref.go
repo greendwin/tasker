@@ -139,8 +139,24 @@ func (b *boardRef) commitParents(ctx context.Context, tree repository.Hash, pare
 // ctx.Err().
 //
 // UpdateRef ignores that Windows can also refuse to remove its lock file, which
-// would fail every later write, so a failed try waits until the lock is gone.
+// would fail every later write, so a try that had the lock waits up to another
+// renameRetryWindow until it is gone. With git-bug's own wait for the lock, a
+// move can take a few seconds.
+//
+// next must be a commit this process made or had: a lock that holds it is then
+// this process's. See moveShared for others.
 func (b *boardRef) move(ctx context.Context, old, next repository.Hash) error {
+	return b.moveRef(ctx, old, next, true)
+}
+
+// moveShared is move for a next that another process may be moving the ref to
+// as well, such as a fetched tip. A lock that holds it may be the other's, so
+// one that Windows refused to remove stays.
+func (b *boardRef) moveShared(ctx context.Context, old, next repository.Hash) error {
+	return b.moveRef(ctx, old, next, false)
+}
+
+func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own bool) error {
 	defer interrupt.Hold()()
 	if duringMove != nil {
 		duringMove()
@@ -152,8 +168,11 @@ func (b *boardRef) move(ctx context.Context, old, next repository.Hash) error {
 		if err == nil {
 			return nil
 		}
-		for giveUp := time.Now().Add(renameRetryWindow); dropOwnLock(lock, next) != nil && time.Now().Before(giveUp); {
-			time.Sleep(renameRetryPause) // whatever ctx says: a lock left behind is worse
+		// The errors of a try that had the lock.
+		if own && (renameRefused(err) || errors.Is(err, repository.ErrRefChanged)) {
+			for giveUp := time.Now().Add(renameRetryWindow); dropOwnLock(lock, next) != nil && time.Now().Before(giveUp); {
+				time.Sleep(renameRetryPause) // whatever ctx says: a lock left behind is worse
+			}
 		}
 		if !renameRefused(err) || time.Now().After(deadline) {
 			return err

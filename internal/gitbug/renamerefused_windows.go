@@ -24,8 +24,8 @@ func renameRefused(err error) bool {
 }
 
 // dropOwnLock removes the ref lock file at path if it is one this process left
-// there while moving the ref to next, a commit nobody else has: the lock holds
-// the new value. The error is that the file is still there, or may be.
+// there while moving the ref to next, a commit no other process moves the ref
+// to: the lock holds the new value. The error is that the file is still there, or may be.
 func dropOwnLock(path string, next repository.Hash) error {
 	held, err := readShared(path)
 	if errors.Is(err, os.ErrNotExist) {

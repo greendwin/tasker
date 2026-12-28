@@ -112,3 +112,68 @@ func TestMoveLeavesNoLockBehind(t *testing.T) {
 		})
 	}
 }
+
+// Two syncs can move the ref to the same commit, so what a lock holds does not
+// say whose it is: one the move never took stays, and so does any with the
+// new value after a move to a commit others have.
+func TestMoveKeepsAnothersLock(t *testing.T) {
+	b, dir := newBoardRef(t)
+	tree := emptyTree(t, b)
+	bg := context.Background()
+	c1, err := b.commit(bg, tree, "", "one", testWho)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, err := b.commit(bg, tree, c1, "two", testWho)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.move(bg, "", c1); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(dir, ".git", "refs", "tasker", "data.lock")
+	theirs := func() {
+		if err := os.WriteFile(lock, []byte(c2.String()+"\n"), 0o666); err != nil {
+			t.Error(err)
+		}
+	}
+	kept := func(what string) {
+		t.Helper()
+		if _, err := os.Stat(lock); err != nil {
+			t.Errorf("%s: data.lock: %v, want it kept", what, err)
+		}
+		os.Remove(lock)
+	}
+
+	theirs()
+	if err := b.move(bg, c1, c2); err == nil {
+		t.Error("move = nil, want an error while another holds the lock")
+	}
+	kept("a move that never had the lock")
+
+	// One that says c2 is there after a try that did have the lock.
+	caught := make(chan *os.File)
+	go func() {
+		for {
+			if f, err := os.Open(lock); err == nil {
+				caught <- f
+				return
+			}
+		}
+	}()
+	for held := false; !held; {
+		if err := b.moveShared(bg, c2, c2); !errors.Is(err, repository.ErrRefChanged) {
+			t.Errorf("moveShared = %v, want ErrRefChanged", err)
+		}
+		select {
+		case f := <-caught:
+			f.Close()
+			held = true
+		default:
+		}
+	}
+	if err := b.moveShared(bg, c1, c2); err == nil {
+		t.Error("moveShared = nil, want an error while the lock is there")
+	}
+	kept("a move to a shared commit")
+}

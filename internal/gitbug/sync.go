@@ -376,7 +376,7 @@ func (s *syncer) fastForward(ctx context.Context, local, remoteTip repository.Ha
 	if err != nil {
 		return SyncResult{}, false, err
 	}
-	err = openBoardRef(s.objs.objects, s.objs.gitDir, s.objs.dir).move(ctx, local, remoteTip)
+	err = openBoardRef(s.objs.objects, s.objs.gitDir, s.objs.dir).moveShared(ctx, local, remoteTip)
 	if errors.Is(err, repository.ErrRefChanged) {
 		return SyncResult{}, false, nil
 	}
