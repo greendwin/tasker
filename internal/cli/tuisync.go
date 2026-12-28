@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +40,7 @@ type syncEnd struct {
 	line        tui.SyncResult
 	summary     string // the summary line of what moved, "" when nothing did
 	interrupted bool
+	failed      bool // the line is an error, not a warning
 }
 
 func newTUISync(dir string) *tuiSync {
@@ -84,7 +84,7 @@ func (s *tuiSync) run() tui.SyncResult {
 // It is called with the TUI's screen closed, and prints only what the user
 // would otherwise miss: that a sync which moved a board did so, and that
 // tasker still waits when git takes long to stop.
-func (s *tuiSync) stop(stdout, stderr io.Writer) {
+func (s *tuiSync) stop(e *env) {
 	s.mu.Lock()
 	s.stopped = true
 	done := s.done
@@ -96,15 +96,17 @@ func (s *tuiSync) stop(stdout, stderr io.Writer) {
 	select {
 	case <-done:
 	case <-time.After(stopNoticeAfter):
-		fmt.Fprintln(stderr, "tasker: stopping the sync…")
+		fmt.Fprintln(e.stderr, "tasker: stopping the sync…")
 		<-done
 	}
 	switch {
 	case s.end.summary == "":
 	case s.end.interrupted || !s.end.line.Warn:
-		fmt.Fprintln(stdout, s.end.summary)
+		fmt.Fprintln(e.stdout, s.end.summary)
+	case s.end.failed:
+		printError(e, errors.New(s.end.line.Text))
 	default:
-		fmt.Fprintln(stderr, "tasker: "+s.end.line.Text)
+		fmt.Fprintln(e.stderr, "tasker: "+s.end.line.Text)
 	}
 }
 
@@ -124,7 +126,7 @@ func tuiSyncEnd(dir string, res gitbug.SyncResult, err error) syncEnd {
 			moved = syncMoved(res, b)
 		})
 	}
-	end := syncEnd{interrupted: errors.Is(err, gitbug.ErrSyncInterrupted)}
+	end := syncEnd{failed: err != nil, interrupted: errors.Is(err, gitbug.ErrSyncInterrupted)}
 	if res.Landed {
 		end.summary = syncSummary(res, moved)
 	}

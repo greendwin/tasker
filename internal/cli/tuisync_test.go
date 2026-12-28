@@ -77,6 +77,8 @@ func TestTUISyncDoesNotPrompt(t *testing.T) {
 // does, and says only what the user would miss.
 func TestTUIQuitStopsTheSync(t *testing.T) {
 	received := gitbug.SyncResult{Remote: "origin", Landed: true, Received: []string{"aaaaaaa1"}}
+	warned := received
+	warned.Warnings = []string{"old tickets"}
 	for _, c := range []struct {
 		name        string
 		res         gitbug.SyncResult
@@ -90,6 +92,7 @@ func TestTUIQuitStopsTheSync(t *testing.T) {
 		{"finished after all", received, nil, false, "Synced with origin: received 1 task.\n", ""},
 		{"moved, then failed", gitbug.SyncResult{}, &gitbug.PartialSyncError{Result: received, Err: errors.New("tasker: disk full")}, false,
 			"", "tasker: received 1 task, then: disk full\n"},
+		{"finished with a warning", warned, nil, false, "", "tasker: synced with origin: received 1 task · old tickets\n"},
 		{"slow", gitbug.SyncResult{}, gitbug.ErrSyncInterrupted, true, "", "tasker: stopping the sync…\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -131,13 +134,44 @@ func TestTUIQuitStopsTheSync(t *testing.T) {
 	}
 }
 
+// d8: the prefix of what quitting prints is red after an error alone.
+func TestTUIQuitPaintsAFailedSync(t *testing.T) {
+	clearNoColor(t)
+	received := gitbug.SyncResult{Remote: "origin", Landed: true, Received: []string{"aaaaaaa1"}}
+	warned := received
+	warned.Warnings = []string{"old tickets"}
+	for name, c := range map[string]struct {
+		res  gitbug.SyncResult
+		err  error
+		want string
+	}{
+		"failed": {err: &gitbug.PartialSyncError{Result: received, Err: errors.New("tasker: disk full")},
+			want: "\x1b[31mtasker:\x1b[0m received 1 task, then: disk full\n"},
+		"warned": {res: warned, want: "tasker: synced with origin: received 1 task · old tickets\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := testrepo.New(t)
+			var out, errOut bytes.Buffer
+			asTerminal(t, &errOut)
+			s := newTUISync(dir)
+			ended := make(chan struct{})
+			close(ended)
+			s.done, s.end = ended, tuiSyncEnd(dir, c.res, c.err)
+			s.stop(&env{stdout: &out, stderr: &errOut})
+			if out.Len() != 0 || errOut.String() != c.want {
+				t.Errorf("stdout %q, stderr %q, want %q on stderr", &out, &errOut, c.want)
+			}
+		})
+	}
+}
+
 // A sync the TUI already showed the result of is not said again.
 func TestTUIQuitAfterASync(t *testing.T) {
 	stubSync(t, gitbug.SyncResult{Remote: "origin", Landed: true}, nil)
 	s := newTUISync(testrepo.New(t))
 	s.run()
 	var out bytes.Buffer
-	s.stop(&out, &out)
+	s.stop(&env{stdout: &out, stderr: &out})
 	if out.Len() != 0 {
 		t.Errorf("printed %q", &out)
 	}
@@ -153,7 +187,7 @@ func TestTUISyncAfterQuit(t *testing.T) {
 		return gitbug.SyncResult{}, nil
 	}
 	s := newTUISync(t.TempDir())
-	s.stop(io.Discard, io.Discard)
+	s.stop(&env{stdout: io.Discard, stderr: io.Discard})
 	s.run()
 }
 
