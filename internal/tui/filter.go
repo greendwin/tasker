@@ -74,19 +74,25 @@ func (m *Model) filterMatch() func(*task.Task) bool {
 	if !m.filter.on() {
 		return nil
 	}
-	q := task.Query{Text: m.filter.text, All: true}
-	switch m.filter.view {
+	match, kept := m.filter.match(m.src.Board()), m.filter.kept
+	return func(t *task.Task) bool { return kept[t.ID] || match(t) }
+}
+
+// match is f's text and view as a test of a task, without what it kept.
+func (f filter) match(b *task.Board) func(*task.Task) bool {
+	q := task.Query{Text: f.text, All: true}
+	switch f.view {
 	case viewActive:
 		q.Statuses = []task.Status{task.StatusInProgress, task.StatusInReview}
 	case viewReview:
 		q.Statuses = []task.Status{task.StatusInReview}
 	}
-	match, kept := q.Matcher(m.src.Board()), m.filter.kept
-	if m.filter.view == viewTodo {
-		text, todo := match, render.HasTodo("")
-		match = func(t *task.Task) bool { return todo(t) && text(t) }
+	match := q.Matcher(b)
+	if f.view == viewTodo {
+		todo := render.HasTodo("")
+		return func(t *task.Task) bool { return todo(t) && match(t) }
 	}
-	return func(t *task.Task) bool { return kept[t.ID] || match(t) }
+	return match
 }
 
 // recordMatches keeps the drawn matches in the tree until the filter changes.
@@ -234,9 +240,10 @@ func (m *Model) startFilter() {
 		}
 	}
 	m.ask(prompt{
-		badge:  orig.marker(),
-		line:   newLineEdit(orig.text),
-		change: func(text string) { change(text, at, orig.home) },
+		badge:    orig.marker(),
+		line:     newLineEdit(orig.text),
+		change:   func(text string) { change(text, at, orig.home) },
+		complete: func(text []rune, pos int) offer { return m.tagOffer(orig.view, text, pos) },
 		cancel: func() {
 			if orig.view == viewAll {
 				change("", orig.home, at)
