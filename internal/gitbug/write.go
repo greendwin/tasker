@@ -215,7 +215,7 @@ func (r *Repo) toWrite(ctx context.Context, id string) (*cache.BugCache, *bug.Sn
 	if err != nil {
 		return fail(err)
 	}
-	now, err := r.taskAt(ctx, entity.Id(id), head)
+	now, _, err := r.taskAt(ctx, entity.Id(id), head)
 	if err != nil {
 		return fail(err)
 	}

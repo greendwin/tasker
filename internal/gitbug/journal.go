@@ -225,7 +225,7 @@ func (j *journalReader) task(id string) *replayedTask {
 		return t
 	}
 	if head, ok := j.heads[id]; ok {
-		if snap, err := j.r.taskAt(j.ctx, entity.Id(id), head); err == nil {
+		if snap, _, err := j.r.taskAt(j.ctx, entity.Id(id), head); err == nil {
 			t = replay(snap)
 		}
 	}

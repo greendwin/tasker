@@ -131,7 +131,8 @@ func unimportedTickets(ctx context.Context, objects *repository.GoGitRepo) (int,
 func openBoardOn(o repoObjects, ref *boardRef, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
 	storage := newBoardStorage(o.objects, ref)
 	o.composed.RepoData = storage
-	if _, err := storage.ListRefs(context.Background(), "identities"); err != nil {
+	authors, err := storage.ListRefs(context.Background(), "identities")
+	if err != nil {
 		_ = o.repo.Close()
 		return nil, fmt.Errorf("tasker: listing the identities of %s: %w", o.gitDir, err)
 	}
@@ -149,6 +150,7 @@ func openBoardOn(o repoObjects, ref *boardRef, source func(gitDir string) reposi
 		return nil, err
 	}
 	r.board = storage
+	r.snapshots = &snapshotCache{path: filepath.Join(o.gitDir, boardNamespace, snapshotsFile), authors: authorsKey(authors)}
 	return r, nil
 }
 

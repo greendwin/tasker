@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Changed:** commands are about ten times faster on a large board: `tasker list` with 630 tasks takes 0.07 seconds instead of 0.65. Tasks that did not change are kept in `.git/tasker/snapshots-v1` instead of being rebuilt from their history each time; the file can be deleted at any moment.
 - **Fixed:** `(+N subtasks)` counts only the subtasks not shown beneath the row; it used to count the shown ones too.
 - **Fixed:** Windows: a write no longer leaves `refs/tasker/data.lock` behind when another program, such as a virus scanner, has it open; every later write then failed with "data.lock exists".
 - **Fixed:** a write on a busy machine waits up to 5 seconds for other tasker processes instead of failing after one with "data.lock exists".

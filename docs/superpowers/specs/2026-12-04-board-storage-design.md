@@ -371,6 +371,10 @@ format, damaged data. Today one such entity fails every command.
 - When a clock file is missing or corrupt, tasker rebuilds the clocks before git-bug opens,
   skipping entities it cannot read, so a damaged entity is a stub on a fresh cache too
   (f2/80d82cf).
+- Known limit: tasks are kept in `<gitdir>/tasker/snapshots-v1` by head hash, so a command
+  replays only the tasks that changed (x1). A task whose stored objects are lost after that
+  still shows its last good state; a head that git-bug cannot read is still a stub, and
+  writes read the task from git and fail.
 - Known limit: in a watching TUI, an entity damaged after the board was loaded keeps its
   stale snapshot until the TUI restarts; writes stay safe.
 

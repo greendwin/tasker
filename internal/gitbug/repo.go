@@ -34,6 +34,9 @@ type Repo struct {
 	// board is the board storage under git. It is nil only for the Repo
 	// mergeTracking opens over the git-bug namespace.
 	board *boardStorage
+	// snapshots is what Snapshots keeps from one process to the next. It is
+	// nil where board is.
+	snapshots *snapshotCache
 	// unimported is UnimportedTickets, counted at open.
 	unimported int
 	// self is the identity every write is authored by, once author has
@@ -111,6 +114,9 @@ func (r *Repo) Close() error {
 		// while it shuts down.
 		r.cache.Bugs().UnregisterObserver(r.observer)
 	}
+	if r.snapshots != nil {
+		r.snapshots.save()
+	}
 	return r.cache.Close()
 }
 
@@ -146,6 +152,10 @@ func (r *Repo) LoadedTip() string {
 // and otherwise damaged, with the load error as Reason, or no Reason
 // when the cache never held it. A task that vanished while reading is in
 // neither.
+//
+// A task whose head has a snapshot in the cache (see snapshots.go) is not read
+// from git, so damage to its stored data goes unnoticed here; a write to it
+// still fails.
 func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 	ctx := context.Background()
 
@@ -160,10 +170,20 @@ func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 		indexed[id.String()] = true
 	}
 
+	caching := r.snapshots.serves(ctx, r.board)
+	read := make(map[repository.Hash]task.Snapshot, len(refs))
+
 	snaps := make([]task.Snapshot, 0, len(refs))
 	var unreadable []task.Unreadable
 	for key, head := range refs {
-		snap, err := r.taskAt(ctx, entity.Id(key), head)
+		if caching {
+			if kept, ok := r.snapshots.at(head); ok && kept.ID == key {
+				read[head] = kept
+				snaps = append(snaps, kept)
+				continue
+			}
+		}
+		snap, at, err := r.taskAt(ctx, entity.Id(key), head)
 		if errors.Is(err, errVanished) {
 			continue
 		}
@@ -175,7 +195,12 @@ func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 			unreadable = append(unreadable, u)
 			continue
 		}
-		snaps = append(snaps, toTaskSnapshot(snap))
+		out := toTaskSnapshot(snap)
+		read[at] = out
+		snaps = append(snaps, out)
+	}
+	if caching {
+		r.snapshots.keep(read)
 	}
 	sort.Slice(snaps, func(i, j int) bool { return snaps[i].ID < snaps[j].ID })
 	for _, id := range hidden {
@@ -189,25 +214,30 @@ func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 // being read.
 var errVanished = errors.New("the task is not on the board")
 
-// taskAt is the state of a task whose head on the board is head. The cache
-// does not follow another process's writes, or follows them late, so its copy
-// is only used when it was read at head; otherwise the task is read from git.
-// The snapshot must not be modified.
-func (r *Repo) taskAt(ctx context.Context, id entity.Id, head repository.Hash) (*bug.Snapshot, error) {
+// taskAt is the state of a task whose head on the board is head, and the head
+// it was read at, a later one if the task has moved on since. The cache does
+// not follow another process's writes, or follows them late, so its copy is
+// only used when it was read at head; otherwise the task is read from git. The
+// snapshot must not be modified.
+func (r *Repo) taskAt(ctx context.Context, id entity.Id, head repository.Hash) (*bug.Snapshot, repository.Hash, error) {
 	cached, err := r.cache.Bugs().Resolve(ctx, id)
-	if err == nil && cached.LastCommit() == head {
-		return cached.Snapshot(), nil
-	}
 	if err == nil {
+		// The copy can move on meanwhile, so head must be its head on both
+		// sides of taking the snapshot.
+		if cached.LastCommit() == head {
+			if snap := cached.Snapshot(); cached.LastCommit() == head {
+				return snap, head, nil
+			}
+		}
 		var b *bug.Bug
 		if b, err = bug.Read(ctx, r.git, id); err == nil {
-			return b.Compile(), nil
+			return b.Compile(), b.LastCommit(), nil
 		}
 	}
 	if _, refErr := r.git.ResolveRef(ctx, bugsNamespace, id.String()); errors.Is(refErr, repository.ErrNotFound) {
-		return nil, errVanished
+		return nil, "", errVanished
 	}
-	return nil, err
+	return nil, "", err
 }
 
 // OperationCount returns the number of operations in one task's log: the
