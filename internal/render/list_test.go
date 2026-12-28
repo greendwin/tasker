@@ -765,7 +765,8 @@ func TestCountIsDirectSubtasksAnExpandWouldShow(t *testing.T) {
 	}
 }
 
-// w3: one subtask is singular; under --all a closed sibling counts.
+// w3, t6: one subtask is singular; a drawn subtask does not count; under
+// --all an undrawn closed sibling does.
 func TestCountSingularAndUndrawnClosedSiblings(t *testing.T) {
 	b := fixtureBoard(t)
 	// Context of ab1 alone draws only ab1: its one open subtask, ad7, is
@@ -778,8 +779,8 @@ func TestCountSingularAndUndrawnClosedSiblings(t *testing.T) {
 	// ac3 is not drawn.
 	vis := render.SubtreeSet(b, []*task.Task{mustResolve(t, b, "ad7")}, true)
 	out := render.Subset(b, vis, render.Every, true, render.Options{})
-	if l := lineWith(out, "ab1:"); !strings.Contains(l, "(+2 subtasks)") {
-		t.Errorf("ab1 = %q, want (+2 subtasks)", l)
+	if l := lineWith(out, "ab1:"); !strings.Contains(l, "(+1 subtask)") {
+		t.Errorf("ab1 = %q, want (+1 subtask)", l)
 	}
 }
 
@@ -789,8 +790,8 @@ func TestCountUnderListRefShowsUndrawnOpenSiblings(t *testing.T) {
 	b := board(t, specs...)
 	vis := render.SubtreeSet(b, []*task.Task{mustResolve(t, b, "ad7")}, false)
 	out := render.Subset(b, vis, render.Open, false, render.Options{})
-	if l := lineWith(out, "ab1:"); !strings.Contains(l, "(+2 subtasks)") {
-		t.Errorf("ab1 = %q, want (+2 subtasks)", l)
+	if l := lineWith(out, "ab1:"); !strings.Contains(l, "(+1 subtask)") {
+		t.Errorf("ab1 = %q, want (+1 subtask)", l)
 	}
 	if l := lineWith(out, "ad7:"); strings.Contains(l, "subtask") {
 		t.Errorf("ad7 carries a count: %q", l)

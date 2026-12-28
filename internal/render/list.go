@@ -453,35 +453,31 @@ func subtaskCount(n int, st Styles) string {
 }
 
 // expandCount is what a row's "(+N subtasks)" says: how many of its direct
-// subtasks expanding it would show under the listing's filter keep, and only
-// when at least one of them is not drawn already. A row none of whose
-// subtasks passes keep, with none of them drawn either, counts them all
-// rather than say "(+0 subtasks)": a story whose work is all closed still
-// has work beneath it. vis nil means nothing beneath the row is drawn.
+// subtasks that pass the listing's filter keep are not drawn beneath it. A row
+// none of whose subtasks passes keep, with none of them drawn either, counts
+// them all rather than say "(+0 subtasks)": a story whose work is all closed
+// still has work beneath it. vis nil means nothing beneath the row is drawn.
 func expandCount(b *task.Board, t *task.Task, vis map[string]bool, keep Filter) int {
 	kids := b.Children[t.ID]
 	if t.Unreadable != nil {
 		kids = append(append([]*task.Task(nil), kids...), b.FiledUnder[t.ID]...)
 	}
-	n, hidden, drawn := 0, false, false
+	hidden, passes, drawn := 0, false, false
 	for _, c := range kids {
 		if vis[c.ID] {
 			drawn = true
 		}
 		if keep(c) {
-			n++
+			passes = true
 			if !vis[c.ID] {
-				hidden = true
+				hidden++
 			}
 		}
 	}
-	switch {
-	case n > 0 && hidden:
-		return n
-	case n == 0 && !drawn:
+	if !passes && !drawn {
 		return len(kids)
 	}
-	return 0
+	return hidden
 }
 
 // Row renders one task as a single line, shared with view and Context.

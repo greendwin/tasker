@@ -18,6 +18,7 @@
 - **Fixed:** a category label left on a subtask, as after a sync, is dropped by the next command that writes, and no longer comes back when the task moves to the root.
 - **Fixed:** adding and removing the same label in one write keeps the label.
 - **Fixed:** with several values of git config `git-bug.identity`, tasker reads the last one, as git does, and no longer removes them all.
+- **Fixed:** `(+N subtasks)` counts only the subtasks not shown beneath the row; it used to count the shown ones too.
 
 ## 0.9.0 — 2026-12-27
 
