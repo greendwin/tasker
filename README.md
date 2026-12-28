@@ -689,6 +689,9 @@ View:
 | `?` | list every key |
 | `q` `ctrl+c` | quit |
 
+A category whose stories are all closed is left out, with its header; `A` brings
+it back, and so does a new open story in it. A category without stories stays.
+
 A task that closes while you watch keeps its row until you hide closed tasks with `a` or `A`.
 
 An empty title creates nothing, and the status bar says so.

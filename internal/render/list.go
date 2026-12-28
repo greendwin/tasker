@@ -124,7 +124,7 @@ func StoryOf(b *task.Board, id string) string {
 // Lines is the tree List or ListAll draws, as one Line per output line and
 // without the blank lines between category groups: the TUI's cursor walks
 // these lines, and a blank one would be a row it could land on. Unlike the
-// CLI's list, Lines also draws a header for every empty category. v.Folded
+// CLI's list, Lines also draws a header for a category without stories. v.Folded
 // names the categories whose rows are left out; without v.TUI the headers
 // carry no disclosure glyph, and with it every header starts with "▾ " or,
 // when folded, "▸ ". The zero Visibility is List's tree, All is
@@ -197,8 +197,7 @@ type listing struct {
 	// showPending mirrors --all's second effect: it opens the "[ ]" marker
 	// that a pending row otherwise leaves blank.
 	showPending bool
-	// empties shows the categories that have no visible story, as bare
-	// headers.
+	// empties shows the categories that have no story, as bare headers.
 	empties bool
 	// tui draws the TUI's headers, and folded names those without their rows.
 	tui    bool
@@ -399,11 +398,12 @@ type group struct {
 }
 
 // groupRoots buckets the visible roots by category, in board category order
-// with the category-less roots last. A category with no visible story
-// produces a group only with empties; without it a board whose only
-// categorised stories are closed prints no headers.
+// with the category-less roots last. A category with no story at all
+// produces a group only with empties, and one whose stories are all hidden,
+// none: a finished milestone goes with its closed stories.
 func groupRoots(b *task.Board, vis map[string]bool, empties bool) []group {
 	byCat := make(map[string][]*task.Task)
+	hidden := make(map[string]bool)
 	var stubs []*task.Task
 	for _, t := range b.Roots {
 		// Stubs and the stories filed under one are drawn in the virtual
@@ -419,12 +419,14 @@ func groupRoots(b *task.Board, vis map[string]bool, empties bool) []group {
 		}
 		if vis[t.ID] {
 			byCat[t.CatID] = append(byCat[t.CatID], t)
+		} else {
+			hidden[t.CatID] = true
 		}
 	}
 
 	out := make([]group, 0, len(byCat))
 	for _, c := range b.Categories {
-		if roots, ok := byCat[c.ID]; ok || empties {
+		if roots, ok := byCat[c.ID]; ok || (empties && !hidden[c.ID]) {
 			out = append(out, group{cat: c.ID, name: c.Name, roots: roots})
 		}
 	}

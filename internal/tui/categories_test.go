@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -255,26 +256,69 @@ func TestFoldedEmptyHeaderStaysAnEmptyHeader(t *testing.T) {
 	}
 }
 
-func TestCategoryWithOnlyClosedTasksIsAnEmptyHeader(t *testing.T) {
-	t.Parallel()
-	snaps := []task.Snapshot{
-		{ID: catFeatures, Title: "Features", Labels: []string{"t:kind:category", "t:ord:a"}},
-		{ID: "story-a", Title: "Story a", Closed: true,
-			Labels: []string{"t:ord:a", task.CatPrefix + catFeatures, task.AliasPrefix + "s0"}},
-	}
-	b := task.NewBoard(snaps)
+// catDone holds one closed story, catFeatures an open one and catOps none.
+func doneCategoryBoard(t *testing.T, more ...task.Snapshot) *task.Board {
+	t.Helper()
+	b := task.NewBoard(append([]task.Snapshot{
+		{ID: catDone, Title: "Done milestone", Labels: []string{"t:kind:category", "t:ord:a"}},
+		{ID: catFeatures, Title: "Features", Labels: []string{"t:kind:category", "t:ord:b"}},
+		{ID: catOps, Title: "Ops", Labels: []string{"t:kind:category", "t:ord:c"}},
+		{ID: "story-a", Title: "Old story", Closed: true,
+			Labels: []string{"t:ord:a", task.CatPrefix + catDone, task.AliasPrefix + "s0"}},
+		{ID: "story-b", Title: "Story b",
+			Labels: []string{"t:ord:b", task.CatPrefix + catFeatures, task.AliasPrefix + "s1"}},
+	}, more...))
 	if len(b.Repairs) != 0 {
 		t.Fatalf("repairs: %v", b.Repairs)
 	}
-	m := sized(New(source(b), Options{}), 80, 10)
-	if len(m.lines) != 1 {
-		t.Fatalf("lines = %v, want the header alone", m.plain)
+	return b
+}
+
+const catDone = "category-done"
+
+// headers is the headers on screen, in order.
+func headers(m *Model) []string {
+	var out []string
+	for _, l := range m.plain {
+		if l.TaskID == "" {
+			out = append(out, strings.Join(strings.Fields(l.Text), " "))
+		}
 	}
-	if row := strings.TrimSpace(plainScreen(m)[0]); !strings.HasPrefix(row, "▾ Features") || !strings.HasSuffix(row, "empty") {
-		t.Errorf("header = %q", row)
+	return out
+}
+
+func TestCategoryWithOnlyClosedStoriesIsHidden(t *testing.T) {
+	t.Parallel()
+	wantHeaders := func(t *testing.T, m *Model, want ...string) {
+		t.Helper()
+		if got := headers(m); !slices.Equal(got, want) {
+			t.Errorf("headers = %q, want %q", got, want)
+		}
 	}
-	if l := m.cursorLine(); l.TaskID != "" || l.Cat != catFeatures {
-		t.Errorf("cursor on %+v", l)
+	src := watched(doneCategoryBoard(t), doneCategoryBoard(t, task.Snapshot{ID: "story-c", Title: "New story",
+		Labels: []string{"t:ord:c", task.CatPrefix + catDone, task.AliasPrefix + "s2"}}))
+	m := sized(New(src, Options{}), 80, 12)
+	wantHeaders(t, m, "▾ Features", "▾ Ops empty")
+	send(m, "A")
+	wantHeaders(t, m, "▾ Done milestone", "▾ Features", "▾ Ops empty")
+	send(m, "A")
+	wantHeaders(t, m, "▾ Features", "▾ Ops empty")
+	m.Update(changedMsg{})
+	wantHeaders(t, m, "▾ Done milestone", "▾ Features", "▾ Ops empty")
+}
+
+// Its last story closed in this session keeps its row, and so its category.
+func TestCategoryStaysWhenItsLastStoryCloses(t *testing.T) {
+	t.Parallel()
+	closed := task.NewBoard([]task.Snapshot{
+		{ID: catFeatures, Title: "Features", Labels: []string{"t:kind:category", "t:ord:b"}},
+		{ID: "story-b", Title: "Story b", Closed: true,
+			Labels: []string{"t:ord:b", task.CatPrefix + catFeatures, task.AliasPrefix + "s1"}},
+	})
+	m := sized(New(watched(doneCategoryBoard(t), closed), Options{}), 80, 12)
+	m.Update(changedMsg{})
+	if got := headers(m); len(m.lines) != 2 || !slices.Equal(got, []string{"▾ Features"}) {
+		t.Errorf("headers = %q over %d lines, want Features and its story", got, len(m.lines))
 	}
 }
 
