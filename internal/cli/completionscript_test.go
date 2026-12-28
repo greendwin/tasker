@@ -104,3 +104,15 @@ func TestZshBlock(t *testing.T) {
 		t.Errorf("zsh completes tasker with %q, want _tasker", got)
 	}
 }
+
+// mcp-tasker's completion files evaluate what tasker prints when
+// _TASKER_COMPLETE is set, so it prints nothing: help would be run as code.
+func TestOldCompletionCallPrintsNothing(t *testing.T) {
+	taskerOnPath(t, "sh")
+	cmd := exec.Command("tasker")
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), "_TASKER_COMPLETE=complete_zsh", "_TYPER_COMPLETE_ARGS=tasker ")
+	if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
+		t.Errorf("tasker printed %q (%v), want nothing", out, err)
+	}
+}

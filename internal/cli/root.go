@@ -172,6 +172,11 @@ func (e *env) color() bool { return e.colorFor(e.stdout) }
 // Execute runs the tasker command tree against the real process and exits with
 // its status.
 func Execute() {
+	// mcp-tasker's completion files call tasker with this set and evaluate
+	// what it prints, in shells that have not loaded the new completion.
+	if os.Getenv("_TASKER_COMPLETE") != "" {
+		return
+	}
 	dir, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tasker: %s\n", err)
