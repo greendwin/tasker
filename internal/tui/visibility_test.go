@@ -303,3 +303,33 @@ func TestEscKeepsShownAndAll(t *testing.T) {
 		t.Errorf("esc hid ac3:\n%s", plainTree(m))
 	}
 }
+
+// A story that came while its place was out of sight was never drawn, but was
+// open in this session like any other.
+func TestStoryClosedOutOfSightKeepsItsRow(t *testing.T) {
+	t.Parallel()
+	came := func(s task.Status) *task.Board {
+		return board(t, append(standardSpecs(), taskSpec{id: "late1", alias: "la1", title: "Came late", cat: "tooling", ord: "x", status: s})...)
+	}
+	tooling := func(m *Model) string { return m.src.Board().Tasks[idCJ5].CatID }
+	for name, hide := range map[string]struct{ in, out func(m *Model) }{
+		"folded":   {func(m *Model) { m.fold(tooling(m), true) }, func(m *Model) { m.fold(tooling(m), false) }},
+		"filtered": {func(m *Model) { send(m, "/"); typed(m, "revoke"); send(m, "enter") }, func(m *Model) { send(m, "esc") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src := watched(standardBoard(t), came(task.StatusPending), came(task.StatusDone))
+			m := sized(New(src, Options{}), 100, 30)
+			hide.in(m)
+			m.Update(changedMsg{})
+			if _, ok := drawn(m, "late1"); ok {
+				t.Fatal("the new story is in sight")
+			}
+			m.Update(changedMsg{})
+			hide.out(m)
+			if _, ok := drawn(m, "late1"); !ok {
+				t.Errorf("the story has no row:\n%s", plainTree(m))
+			}
+		})
+	}
+}

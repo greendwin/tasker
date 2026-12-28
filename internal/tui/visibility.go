@@ -10,13 +10,13 @@ import (
 // change nothing on screen.
 const allShowsEverything = "A shows everything; press A to go back"
 
-// recordKept adds every open task the tree draws to kept, so a task that had
-// a row while open keeps it once it closes, until closed tasks are hidden.
+// recordKept adds every open task to kept, one that a fold or a filter hides
+// too, so that a task that was open in this session keeps its row once it
+// closes, until closed tasks are hidden.
 func (m *Model) recordKept() {
-	b := m.src.Board()
-	for _, l := range m.lines {
-		if t := b.Tasks[l.TaskID]; t != nil && !t.Status.Closed() {
-			m.kept[t.ID] = true
+	for id, t := range m.src.Board().Tasks {
+		if !t.Status.Closed() {
+			m.kept[id] = true
 		}
 	}
 }
