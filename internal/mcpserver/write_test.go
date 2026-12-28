@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math/rand"
 	"os/exec"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -282,16 +281,13 @@ func TestFinishForceReportsAffected(t *testing.T) {
 	}
 }
 
-// A close that returns the parent to review says so: the parent is affected,
-// and named apart from the tasks the close closed.
-func TestAParentReturnedToReviewIsNamed(t *testing.T) {
+// Finishing the last rework under a pulled-back parent leaves the parent in
+// progress, and names no other task as affected (e5).
+func TestFinishedReworkLeavesTheParentInProgress(t *testing.T) {
 	t.Parallel()
 
-	for _, c := range []struct {
-		tool     string
-		returned bool
-	}{{"finish_task", true}, {"cancel_task", true}, {"review_task", false}} {
-		t.Run(c.tool, func(t *testing.T) {
+	for _, tool := range []string{"finish_task", "cancel_task", "review_task"} {
+		t.Run(tool, func(t *testing.T) {
 			t.Parallel()
 
 			dir := testrepo.New(t)
@@ -308,20 +304,13 @@ func TestAParentReturnedToReviewIsNamed(t *testing.T) {
 					}
 				}
 			})
-			out, isErr := callText(t, connect(t, dir), c.tool, map[string]any{"task_ref": k.Alias})
+			out, isErr := callText(t, connect(t, dir), tool, map[string]any{"task_ref": k.Alias})
 			m, _ := decode(t, out, isErr)
-			if want := []string{ref(p)}; !slices.Equal(m.Affected, want) {
-				t.Errorf("affected = %v, want %v", m.Affected, want)
+			if len(m.Affected) != 0 {
+				t.Errorf("affected = %v, want none", m.Affected)
 			}
-			var want []string
-			if c.returned {
-				want = []string{ref(p)}
-			}
-			if !slices.Equal(m.BackInReview, want) {
-				t.Errorf("back_in_review = %v, want %v", m.BackInReview, want)
-			}
-			if got := board(t, dir).Tasks[p.ID].Status; got != task.StatusInReview {
-				t.Errorf("parent is %v, want in review", got)
+			if got := board(t, dir).Tasks[p.ID].Status; got != task.StatusInProgress {
+				t.Errorf("parent is %v, want in progress", got)
 			}
 		})
 	}

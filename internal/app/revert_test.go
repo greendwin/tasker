@@ -37,13 +37,11 @@ func revert(t *testing.T, a *app.App, step task.Step) (*task.Reverted, task.Step
 	return out, a.LastStep()
 }
 
-// stateOf is everything on the board a revert restores, by id. The status
-// before the current one is left out: a revert is a write like any other.
+// stateOf is everything on the board a revert restores, by id.
 func stateOf(b *task.Board) map[string]any {
 	out := map[string]any{}
 	for id, t := range b.Tasks {
 		c := *t
-		c.PrevStatus = 0
 		if len(c.Labels) == 0 {
 			c.Labels = nil
 		}
@@ -319,7 +317,6 @@ func TestRevertLeavesWhatChangedSince(t *testing.T) {
 				if row.name == "place" {
 					want.Ord = theirs.Ord
 				}
-				want.PrevStatus, now.PrevStatus = 0, 0
 				if !reflect.DeepEqual(now, want) {
 					t.Errorf("X = %+v, want %+v", now, want)
 				}

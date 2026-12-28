@@ -23,7 +23,7 @@ func TestHintsOnTaskRow(t *testing.T) {
 func TestHintsSayReset(t *testing.T) {
 	t.Parallel()
 	bar := func(s task.Status) string {
-		src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: s, prev: task.StatusInReview}))
+		src := source(board(t, taskSpec{id: idAB1, alias: "ab1", title: "T", ord: "a", status: s}))
 		m := sized(New(src, Options{}), 200, 12)
 		send(m, "A")
 		cursorTo(t, m, idAB1, "")

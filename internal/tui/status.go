@@ -162,7 +162,7 @@ func (m *Model) writeStatus(targets []*task.Task, s task.Status, force bool) {
 		var err error
 		written, err = m.src.SetStatuses(ids, s, force)
 		summary := render.Summary{Verb: words.verb, Named: named}
-		summary.Also = render.AlsoGroups(s, words.changed, notNamed(written, ids))
+		summary.Also = render.AlsoGroups(words.changed, notNamed(written, ids))
 		return summary, err
 	})
 	if !m.finishWrite(err) {

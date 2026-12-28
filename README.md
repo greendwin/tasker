@@ -128,11 +128,9 @@ Every ref accepts what the CLI does: an alias, an id, an id prefix or `alias/id`
 | `comment_task` | `task_ref`, `body` | mutation |
 | `label_task` | `task_ref`, `add?[]`, `remove?[]` | mutation |
 
-A mutation is JSON `{id, alias, status, affected?, back_in_review?}`: the task's permanent
-id, its alias, its status (`pending`, `in-progress`, `in-review`, `done` or `cancelled`)
-and, as `alias/id`, every other task whose status the call changed. `back_in_review` names
-those of them that `finish_task` or `cancel_task` returned to review and did not close.
-A refused call is a tool
+A mutation is JSON `{id, alias, status, affected?}`: the task's permanent id, its alias,
+its status (`pending`, `in-progress`, `in-review`, `done` or `cancelled`) and, as
+`alias/id`, every other task whose status the call changed. A refused call is a tool
 error carrying tasker's own message. Text results list tasks as
 `<sign> <alias>/<id>  <title>`, with ` (...)` after the title of a task that has a
 description. The signs are `.` pending, `~` in-progress, `?` in-review, `x` done and `-`
@@ -448,19 +446,17 @@ start of its id, and the part that is not dim is how much of it has to be typed.
 `tasker list` hides closed tasks and prints pending ones with no marker;
 `tasker list --all` shows both.
 
-tasker never closes a parent for you, and moves one into review only when it was there
-before (see below): close it, or review it, yourself. Starting a task starts
-that task alone: a pending parent stays pending above work in progress until you start
-it. A task is
-never further along than its work, so closing or reviewing a task with open work beneath
-it is refused unless `--force` is given, which carries that work along. Work picked back
-up beneath a closed or reviewed parent pulls it back, only as far as needed: to review
-when the work went to review, otherwise to in progress. `add`, and moving or ordering
-open work under such a parent, pull it back the same way. When that work is reviewed,
-done or cancelled and nothing else beneath the parent is open, the parent returns to
-review, also when it was closed before. A whole story can be reviewed, and `done --rev`
-then closes it with its tasks. Refs can be given in any order, parents and subtasks
-mixed.
+tasker never closes a parent or moves it into review for you: close it, or review it,
+yourself. Starting a task starts that task alone: a pending parent stays pending above
+work in progress until you start it. A task is never further along than its work, so
+closing or reviewing a task with open work beneath it is refused unless `--force` is
+given, which carries that work along. Work picked back up beneath a closed or reviewed
+parent pulls it back, only as far as needed: to review when the work went to review,
+otherwise to in progress. `add`, and moving or ordering open work under such a parent,
+pull it back the same way. It stays there when that work is finished, since the subtasks
+may not be all of the parent's work: review it again when it is ready. A whole story can
+be reviewed, and `done --rev` then closes it with its tasks. Refs can be given in any
+order, parents and subtasks mixed.
 
 ## Refs
 

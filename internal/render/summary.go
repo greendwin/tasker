@@ -36,26 +36,13 @@ type SummaryGroup struct {
 	Tasks []*task.Task
 }
 
-// AlsoGroups lists also, the tasks a status command to target wrote without
-// being told to, for its summary: "also <changed>", and apart from them, under
-// "back in review", the parents a close returned to review rather than closed.
-func AlsoGroups(target task.Status, changed string, also []*task.Task) []SummaryGroup {
-	var same, returned []*task.Task
-	for _, t := range also {
-		if target.Closed() && t.Status == task.StatusInReview {
-			returned = append(returned, t)
-		} else {
-			same = append(same, t)
-		}
+// AlsoGroups lists also, the tasks a status command wrote without being told
+// to, for its summary: "also <changed>", or no group when there are none.
+func AlsoGroups(changed string, also []*task.Task) []SummaryGroup {
+	if len(also) == 0 {
+		return nil
 	}
-	var out []SummaryGroup
-	if len(same) > 0 {
-		out = append(out, SummaryGroup{Label: "also " + changed, Tasks: same})
-	}
-	if len(returned) > 0 {
-		out = append(out, SummaryGroup{Label: "back in review", Tasks: returned})
-	}
-	return out
+	return []SummaryGroup{{Label: "also " + changed, Tasks: also}}
 }
 
 // Message is the commit message: "tasker: <verb> <tasks> <words> <target>",

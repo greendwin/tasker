@@ -9,6 +9,7 @@
 - **Changed:** TUI: `S` (`Shift+S`) sets a task to review; `r` does nothing now. It was easy to mix up with `ctrl+r`, which shows the tasks in review.
 - Shell completion offers refs with their titles, categories, statuses and labels, where it used to offer file names. Only open tasks are offered, except for `reset`, which also takes closed ones. `add`, `move --parent` and `order` offer categories beside the tasks. `l0/` completes to `l0/bd90e76`.
 - `tasker completion bash --install` and `tasker completion zsh --install` set completion up in `~/.bashrc` or `~/.zshrc`; running them again changes nothing. A read-only file is left alone.
+- **Changed:** a parent that rework pulled back stays in progress when that work is reviewed, done or cancelled, since its subtasks may not be all of its work: review it by name when it is ready. It used to return to review by itself. The results of the MCP tools `finish_task` and `cancel_task` no longer have `back_in_review`.
 - **Changed:** TUI: hiding closed tasks with `a` or `A` also hides those that closed during the session, which used to stay until you quit. `a` hides at once when every closed task of the story, or of the category, is on screen already.
 - **Changed:** TUI: the result of a sync reads like the other status messages: `synced with origin: sent 1 task`.
 - **Fixed:** Tab in a shell that still has mcp-tasker's completion loaded no longer prints `unmatched '`. Open a new shell to have refs and commands completed.
