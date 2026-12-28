@@ -313,21 +313,15 @@ func (l listing) appendTree(out []Line, t *task.Task, cat string, level int, st 
 		rst = NewStyles(false) // one dim style over the whole row
 	}
 	if t.Unreadable != nil {
-		text = stubRow(t, level, annotations(l.b, t, l.vis, l.keep, rst), rst)
+		text = stubRow(t, level, l.annotations(t, rst), rst)
 	} else {
-		text, at = row(t, Ref(t), true, level, l.starts[t.ID], l.showPending, annotations(l.b, t, l.vis, l.keep, rst), rst)
+		text, at = row(t, Ref(t), true, level, l.starts[t.ID], l.showPending, l.annotations(t, rst), rst)
 	}
 	if dim {
 		text = st.Count(text)
 	}
 	out = append(out, Line{TaskID: t.ID, Cat: cat, Text: text, TitleAt: at, Dim: dim})
-	kids := l.b.Children[t.ID]
-	if t.Unreadable != nil {
-		// The stories filed under a stub hang beneath it, after its
-		// readable children.
-		kids = append(append([]*task.Task(nil), kids...), l.b.FiledUnder[t.ID]...)
-	}
-	for _, c := range kids {
+	for _, c := range subtasks(l.b, t) {
 		out = l.appendTree(out, c, cat, level+1, st)
 	}
 	return out
@@ -477,12 +471,44 @@ func header(g group, glyph string, tui, folded bool, st Styles) string {
 }
 
 // annotations assembles a row's annotation column, already styled: the
-// subtask count. The highlight marker is added by markRows.
-func annotations(b *task.Board, t *task.Task, vis map[string]bool, keep Filter, st Styles) []string {
-	if a := subtaskCount(expandCount(b, t, vis, keep), st); a != "" {
+// subtask count or, in the TUI's tree, how many closed subtasks are hidden
+// when no other is. The highlight marker is added by markRows.
+func (l listing) annotations(t *task.Task, st Styles) []string {
+	if l.tui {
+		if n := l.closedHidden(t); n > 0 {
+			return []string{st.Count(fmt.Sprintf("(+%d closed)", n))}
+		}
+	}
+	if a := subtaskCount(expandCount(l.b, t, l.vis, l.keep), st); a != "" {
 		return []string{a}
 	}
 	return nil
+}
+
+// closedHidden is how many of t's direct subtasks are not drawn, when all of
+// those are closed ones that the listing leaves out, and 0 otherwise.
+func (l listing) closedHidden(t *task.Task) int {
+	n := 0
+	for _, c := range subtasks(l.b, t) {
+		if l.vis[c.ID] {
+			continue
+		}
+		if l.keep(c) {
+			return 0
+		}
+		n++
+	}
+	return n
+}
+
+// subtasks is the tasks drawn right beneath t: its children and, for a stub,
+// the stories filed under it after them.
+func subtasks(b *task.Board, t *task.Task) []*task.Task {
+	kids := b.Children[t.ID]
+	if t.Unreadable != nil {
+		kids = append(append([]*task.Task(nil), kids...), b.FiledUnder[t.ID]...)
+	}
+	return kids
 }
 
 // subtaskCount is the styled "(+N subtasks)" annotation, "(+1 subtask)" for
@@ -504,10 +530,7 @@ func subtaskCount(n int, st Styles) string {
 // them all rather than say "(+0 subtasks)": a story whose work is all closed
 // still has work beneath it. vis nil means nothing beneath the row is drawn.
 func expandCount(b *task.Board, t *task.Task, vis map[string]bool, keep Filter) int {
-	kids := b.Children[t.ID]
-	if t.Unreadable != nil {
-		kids = append(append([]*task.Task(nil), kids...), b.FiledUnder[t.ID]...)
-	}
+	kids := subtasks(b, t)
 	hidden, passes, drawn := 0, false, false
 	for _, c := range kids {
 		if vis[c.ID] {

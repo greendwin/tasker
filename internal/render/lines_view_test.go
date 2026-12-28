@@ -86,6 +86,41 @@ func TestLinesShownStoryRevealsOnlyItsClosed(t *testing.T) {
 	}
 }
 
+// The TUI says how many closed subtasks a row hides; the list does not, and
+// neither does so with one open subtask left out, which counts first.
+func TestLinesCountHiddenClosed(t *testing.T) {
+	const idO, idO2, idC1, idC2 = "0a00000000000000000000000000000000000001", "0a00000000000000000000000000000000000002", "0a00000000000000000000000000000000000003", "0a00000000000000000000000000000000000004"
+	mixed := []taskSpec{
+		{id: idS1, alias: "s1", title: "Story", ord: "a"},
+		{id: idO, alias: "o1", title: "Open", parent: idS1, ord: "a"},
+		{id: idO2, alias: "o2", title: "Open too", parent: idS1, ord: "b"},
+		{id: idC1, alias: "c1", title: "Closed", parent: idS1, ord: "c", status: task.StatusDone},
+		{id: idC2, alias: "c2", title: "Cancelled", parent: idS1, ord: "d", status: task.StatusCancelled},
+	}
+	closed := []taskSpec{mixed[0], mixed[3]}
+	only := func(id string) func(*task.Task) bool { return func(t *task.Task) bool { return t.ID == id } }
+	for name, c := range map[string]struct {
+		specs []taskSpec
+		v     render.Visibility
+		want  string
+	}{
+		"some closed":            {mixed, render.Visibility{TUI: true}, "(+2 closed)"},
+		"one kept":               {mixed, render.Visibility{TUI: true, Kept: map[string]bool{idC1: true}}, "(+1 closed)"},
+		"all shown":              {mixed, render.Visibility{TUI: true, Shown: map[string]bool{idS1: true}}, ""},
+		"--all":                  {mixed, render.Visibility{TUI: true, All: true}, ""},
+		"all subtasks closed":    {closed, render.Visibility{TUI: true}, "(+1 closed)"},
+		"filter hides an open":   {mixed, render.Visibility{TUI: true, Match: only(idO)}, "(+1 subtask)"},
+		"list":                   {mixed, render.Visibility{}, ""},
+		"list, all of it closed": {closed, render.Visibility{}, "(+1 subtask)"},
+	} {
+		l, _ := lineOf(render.Lines(board(t, c.specs...), c.v, render.Options{}), idS1)
+		_, got, _ := strings.Cut(l.Text, "Story")
+		if got = strings.TrimSpace(got); got != c.want {
+			t.Errorf("%s: annotation = %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 func TestLinesKeptClosedDrawsWithAncestors(t *testing.T) {
 	b := board(t,
 		taskSpec{id: idS1, alias: "s1", title: "Story", ord: "a", status: task.StatusDone},

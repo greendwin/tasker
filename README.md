@@ -689,6 +689,8 @@ View:
 | `?` | list every key |
 | `q` `ctrl+c` | quit |
 
+`(+3 closed)` after a title counts the closed subtasks a row hides.
+
 A category whose stories are all closed is left out, with its header; `A` brings
 it back, and so does a new open story in it. A category without stories stays.
 
