@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
@@ -654,6 +655,64 @@ func TestRevertNewTaskAlias(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A task given an alias by another between the plan and the write keeps it: the
+// one it had before would be its second.
+func TestRevertGivesNoSecondAlias(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	fillAliases(t, dir)
+	withApp(t, dir, func(a *app.App) {
+		closed := mustCreate(t, a, "Closed", "")
+		setStatusIn(t, a, task.StatusDone, false, closed)
+		step := act(t, a, func() error { _, err := a.Create("X", "", "", ""); return err })
+		if got := a.Board().Tasks[closed].Alias; got != "" {
+			t.Fatalf("the closed task holds %q, want none", got)
+		}
+
+		theirs := task.AliasPrefix + "zzz"
+		a.SetRemoveForTest(func(id string, next func(string) error) error {
+			r, err := gitbug.Open(dir)
+			if err != nil {
+				return err
+			}
+			if err := errors.Join(r.SetLabels(closed, []string{theirs}, nil), r.Close()); err != nil {
+				return err
+			}
+			return next(id)
+		})
+		revert(t, a, step)
+		if got := aliasLabels(t, dir, closed); !slices.Equal(got, []string{theirs}) {
+			t.Errorf("the closed task's aliases = %q, want the other's alone", got)
+		}
+	})
+}
+
+// aliasLabels is the alias labels stored on a task.
+func aliasLabels(t *testing.T, dir, id string) []string {
+	t.Helper()
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	head, err := r.Head(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := r.SnapshotAt(id, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, l := range now.Labels {
+		if strings.HasPrefix(l, task.AliasPrefix) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 func TestRevertNewCategory(t *testing.T) {

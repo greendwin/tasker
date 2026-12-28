@@ -4,8 +4,10 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/task"
@@ -350,8 +352,31 @@ func (p *revertPlan) writeClosed(id string, closed bool) error {
 	return p.try(id, p.landed, func() error { return p.a.repo.SetClosed(id, closed) })
 }
 
+// writeAlias changes a task's alias. When another gave the task one since the
+// plan, it keeps that, and nothing is written: an alias is no reason to fail.
 func (p *revertPlan) writeAlias(w aliasWrite) error {
-	var add, remove []string
-	swap(&add, &remove, task.AliasPrefix, w.from, w.to)
-	return p.try(w.id, p.landed, func() error { return p.a.repo.SetLabels(w.id, add, remove) })
+	var e gitbug.Edit
+	swap(&e.Add, &e.Remove, task.AliasPrefix, w.from, w.to)
+	err := p.try(w.id, p.landed, func() error {
+		return p.a.repo.EditIf(w.id, e, func(now task.Snapshot) bool { return onlyAlias(now, w.from) })
+	})
+	if errors.Is(err, gitbug.ErrWrittenSince) {
+		return nil
+	}
+	return err
+}
+
+// onlyAlias reports whether alias is all the aliases stored on a task, "" for
+// none.
+func onlyAlias(now task.Snapshot, alias string) bool {
+	has := alias == ""
+	for _, l := range now.Labels {
+		if a, ok := strings.CutPrefix(l, task.AliasPrefix); ok {
+			if a != alias {
+				return false
+			}
+			has = true
+		}
+	}
+	return has
 }
