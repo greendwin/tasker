@@ -491,3 +491,38 @@ func TestHealGivesTheDuplicateLoserOneOperation(t *testing.T) {
 		t.Errorf("loser labels = %v, want t:alias:a2 and no t:alias:a1", labels)
 	}
 }
+
+// Another process takes the alias of a closed task for a new one while this
+// one has the old task cached: the next command here must not see the alias on
+// both and give the new task another.
+func TestHealKeepsAnAliasAnotherProcessReused(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		// Of two with one alias the lower id keeps it, so old must have that.
+		old, x := mustCreate(t, a, "Old", ""), mustCreate(t, a, "X", "")
+		old, x = min(old, x), max(old, x)
+		setStatusIn(t, a, task.StatusDone, false, old)
+		alias := a.Board().Tasks[old].Alias
+		if err := a.Reload(); err != nil {
+			t.Fatal(err)
+		}
+
+		b, added := secondApp(t, dir), ""
+		for added < old {
+			added = mustCreate(t, b, "New", "")
+		}
+		other := b.Board().Tasks[added].Alias
+		setRawLabels(t, dir, old, nil, []string{task.AliasPrefix + alias})
+		setRawLabels(t, dir, added, []string{task.AliasPrefix + alias}, []string{task.AliasPrefix + other})
+
+		act(t, a, func() error { edit(t, a, x, "X2", ""); return nil })
+		if got := a.Board().Tasks[added]; got == nil || got.Alias != alias {
+			t.Errorf("the new task = %+v, want it with the alias %s", got, alias)
+		}
+		if got := rawLabels(t, dir, added); !slices.Contains(got, task.AliasPrefix+alias) {
+			t.Errorf("the new task's labels = %v, want the alias %s", got, alias)
+		}
+	})
+}
