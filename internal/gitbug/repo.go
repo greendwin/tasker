@@ -119,14 +119,24 @@ func (r *Repo) Close() error {
 
 // BoardTip is the commit refs/tasker/data points at, read from git and not
 // from the cache: "" when there is no board. A reader that kept the board
-// open compares it with the tip it last loaded to learn that another process
-// wrote, without waiting for the cache to follow.
+// open compares it with LoadedTip to learn that another process wrote, without
+// waiting for the cache to follow.
 func (r *Repo) BoardTip() (string, error) {
 	if r.board == nil {
 		return "", nil
 	}
 	commit, _, err := r.board.ref.tip(context.Background())
 	return string(commit), err
+}
+
+// LoadedTip is the board commit this Repo was opened at, moved on by its own
+// writes for as long as nothing else wrote before them. Once another process
+// has written it stays behind BoardTip, whatever this Repo writes on top.
+func (r *Repo) LoadedTip() string {
+	if r.board == nil {
+		return ""
+	}
+	return string(r.board.loadedTip())
 }
 
 // Snapshots returns the current state of every task in the repository that

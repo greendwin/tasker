@@ -3,6 +3,7 @@
 // carrying the command's message, when nothing else got in between. Each
 // write inside the scope still commits and moves refs/tasker/data at once, so
 // a command that fails or is killed midway leaves its writes as they are.
+// Ctrl+C does not kill it: the scope holds it from the first write to the end.
 package gitbug
 
 import (
@@ -26,6 +27,9 @@ type scope struct {
 	writes []scopeWrite
 	// unsquashable keeps the command's commits separate whatever End is told.
 	unsquashable bool
+	// release ends the hold on Ctrl+C the scope's writes run under, nil
+	// while there is none (see hold).
+	release func()
 }
 
 // scopeWrite is one board commit of the scope and the tip it was written on.
@@ -65,6 +69,64 @@ func (r *Repo) End(message string, ok bool) (warning, err error) {
 	return warning, err
 }
 
+// Mark is the point in the open command scope TakeBack goes back to: after
+// the writes made so far.
+func (r *Repo) Mark() int {
+	return r.board.mark()
+}
+
+// TakeBack undoes the writes the open command scope made since mark, by
+// moving the board ref back to where it was before them. done is false, and
+// the writes stay, when another process wrote among them or after them, or
+// when there are none. This Repo's own cache does not follow: read nothing
+// from it afterwards. Other processes, and a Repo opened later, do.
+func (r *Repo) TakeBack(mark int) (done bool, err error) {
+	return r.board.takeBack(context.Background(), mark)
+}
+
+func (s *boardStorage) mark() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur == nil {
+		return 0
+	}
+	return len(s.cur.writes)
+}
+
+func (s *boardStorage) takeBack(ctx context.Context, mark int) (bool, error) {
+	s.mu.Lock()
+	cur := s.cur
+	var writes []scopeWrite
+	if cur != nil {
+		writes = cur.writes[mark:]
+	}
+	s.mu.Unlock()
+	if len(writes) == 0 || writes[0].parent == "" || !unbroken(writes) {
+		return false, nil
+	}
+	err := s.move(ctx, writes[len(writes)-1].commit, writes[0].parent)
+	if errors.Is(err, repository.ErrRefChanged) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	cur.writes = cur.writes[:mark]
+	s.mu.Unlock()
+	return true, nil
+}
+
+// unbroken reports whether each of writes was made right on the one before.
+func unbroken(writes []scopeWrite) bool {
+	for i := 1; i < len(writes); i++ {
+		if writes[i].parent != writes[i-1].commit {
+			return false
+		}
+	}
+	return true
+}
+
 // Unsquashable marks the open command scope so that End keeps its commits
 // separate. Without a scope it does nothing.
 func (r *Repo) Unsquashable() {
@@ -77,6 +139,37 @@ func (s *boardStorage) markUnsquashable() {
 	defer s.mu.Unlock()
 	if s.cur != nil {
 		s.cur.unsquashable = true
+	}
+}
+
+// LetGo lets Ctrl+C act again before a command that has already written waits
+// for the user; the command's next write holds it again. A signal held until
+// then acts here, or is left to the caller under interrupt.CallerExits.
+func (r *Repo) LetGo() {
+	r.board.letGo()
+}
+
+// hold keeps Ctrl+C from cutting cur off from here on, until end or letGo, so
+// that a command that has begun to write is finished and squashed.
+func (s *boardStorage) hold(cur *scope) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur == cur && cur.release == nil {
+		cur.release = interrupt.Hold()
+	}
+}
+
+// letGo ends the open scope's hold, if any. The release may end the process,
+// so it runs outside the lock.
+func (s *boardStorage) letGo() {
+	s.mu.Lock()
+	var release func()
+	if s.cur != nil {
+		release, s.cur.release = s.cur.release, nil
+	}
+	s.mu.Unlock()
+	if release != nil {
+		release()
 	}
 }
 
@@ -121,6 +214,10 @@ func (s *boardStorage) end(ctx context.Context, message string, ok bool) (wrote 
 		s.last, s.squashedFrom, s.squashedTo = nil, "", ""
 	}
 	s.mu.Unlock()
+	if cur != nil && cur.release != nil {
+		// Held through the squash's ref move.
+		defer cur.release()
+	}
 	if cur == nil || len(cur.writes) == 0 {
 		return false, nil
 	}
@@ -164,13 +261,11 @@ func (s *boardStorage) squash(ctx context.Context, cur *scope, message string, o
 	if !ok || cur.unsquashable {
 		return true, nil
 	}
-	for i := 1; i < len(cur.writes); i++ {
-		if cur.writes[i].parent != cur.writes[i-1].commit {
-			return true, nil
-		}
+	if !unbroken(cur.writes) {
+		return true, nil
 	}
-	// Ctrl+C is held from here through the squash's ref move, so a squash
-	// once begun is never cut off.
+	// The scope's own hold is gone after a letGo with no write since: a squash
+	// once begun is never cut off either way.
 	defer interrupt.Hold()()
 	last := cur.writes[len(cur.writes)-1].commit
 	tip, tree, err := s.ref.tip(ctx)
@@ -189,7 +284,7 @@ func (s *boardStorage) squash(ctx context.Context, cur *scope, message string, o
 	}
 	// Another writer moving the ref since the tip was read keeps the
 	// command's commits as they are, which is no failure.
-	err = s.ref.move(ctx, last, squash)
+	err = s.move(ctx, last, squash)
 	if err == nil {
 		s.setLast([]string{squash.String()})
 		s.setSquashed(last, squash)

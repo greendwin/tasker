@@ -2,9 +2,11 @@ package app_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -255,8 +257,8 @@ func TestMoveRootToItsOwnCategoryKeepsItsPlace(t *testing.T) {
 }
 
 // A subtask with a stray category label moved to the root in that very
-// category keeps it: the label is neither removed nor re-added.
-func TestMoveStrayCategorySubtaskToItsOwnCategoryKeepsIt(t *testing.T) {
+// category ends up in it, though healing takes the stray label off first.
+func TestMoveStrayCategorySubtaskToItsOwnCategory(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
@@ -269,9 +271,6 @@ func TestMoveStrayCategorySubtaskToItsOwnCategoryKeepsIt(t *testing.T) {
 	setRawLabels(t, dir, child, []string{task.CatPrefix + catID}, nil)
 
 	withApp(t, dir, func(a *app.App) {
-		if got := a.Board().Tasks[child].Cat; got != catID {
-			t.Fatalf("test setup: child's category = %q, want the stray %q", got, catID)
-		}
 		if changed, err := a.MoveToCategory(child, "Features"); err != nil || !changed {
 			t.Fatalf("MoveToCategory = %v, %v", changed, err)
 		}
@@ -279,6 +278,57 @@ func TestMoveStrayCategorySubtaskToItsOwnCategoryKeepsIt(t *testing.T) {
 	c := boardOf(t, dir).Tasks[child]
 	if c.ParentID != "" || c.Cat != catID {
 		t.Errorf("ParentID=%q Cat=%q, want root in %q", c.ParentID, c.Cat, catID)
+	}
+}
+
+// A subtask moved to the root takes along its story's category even when
+// this clone has not fetched it; a deleted category is not carried.
+func TestMoveToRootCarriesAnUnfetchedCategory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	unfetched := strings.Repeat("ab", 32)
+	var story, child, filed, deleted string
+	withApp(t, dir, func(a *app.App) {
+		story = mustCreate(t, a, "story", "")
+		child = mustCreate(t, a, "child", story)
+		newCat(t, a, "Old")
+		other := mustCreateCat(t, a, "other", "Old")
+		filed = mustCreate(t, a, "filed", other)
+		deleted = a.Board().Tasks[other].Cat
+	})
+	setRawLabels(t, dir, story, []string{task.CatPrefix + unfetched}, nil)
+	closeRaw(t, dir, deleted)
+
+	withApp(t, dir, func(a *app.App) {
+		for _, id := range []string{child, filed} {
+			if moved, _, err := a.Move(id, ""); err != nil || !moved {
+				t.Fatalf("Move = %v, %v", moved, err)
+			}
+		}
+	})
+	b := boardOf(t, dir)
+	if c := b.Tasks[child]; c.ParentID != "" || c.Cat != unfetched {
+		t.Errorf("ParentID=%q Cat=%q, want root in %q", c.ParentID, c.Cat, unfetched)
+	}
+	if c := b.Tasks[filed]; c.ParentID != "" || c.Cat != "" {
+		t.Errorf("ParentID=%q Cat=%q, want root without a category", c.ParentID, c.Cat)
+	}
+}
+
+// closeRaw closes one entity past the app.
+func closeRaw(t *testing.T, dir, id string) {
+	t.Helper()
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = r.SetClosed(id, true)
+	if cerr := r.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -111,6 +111,14 @@ func (a *App) Changed() <-chan struct{} { return a.repo.Changed() }
 // BoardTip is the commit the board ref points at now, "" with no board.
 func (a *App) BoardTip() (string, error) { return a.repo.BoardTip() }
 
+// LoadedTip is the commit BoardTip gives while only this App has written
+// since it was opened.
+func (a *App) LoadedTip() string { return a.repo.LoadedTip() }
+
+// LetGo lets Ctrl+C act again before a Command that has already written waits
+// for the user; its next write holds it again.
+func (a *App) LetGo() { a.repo.LetGo() }
+
 // Close releases the repository.
 func (a *App) Close() error {
 	return a.repo.Close()

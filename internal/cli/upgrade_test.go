@@ -479,6 +479,33 @@ func TestUpgradeDotTaskerNamesPulledBackTasks(t *testing.T) {
 	}
 }
 
+// A rerun with old tasks the board lacks does not call the import done.
+func TestUpgradeDotTaskerRerunNamesTheMissing(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	copyFixtureTasker(t, dir)
+	mustRun(t, dir, "upgrade", "--copy")
+	for _, id := range []string{"s11", "s12"} {
+		text := "---\nid: " + id + "\nstatus: pending\n---\n\n# New after import\n"
+		if err := os.WriteFile(filepath.Join(dir, ".tasker", id+"-new.md"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	out := mustRun(t, dir, "upgrade", "--copy")
+
+	want := ".tasker: the import is incomplete: 13 tasks are on the board, 2 are not: s11, s12. Nothing changed.\n" +
+		"  Left out by an interrupted import, or changed in .tasker/ or on the board since.\n" +
+		"  tasker upgrade does not add them: create the ones you need with tasker new.\n"
+	if !strings.Contains(out, want) || strings.Contains(out, "already imported") {
+		t.Errorf("rerun:\n%s\nwant\n%s", out, want)
+	}
+	if !strings.Contains(out, "s02 → ") {
+		t.Errorf("rerun lacks the table:\n%s", out)
+	}
+}
+
 func TestUpgradeDotTaskerRerun(t *testing.T) {
 	t.Parallel()
 

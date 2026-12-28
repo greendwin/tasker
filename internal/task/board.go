@@ -127,6 +127,7 @@ func NewBoardWith(snaps []Snapshot, unreadable []Unreadable) *Board {
 	nestAndSort(b, ids)
 	fillMissingOrderKeys(b)
 	healAheadParents(b, ids)
+	dropSubtaskCategories(b, ids)
 	healCategories(b)
 	fillFiledUnder(b)
 

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/interrupt"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/spf13/cobra"
@@ -190,7 +191,13 @@ func createSummary(created *app.Creation, target string) render.Summary {
 }
 
 // editCreated opens the task just made in the editor and writes what changed.
+// Ctrl+C acts as usual while the editor is open; one that came before keeps it
+// closed, and the task stays as it was made.
 func editCreated(e *env, a *app.App, id string) error {
+	a.LetGo()
+	if interrupt.Left() != nil {
+		return nil
+	}
 	title, desc, err := editInEditor(e, a.Board().Tasks[id])
 	if err != nil || (title == nil && desc == nil) {
 		return err

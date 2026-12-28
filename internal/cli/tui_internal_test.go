@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/interrupt"
@@ -70,6 +71,27 @@ func TestTUIHeldSignalLeavesQuittingToTheTUI(t *testing.T) {
 				t.Errorf("notices after the TUI = %q, want the interrupted notice", notices.String())
 			}
 		})
+	}
+}
+
+// A signal that ended the TUI ends tasker as it ends tasker mcp: with the
+// signal's status and tasker's own message.
+func TestTUIInterruptedExitStatus(t *testing.T) {
+	prev := runTUIProgram
+	t.Cleanup(func() { runTUIProgram = prev })
+	for _, c := range []struct {
+		sig  os.Signal
+		code int
+	}{{os.Interrupt, 130}, {syscall.SIGTERM, 143}} {
+		runTUIProgram = func(tui.Source, tui.Options, io.Reader, io.Writer) error {
+			return &tui.SignalError{Signal: c.sig}
+		}
+		var out, errOut bytes.Buffer
+		asTerminal(t, &out)
+		code := Run([]string{"--color", "never", "tui"}, &out, &errOut, testrepo.New(t))
+		if code != c.code || errOut.String() != "tasker: interrupted\n" {
+			t.Errorf("%v: exit %d, stderr %q; want %d and the interrupt", c.sig, code, errOut.String(), c.code)
+		}
 	}
 }
 

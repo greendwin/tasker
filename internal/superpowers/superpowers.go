@@ -16,6 +16,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/greendwin/tasker/internal/markdown"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -102,7 +103,7 @@ func heading(text string) string {
 	text = strings.TrimPrefix(text, "\ufeff")
 	fence := ""
 	for line := range strings.SplitSeq(text, "\n") {
-		if f := fenceOf(line); f != "" && (fence == "" || f == fence) {
+		if f := markdown.FenceOf(line); f != "" && (fence == "" || f == fence) {
 			// An opening fence, or the one that closes the open block.
 			if fence == "" {
 				fence = f
@@ -124,21 +125,6 @@ func heading(text string) string {
 				b.WriteRune(r)
 			}
 			return strings.Join(strings.Fields(b.String()), " ")
-		}
-	}
-	return ""
-}
-
-// fenceOf is the fence a line opens or closes a code block with, "```" or
-// "~~~", after at most three spaces; "" when it is not a fence.
-func fenceOf(line string) string {
-	trimmed := strings.TrimLeft(line, " ")
-	if len(line)-len(trimmed) > 3 {
-		return ""
-	}
-	for _, f := range []string{"```", "~~~"} {
-		if strings.HasPrefix(trimmed, f) {
-			return f
 		}
 	}
 	return ""

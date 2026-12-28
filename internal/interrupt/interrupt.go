@@ -8,17 +8,17 @@
 // hung write never traps the user. Outside a hold the signals keep their
 // default behaviour.
 //
-// A hold must never span a wait for the user ($EDITOR, a prompt), so it covers
-// each write and a scope's closing squash, never a whole command. A signal
-// during write k of a command that writes several times ends the process when
-// that write's hold is released: the later writes and the scope's squash do
-// not run, and the writes that landed stay separate commits for Heal to
-// repair, as they would have without the hold.
+// Each write holds, and a command scope (gitbug.Repo.Begin) holds from its
+// first write until its squash has landed, so a signal during a command that
+// writes several times lets the whole command finish. A hold must never span a
+// wait for the user ($EDITOR, a prompt): a command that waits after a write
+// lets go first (gitbug.Repo.LetGo), and its next write holds again.
 //
 // A caller with its own handling of the signals switches the held exit off
 // with CallerExits: the TUI's writes run inside bubbletea's update, and
-// bubbletea itself quits after the running update and restores the terminal.
-// A signal held then ends the hold quietly and leaves quitting to the caller.
+// bubbletea itself quits after the running update and restores the terminal; a
+// CLI command prints its error and warnings first. A signal held then ends the
+// hold quietly, and Left gives it to the caller, which does the quitting.
 // A second signal during a hold still ends the process at once, which may
 // leave the terminal raw.
 package interrupt
@@ -59,6 +59,8 @@ var (
 	cur   *session
 	// callerExits counts the open CallerExits calls.
 	callerExits int
+	// left is the signal Left gives.
+	left os.Signal
 )
 
 // Hold catches SIGINT and SIGTERM until release is called. Holds nest; the
@@ -89,6 +91,9 @@ func Held() bool {
 // still exits at once. Calls nest; restore is idempotent.
 func CallerExits() (restore func()) {
 	mu.Lock()
+	if callerExits == 0 {
+		left = nil
+	}
 	callerExits++
 	mu.Unlock()
 	var once sync.Once
@@ -99,6 +104,14 @@ func CallerExits() (restore func()) {
 			mu.Unlock()
 		})
 	}
+}
+
+// Left is the first signal a hold caught and left to the caller since the
+// outermost CallerExits, nil when none did. It is still there after restore.
+func Left() os.Signal {
+	mu.Lock()
+	defer mu.Unlock()
+	return left
 }
 
 // releaseOne closes one hold; the last one stops catching the signals and
@@ -121,10 +134,19 @@ func releaseOne() {
 	close(s.ch)
 	<-s.done
 	// watch is the only writer of first and exited, and it has finished.
-	if s.first != nil && !s.exited && !quiet {
-		fmt.Fprintln(stderr, "tasker: interrupted after the write finished")
-		exit(ExitStatus(s.first))
+	if s.first == nil || s.exited {
+		return
 	}
+	if quiet {
+		mu.Lock()
+		if left == nil {
+			left = s.first
+		}
+		mu.Unlock()
+		return
+	}
+	fmt.Fprintln(stderr, "tasker: interrupted after the write finished")
+	exit(ExitStatus(s.first))
 }
 
 // watch records the first signal of the session and exits on the second.

@@ -251,6 +251,9 @@ func TestImportTaskerRerunChangesNothing(t *testing.T) {
 	if !slices.Equal(rowIDs(res.Rows), rowIDs(first.Rows)) || res.Open != first.Open {
 		t.Errorf("rows = %v (open %d), want %v (open %d)", rowIDs(res.Rows), res.Open, rowIDs(first.Rows), first.Open)
 	}
+	if !slices.Equal(res.Missing, []string{"s11"}) {
+		t.Errorf("Missing = %v, want the s11 the board lacks", res.Missing)
+	}
 	if res.Stories != nil {
 		t.Errorf("Stories = %v, want nil on a rerun", res.Stories)
 	}
@@ -262,6 +265,93 @@ func TestImportTaskerRerunChangesNothing(t *testing.T) {
 			t.Errorf("s11 was imported on a rerun")
 		}
 	}
+}
+
+// A write that fails partway takes the import's earlier writes back, so the
+// next run imports the whole tree.
+func TestImportTaskerFailedMidwayLeavesTheBoardAsItWas(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name     string
+		existing bool
+	}{{"on a board", true}, {"with no board yet", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := taskerRepo(t)
+			want := 0
+			if c.existing {
+				withApp(t, dir, func(a *app.App) { mustCreate(t, a, "Existing", "") })
+				want = 1
+			}
+			before := commitsOrNone(t, dir)
+
+			err := failingImport(t, dir, 5, func() {})
+			if !errors.Is(err, errDiskFull) || !strings.Contains(err.Error(), "nothing was imported") {
+				t.Errorf("err = %v, want %v and that nothing was imported", err, errDiskFull)
+			}
+			if got := len(boardOf(t, dir).Tasks); got != want {
+				t.Errorf("%d tasks on the board after the failure, want %d", got, want)
+			}
+			if n := commitsOrNone(t, dir); c.existing && n != before {
+				t.Errorf("board commits %d → %d, want unchanged", before, n)
+			}
+
+			res := importTasker(t, dir)
+			if res.Already || len(res.Rows) != len(fixtureOrder) {
+				t.Errorf("rerun: Already %v, %d rows; want the whole tree of %d", res.Already, len(res.Rows), len(fixtureOrder))
+			}
+		})
+	}
+}
+
+// A partial import that cannot be taken back, since another process wrote
+// after it, is said to be one, by the failure and by the rerun.
+func TestImportTaskerRerunNamesWhatAPartialImportMissed(t *testing.T) {
+	t.Parallel()
+
+	dir := taskerRepo(t)
+	err := failingImport(t, dir, 5, func() {
+		withApp(t, dir, func(a *app.App) { mustCreate(t, a, "Theirs", "") })
+	})
+	if !errors.Is(err, errDiskFull) || !strings.Contains(err.Error(), "partly imported") {
+		t.Errorf("err = %v, want %v and that the import is partial", err, errDiskFull)
+	}
+
+	before := commitsOrNone(t, dir)
+	res := importTasker(t, dir)
+	var want []string
+	for _, f := range fixtureOrder[4:] {
+		want = append(want, f.id)
+	}
+	if !res.Already || len(res.Rows) != 4 || !slices.Equal(res.Missing, want) {
+		t.Errorf("rerun: Already %v, rows %v, Missing %v; want 4 rows and %v missing", res.Already, rowIDs(res.Rows), res.Missing, want)
+	}
+	if n := commitsOrNone(t, dir); n != before {
+		t.Errorf("board commits %d → %d, want unchanged", before, n)
+	}
+}
+
+// failingImport is tryImportTasker whose nth create fails with errDiskFull,
+// after before has run.
+func failingImport(t *testing.T, dir string, nth int, before func()) (err error) {
+	t.Helper()
+	withApp(t, dir, func(a *app.App) {
+		n := 0
+		a.SetPlaceForTest(func(_ string, next func() error) error {
+			if n++; n == nth {
+				before()
+				return errDiskFull
+			}
+			return next()
+		})
+		_, err = a.Command(func() (render.Summary, error) {
+			_, err := a.ImportTasker(dir)
+			return render.Summary{}, err
+		})
+	})
+	return err
 }
 
 func TestImportTaskerAppendsAfterExistingRoots(t *testing.T) {
@@ -300,6 +390,34 @@ func TestImportTaskerRefusesBadTitleBeforeWriting(t *testing.T) {
 		t.Fatalf("err = %v, want a *dottasker.ProblemsError", err)
 	}
 	if want := []string{".tasker/s01-a.md: s01: title must be printable text"}; !slices.Equal(pe.Problems, want) {
+		t.Errorf("problems = %q, want %q", pe.Problems, want)
+	}
+	if n := commitsOrNone(t, dir); n != before {
+		t.Errorf("board commits %d → %d, want unchanged", before, n)
+	}
+}
+
+// Every title and description the board refuses is reported in one go.
+func TestImportTaskerCollectsEveryBadText(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	writeTasker(t, dir, "s01-a.md", "---\nid: s01\n---\n\n# Bad \x1b title\n\nBad \x1b text.\n")
+	writeTasker(t, dir, "s02-b.md", "---\nid: s02\n---\n\n# Fine\n\n## Subtasks\n\n- [ ] s02t01: Bad \x1b child\n")
+	before := commitsOrNone(t, dir)
+
+	_, err := tryImportTasker(t, dir)
+
+	var pe *dottasker.ProblemsError
+	if !errors.As(err, &pe) {
+		t.Fatalf("err = %v, want a *dottasker.ProblemsError", err)
+	}
+	want := []string{
+		".tasker/s01-a.md: s01: title must be printable text",
+		".tasker/s01-a.md: s01: description must be printable text",
+		".tasker/s02-b.md: s02t01: title must be printable text",
+	}
+	if !slices.Equal(pe.Problems, want) {
 		t.Errorf("problems = %q, want %q", pe.Problems, want)
 	}
 	if n := commitsOrNone(t, dir); n != before {

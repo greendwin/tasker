@@ -429,3 +429,61 @@ func TestIdentityStillCreatedWhenConfigNamesNothing(t *testing.T) {
 	wantConfig(t, dir, "tasker.identity", got)
 	wantConfig(t, dir, "git-bug.identity", stale)
 }
+
+// TestIdentityReadsGitBugIdentityAsGitDoes: of several git-bug.identity
+// values the last counts, and one that is no id counts as unset. The setting
+// is the user's, so it is left as it is.
+func TestIdentityReadsGitBugIdentityAsGitDoes(t *testing.T) {
+	t.Parallel()
+
+	stale := strings.Repeat("ab", 32)
+	for _, c := range []struct {
+		name    string
+		values  func(own string) []string
+		wantOwn bool
+	}{
+		{"own last", func(own string) []string { return []string{stale, own} }, true},
+		{"own twice", func(own string) []string { return []string{own, own} }, true},
+		{"unknown last", func(own string) []string { return []string{own, stale} }, false},
+		{"no id last", func(own string) []string { return []string{own, "nonsense"} }, false},
+		{"no id", func(string) []string { return []string{"nonsense"} }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := testrepo.New(t)
+			gitbugtest.Ticket(t, dir, "In git-bug", "")
+			own := configuredIdentity(t, dir, "git-bug.identity")
+			values := c.values(own)
+			git(t, dir, "config", "--unset-all", "git-bug.identity")
+			for _, v := range values {
+				git(t, dir, "config", "--add", "git-bug.identity", v)
+			}
+
+			got := identityOf(t, dir)
+			if (got == own) != c.wantOwn {
+				t.Errorf("Identity() = %s, git-bug's is %s; want it used: %v", got, own, c.wantOwn)
+			}
+			wantConfig(t, dir, "tasker.identity", got)
+			wantConfig(t, dir, "git-bug.identity", values...)
+		})
+	}
+}
+
+// TestIdentityKeepsAnotherGitBugIdentity: a board-only git-bug.identity is
+// moved to tasker.identity, but not when that would drop another value too.
+func TestIdentityKeepsAnotherGitBugIdentity(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	onBoard := boardIdentity(t, dir)
+	other := strings.Repeat("ab", 32)
+	git(t, dir, "config", "--add", "git-bug.identity", other)
+	git(t, dir, "config", "--add", "git-bug.identity", onBoard)
+
+	if got := identityOf(t, dir); got != onBoard {
+		t.Errorf("Identity() = %s, want the board's %s", got, onBoard)
+	}
+	wantConfig(t, dir, "tasker.identity", onBoard)
+	wantConfig(t, dir, "git-bug.identity", other, onBoard)
+}

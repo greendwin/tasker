@@ -171,3 +171,40 @@ func TestIsIDShaped(t *testing.T) {
 		}
 	}
 }
+
+// Only a root story carries a category: a t:cat: label on a subtask, a slug
+// or an id, is repaired away. A task whose parent is unknown is a root and
+// keeps its own.
+func TestSubtaskCategoryIsRemoved(t *testing.T) {
+	id := hexID('c')
+	b := NewBoard([]Snapshot{
+		catSnap(id, "Features", "a", false),
+		{ID: "s", Labels: []string{"t:alias:a1", "t:ord:a", "t:cat:" + id}},
+		{ID: "s-id", Labels: []string{"t:alias:a2", "t:ord:a", "t:parent:s", "t:cat:" + id}},
+		{ID: "s-slug", Labels: []string{"t:alias:a3", "t:ord:b", "t:parent:s", "t:cat:infra"}},
+		{ID: "lost", Labels: []string{"t:alias:a4", "t:ord:b", "t:parent:gone", "t:cat:" + id}},
+	})
+
+	removed := map[string][]string{}
+	for _, r := range b.Repairs {
+		removed[r.TaskID] = append(removed[r.TaskID], r.Remove...)
+	}
+	for id, want := range map[string]string{
+		"s": "", "s-id": "t:cat:" + id, "s-slug": "t:cat:infra", "lost": "t:parent:gone",
+	} {
+		if got := strings.Join(removed[id], " "); got != want {
+			t.Errorf("%s: removed %q, want %q", id, got, want)
+		}
+	}
+	for _, id := range []string{"s-id", "s-slug"} {
+		if got := b.Tasks[id].Cat; got != "" {
+			t.Errorf("%s: Cat = %q, want none", id, got)
+		}
+	}
+	if got := b.Tasks["lost"].CatID; got != id {
+		t.Errorf("lost: CatID = %q, want %q", got, id)
+	}
+	if got := strings.Join(names(b.Categories), ","); got != "Features" {
+		t.Errorf("categories = %s, want Features alone", got)
+	}
+}

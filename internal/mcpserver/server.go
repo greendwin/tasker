@@ -28,12 +28,9 @@ type Server struct {
 	// reload is a.Reload; a field so a test can make it fail.
 	reload func() error
 	// reopen, when set (WithReopen), opens the board afresh: the cache under
-	// a follows other processes' writes only asynchronously, so a moved tip
-	// is loaded by reopening.
+	// a follows other processes' writes only asynchronously, so a tip that
+	// is not the one a loaded or wrote (app.LoadedTip) is loaded by reopening.
 	reopen func() (*app.App, error)
-	// tip is the board ref's commit as of the last load or the server's own
-	// last write; a call that finds the ref elsewhere loads the board first.
-	tip string
 	// openErr, when set, is why there is no board: a is nil and every call
 	// is refused with it.
 	openErr error
@@ -47,8 +44,6 @@ func New(a *app.App, version string) *Server {
 		reload: a.Reload,
 		srv:    mcp.NewServer(&mcp.Implementation{Name: "tasker", Version: version}, nil),
 	}
-	// A tip that cannot be read stays "": the first call then loads.
-	s.tip, _ = a.BoardTip()
 	s.registerRead()
 	s.registerWrite()
 	s.registerOrganize()
@@ -123,7 +118,7 @@ func (s *Server) do(fn func(a *app.App) error) error {
 		if err != nil {
 			return err
 		}
-		moved = tip != s.tip
+		moved = tip != s.a.LoadedTip()
 	}
 	switch {
 	case moved:
@@ -132,37 +127,26 @@ func (s *Server) do(fn func(a *app.App) error) error {
 		}
 		s.stale = false
 	case s.stale:
-		// The watcher saw a change the tip does not show: one that landed
-		// while the last call ran, after its tip was recorded.
+		// The watcher saw a change the tip does not show, such as the
+		// server's own write.
 		if err := s.reload(); err != nil {
 			return err
 		}
 		s.stale = false
 	}
-	err := refusal(fn(s.a))
-	// Record the tip after the call's own writes, which the app has already
-	// read back, so they do not cost the next call a load.
-	if now, terr := s.a.BoardTip(); terr == nil {
-		s.tip = now
-	}
-	return err
+	return refusal(fn(s.a))
 }
 
 // reopenBoard opens the board afresh, since the cache may not have followed
-// a moved tip yet. The tip it records is read before the open, so a write
-// landing during it only costs the next call another open. A failed open
-// keeps the old app and tip, and the next call tries again.
+// a moved tip yet. A failed open keeps the old app, and the next call tries
+// again.
 func (s *Server) reopenBoard() error {
-	tip, err := s.a.BoardTip()
-	if err != nil {
-		return err
-	}
 	a, err := s.reopen()
 	if err != nil {
 		return err
 	}
 	_ = s.a.Close()
-	s.a, s.reload, s.tip = a, a.Reload, tip
+	s.a, s.reload = a, a.Reload
 	return nil
 }
 

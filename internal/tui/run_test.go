@@ -57,3 +57,14 @@ func TestProgramCallsStartedOnce(t *testing.T) {
 		t.Errorf("Started called %d times, want 1", calls)
 	}
 }
+
+// Quitting by key, from any mode, is no signal.
+func TestRunQuitByKeyIsNoError(t *testing.T) {
+	t.Parallel()
+	for name, keys := range map[string]string{"q": "q", "ctrl+c": "\x03", "ctrl+c in the key window": "?\x03"} {
+		var buf bytes.Buffer
+		if err := Run(source(standardBoard(t)), Options{}, strings.NewReader(keys), &buf); err != nil {
+			t.Errorf("%s: Run = %v, want nil", name, err)
+		}
+	}
+}

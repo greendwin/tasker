@@ -100,6 +100,33 @@ func TestSetLabelsToleratesRedundantChanges(t *testing.T) {
 	}
 }
 
+// A label named on both sides stays: git-bug adds before it removes, so the
+// removal would win and the label be lost.
+func TestSetLabelsKeepsALabelNamedOnBothSides(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeRepo(t, r)
+
+	id, err := r.Create("Build authentication", "", []string{"t:alias:ab1", "t:ord:m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	both := []string{"t:ord:m", "t:parent:x"}
+	if err := r.SetLabels(id, both, both); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"t:alias:ab1", "t:ord:m", "t:parent:x"}
+	if got := labelsOf(t, r, id); !sameLabels(got, want) {
+		t.Errorf("labels = %v, want %v", got, want)
+	}
+}
+
 // A change that is only partly redundant is still made: the half that has an
 // effect is written, and only it.
 func TestSetLabelsKeepsTheHalfThatHasAnEffect(t *testing.T) {

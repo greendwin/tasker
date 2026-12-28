@@ -10,6 +10,7 @@ import (
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // errNothingToLabel refuses a label run that names no label to add or remove,
@@ -39,10 +40,10 @@ func newLabelCmd(e *env) *cobra.Command {
 	return cmd
 }
 
-// flagValues is the values of a repeated flag, as typed.
+// flagValues is the values of a repeated flag, as typed. GetStringArray would
+// drop a lone empty one.
 func flagValues(cmd *cobra.Command, name string) []string {
-	values, _ := cmd.Flags().GetStringArray(name)
-	return values
+	return cmd.Flags().Lookup(name).Value.(pflag.SliceValue).GetSlice()
 }
 
 // splitLabels is the labels in values, each split on commas. An empty element

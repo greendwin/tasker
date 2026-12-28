@@ -180,12 +180,26 @@ func runDotTasker(e *env) (err error) {
 
 // printDotTasker is the report of the .tasker/ step: the count line, one
 // line per old task with the task it became, and the hint to file new stories.
+// A rerun that finds old tasks the board lacks names them.
 func printDotTasker(e *env, res app.TaskerResult) {
 	if !res.Found {
 		fmt.Fprintln(e.stdout, "No .tasker/ to import.")
 		return
 	}
-	if res.Already {
+	if len(res.Missing) > 0 {
+		verb := "are"
+		if len(res.Rows) == 1 {
+			verb = "is"
+		}
+		lacks := "are"
+		if len(res.Missing) == 1 {
+			lacks = "is"
+		}
+		fmt.Fprintf(e.stdout, ".tasker: the import is incomplete: %s %s on the board, %d %s not: %s. Nothing changed.\n",
+			count(len(res.Rows), "task"), verb, len(res.Missing), lacks, strings.Join(res.Missing, ", "))
+		fmt.Fprintln(e.stdout, "  Left out by an interrupted import, or changed in .tasker/ or on the board since.")
+		fmt.Fprintln(e.stdout, "  tasker upgrade does not add them: create the ones you need with tasker new.")
+	} else if res.Already {
 		fmt.Fprintf(e.stdout, ".tasker: already imported (%s), nothing changed.\n", count(len(res.Rows), "task"))
 	} else {
 		fmt.Fprintf(e.stdout, ".tasker: imported %s (%d open).\n", count(len(res.Rows), "task"), res.Open)

@@ -22,6 +22,7 @@ type TaskerRow struct {
 type TaskerResult struct {
 	Found   bool         // .tasker/ exists
 	Already bool         // the board already held imported tasks; nothing was written
+	Missing []string     // the old ids of .tasker/ no task carries, in file order; only when Already
 	Rows    []TaskerRow  // every task carrying t:from:, in board tree order
 	Open    int          // rows whose task is open
 	Stories []*task.Task // open imported roots with no category; nil when Already
@@ -50,6 +51,12 @@ type TaskerResult struct {
 // renumbers ids on move, so matching task by task would import a moved task
 // twice. Every title and description is checked before anything is
 // written; the failures come back together as one *dottasker.ProblemsError.
+//
+// When a write fails partway the import takes its earlier writes back, and
+// this App is not to be read afterwards. They stay when another process wrote
+// meanwhile, or when the process was killed: a rerun then lists in Missing the
+// old ids it finds no task for. A task added to .tasker/, renumbered there or
+// deleted from the board since a complete import is listed the same.
 func (a *App) ImportTasker(root string) (TaskerResult, error) {
 	tree, err := dottasker.Read(root)
 	if err != nil || !tree.Found {
@@ -60,6 +67,7 @@ func (a *App) ImportTasker(root string) (TaskerResult, error) {
 		if t.From != "" {
 			res := a.taskerRows()
 			res.Already = true
+			res.Missing = missingFrom(tree, res.Rows)
 			return res, nil
 		}
 	}
@@ -79,6 +87,46 @@ func (a *App) ImportTasker(root string) (TaskerResult, error) {
 		return TaskerResult{}, &dottasker.ProblemsError{Problems: problems}
 	}
 
+	// The identity the writes need is made first and kept, so that taking the
+	// import back never leaves the config naming one the board lacks.
+	if _, err := a.repo.Identity(); err != nil {
+		return TaskerResult{}, err
+	}
+	mark := a.repo.Mark()
+	res, err := a.writeTaskerTree(tree)
+	if err == nil {
+		return res, nil
+	}
+	undone, uerr := a.repo.TakeBack(mark)
+	if undone {
+		return TaskerResult{}, fmt.Errorf("%w\nThe .tasker/ import was undone: nothing was imported.", err)
+	}
+	if a.repo.Mark() == mark {
+		return TaskerResult{}, err // it failed before its first write
+	}
+	return TaskerResult{}, fmt.Errorf("%w\n.tasker/ is partly imported; tasker upgrade lists what is missing.", errors.Join(err, uerr))
+}
+
+// missingFrom is the old ids of tree no row carries, in tree order.
+func missingFrom(tree dottasker.Tree, rows []TaskerRow) []string {
+	have := map[string]bool{}
+	for _, r := range rows {
+		have[r.OldID] = true
+	}
+	var missing []string
+	for _, r := range tree.Roots {
+		r.Walk(func(t *dottasker.Task, _ int) {
+			if !have[t.ID] {
+				missing = append(missing, t.ID)
+			}
+		})
+	}
+	return missing
+}
+
+// writeTaskerTree makes ImportTasker's writes: every task of tree, then the
+// heal and the todo labels it calls for.
+func (a *App) writeTaskerTree(tree dottasker.Tree) (TaskerResult, error) {
 	todo := map[string]bool{}
 	for _, id := range tree.Todo {
 		todo[id] = true

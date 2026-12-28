@@ -67,7 +67,8 @@ func (r *Repo) Create(title, message string, labels []string) (string, error) {
 // A change with no effect at all writes nothing — not even an operation that
 // records nothing, which git-bug would otherwise append and keep in the
 // entity's timeline for good. That is what lets a caller name every label it
-// wants gone without knowing which of them the task actually has.
+// wants gone without knowing which of them the task actually has. A label named
+// on both sides stays on the task.
 func (r *Repo) SetLabels(id string, add, remove []string) error {
 	if len(add) == 0 && len(remove) == 0 {
 		return nil
@@ -91,8 +92,14 @@ func (r *Repo) SetLabels(id string, add, remove []string) error {
 	for _, label := range now.Labels {
 		held[label.String()] = true
 	}
+	// git-bug adds before it removes, so a label named on both sides would be
+	// lost.
+	adding := make(map[string]bool)
+	for _, label := range add {
+		adding[label] = true
+	}
 	add = labelsWhere(add, func(l string) bool { return !held[l] })
-	remove = labelsWhere(remove, func(l string) bool { return held[l] })
+	remove = labelsWhere(remove, func(l string) bool { return held[l] && !adding[l] })
 	if len(add) == 0 && len(remove) == 0 {
 		return nil
 	}

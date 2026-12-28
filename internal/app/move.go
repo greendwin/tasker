@@ -95,12 +95,10 @@ func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
 	}
 
 	var add, remove []string
-	// A subtask's stray label of the target category stays as it is:
-	// removing and adding one label would drop the add and keep the remove.
-	if t.Cat != "" && t.Cat != catID {
+	if t.Cat != "" {
 		remove = append(remove, task.CatPrefix+t.Cat)
 	}
-	if catID != "" && t.Cat != catID {
+	if catID != "" {
 		add = append(add, task.CatPrefix+catID)
 	}
 	if t.ParentID != "" {
@@ -193,7 +191,7 @@ func (a *App) Move(ref, parentRef string) (moved bool, pulled []*task.Task, err 
 	} else if anc := a.board.Ancestors(t.ID); len(anc) > 0 {
 		// A task moved out to the root takes the category of the story it
 		// came from, so it stays in the group it was listed under.
-		if cat := anc[len(anc)-1].CatToWrite(); cat != "" {
+		if cat := a.board.CatToCarry(anc[len(anc)-1]); cat != "" {
 			add = append(add, task.CatPrefix+cat)
 		}
 	}

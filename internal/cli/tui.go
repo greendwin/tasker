@@ -64,5 +64,10 @@ func runTUI(e *env) (err error) {
 	// The screen is closed by then. CallerExits still holds, so a signal the
 	// TUI quit on does not cut the sync off while it stops.
 	defer s.stop(e.stdout, e.stderr)
-	return runTUIProgram(tuiSource{a}, o, stdin, e.stdout)
+	err = runTUIProgram(tuiSource{a}, o, stdin, e.stdout)
+	var ended *tui.SignalError
+	if errors.As(err, &ended) {
+		return &exitStatusError{code: interrupt.ExitStatus(ended.Signal), err: err}
+	}
+	return err
 }

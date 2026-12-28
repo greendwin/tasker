@@ -9,6 +9,15 @@
 - **Changed:** TUI: `S` (`Shift+S`) sets a task to review; `r` does nothing now. It was easy to mix up with `ctrl+r`, which shows the tasks in review.
 - Shell completion offers refs with their titles, categories, statuses and labels, where it used to offer file names. Only open tasks are offered, except for `reset`, which also takes closed ones. `add`, `move --parent` and `order` offer categories beside the tasks. `l0/` completes to `l0/bd90e76`.
 - `tasker completion bash --install` and `tasker completion zsh --install` set completion up in `~/.bashrc` or `~/.zshrc`; running them again changes nothing. A read-only file is left alone.
+- **Changed:** `Ctrl+C` or SIGTERM during a command that has begun to write lets the whole command finish, so its writes still become one commit; tasker then exits with 130 or 143. A second one exits at once. It used to stop between two writes. `$EDITOR` is not affected.
+- **Changed:** `tasker search` refuses an empty `--label` or `--status`, which matched nothing or everything.
+- **Fixed:** a `tasker upgrade` whose `.tasker/` import fails partway takes back what it wrote, so the next run imports everything. When the board lacks tasks of `.tasker/`, a rerun names their old ids instead of saying "already imported".
+- **Fixed:** `tasker upgrade` no longer takes a `## ` line inside a code fence of a `.tasker/` file for a heading.
+- **Fixed:** a TUI ended by a signal exits with 130 or 143 and says `tasker: interrupted`.
+- **Fixed:** MCP: a change another process makes while a tool call runs is seen by the next call.
+- **Fixed:** a category label left on a subtask, as after a sync, is dropped by the next command that writes, and no longer comes back when the task moves to the root.
+- **Fixed:** adding and removing the same label in one write keeps the label.
+- **Fixed:** with several values of git config `git-bug.identity`, tasker reads the last one, as git does, and no longer removes them all.
 
 ## 0.9.0 — 2026-12-27
 

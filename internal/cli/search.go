@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/greendwin/tasker/internal/render"
@@ -32,14 +33,23 @@ func newSearchCmd(e *env) *cobra.Command {
 			"Closed tasks are left out unless --all is given or --status asks for them.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			statuses, err := task.ParseStatuses(splitLabels(flagValues(cmd, "status")))
+			// An empty value, such as an unset variable in a script, would
+			// filter nothing or match nothing.
+			labels, names := flagValues(cmd, "label"), splitLabels(flagValues(cmd, "status"))
+			if anyBlank(labels) {
+				return errors.New("tasker: --label is empty: give the label to search for")
+			}
+			if anyBlank(names) {
+				return errors.New("tasker: --status is empty: give the status to search for")
+			}
+			statuses, err := task.ParseStatuses(names)
 			if err != nil {
 				return err
 			}
 			q := task.Query{
 				Text:     strings.Join(args, " "),
 				Statuses: statuses,
-				Labels:   flagValues(cmd, "label"),
+				Labels:   labels,
 				All:      all,
 			}
 			return runSearch(e, q, changedFlag(cmd, "cat"), changedFlag(cmd, "parent"))
@@ -55,6 +65,10 @@ func newSearchCmd(e *env) *cobra.Command {
 	completeFlag(cmd, "cat", e.completeCategories)
 	completeFlag(cmd, "parent", e.completeSearchParent)
 	return cmd
+}
+
+func anyBlank(values []string) bool {
+	return slices.ContainsFunc(values, func(v string) bool { return strings.TrimSpace(v) == "" })
 }
 
 // changedFlag is the value of a string flag that was given, even as "", or

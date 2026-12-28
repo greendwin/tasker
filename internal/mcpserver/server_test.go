@@ -357,6 +357,60 @@ func TestCallSeesAWriteMadeJustBefore(t *testing.T) {
 	}
 }
 
+// A write another process lands while a call runs is loaded by the next call,
+// whether the call only read or wrote on top of it. The server's app does not
+// watch, so only the tip can tell.
+func TestCallSeesAWriteMadeDuringTheLast(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		name string
+		fn   func(a *app.App, own string) error
+	}{
+		{"read", func(*app.App, string) error { return nil }},
+		{"write", func(a *app.App, own string) error {
+			_, err := a.SetStatuses([]string{own}, task.StatusInReview, false)
+			return err
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := testrepo.New(t)
+			a, err := app.Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			x, y := mk(t, a, "theirs", "", "", ""), mk(t, a, "ours", "", "", "")
+			s := New(a, "test").WithReopen(func() (*app.App, error) { return app.Open(dir) })
+			defer func() {
+				if err := s.Close(); err != nil {
+					t.Errorf("Close: %v", err)
+				}
+			}()
+
+			if err := s.do(func(a *app.App) error {
+				seed(t, dir, func(other *app.App) {
+					if _, err := other.SetStatuses([]string{x.ID}, task.StatusInProgress, false); err != nil {
+						t.Fatal(err)
+					}
+				})
+				return c.fn(a, y.ID)
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			var got task.Status
+			if err := s.do(func(a *app.App) error { got = a.Board().Tasks[x.ID].Status; return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if got != task.StatusInProgress {
+				t.Errorf("status = %v, want the in-progress written during the last call", got)
+			}
+		})
+	}
+}
+
 // todo_scope implies todo, and all is every scope, as list --todo=all is.
 func TestListTasksTodoScopeImpliesTodo(t *testing.T) {
 	t.Parallel()
