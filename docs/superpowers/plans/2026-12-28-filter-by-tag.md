@@ -28,7 +28,7 @@
 
 ---
 
-### Task 1: `#tag` matches labels (o1/5fe91dd)
+### Task 1: `#tag` matches labels
 
 **Files:**
 - Modify: `internal/task/query.go` (`Query.Text` comment, `queryWord`, `queryWords`, `matchWords`)
@@ -121,7 +121,7 @@ Expected: PASS. A key-window test that pins the `/` help or the window's width g
 
 ---
 
-### Task 2: Tab completes the tag in `/` (o1/5fe91dd)
+### Task 2: Tab completes the tag in `/`
 
 **Files:**
 - Create: `internal/tui/complete.go`
