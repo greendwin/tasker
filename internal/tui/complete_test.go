@@ -48,6 +48,9 @@ func TestTagAt(t *testing.T) {
 		{"a#b", 3, 0, 0, false},
 		{"", 0, 0, 0, false},
 		{"#", 1, 1, 1, true},
+		{"a\u3000#pl", 5, 3, 5, true},
+		{"#pl\u3000b", 3, 1, 3, true},
+		{"#pl\u00a0b", 3, 1, 3, true},
 	} {
 		from, to, ok := tagAt([]rune(c.text), c.pos)
 		if ok != c.ok || ok && (from != c.from || to != c.to) {
@@ -172,6 +175,14 @@ func TestTabInTheMiddle(t *testing.T) {
 	wantText(t, m, "#plan logout")
 }
 
+func TestTabAfterAFullWidthSpace(t *testing.T) {
+	t.Parallel()
+	m := tagPrompt(t, "logout\u3000#p")
+	send(m, "tab")
+	wantText(t, m, "logout\u3000#plan")
+	wantRows(t, m, idAB1, idAE2, idAF9)
+}
+
 func TestPasteEndsTheCycle(t *testing.T) {
 	t.Parallel()
 	m := tagPrompt(t, "#p")
@@ -217,5 +228,19 @@ func TestOffersFit(t *testing.T) {
 	row := m.statusBar()
 	if !strings.Contains(row, "…") || !strings.Contains(row, reverseOn+"prepare"+reverseOff) || strings.Contains(row, "plan") {
 		t.Errorf("status row %q", row)
+	}
+}
+
+func TestWideOffersFit(t *testing.T) {
+	t.Parallel()
+	m := tagPrompt(t, "#", "漢字ラベル", "cafe\u0301")
+	for i := 0; i < 7; i++ {
+		for w := 1; w <= 70; w++ {
+			sized(m, w, 20)
+			if got := ansi.StringWidth(m.statusBar()); got > w {
+				t.Errorf("%q: row of %d cells in %d", m.prompt.line.String(), got, w)
+			}
+		}
+		send(m, "tab")
 	}
 }

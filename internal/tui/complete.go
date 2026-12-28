@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -32,17 +33,18 @@ const offerGap = "  "
 const minOfferWidth = 4
 
 // tagAt is the tag the cursor at pos is in or right after: the runes after its
-// "#". The cursor before the "#" is in no tag.
+// "#". The cursor before the "#" is in no tag. Any Unicode space ends a word, as
+// in the matcher.
 func tagAt(text []rune, pos int) (from, to int, ok bool) {
 	start := pos
-	for start > 0 && text[start-1] != ' ' {
+	for start > 0 && !unicode.IsSpace(text[start-1]) {
 		start--
 	}
 	if start == pos || text[start] != '#' {
 		return 0, 0, false
 	}
 	end := pos
-	for end < len(text) && text[end] != ' ' {
+	for end < len(text) && !unicode.IsSpace(text[end]) {
 		end++
 	}
 	return start + 1, end, true
