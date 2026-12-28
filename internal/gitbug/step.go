@@ -1,7 +1,8 @@
 // This file reads a command's commits back as a step: the net change they made
 // to each task, and the tasks they created and removed, for the TUI to revert.
-// It also holds the two writes only a revert makes: bringing a removed task
-// back, and removing one nobody has written to since it was looked at.
+// It also holds the writes only a revert makes: bringing a removed task back,
+// and removing or editing one unless someone has written to it since it was
+// looked at.
 package gitbug
 
 import (
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/git-bug/git-bug/entities/bug"
+	"github.com/git-bug/git-bug/entities/common"
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
 
@@ -230,7 +232,8 @@ func (r *Repo) restore(id string, head repository.Hash, add, remove []string) er
 	return b.Commit(ctx, at)
 }
 
-// ErrWrittenSince is RemoveAt's refusal of a task that someone wrote to.
+// ErrWrittenSince is the refusal of RemoveAt and EditIf: someone wrote to the
+// task.
 var ErrWrittenSince = errors.New("tasker: the task was written to meanwhile")
 
 // RemoveAt is Remove for a task that is still at head, and ErrWrittenSince
@@ -246,4 +249,88 @@ func (r *Repo) RemoveAt(id, head string) error {
 		return fmt.Errorf("tasker: removing task %s: %w", id, err)
 	}
 	return nil
+}
+
+// Edit is what EditIf writes to a task; a nil field stays as it is.
+type Edit struct {
+	Title, Description *string
+	Add, Remove        []string // labels
+	Closed             *bool
+}
+
+// EditIf makes the edit in one board commit if ok holds for the task as it is
+// then, and is ErrWrittenSince if not. When another write to the task gets in
+// between, ok judges the task again. What already reads as e says is not
+// written. The cache is left to follow, as with RemoveAt.
+func (r *Repo) EditIf(id string, e Edit, ok func(now task.Snapshot) bool) error {
+	defer interrupt.Hold()()
+	ctx := context.Background()
+	for round := 0; ; round++ {
+		err := r.editIf(ctx, id, e, ok)
+		if errors.Is(err, ErrWrittenSince) {
+			return err
+		}
+		if errors.Is(err, repository.ErrRefChanged) && round < pacedCommitRetries {
+			err = backoff(ctx, round+1)
+			if err == nil {
+				continue
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("tasker: changing task %s: %w", id, err)
+		}
+		return nil
+	}
+}
+
+func (r *Repo) editIf(ctx context.Context, id string, e Edit, ok func(task.Snapshot) bool) error {
+	head, err := r.git.ResolveRef(ctx, bugsNamespace, id)
+	if errors.Is(err, repository.ErrNotFound) {
+		return errVanished
+	}
+	if err != nil {
+		return err
+	}
+	b, err := bug.Read(ctx, headRepo{r.git, id, head}, entity.Id(id))
+	if err != nil {
+		return err
+	}
+	now := b.Compile()
+	if !ok(toTaskSnapshot(now)) {
+		return fmt.Errorf("%w: %s", ErrWrittenSince, id)
+	}
+	author, err := r.author()
+	if err != nil {
+		return err
+	}
+
+	at := time.Now().Unix()
+	if e.Title != nil && *e.Title != now.Title {
+		if _, err := bug.SetTitle(b, author, at, *e.Title, nil); err != nil {
+			return err
+		}
+	}
+	if e.Description != nil && *e.Description != now.Comments[0].Message {
+		if _, _, err := bug.EditCreateComment(b, author, at, *e.Description, nil, nil); err != nil {
+			return err
+		}
+	}
+	if add, remove := netLabels(now, e.Add, e.Remove); len(add)+len(remove) > 0 {
+		if _, err := bug.ForceChangeLabels(b, author, at, add, remove, nil); err != nil {
+			return err
+		}
+	}
+	if e.Closed != nil && *e.Closed != (now.Status == common.ClosedStatus) {
+		set := bug.Open
+		if *e.Closed {
+			set = bug.Close
+		}
+		if _, err := set(b, author, at, nil); err != nil {
+			return err
+		}
+	}
+	if !b.NeedCommit() {
+		return nil
+	}
+	return b.Commit(ctx, r.git)
 }

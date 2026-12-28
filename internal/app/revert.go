@@ -81,6 +81,10 @@ type revertPlan struct {
 	// its status was: a pull-back settles the latter.
 	left, leftStatus reasons
 
+	// stored is the status each task has on the board as far as the revert
+	// knows; a status is written only over that one.
+	stored map[string]task.Status
+
 	tried              bool            // a write was made, landed or not
 	landed, pulledBack map[string]bool // ids written to as planned, and pulled back
 }
@@ -102,6 +106,7 @@ type fieldWrite struct {
 	add, remove        []string // labels, the place's and the alias's too
 	dropAlias          string   // the alias to take off, with none to replace it
 	from, to           place
+	now                task.Snapshot // what it was planned on
 }
 
 // place is where a task stands; for a category only ord is set.
@@ -115,8 +120,8 @@ func newRevertPlan(a *App, step gitbug.Step) *revertPlan {
 	return &revertPlan{
 		a: a, step: step, cats: map[string]bool{}, categories: categories,
 		left: reasons{}, leftStatus: reasons{}, instead: reasons{},
-		settled: map[string]bool{},
-		landed:  map[string]bool{}, pulledBack: map[string]bool{},
+		settled: map[string]bool{}, stored: map[string]task.Status{},
+		landed: map[string]bool{}, pulledBack: map[string]bool{},
 	}
 }
 
@@ -131,6 +136,7 @@ func (a *App) planRevert(step gitbug.Step, force bool) (*revertPlan, error) {
 	snaps := make(map[string]task.Snapshot, len(a.snaps))
 	for _, s := range a.snaps {
 		snaps[s.ID] = s
+		p.stored[s.ID] = storedStatus(s)
 	}
 
 	// What comes back goes first: the rest may be put under it.
@@ -213,7 +219,7 @@ func restores[T comparable](left reasons, id string, before, after, now T) bool 
 // being how it is stored now.
 func (p *revertPlan) planFields(c task.TaskChange, s task.Snapshot) {
 	now := task.ParseLabels(s.Labels)
-	f := &fieldWrite{id: c.ID, from: place{now.Parent, now.Cat, now.Ord}}
+	f := &fieldWrite{id: c.ID, now: s, from: place{now.Parent, now.Cat, now.Ord}}
 	f.to = f.from
 
 	if restores(p.left, c.ID, c.Before.Title, c.After.Title, s.Title) {
@@ -482,40 +488,44 @@ func (p *revertPlan) try(id string, landed map[string]bool, write func() error) 
 }
 
 func (p *revertPlan) writeStatus(c change, landed map[string]bool) error {
-	return p.try(c.task.ID, landed, func() error { return p.a.write(c) })
+	id := c.task.ID
+	return p.try(id, landed, func() error {
+		if err := p.a.writeFrom(c, p.stored[id]); err != nil {
+			return err
+		}
+		p.stored[id] = c.to
+		return nil
+	})
 }
 
-// writeFields writes the planned fields of one task or category.
+// writeFields writes the planned fields of one task or category, its place
+// among them, as one commit, unless another has written one of them since.
 func (p *revertPlan) writeFields(f *fieldWrite) error {
-	repo := p.a.repo
-	if f.title != nil {
-		if err := p.try(f.id, p.landed, func() error { return repo.SetTitle(f.id, *f.title) }); err != nil {
-			return err
-		}
-	}
-	if f.description != nil {
-		if err := p.try(f.id, p.landed, func() error { return repo.SetDescription(f.id, *f.description) }); err != nil {
-			return err
-		}
-	}
-	return p.writeLabels(f)
-}
-
-// writeLabels writes the labels of f, its place among them, as one operation.
-func (p *revertPlan) writeLabels(f *fieldWrite) error {
 	swap(&f.add, &f.remove, task.ParentPrefix, f.from.parent, f.to.parent)
 	swap(&f.add, &f.remove, task.CatPrefix, f.from.cat, f.to.cat)
 	swap(&f.add, &f.remove, task.OrdPrefix, f.from.ord, f.to.ord)
-	if len(f.add) == 0 && len(f.remove) == 0 {
+	if f.title == nil && f.description == nil && len(f.add)+len(f.remove) == 0 {
 		return nil
 	}
-	write := func() error { return p.a.repo.SetLabels(f.id, f.add, f.remove) }
+	edit := gitbug.Edit{Title: f.title, Description: f.description, Add: f.add, Remove: f.remove}
+	write := func() error { return p.a.repo.EditIf(f.id, edit, f.stillAsPlanned) }
 	return p.try(f.id, p.landed, func() error {
 		if f.to != f.from {
 			return p.a.place(f.id, write)
 		}
 		return write()
 	})
+}
+
+// stillAsPlanned reports whether each field that f writes is in now as it was
+// when f was planned.
+func (f *fieldWrite) stillAsPlanned(now task.Snapshot) bool {
+	m := task.ParseLabels(now.Labels)
+	return (f.title == nil || now.Title == f.now.Title) &&
+		(f.description == nil || now.Description == f.now.Description) &&
+		(f.to == f.from || place{m.Parent, m.Cat, m.Ord} == f.from) &&
+		!slices.ContainsFunc(f.add, func(l string) bool { return slices.Contains(now.Labels, l) }) &&
+		!slices.ContainsFunc(f.remove, func(l string) bool { return !slices.Contains(now.Labels, l) })
 }
 
 // swap adds to add and remove what replaces the value of a reserved label, ""

@@ -104,6 +104,7 @@ func (p *revertPlan) planRestores() error {
 				continue
 			}
 			p.tree.Tasks[t.ID] = t
+			p.stored[t.ID] = t.Status
 			p.restored = append(p.restored, &restoreWrite{id: t.ID, head: heads[t.ID]})
 		}
 		if len(tasks) == before { // each beneath the other
@@ -149,6 +150,7 @@ func (p *revertPlan) planCreated(force bool) (id, reason string, err error) {
 		}
 		t := p.tree.Tasks[c.ID]
 		t.Status = n.status
+		p.stored[c.ID] = n.status
 		cancelled := n.status == task.StatusCancelled && n.status != c.After.Status
 		if n.status != c.After.Status && !cancelled && !n.cancelling {
 			return c.ID, task.LeftChanged, nil

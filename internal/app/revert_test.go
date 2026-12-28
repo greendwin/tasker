@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
@@ -1125,5 +1126,101 @@ func TestRevertReloadsAfterItsFirstWriteFails(t *testing.T) {
 			t.Fatalf("Command err = %v, want boom", err)
 		}
 		wantStatus(t, a.Board(), "X", x, task.StatusPending)
+	})
+}
+
+// A write by another between the plan and the revert's own write stays, and
+// the next try leaves that field alone.
+func TestRevertFieldWrittenToMeanwhile(t *testing.T) {
+	t.Parallel()
+
+	text := func(s string) *string { return &s }
+	rows := map[string]struct {
+		step, other func(t *testing.T, a *app.App, x, r string)
+		theirs      func(b *task.Board, x *task.Task) bool
+	}{
+		"title": {
+			func(t *testing.T, a *app.App, x, _ string) { edit(t, a, x, "X2", "") },
+			func(t *testing.T, a *app.App, x, _ string) { edit(t, a, x, "Theirs", "") },
+			func(_ *task.Board, x *task.Task) bool { return x.Title == "Theirs" },
+		},
+		"description": {
+			func(t *testing.T, a *app.App, x, _ string) { edit(t, a, x, "X", "mine") },
+			func(t *testing.T, a *app.App, x, _ string) {
+				if _, err := a.Edit(x, nil, text("theirs")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			func(_ *task.Board, x *task.Task) bool { return x.Description == "theirs" },
+		},
+		"place": {
+			func(t *testing.T, a *app.App, x, _ string) { move(t, a, x, "") },
+			func(t *testing.T, a *app.App, x, r string) { move(t, a, x, r) },
+			func(b *task.Board, x *task.Task) bool {
+				return b.Tasks[x.ParentID] != nil && b.Tasks[x.ParentID].Title == "R"
+			},
+		},
+		"status": {
+			func(t *testing.T, a *app.App, x, _ string) { setStatusIn(t, a, task.StatusInProgress, false, x) },
+			func(t *testing.T, a *app.App, x, _ string) { setStatusIn(t, a, task.StatusInReview, false, x) },
+			func(_ *task.Board, x *task.Task) bool { return x.Status == task.StatusInReview },
+		},
+	}
+	for name, row := range rows {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := testrepo.New(t)
+			withApp(t, dir, func(a *app.App) {
+				q, r := mustCreate(t, a, "Q", ""), mustCreate(t, a, "R", "")
+				first, x := mustCreate(t, a, "First", ""), mustCreate(t, a, "X", "")
+				move(t, a, x, q)
+				step := act(t, a, func() error {
+					move(t, a, first, q)
+					row.step(t, a, x, r)
+					return nil
+				})
+
+				b, wrote := secondApp(t, dir), false
+				a.SetPlaceForTest(func(id string, next func() error) error {
+					if id == first && !wrote {
+						wrote = true
+						row.other(t, b, x, r)
+					}
+					return next()
+				})
+				if _, err := tryRevert(a, step, false); !errors.Is(err, gitbug.ErrWrittenSince) {
+					t.Fatalf("err = %v, want ErrWrittenSince", err)
+				}
+				if board := a.Board(); !row.theirs(board, board.Tasks[x]) {
+					t.Errorf("X = %+v, want the other's write", board.Tasks[x])
+				}
+				got, _ := revert(t, a, step)
+				wantReverted(t, got, nil, task.Left{ID: x, Reason: task.LeftChanged})
+				if board := a.Board(); !row.theirs(board, board.Tasks[x]) {
+					t.Errorf("X = %+v after another try, want the other's write", board.Tasks[x])
+				}
+			})
+		})
+	}
+}
+
+// What another writes to the rest of a task is no reason to refuse.
+func TestRevertBesideAnothersWrite(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		q, x := mustCreate(t, a, "Q", ""), mustCreate(t, a, "X", "")
+		step := act(t, a, func() error { move(t, a, x, q); return nil })
+		b := secondApp(t, dir)
+		a.SetPlaceForTest(func(_ string, next func() error) error {
+			edit(t, b, x, "Theirs", "theirs")
+			return next()
+		})
+		got, _ := revert(t, a, step)
+		wantReverted(t, got, []string{x})
+		if now := a.Board().Tasks[x]; now.ParentID != "" || now.Title != "Theirs" {
+			t.Errorf("X = %+v, want it at the root with the other's title", now)
+		}
 	})
 }

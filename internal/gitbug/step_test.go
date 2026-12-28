@@ -358,3 +358,62 @@ func TestRemoveAt(t *testing.T) {
 		ok(t, r.RemoveAt(id, head))
 	}
 }
+
+func TestEditIf(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	r, other := openJournal(t, dir), openJournal(t, dir)
+	id := create(t, r, "Task")
+	title, text, closed := "Title", "text", true
+	all := Edit{Title: &title, Description: &text, Add: []string{"b"}, Closed: &closed}
+
+	tip := tipOf(t, r)
+	ok(t, r.EditIf(id, all, func(now task.Snapshot) bool { return now.Title == "Task" }))
+	got := snapshotOfTask(t, r, id)
+	if got.Title != title || got.Description != text || !got.Closed || !slices.Contains(got.Labels, "b") {
+		t.Errorf("task = %+v, want all of the edit", got)
+	}
+	if parent := runGit(t, dir, "rev-parse", tipOf(t, r)+"^"); parent != tip {
+		t.Errorf("the edit is on %s, want one commit on %s", parent, tip)
+	}
+
+	tip = tipOf(t, r)
+	ok(t, r.EditIf(id, all, func(task.Snapshot) bool { return true }))
+	if tipOf(t, r) != tip {
+		t.Error("an edit with no effect wrote to the task")
+	}
+	err := r.EditIf(id, Edit{Title: new(string)}, func(task.Snapshot) bool { return false })
+	if !errors.Is(err, ErrWrittenSince) || tipOf(t, r) != tip {
+		t.Errorf("EditIf = %v, want ErrWrittenSince and nothing written", err)
+	}
+
+	// A write that lands after the check is checked in turn.
+	mine, theirs := "Mine", "Theirs"
+	var seen []string
+	err = r.EditIf(id, Edit{Title: &mine}, func(now task.Snapshot) bool {
+		seen = append(seen, now.Title)
+		if len(seen) == 1 {
+			ok(t, other.SetTitle(id, theirs))
+		}
+		return now.Title == title
+	})
+	if !errors.Is(err, ErrWrittenSince) || !slices.Equal(seen, []string{title, theirs}) {
+		t.Errorf("EditIf = %v after seeing %q", err, seen)
+	}
+	if got := snapshotOfTask(t, r, id); got.Title != theirs {
+		t.Errorf("title = %q, want the other's", got.Title)
+	}
+
+	// One that does not matter to the check stays, under the edit.
+	n := 0
+	ok(t, r.EditIf(id, Edit{Title: &mine}, func(now task.Snapshot) bool {
+		if n++; n == 1 {
+			ok(t, other.AddComment(id, "meanwhile"))
+		}
+		return now.Title == theirs
+	}))
+	if got := snapshotOfTask(t, r, id); got.Title != mine || len(got.Comments) != 1 {
+		t.Errorf("task = %+v, want both writes", got)
+	}
+}

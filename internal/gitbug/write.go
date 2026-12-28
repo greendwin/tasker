@@ -86,20 +86,7 @@ func (r *Repo) SetLabels(id string, add, remove []string) error {
 		return err
 	}
 
-	// git-bug appends a ForceChangeLabels operation whatever it says, without
-	// comparing it to the labels the task has, so the comparison is made here.
-	held := make(map[string]bool)
-	for _, label := range now.Labels {
-		held[label.String()] = true
-	}
-	// git-bug adds before it removes, so a label named on both sides would be
-	// lost.
-	adding := make(map[string]bool)
-	for _, label := range add {
-		adding[label] = true
-	}
-	add = labelsWhere(add, func(l string) bool { return !held[l] })
-	remove = labelsWhere(remove, func(l string) bool { return held[l] && !adding[l] })
+	add, remove = netLabels(now, add, remove)
 	if len(add) == 0 && len(remove) == 0 {
 		return nil
 	}
@@ -111,6 +98,23 @@ func (r *Repo) SetLabels(id string, add, remove []string) error {
 		return fmt.Errorf("tasker: writing the labels of task %s: %w", id, err)
 	}
 	return nil
+}
+
+// netLabels is what of add and remove changes the labels the task has now.
+// git-bug appends a ForceChangeLabels operation whatever it says, without that
+// comparison, and adds before it removes, so that a label named on both sides
+// would be lost.
+func netLabels(now *bug.Snapshot, add, remove []string) (netAdd, netRemove []string) {
+	held := make(map[string]bool)
+	for _, label := range now.Labels {
+		held[label.String()] = true
+	}
+	adding := make(map[string]bool)
+	for _, label := range add {
+		adding[label] = true
+	}
+	return labelsWhere(add, func(l string) bool { return !held[l] }),
+		labelsWhere(remove, func(l string) bool { return held[l] && !adding[l] })
 }
 
 // labelsWhere is the labels of in that keep holds, preserving their order.

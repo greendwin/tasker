@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -430,20 +431,43 @@ func statusAfter(planned []change) (map[string]task.Status, func(*task.Task) tas
 // open: an open task with the right labels is visible and correctable, where a
 // closed one with the wrong ones is neither.
 func (a *App) write(c change) error {
-	next := func() error {
-		closed, label := task.StatusLabel(c.to)
-
-		var add []string
-		if label != "" {
-			add = []string{task.StatusPrefix + label}
-		}
-		if err := a.repo.SetLabels(c.task.ID, add, task.StatusLabelsExcept(label)); err != nil {
+	return a.hookedWrite(c, func() error {
+		closed, add, remove := statusWrite(c.to)
+		if err := a.repo.SetLabels(c.task.ID, add, remove); err != nil {
 			return err
 		}
 		return a.repo.SetClosed(c.task.ID, closed)
-	}
+	})
+}
+
+// writeFrom is write for a task that still has the status from, and
+// gitbug.ErrWrittenSince for one that has not. It is one board commit.
+func (a *App) writeFrom(c change, from task.Status) error {
+	return a.hookedWrite(c, func() error {
+		closed, add, remove := statusWrite(c.to)
+		return a.repo.EditIf(c.task.ID, gitbug.Edit{Add: add, Remove: remove, Closed: &closed},
+			func(now task.Snapshot) bool { return storedStatus(now) == from })
+	})
+}
+
+// hookedWrite runs next, the write of c, through the tests' hook.
+func (a *App) hookedWrite(c change, next func() error) error {
 	if a.writeHook != nil {
 		return a.writeHook(c.task.ID, c.to, next)
 	}
 	return next()
+}
+
+// statusWrite is what stores s: the state and the labels to add and remove.
+func statusWrite(s task.Status) (closed bool, add, remove []string) {
+	closed, label := task.StatusLabel(s)
+	if label != "" {
+		add = []string{task.StatusPrefix + label}
+	}
+	return closed, add, task.StatusLabelsExcept(label)
+}
+
+// storedStatus is the status s holds, whatever the board makes of it.
+func storedStatus(s task.Snapshot) task.Status {
+	return task.DeriveStatus(s.Closed, task.ParseLabels(s.Labels).Status)
 }
