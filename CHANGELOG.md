@@ -1,8 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed:** `(+N subtasks)` counts only the subtasks not shown beneath the row; it used to count the shown ones too.
+- **Fixed:** Windows: a write no longer leaves `refs/tasker/data.lock` behind when another program, such as a virus scanner, has it open; every later write then failed with "data.lock exists".
+- **Fixed:** a write on a busy machine waits up to 5 seconds for other tasker processes instead of failing after one with "data.lock exists".
+- **Fixed:** TUI: `enter` in a `/` prompt whose text was not changed leaves the cursor where it was.
+- **Fixed:** TUI: `u` and `U` no longer overwrite what another process writes to the same field in the very moment of the undo: it is refused, and the next `u` goes by what is there then.
+- **Fixed:** TUI: undoing a new task that someone else cancelled says `already cancelled`, not `undid`.
+- TUI: the status bar's key hints and prompts line up with the category headers.
+
+## 0.10.1 — 2026-12-28
+
+- **Changed:** a word `#tag` in the TUI's filter, in `tasker search` and in the `text` of the MCP tool `list_tasks` finds the tasks with a label that starts with it, in any case; with other words, all must match. It used to be searched as plain text.
+- TUI: in the filter `tab` completes a `#tag`, and the labels to choose from are listed beside the text.
+- `/setup-tasker` offers to import a hand-written task list, such as `TODO.md`: it shows the open items as a tree of tasks and creates them on a yes. The file is left for you to delete.
+- `/setup-tasker` offers the release archive when `go install` fails on Linux or Windows, and suggests `tasker completion --install` only for a tasker that has it.
+
 ## 0.10.0 — 2026-12-28
 
-- TUI: `u` undoes the last action made in this session and `U` brings it back, one action per press, for every edit except comments; a sync is not one. What someone else changed since is left alone, and the status bar says so. That holds also for a change made in the very moment of the undo: it is refused, and the next `u` goes by what is there then. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled. For one that someone else cancelled the bar says `already cancelled`.
+- TUI: `u` undoes the last action made in this session and `U` brings it back, one action per press, for every edit except comments; a sync is not one. What someone else changed since is left alone, and the status bar says so. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled.
 - `tasker journal [<ref>...]` prints what changed on the board, newest first: each command with the tasks it changed and how. `-n` and `--since` say how far back.
 - MCP: the tool `journal` gives an agent the same, with `task_refs`, `count` and `since`.
 - **Changed:** TUI: a status key pressed on a task already in its status resets the task to pending. It used to go back to the previous status from the task's history, which could be any status. `R` on a pending task does nothing.
@@ -23,11 +40,6 @@
 - **Fixed:** a category label left on a subtask, as after a sync, is dropped by the next command that writes, and no longer comes back when the task moves to the root.
 - **Fixed:** adding and removing the same label in one write keeps the label.
 - **Fixed:** with several values of git config `git-bug.identity`, tasker reads the last one, as git does, and no longer removes them all.
-- **Fixed:** `(+N subtasks)` counts only the subtasks not shown beneath the row; it used to count the shown ones too.
-- **Fixed:** Windows: a write no longer leaves `refs/tasker/data.lock` behind when another program, such as a virus scanner, has it open; every later write then failed with "data.lock exists".
-- **Fixed:** a write on a busy machine waits up to 5 seconds for other tasker processes instead of failing after one with "data.lock exists".
-- **Fixed:** TUI: `enter` in a `/` prompt whose text was not changed leaves the cursor where it was.
-- TUI: the status bar's key hints and prompts line up with the category headers.
 
 ## 0.9.0 — 2026-12-27
 

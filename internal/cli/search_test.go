@@ -43,6 +43,8 @@ func TestSearchFilters(t *testing.T) {
 		{[]string{"--status", "done", "--status", "in-review"}, []string{"Sync the board", "Write it down", "Faster start"}},
 		{[]string{"--label", "ui"}, []string{"Sync the board", "Windows fails"}},
 		{[]string{"--label", "ui", "--label", "slow", "--all"}, []string{"Sync the board", "Windows fails"}},
+		{[]string{"#U"}, []string{"Sync the board", "Windows fails"}},
+		{[]string{"#ui", "down", "--all"}, []string{"Sync the board", "Write it down"}},
 		{[]string{"--cat", "bugs"}, []string{"Sync the board", "Windows fails"}},
 		{[]string{"--parent", story}, []string{"Sync the board", "Windows fails"}},
 		{[]string{"start", "--status", "in-review"}, []string{"Faster start"}},

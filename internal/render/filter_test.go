@@ -90,3 +90,28 @@ func TestLinesMatchNothing(t *testing.T) {
 		t.Errorf("lines %q", lineTexts(ls))
 	}
 }
+
+func TestMatches(t *testing.T) {
+	t.Parallel()
+	b := matchBoard(t)
+	match := func(t *task.Task) bool { return t.ID == idD1 || t.ID == idK1 }
+	for name, c := range map[string]struct {
+		v    render.Visibility
+		want []string
+	}{
+		"closed hidden":  {render.Visibility{Match: match}, []string{idK1}},
+		"all":            {render.Visibility{Match: match, All: true}, []string{idD1, idK1}},
+		"kept":           {render.Visibility{Match: match, Kept: map[string]bool{idD1: true}}, []string{idD1, idK1}},
+		"folds are open": {render.Visibility{Match: match, Folded: map[string]bool{"backend": true}}, []string{idK1}},
+	} {
+		var got []string
+		for _, tk := range render.Matches(b, c.v) {
+			got = append(got, tk.ID)
+		}
+		slices.Sort(got)
+		slices.Sort(c.want)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}

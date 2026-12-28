@@ -68,6 +68,16 @@ func TestQueryMatches(t *testing.T) {
 		"category at any depth":        {Query{Cat: qCat}, []string{qStory, qSub, qGrand}},
 		"parent at any depth":          {Query{Parent: qStory}, []string{qSub, qGrand}},
 		"filters narrow each other":    {Query{Text: "sync", Parent: qStory}, []string{qSub}},
+		"tag":                          {Query{Text: "#ui"}, []string{qSub, qGrand}},
+		"tag by prefix":                {Query{Text: "#tod"}, []string{qSub}},
+		"tag ignores case":             {Query{Text: "#UI"}, []string{qSub, qGrand}},
+		"tag is no substring":          {Query{Text: "#i"}, nil},
+		"tag with a slash":             {Query{Text: "#todo/u"}, []string{qSub}},
+		"every tag is needed":          {Query{Text: "#ui #todo"}, []string{qSub}},
+		"tag and text in any order":    {Query{Text: "down #ui"}, []string{qGrand}},
+		"lone # is any label":          {Query{Text: "#"}, []string{qSub, qGrand}},
+		"tag does not look in texts":   {Query{Text: "#sync"}, nil},
+		"tag sees no t: labels":        {Query{Text: "#t:"}, nil},
 		"text and status":              {Query{Text: "sync", Statuses: []Status{StatusDone}}, []string{qDone}},
 	} {
 		match := c.q.Matcher(b)
@@ -81,6 +91,17 @@ func TestQueryMatches(t *testing.T) {
 		slices.Sort(c.want)
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestHashInTextIsNoTag(t *testing.T) {
+	t.Parallel()
+
+	b := NewBoardWith([]Snapshot{{ID: qStory, Title: "Port C# to #go", Labels: []string{"t:alias:a1", OrdPrefix + "a"}}}, nil)
+	for text, want := range map[string]bool{"c#": true, "go": true, "#go": false} {
+		if got := (Query{Text: text}).Matcher(b)(b.Tasks[qStory]); got != want {
+			t.Errorf("%q matches: %v, want %v", text, got, want)
 		}
 	}
 }

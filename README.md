@@ -58,11 +58,17 @@ npx skills add greendwin/tasker
 ```
 
 installs three agent skills: `setup-tasker`, `prepare-plan` and `finalize-plan`. Then run
-`/setup-tasker` in Claude Code, in the repository. It installs or updates tasker, runs
-`tasker upgrade`, registers the MCP server, and writes a `<!-- tasker:begin -->` block
-into CLAUDE.md that tells agents how this repository uses the board. It asks before
-anything it changes outside the repository, and re-running it changes nothing. It needs
-tasker 0.6.0 or later.
+`/setup-tasker` in Claude Code, in the repository. It installs or updates tasker (with Go, or
+from a release archive on Linux and Windows without it), runs `tasker upgrade`, registers
+the MCP server, and writes a `<!-- tasker:begin -->` block into CLAUDE.md that tells agents
+how this repository uses the board. It also offers to keep the board's commits out of your
+`git log --all` aliases. It asks before anything it changes outside the repository, and
+re-running it changes nothing. It needs tasker 0.6.0 or later.
+
+When the repository keeps its tasks in a hand-written list, such as a `TODO.md`, it shows the
+open items as a tree of tasks and creates them on a yes. The file stays as it is: delete it
+once you have looked at the board. A rule in CLAUDE.md that sends agents to the file is
+replaced too, if you agree. A re-run offers only the items that are not on the board yet.
 
 `/prepare-plan` makes the board match a superpowers spec and its implementation plan
 before the plan runs: the story, a subtask per piece of work, links from the plan's task
@@ -128,9 +134,10 @@ Every ref accepts what the CLI does: an alias, an id, an id prefix or `alias/id`
 | `comment_task` | `task_ref`, `body` | mutation |
 | `label_task` | `task_ref`, `add?[]`, `remove?[]` | mutation |
 
-A mutation is JSON `{id, alias, status, affected?}`: the task's permanent id, its alias,
+A mutation is JSON `{id, alias, status, affected?, reclaimed?}`: the task's permanent id, its alias,
 its status (`pending`, `in-progress`, `in-review`, `done` or `cancelled`) and, as
-`alias/id`, every other task whose status the call changed. A refused call is a tool
+`alias/id`, every other task whose status the call changed; `reclaimed` is the closed task a new one
+took its alias from. A refused call is a tool
 error carrying tasker's own message. Text results list tasks as
 `<sign> <alias>/<id>  <title>`, with ` (...)` after the title of a task that has a
 description. The signs are `.` pending, `~` in-progress, `?` in-review, `x` done and `-`
@@ -360,6 +367,8 @@ version is out, sync ends with:
 tasker 0.8.0 is available (this is 0.7.1): go install github.com/greendwin/tasker/cmd/tasker@latest
 ```
 
+A tasker from a release archive names the releases page there instead of `go install`.
+
 The TUI says `0.8.0 available` at the bottom right, and how to get it on the
 bottom edge of the `?` window. The answer is kept in `tasker/update.json` in your
 cache folder. A tasker built from a checkout never asks. To turn the check off:
@@ -564,7 +573,7 @@ row would show.
 | command | what it does |
 | --- | --- |
 | `tasker list [<ref>...] [--all] [--rev] [--todo[=<scope>\|all]]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them; `--todo` (or `--todo=all`) only the tasks marked todo in any scope (`--todo=<scope>`: only `todo/<scope>`), with the tasks above them, and with `--all` the closed ones still marked; give only one of the three |
-| `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
+| `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case, and a word `'#tag'` must start one of the labels; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
 | `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
 | `tasker journal [<ref>...] [-n <count>] [--since <date\|age>]` | print what changed on the board, newest first, each command with the tasks it changed; the last 20, or all since a date (`2026-12-20`) or an age (`30m`, `12h`, `3d`, `2w`); `<ref>...` only the commands that touched those tasks or anything below them, and also shows what `tasker upgrade` imported for them |
 | `tasker new <title> [--cat <cat>] [-d/--desc <text>] [-e]` | create a story, in an existing category; `-e` then opens it in git's editor |
@@ -685,13 +694,17 @@ An empty title creates nothing, and the status bar says so.
 first match, `/` again edits its text, and `esc` drops the text. `esc` on a
 filter goes back to the row and the scroll position you had before it; the
 view's own key pressed again stays on the row under the cursor and shows it in
-the whole tree. Each view remembers its place until you quit. A text and `F2`,
-`F3` or `F4` narrow each other. The tasks above a match are drawn dimmed,
-folded categories with a match are open, and closed tasks are found when `a`
-or `A` shows them. A task that matched, or that you created, stays until the
-filter changes, so a task you finish under `F4` does not vanish under the
-cursor. Marks on tasks that the filter hides are dropped. The status bar names
-the filter on its left (`FILTER auth`, `REVIEW auth`).
+the whole tree. Each view remembers its place until you quit. A word `#tag`
+narrows to the tasks with a label that starts with it, in any case, and a lone
+`#` to those with any label; every word and every tag must match. The labels a
+tag can become are listed after the text: `tab` completes it with the first,
+again with the next, and `shift+tab` goes back. A text and `F2`, `F3` or `F4`
+narrow each other. The tasks above a match are drawn dimmed, folded categories
+with a match are open, and closed tasks are found when `a` or `A` shows them. A
+task that matched, or that you created, stays until the filter changes, so a
+task you finish under `F4` does not vanish under the cursor. Marks on tasks that
+the filter hides are dropped. The status bar names the filter on its left
+(`FILTER auth`, `REVIEW auth`).
 
 In move mode the tasks being moved are dimmed and a `── here:` row stands
 where they would go. For one task, or for siblings that sit together, it
@@ -705,7 +718,7 @@ keeping the marks. Below a category header it means the first story of that
 category; below `(uncategorized)`, no category. A refusal is shown and the mode
 stays, so another place can be picked.
 
-A task you finish keeps its row until you quit. The status bar names the
+The status bar names the
 mode on its left (`EDIT`, `MOVE`, or the filter and the number of marks) and lists the keys
 of the row under the cursor.
 

@@ -423,3 +423,32 @@ func TestLeavingAnEmptyViewReturnsHome(t *testing.T) {
 		t.Errorf("cursor on %+v", m.cursorLine())
 	}
 }
+
+// tagSpecs is standardSpecs with labels: ae2 plan, af9 plan and ui,
+// cj5 prepare, zz1 todo/ui, and past on ac3, which is done.
+func tagSpecs() []taskSpec {
+	specs := standardSpecs()
+	specs[1].labels = []string{"past"}
+	specs[3].labels = []string{"plan"}
+	specs[4].labels = []string{"plan", "ui"}
+	specs[5].labels = []string{"prepare"}
+	specs[6].labels = []string{"todo/ui"}
+	return specs
+}
+
+func TestTagNarrows(t *testing.T) {
+	t.Parallel()
+	m := filterModel(t, board(t, tagSpecs()...))
+	send(m, "/")
+	typed(m, "#")
+	wantRows(t, m, idAB1, idAE2, idAF9, idCJ5, idZZ1)
+	typed(m, "pl")
+	wantRows(t, m, idAB1, idAE2, idAF9)
+	typed(m, " logout")
+	wantRows(t, m, idAB1, idAE2, idAF9) // ae2 is now only af9's dimmed ancestor
+	send(m, "enter")
+	wantBadge(t, m, "[FILTER #pl logout]")
+	if m.cursorLine().TaskID != idAF9 {
+		t.Errorf("cursor on %+v", m.cursorLine())
+	}
+}
