@@ -172,7 +172,9 @@ func (c *snapshotCache) save() {
 	}
 	sum := sha256.Sum256(body.Bytes())
 
-	tmp, err := os.CreateTemp(filepath.Dir(c.path), snapshotsFile+".*")
+	folder, temporary := filepath.Dir(c.path), snapshotsFile+".*"
+	_ = removeTemporaries(folder, time.Now().Add(-staleBackupAge), temporary) // of killed processes
+	tmp, err := os.CreateTemp(folder, temporary)
 	if err != nil {
 		return
 	}

@@ -234,7 +234,8 @@ func optionalRef(ctx context.Context, git *repository.GoGitRepo, ns, key string)
 }
 
 // staleBackupAge is how old a backup-*.tmp or backup-*.tmp.lock must be for
-// a backup to remove it: a younger one may be another run's, still writing.
+// a backup to remove it, and a temporary file of the kept snapshots for a save
+// to: a younger one may be another run's, still writing.
 const staleBackupAge = 24 * time.Hour
 
 // bundleHook runs after git has bundled the backup to tmpPath, before the
@@ -255,7 +256,7 @@ func backupOldRefs(gitDir string, refs []string) (path string, err error) {
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", fmt.Errorf("tasker: creating %s: %w", folder, err)
 	}
-	if err := removeTemporaries(folder, time.Now().Add(-staleBackupAge)); err != nil {
+	if err := removeTemporaries(folder, time.Now().Add(-staleBackupAge), backupTemporaries...); err != nil {
 		return "", err
 	}
 	stamp := time.Now().UTC().Format("20060102-150405")
@@ -303,10 +304,12 @@ func renameWaiting(from, to string) error {
 	}
 }
 
-// removeTemporaries removes from folder the backup-*.tmp and
-// backup-*.tmp.lock files last changed before cutoff. A missing folder holds
-// none.
-func removeTemporaries(folder string, cutoff time.Time) error {
+// backupTemporaries are the names of the files an unfinished backup leaves.
+var backupTemporaries = []string{"backup-*.tmp", "backup-*.tmp.lock"}
+
+// removeTemporaries removes from folder the files last changed before cutoff
+// whose name matches one of patterns. A missing folder holds none.
+func removeTemporaries(folder string, cutoff time.Time, patterns ...string) error {
 	// Matched by name, not globbed over the whole path: the git dir may hold
 	// [, * or ?, which Glob would read as pattern characters.
 	entries, err := os.ReadDir(folder)
@@ -317,9 +320,7 @@ func removeTemporaries(folder string, cutoff time.Time) error {
 		return fmt.Errorf("tasker: listing %s: %w", folder, err)
 	}
 	for _, e := range entries {
-		tmp, _ := filepath.Match("backup-*.tmp", e.Name())
-		lock, _ := filepath.Match("backup-*.tmp.lock", e.Name())
-		if !tmp && !lock {
+		if !slices.ContainsFunc(patterns, func(p string) bool { ok, _ := filepath.Match(p, e.Name()); return ok }) {
 			continue
 		}
 		info, err := e.Info()
@@ -334,7 +335,7 @@ func removeTemporaries(folder string, cutoff time.Time) error {
 		}
 		f := filepath.Join(folder, e.Name())
 		if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("tasker: removing the unfinished backup %s: %w", f, err)
+			return fmt.Errorf("tasker: removing the unfinished %s: %w", f, err)
 		}
 	}
 	return nil

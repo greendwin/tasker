@@ -121,7 +121,11 @@ func (m *Model) lookAgain(b *task.Board) {
 	q.as = nil
 	m.lines = render.Lines(b, m.visibility(m.filterMatch()), render.Options{})
 	var there bool
+	said := q.text
 	if q.text, q.as, there = q.look(); there {
+		if q.text != said { // not read yet
+			m.waitForAnswer()
+		}
 		return
 	}
 	m.mode, m.question = modeNormal, nil
@@ -130,7 +134,7 @@ func (m *Model) lookAgain(b *task.Board) {
 }
 
 // questionBar is the open question as the status row draws it, in at most w
-// cells. What does not fit is cut from its text: the keys say how to answer.
+// cells. What does not fit is cut from its text, then the badge goes: the keys say how to answer.
 func (m *Model) questionBar(w int) string {
 	st, q := m.styles(), m.question
 	badge, _ := m.drawBadge(q.badge, q.style)
@@ -139,9 +143,13 @@ func (m *Model) questionBar(w int) string {
 	if !m.answers() {
 		yes = st.Count(hintLine(render.NewStyles(false), key))
 	}
-	keys := hintSep + yes + hintSep + hintLine(st, []hint{{"esc", "cancel"}})
+	keys := yes + hintSep + hintLine(st, []hint{{"esc", "cancel"}})
+	if ansi.StringWidth(badge+hintSep+keys) > w {
+		return ansi.Truncate(keys, w, "…")
+	}
+	keys = hintSep + keys
 	if room := w - ansi.StringWidth(badge+hintSep+keys); room > 1 {
 		badge += hintSep + ansi.Truncate(q.text, room, "…")
 	}
-	return ansi.Truncate(badge+keys, w, "…")
+	return badge + keys
 }

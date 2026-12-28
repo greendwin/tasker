@@ -333,3 +333,23 @@ func TestStoryClosedOutOfSightKeepsItsRow(t *testing.T) {
 		})
 	}
 }
+
+// a on a folded header shows a story that closed there unseen; it does not
+// take it for one on screen and hide it.
+func TestShowingClosedInAFoldedCategoryShowsTheUnseen(t *testing.T) {
+	t.Parallel()
+	came := func(s task.Status) *task.Board {
+		return board(t, append(standardSpecs(), taskSpec{id: "late1", alias: "la1", title: "Came late", cat: "tooling", ord: "x", status: s})...)
+	}
+	m := sized(New(watched(standardBoard(t), came(task.StatusPending), came(task.StatusDone)), Options{}), 100, 30)
+	cat := m.src.Board().Tasks[idCJ5].CatID
+	m.fold(cat, true)
+	m.Update(changedMsg{})
+	m.Update(changedMsg{})
+	m.moveTo(m.find(lineKey{cat: cat}))
+	send(m, "a")
+	m.fold(cat, false)
+	if _, ok := drawn(m, "late1"); !ok {
+		t.Errorf("the story has no row:\n%s", plainTree(m))
+	}
+}

@@ -232,9 +232,7 @@ func runEnv(e *env, args []string, stdin io.Reader) int {
 	// failed, after the error line.
 	defer e.warnUnreadable()
 	if err != nil {
-		if !cmd.PersistentFlags().Changed("color") {
-			e.colorMode = colorArg(args)
-		}
+		e.colorMode = colorArg(args)
 		// A command that printed its own refusal has already said everything
 		// there is to say; the one-line form would only repeat part of it.
 		if errors.Is(err, errRefused) {
@@ -250,8 +248,8 @@ func runEnv(e *env, args []string, stdin io.Reader) int {
 	return 0
 }
 
-// colorArg is the last --color of args, "auto" if there is none. It is for a
-// command line cobra stopped reading at a mistake before the flag.
+// colorArg is the last --color of args, "auto" if there is none. An error
+// goes by it, as cobra stops reading at a mistake before the flag.
 func colorArg(args []string) string {
 	mode := "auto"
 	for i, arg := range args {

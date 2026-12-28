@@ -304,7 +304,9 @@ func TestQuestionKeepsItsKeysInANarrowWindow(t *testing.T) {
 		53: "[DONE]  1 unfinished subtask to…" + keys,
 		32: "[DONE]  1 …" + keys,
 		29: "[DONE]" + keys,
-		20: "[DONE]  d again  es…",
+		26: "d again  esc cancel",
+		19: "d again  esc cancel",
+		12: "d again  es…",
 	} {
 		m, _, _ := questionModel(t, Options{})
 		sized(m, w, 14)
@@ -336,4 +338,29 @@ func TestQuestionCountsTheSubtasksAFilterHides(t *testing.T) {
 			t.Errorf("filter %q: status row = %q, want %q", tt.filter, got, tt.want)
 		}
 	}
+}
+
+// A question that says something else has not been read yet, so its key waits
+// again.
+func TestAChangedQuestionWaitsAgain(t *testing.T) {
+	t.Parallel()
+	more := append(standardSpecs(), taskSpec{id: "more1", alias: "mo1", title: "One more", parent: idAE2, ord: "x"})
+	src := watched(standardBoard(t), board(t, more...), board(t, more...))
+	m := sized(New(src, Options{}), 80, 14)
+	at := time.Unix(1000, 0)
+	m.now = func() time.Time { return at }
+	cursorTo(t, m, idAE2, "")
+	send(m, "d")
+	at = at.Add(confirmDelay)
+	m.Update(changedMsg{})
+	send(m, "d")
+	wantCalls(t, src)
+	if got, want := statusRow(m), "[DONE]  2 unfinished subtasks too?  d again  esc cancel"; got != want {
+		t.Errorf("status row = %q, want %q", got, want)
+	}
+	// The same question on a changed board does not start over.
+	at = at.Add(confirmDelay)
+	m.Update(changedMsg{})
+	send(m, "d")
+	wantCalls(t, src, "SetStatuses ["+idAE2+"] done force=true")
 }

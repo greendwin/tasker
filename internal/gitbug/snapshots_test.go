@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/git-bug/git-bug/entities/identity"
 	"github.com/git-bug/git-bug/entity"
@@ -270,4 +271,27 @@ func TestACallerCannotChangeKeptSnapshots(t *testing.T) {
 			snaps[0].Labels[0] = "changed"
 		}
 	})
+}
+
+// A process killed while it saved leaves its temporary file; a later save
+// removes it, but not one that may still be written.
+func TestSavingSnapshotsRemovesStaleTemporaries(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	createTask(t, dir, "A")
+	stale, fresh := snapshotsPath(dir)+".123", snapshotsPath(dir)+".456"
+	writeAged(t, stale, staleBackupAge+time.Hour)
+	writeAged(t, fresh, time.Minute)
+	createTask(t, dir, "B")
+	readAll(t, dir)
+
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("the stale file is still there: %v", err)
+	}
+	for _, f := range []string{fresh, snapshotsPath(dir)} {
+		if _, err := os.Stat(f); err != nil {
+			t.Error(err)
+		}
+	}
 }

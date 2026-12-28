@@ -261,6 +261,7 @@ func TestColorCountsAfterAMistake(t *testing.T) {
 		{[]string{"list", "--al", "--color", "never"}, true},
 		{[]string{"lst", "--color=never"}, true},
 		{[]string{"list", "--al", "--color=never", "--color=always"}, false},
+		{[]string{"--color=always", "list", "--al", "--color=never"}, true},
 		{[]string{"list", "--al", "--color=nevr"}, false},
 		{[]string{"list", "--al", "--color"}, false},
 		{[]string{"list", "--al", "--", "--color=never"}, false},

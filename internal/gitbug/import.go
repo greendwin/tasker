@@ -177,7 +177,7 @@ func Import(dir string, mode ImportMode) (ImportResult, error) {
 	// housekeeping: a failure must not report the finished move as failed,
 	// so it leaves the leftovers, or the list empty, for the next move.
 	folder := filepath.Dir(res.Backup)
-	_ = removeTemporaries(folder, start.Add(-sweepMargin))
+	_ = removeTemporaries(folder, start.Add(-sweepMargin), backupTemporaries...)
 	res.EarlierBackups, _ = backupsIn(folder, res.Backup)
 	return res, nil
 }

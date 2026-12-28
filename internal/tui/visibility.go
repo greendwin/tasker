@@ -46,7 +46,8 @@ func (m *Model) toggleShown(l render.Line) {
 	for id, t := range b.Tasks {
 		if s := render.StoryOf(b, id); t.Status.Closed() && stories[s] {
 			closed = append(closed, id)
-			hidden = hidden || !m.shown[s] && !m.kept[id]
+			// kept has tasks too that were never on screen.
+			hidden = hidden || !m.shown[s] && !(m.kept[id] && m.lineOf(id) >= 0)
 		}
 	}
 	for s := range stories {

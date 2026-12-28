@@ -23,9 +23,10 @@ func (a *App) LastStep() task.Step { return a.lastStep }
 //
 // What the step created is removed, or closed when it cannot be: see
 // planCreated. One that someone has worked on since is left alone, and the
-// whole step with it. A new task is cancelled over at most over open subtasks,
-// which are cancelled too; with more of them the error is ErrNeedsForce and a
-// *task.OpenSubtasksError, and nothing of the step was written. What the step removed is brought back.
+// whole step with it. A new task with open subtasks is cancelled together
+// with them, but only if there are no more than over; otherwise the error is
+// ErrNeedsForce and a *task.OpenSubtasksError, and nothing of the step was
+// written. What the step removed is brought back.
 func (a *App) Revert(step task.Step, over int) (*task.Reverted, error) {
 	// Another process may have written since the last load, and its writes
 	// must read as changed since.
