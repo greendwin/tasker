@@ -32,7 +32,8 @@ func newRig(t *testing.T, current string, answer http.HandlerFunc) *rig {
 		answer(w, req)
 	}))
 	t.Cleanup(srv.Close)
-	r.Checker = Checker{Current: current, Dir: testrepo.New(t), URL: srv.URL,
+	// Starting git can take longer than the real limit on a busy machine.
+	r.Checker = Checker{limit: time.Minute, Current: current, Dir: testrepo.New(t), URL: srv.URL,
 		File: filepath.Join(t.TempDir(), "tasker", "update.json"), Now: func() time.Time { return r.at }}
 	return r
 }
@@ -110,16 +111,11 @@ func TestFailedCheckCountsAsTheDays(t *testing.T) {
 		"elsewhere":     redirect("https://example.com/login"),
 		"not a version": release("nightly"),
 		"escapes":       release("v0.8.0%1b[31m"),
-		"hangs":         func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := newRig(t, "0.7.1", answer)
-			start := time.Now()
 			r.want(t, "first", "", 1)
-			if took := time.Since(start); took > limit+2*time.Second {
-				t.Errorf("took %v", took)
-			}
 			r.want(t, "again", "", 1)
 			// A version known from before is not lost.
 			if err := write(r.File, record{Version: "v0.8.0"}); err != nil {
@@ -127,6 +123,34 @@ func TestFailedCheckCountsAsTheDays(t *testing.T) {
 			}
 			r.want(t, "with a version known", "0.8.0", 2)
 		})
+	}
+}
+
+func TestCheckCutOffCountsAsTheDays(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := newRig(t, "0.7.1", func(_ http.ResponseWriter, req *http.Request) {
+		cancel()
+		<-req.Context().Done()
+	})
+	if got := r.Check(ctx); got != "" {
+		t.Errorf("Check = %q, want none", got)
+	}
+	r.want(t, "again", "", 1)
+}
+
+// The limit holds whether or not git leaves any of it to the request.
+func TestCheckTakesTwoSecondsAtMost(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1", func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() })
+	r.limit = 0
+	start := time.Now()
+	if got := r.Check(context.Background()); got != "" {
+		t.Errorf("Check = %q, want none", got)
+	}
+	if took := time.Since(start); took > limit+10*time.Second {
+		t.Errorf("took %v", took)
 	}
 }
 

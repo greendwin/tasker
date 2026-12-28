@@ -5,6 +5,7 @@
 package update
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,6 +44,8 @@ type Checker struct {
 	// time.Now.
 	File, URL string
 	Now       func() time.Time
+	// limit is for tests: how long Check may take, 0 being the constant.
+	limit time.Duration
 }
 
 // record is the kept file: when the last attempt was made, and the latest
@@ -61,7 +64,7 @@ func (c Checker) Known() string {
 // Check asks for the latest release unless an attempt was made within the
 // last day, then answers as Known does. It takes 2 seconds at most.
 func (c Checker) Check(ctx context.Context) string {
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(c.limit, limit))
 	defer cancel()
 	return c.answer(ctx, true)
 }
