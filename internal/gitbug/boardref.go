@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -133,17 +134,27 @@ func (b *boardRef) commitParents(ctx context.Context, tree repository.Hash, pare
 // must not exist). It fails with repository.ErrRefChanged otherwise. Ctrl+C
 // is held while the ref moves, so it never leaves the ref's lock file behind.
 // A rename Windows refuses while another process reads the ref is tried
-// again for up to renameRetryWindow: UpdateRef removes its lock on failure
-// and compares old afresh under a new one, so a retry is safe. A cancelled
-// ctx ends the wait and is returned as ctx.Err().
+// again for up to renameRetryWindow: each try compares old afresh under a new
+// lock, so a retry is safe. A cancelled ctx ends the wait and is returned as
+// ctx.Err().
+//
+// UpdateRef ignores that Windows can also refuse to remove its lock file, which
+// would fail every later write, so a failed try waits until the lock is gone.
 func (b *boardRef) move(ctx context.Context, old, next repository.Hash) error {
 	defer interrupt.Hold()()
 	if duringMove != nil {
 		duringMove()
 	}
+	lock := filepath.Join(b.gitDir, filepath.FromSlash(b.name())+".lock")
 	deadline := time.Now().Add(renameRetryWindow)
 	for {
 		err := b.git.UpdateRef(ctx, b.ns, b.key, old, next)
+		if err == nil {
+			return nil
+		}
+		for giveUp := time.Now().Add(renameRetryWindow); dropOwnLock(lock, next) != nil && time.Now().Before(giveUp); {
+			time.Sleep(renameRetryPause) // whatever ctx says: a lock left behind is worse
+		}
 		if !renameRefused(err) || time.Now().After(deadline) {
 			return err
 		}
