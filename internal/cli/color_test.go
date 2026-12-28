@@ -246,3 +246,31 @@ func TestHelpIsPainted(t *testing.T) {
 		t.Errorf("help starts %q", got[:60])
 	}
 }
+
+// j2: parsing stops at a mistyped flag or command, and --color counts all the
+// same, wherever it stands.
+func TestColorCountsAfterAMistake(t *testing.T) {
+	clearNoColor(t)
+	var out, errOut bytes.Buffer
+	asTerminal(t, &errOut)
+	for _, tt := range []struct {
+		args  []string
+		plain bool
+	}{
+		{[]string{"list", "--al", "--color=never"}, true},
+		{[]string{"list", "--al", "--color", "never"}, true},
+		{[]string{"lst", "--color=never"}, true},
+		{[]string{"list", "--al", "--color=never", "--color=always"}, false},
+		{[]string{"list", "--al", "--color=nevr"}, false},
+		{[]string{"list", "--al", "--color"}, false},
+		{[]string{"list", "--al", "--", "--color=never"}, false},
+	} {
+		errOut.Reset()
+		if code := Run(tt.args, &out, &errOut, t.TempDir()); code != 1 {
+			t.Errorf("%q: exit %d, want 1", tt.args, code)
+		}
+		if got := errOut.String(); strings.Contains(got, "\x1b") == tt.plain || !strings.Contains(got, "tasker:") {
+			t.Errorf("%q: stderr = %q, want it plain: %v", tt.args, got, tt.plain)
+		}
+	}
+}
