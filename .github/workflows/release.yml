@@ -1,5 +1,7 @@
 # Publishes a GitHub Release for a pushed version tag (vX.Y.Z, vX.Y.Z-rc.N).
-# ci.yml's tests run first, on every OS; a failing test publishes nothing.
+# It waits for ci.yml's run of the same commit, started by the branch push, and
+# publishes nothing unless that passed. After a flaky failure re-run the failed
+# ci jobs, then this workflow's failed jobs.
 # Configuration: .goreleaser.yaml.
 name: release
 
@@ -13,7 +15,31 @@ permissions:
 
 jobs:
   test:
-    uses: ./.github/workflows/ci.yml
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+    steps:
+      - name: wait for ci on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for i in $(seq 110); do
+            run=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --event push \
+              --limit 1 --json status,conclusion,url \
+              --jq '.[0] // empty | "\(.status) \(.conclusion) \(.url)"') || run="lookup failed"
+            echo "${run:-no ci run yet}"
+            case "$run" in
+              "completed success "*) exit 0 ;;
+              "completed "*) echo "ci did not pass"; exit 1 ;;
+              # The branch may be pushed just after the tag.
+              "") [ "$i" -lt 10 ] || { echo "no ci run: push the branch first"; exit 1; } ;;
+            esac
+            sleep 30
+          done
+          echo "ci did not finish in time"
+          exit 1
 
   release:
     needs: test
