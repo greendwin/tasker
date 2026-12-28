@@ -37,13 +37,13 @@ type Options struct {
 
 // List renders the whole tree with closed tasks hidden.
 func List(b *task.Board, o Options) string {
-	return tree(b, visible(b, Visibility{}), Open, false, false, false, o)
+	return listing{b: b, vis: visible(b, Visibility{}), keep: Open}.tree(false, o)
 }
 
 // ListAll renders the whole tree with closed tasks included, which is also
 // what makes pending markers visible.
 func ListAll(b *task.Board, o Options) string {
-	return tree(b, visible(b, Visibility{All: true}), Every, true, false, true, o)
+	return listing{b: b, vis: visible(b, Visibility{All: true}), keep: Every, showPending: true, empties: true}.tree(false, o)
 }
 
 // Context renders the surroundings of the tasks a command just changed: each
@@ -58,7 +58,7 @@ func ListAll(b *task.Board, o Options) string {
 // not change — a verb that found its task already in the asked-for status still
 // has to draw it, and must not mark it.
 func Context(b *task.Board, affected []*task.Task, o Options) string {
-	return tree(b, contextOf(b, affected), Open, false, true, false, o)
+	return listing{b: b, vis: contextOf(b, affected), keep: Open}.tree(true, o)
 }
 
 // Line is one line of the tree: a category header or a task row.
@@ -132,7 +132,8 @@ func Lines(b *task.Board, v Visibility, o Options) []Line {
 		vis = MatchSet(b, v.matchIn(vis))
 		folded = nil
 	}
-	return lines(b, vis, v.filter(b), v.All, v.Match == nil, v.TUI, folded, v.Match, o)
+	l := listing{b: b, vis: vis, keep: v.filter(b), showPending: v.All, empties: v.Match == nil, tui: v.TUI, folded: folded, match: v.Match}
+	return l.lines(o)
 }
 
 // Matches is the tasks Lines draws undimmed under v, whose Match is set, in no
@@ -184,34 +185,50 @@ func FilterFor(all bool) Filter {
 	return Open
 }
 
-// tree renders the tasks in vis as one indented tree, grouped by category.
-// keep is the listing's filter, which the subtask counts are taken under.
-// showPending mirrors --all's second effect: it opens the "[ ]" marker that a
-// pending row otherwise leaves blank. lead opens the tree with a blank line,
-// which a context tree needs to stand apart from the headline above it and a
-// bare list does not. Category groups are separated by one blank line.
-// empties shows the categories that have no visible story, as bare headers.
-func tree(b *task.Board, vis map[string]bool, keep Filter, showPending bool, lead bool, empties bool, o Options) string {
+// listing is one tree to draw: the tasks of vis, grouped by category.
+type listing struct {
+	b   *task.Board
+	vis map[string]bool
+	// keep is the listing's filter, which the subtask counts are taken under.
+	keep Filter
+	// showPending mirrors --all's second effect: it opens the "[ ]" marker
+	// that a pending row otherwise leaves blank.
+	showPending bool
+	// empties shows the categories that have no visible story, as bare
+	// headers.
+	empties bool
+	// tui draws the TUI's headers, and folded names those without their rows.
+	tui    bool
+	folded map[string]bool
+	// match, when set, dims the rows it does not accept.
+	match func(*task.Task) bool
+
+	starts map[string]int
+}
+
+// tree renders l as one indented tree. lead opens it with a blank line, which
+// a context tree needs to stand apart from the headline above it and a bare
+// list does not. Category groups are separated by one blank line.
+func (l listing) tree(lead bool, o Options) string {
 	var out strings.Builder
 	if lead {
 		out.WriteString("\n")
 	}
-	for i, l := range lines(b, vis, keep, showPending, empties, false, nil, nil, o) {
-		if i > 0 && l.TaskID == "" {
+	for i, line := range l.lines(o) {
+		if i > 0 && line.TaskID == "" {
 			out.WriteString("\n")
 		}
-		out.WriteString(l.Text)
+		out.WriteString(line.Text)
 		out.WriteString("\n")
 	}
 	return out.String()
 }
 
-// lines is tree's content, one Line per output line. With match, the rows it
-// does not accept are dimmed.
-func lines(b *task.Board, vis map[string]bool, keep Filter, showPending bool, empties bool, tui bool, folded map[string]bool, match func(*task.Task) bool, o Options) []Line {
+// lines is tree's content, one Line per output line.
+func (l listing) lines(o Options) []Line {
 	st := NewStyles(o.Color)
 
-	groups := groupRoots(b, vis, empties)
+	groups := groupRoots(l.b, l.vis, l.empties)
 	// Category headers shift the whole tree one level right, so a story
 	// sits at column 2 beneath its header.
 	headers := false
@@ -222,27 +239,27 @@ func lines(b *task.Board, vis map[string]bool, keep Filter, showPending bool, em
 		}
 	}
 
-	starts := uniqueStarts(b, o)
+	l.starts = uniqueStarts(l.b, o)
 	var out []Line
 	for _, g := range groups {
-		level := 0
+		level, folded := 0, l.folded[g.cat]
 		if headers {
 			glyph := ""
-			if tui {
+			if l.tui {
 				glyph = "▾ "
-				if folded[g.cat] {
+				if folded {
 					glyph = "▸ "
 				}
 			}
-			out = append(out, Line{Cat: g.cat, Text: header(g, glyph, tui, folded[g.cat], st), TitleAt: utf8.RuneCountInString(glyph)})
+			out = append(out, Line{Cat: g.cat, Text: header(g, glyph, l.tui, folded, st), TitleAt: utf8.RuneCountInString(glyph)})
 			level = 1
 		}
-		if folded[g.cat] {
+		if folded {
 			continue
 		}
 		draw := func(out []Line, st Styles) []Line {
 			for _, root := range g.roots {
-				out = appendTree(out, b, root, g.cat, level, vis, keep, showPending, match, starts, st)
+				out = l.appendTree(out, root, g.cat, level, st)
 			}
 			return out
 		}
@@ -276,33 +293,33 @@ func markRows(rows, unstyled []Line, marked map[string]bool, st Styles) {
 }
 
 // appendTree appends t and its visible descendants in board order.
-func appendTree(out []Line, b *task.Board, t *task.Task, cat string, level int, vis map[string]bool, keep Filter, showPending bool, match func(*task.Task) bool, starts map[string]int, st Styles) []Line {
-	if !vis[t.ID] {
+func (l listing) appendTree(out []Line, t *task.Task, cat string, level int, st Styles) []Line {
+	if !l.vis[t.ID] {
 		return out
 	}
 	text, at := "", 2*level
-	dim := match != nil && !match(t)
+	dim := l.match != nil && !l.match(t)
 	rst := st
 	if dim {
 		rst = NewStyles(false) // one dim style over the whole row
 	}
 	if t.Unreadable != nil {
-		text = stubRow(t, level, annotations(b, t, vis, keep, rst), rst)
+		text = stubRow(t, level, annotations(l.b, t, l.vis, l.keep, rst), rst)
 	} else {
-		text, at = row(t, Ref(t), true, level, starts[t.ID], showPending, annotations(b, t, vis, keep, rst), rst)
+		text, at = row(t, Ref(t), true, level, l.starts[t.ID], l.showPending, annotations(l.b, t, l.vis, l.keep, rst), rst)
 	}
 	if dim {
 		text = st.Count(text)
 	}
 	out = append(out, Line{TaskID: t.ID, Cat: cat, Text: text, TitleAt: at, Dim: dim})
-	kids := b.Children[t.ID]
+	kids := l.b.Children[t.ID]
 	if t.Unreadable != nil {
 		// The stories filed under a stub hang beneath it, after its
 		// readable children.
-		kids = append(append([]*task.Task(nil), kids...), b.FiledUnder[t.ID]...)
+		kids = append(append([]*task.Task(nil), kids...), l.b.FiledUnder[t.ID]...)
 	}
 	for _, c := range kids {
-		out = appendTree(out, b, c, cat, level+1, vis, keep, showPending, match, starts, st)
+		out = l.appendTree(out, c, cat, level+1, st)
 	}
 	return out
 }

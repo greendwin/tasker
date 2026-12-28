@@ -11,7 +11,7 @@ import (
 // as ListAll does. keep is the listing's filter, which the subtask counts
 // are taken under.
 func Subset(b *task.Board, vis map[string]bool, keep Filter, all bool, o Options) string {
-	return tree(b, vis, keep, all, false, false, o)
+	return listing{b: b, vis: vis, keep: keep, showPending: all}.tree(false, o)
 }
 
 // MatchSet is every task match accepts together with the ancestors that
