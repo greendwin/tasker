@@ -13,7 +13,8 @@ func newTodoCmd(e *env) *cobra.Command {
 		Use:   "todo <ref>... [--scope <s>]",
 		Short: "Mark tasks todo",
 		Long: "Add the todo label, or todo/<scope> with --scope, to one or more tasks and\n" +
-			"print them in context. A task already marked is left as it is.",
+			"print them in context. A task already marked is left as it is; without --scope,\n" +
+			"that is one with any todo label.",
 		Args:              cobra.MinimumNArgs(1),
 		ValidArgsFunction: e.completeRefs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -66,7 +67,12 @@ func runTodo(e *env, refs []string, scope string, set bool) (err error) {
 		return err
 	}
 	verb, words := "todo", labelVerbs{"marked todo", "already todo"}
-	plan := func(*task.Task) ([]string, []string) { return []string{label}, nil }
+	plan := func(t *task.Task) ([]string, []string) {
+		if scope == "" && len(task.TodoLabels(t)) > 0 {
+			return nil, nil // todo in some scope is todo
+		}
+		return []string{label}, nil
+	}
 	if !set {
 		verb, words = "untodo", labelVerbs{"no longer todo", "not todo"}
 		plan = func(t *task.Task) ([]string, []string) {

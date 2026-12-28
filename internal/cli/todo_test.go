@@ -32,6 +32,31 @@ func TestTodoAddsLabel(t *testing.T) {
 	}
 }
 
+// d8: a task marked in any scope is todo already, as for the TUI's t.
+func TestTodoLeavesAScopedMarkAlone(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	b := refOf(t, mustRun(t, dir, "new", "B"), "created")
+	mustRun(t, dir, "todo", a, "--scope", "ui")
+	commits := len(boardSubjects(t, dir))
+	if out := mustRun(t, dir, "todo", a); !strings.HasPrefix(out, "Task "+a+" already todo\n") {
+		t.Errorf("out = %q", out)
+	}
+	if n := len(boardSubjects(t, dir)); n != commits {
+		t.Errorf("%d commits made, want none", n-commits)
+	}
+	mustRun(t, dir, "todo", a, b)
+	mustRun(t, dir, "todo", a, "--scope", "cli")
+	if got := labelsOf(t, dir, a); !slices.Equal(got, []string{"todo/cli", "todo/ui"}) {
+		t.Errorf("a labels = %v", got)
+	}
+	if got := labelsOf(t, dir, b); !slices.Equal(got, []string{"todo"}) {
+		t.Errorf("b labels = %v", got)
+	}
+}
+
 func TestTodoBadScopeRefused(t *testing.T) {
 	t.Parallel()
 
