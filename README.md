@@ -660,7 +660,7 @@ Labels and comments:
 | keys | what they do |
 | --- | --- |
 | `t` | toggle todo on the task, or on the marked tasks |
-| `L` | edit labels (a prompt; with marks, the labels they all share) |
+| `L` | edit labels (a prompt; with marks, the labels they all share); `tab` and `shift+tab` complete a label from those on the board |
 | `n` | add a comment (the editor) |
 
 Marking and moving:

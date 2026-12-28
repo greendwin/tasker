@@ -244,3 +244,59 @@ func TestWideOffersFit(t *testing.T) {
 		send(m, "tab")
 	}
 }
+
+func TestWordOffers(t *testing.T) {
+	t.Parallel()
+	// ad7 and closed ac3 have plan, ac3 has past too.
+	specs := standardSpecs()
+	for id, ls := range map[string][]string{
+		idAD7: {"plan", "ui"}, idAC3: {"plan", "past", "ui", "two words"}, idAE2: {"plan", "Pair"},
+	} {
+		for i := range specs {
+			if specs[i].id == id {
+				specs[i].labels = ls
+			}
+		}
+	}
+	m := filterModel(t, board(t, specs...))
+	for _, c := range []struct {
+		text     string
+		pos      int
+		from, to int
+		names    []string
+	}{
+		{"", 0, 0, 0, []string{"plan", "ui", "Pair", "past"}},
+		{"p", 1, 0, 1, []string{"plan", "Pair", "past"}},
+		{"PA", 2, 0, 2, []string{"Pair", "past"}},
+		{"plan ", 5, 5, 5, []string{"ui", "Pair", "past"}},
+		{"plan p ui", 6, 5, 6, []string{"Pair", "past"}},
+		{"new pa", 4, 4, 6, []string{"Pair", "past"}},
+		{"pair p", 6, 5, 6, []string{"plan", "Pair", "past"}}, // another label than Pair
+		{"#p", 2, 0, 2, nil},
+		{"t", 1, 0, 1, nil}, // no label with a space
+	} {
+		got := m.wordOffer([]rune(c.text), c.pos)
+		if got.from != c.from || got.to != c.to || !slices.Equal(got.names, c.names) {
+			t.Errorf("%q at %d: %+v, want [%d, %d) %q", c.text, c.pos, got, c.from, c.to, c.names)
+		}
+	}
+}
+
+func TestLabelPromptCompletes(t *testing.T) {
+	t.Parallel()
+	src := source(board(t, labelBoardSpecs()...))
+	m := sized(New(src, Options{}), 80, 14)
+	cursorTo(t, m, idAF9, "")
+	send(m, "L")
+	typed(m, " s")
+	if got := statusRow(m); got != "labels: y s   spec" {
+		t.Errorf("status row %q", got)
+	}
+	send(m, "tab") // ac3, which has it, is closed and not on screen
+	wantText(t, m, "y spec")
+	typed(m, " ")
+	send(m, "tab", "tab", "shift+tab")
+	wantText(t, m, "y spec plan")
+	send(m, "enter")
+	wantCalls(t, src, "SetLabels "+idAF9+" add=[spec plan] remove=[]")
+}

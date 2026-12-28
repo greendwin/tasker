@@ -2,6 +2,8 @@ package tui
 
 import (
 	"cmp"
+	"iter"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -32,22 +34,27 @@ const offerGap = "  "
 // minOfferWidth is the fewest cells the offered names are drawn in.
 const minOfferWidth = 4
 
-// tagAt is the tag the cursor at pos is in or right after: the runes after its
-// "#". The cursor before the "#" is in no tag. Any Unicode space ends a word, as
-// in the matcher.
-func tagAt(text []rune, pos int) (from, to int, ok bool) {
-	start := pos
-	for start > 0 && !unicode.IsSpace(text[start-1]) {
-		start--
+// wordAt is the word the cursor at pos is in or right after, empty between two
+// spaces. Any Unicode space ends a word, as in the matcher.
+func wordAt(text []rune, pos int) (from, to int) {
+	from, to = pos, pos
+	for from > 0 && !unicode.IsSpace(text[from-1]) {
+		from--
 	}
-	if start == pos || text[start] != '#' {
+	for to < len(text) && !unicode.IsSpace(text[to]) {
+		to++
+	}
+	return from, to
+}
+
+// tagAt is the tag the cursor at pos is in or right after: the runes after its
+// "#". The cursor before the "#" is in no tag.
+func tagAt(text []rune, pos int) (from, to int, ok bool) {
+	from, to = wordAt(text, pos)
+	if from == pos || text[from] != '#' {
 		return 0, 0, false
 	}
-	end := pos
-	for end < len(text) && !unicode.IsSpace(text[end]) {
-		end++
-	}
-	return start + 1, end, true
+	return from + 1, to, true
 }
 
 // tagOffer completes the tag at pos of a filter's text under view: the labels
@@ -57,17 +64,37 @@ func (m *Model) tagOffer(view filterView, text []rune, pos int) offer {
 	if !ok {
 		return offer{}
 	}
-	typed := strings.ToLower(string(text[from:to]))
 	rest := string(text[:from-1]) + string(text[to:])
 	spelled := strings.Fields(strings.ToLower(rest))
 
 	b := m.src.Board()
+	shown := render.Matches(b, m.visibility(filter{text: rest, view: view}.match(b)))
+	names := labelsLike(string(text[from:to]), slices.Values(shown), func(l string) bool {
+		return slices.Contains(spelled, "#"+strings.ToLower(l))
+	})
+	return offer{from: from, to: to, names: names}
+}
+
+// wordOffer completes the word at pos of a list of labels: the labels of all the
+// board's tasks, closed ones too, but those that are in the list already.
+func (m *Model) wordOffer(text []rune, pos int) offer {
+	from, to := wordAt(text, pos)
+	listed := append(strings.Fields(string(text[:from])), strings.Fields(string(text[to:]))...)
+	names := labelsLike(string(text[from:to]), maps.Values(m.src.Board().Tasks), func(l string) bool {
+		return slices.Contains(listed, l)
+	})
+	return offer{from: from, to: to, names: names}
+}
+
+// labelsLike is the labels of tasks that start with typed, in any case, without
+// those skip accepts, the most used first.
+func labelsLike(typed string, tasks iter.Seq[*task.Task], skip func(label string) bool) []string {
+	typed = strings.ToLower(typed)
 	uses := map[string]int{}
-	for _, t := range render.Matches(b, m.visibility(filter{text: rest, view: view}.match(b))) {
+	for t := range tasks {
 		for _, l := range t.Labels {
-			low := strings.ToLower(l)
 			// A label ValidateLabel refuses may not be one word.
-			if strings.HasPrefix(low, typed) && !slices.Contains(spelled, "#"+low) && task.ValidateLabel(l) == nil {
+			if strings.HasPrefix(strings.ToLower(l), typed) && !skip(l) && task.ValidateLabel(l) == nil {
 				uses[l]++
 			}
 		}
@@ -79,7 +106,7 @@ func (m *Model) tagOffer(view filterView, text []rune, pos int) offer {
 	slices.SortFunc(names, func(a, b string) int {
 		return cmp.Or(cmp.Compare(uses[b], uses[a]), cmp.Compare(a, b))
 	})
-	return offer{from: from, to: to, names: names}
+	return names
 }
 
 // tab puts the next (dir 1) or the previous (dir -1) offered name into the
