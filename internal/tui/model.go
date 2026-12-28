@@ -176,6 +176,9 @@ type Model struct {
 	// shift is whether Shift is held, as far as the terminal reports it: the
 	// status bar then hints the capital keys. It is only set in normal mode.
 	shift bool
+	// textless is whether the terminal said it can report every key but not
+	// the text a key types. Capitals would then come as small letters.
+	textless bool
 
 	// prompt is the open line prompt, while mode is modePrompt.
 	prompt *prompt
@@ -252,6 +255,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.counted(msg)
 	case newVersionMsg:
 		m.newVersion = NewVersion(msg)
+	case tea.KeyboardEnhancementsMsg:
+		// The terminal answers for the mode it was asked in, so what it lacks
+		// in normal mode is kept.
+		if msg.SupportsAllKeysAsEscapeCodes() && !msg.SupportsAssociatedText() {
+			m.textless, m.shift = true, false
+		}
 	case tea.KeyReleaseMsg:
 		if isShift(msg.Code) {
 			m.shift = false
@@ -315,12 +324,13 @@ func bareModifier(code rune) bool {
 
 // View is the whole screen, in the alternate buffer. In normal mode it asks
 // for every key press and release, so that Shift alone is seen; a terminal
-// without the kitty keyboard protocol ignores that. Alternate keys are not
-// asked for: with them a ctrl+ key is named by the US layout.
+// without the kitty keyboard protocol ignores that, and one that has no text
+// for the keys is not asked. Alternate keys are not asked for: with them a
+// ctrl+ key is named by the US layout.
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.screen())
 	v.AltScreen = true
-	if m.mode == modeNormal {
+	if m.mode == modeNormal && !m.textless {
 		v.KeyboardEnhancements = tea.KeyboardEnhancements{
 			ReportEventTypes:           true,
 			ReportAllKeysAsEscapeCodes: true,

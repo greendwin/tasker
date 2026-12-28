@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -105,6 +106,32 @@ func TestViewAsksForShiftInNormalModeOnly(t *testing.T) {
 		}
 		if got := m.View().KeyboardEnhancements; got != c.want {
 			t.Errorf("%s: KeyboardEnhancements = %+v, want %+v", name, got, c.want)
+		}
+	}
+}
+
+// A terminal that reports every key but no text would type "a" for Shift+A, so
+// the TUI stops asking it for the reports, for good.
+func TestViewStopsAskingATerminalWithoutText(t *testing.T) {
+	t.Parallel()
+	const allKeys, text = ansi.KittyReportAllKeysAsEscapeCodes, ansi.KittyReportAssociatedKeys
+	for name, c := range map[string]struct {
+		flags []int
+		asks  bool
+	}{
+		"every key without text":            {flags: []int{allKeys}},
+		"later without either":              {flags: []int{allKeys, ansi.KittyDisambiguateEscapeCodes}},
+		"every key with text":               {flags: []int{allKeys | text}, asks: true},
+		"neither, as outside normal mode":   {flags: []int{ansi.KittyDisambiguateEscapeCodes}, asks: true},
+		"no answer, as in most terminals":   {asks: true},
+		"with text, then outside, and back": {flags: []int{allKeys | text, 0, allKeys | text}, asks: true},
+	} {
+		m := sized(New(source(standardBoard(t)), Options{}), 80, 20)
+		for _, f := range c.flags {
+			m.Update(tea.KeyboardEnhancementsMsg{Flags: f})
+		}
+		if got := m.View().KeyboardEnhancements != (tea.KeyboardEnhancements{}); got != c.asks {
+			t.Errorf("%s: asks = %t, want %t", name, got, c.asks)
 		}
 	}
 }
