@@ -293,3 +293,24 @@ func TestQuestionClosesWhenItsTaskLeavesTheTree(t *testing.T) {
 		})
 	}
 }
+
+// The keys are the only hint of how to answer, so a narrow window shortens the
+// text before them.
+func TestQuestionKeepsItsKeysInANarrowWindow(t *testing.T) {
+	t.Parallel()
+	const keys = "  d again  esc cancel"
+	for w, want := range map[int]string{
+		54: "[DONE]  1 unfinished subtask too?" + keys,
+		53: "[DONE]  1 unfinished subtask to…" + keys,
+		32: "[DONE]  1 …" + keys,
+		29: "[DONE]" + keys,
+		20: "[DONE]  d again  es…",
+	} {
+		m, _, _ := questionModel(t, Options{})
+		sized(m, w, 14)
+		send(m, "d")
+		if got := ansi.Strip(m.questionBar(w)); got != want {
+			t.Errorf("%d cells: %q, want %q", w, got, want)
+		}
+	}
+}

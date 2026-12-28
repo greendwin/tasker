@@ -129,7 +129,7 @@ func (m *Model) lookAgain(b *task.Board) {
 }
 
 // questionBar is the open question as the status row draws it, in at most w
-// cells.
+// cells. What does not fit is cut from its text: the keys say how to answer.
 func (m *Model) questionBar(w int) string {
 	st, q := m.styles(), m.question
 	badge, _ := m.drawBadge(q.badge, q.style)
@@ -138,6 +138,9 @@ func (m *Model) questionBar(w int) string {
 	if !m.answers() {
 		yes = st.Count(hintLine(render.NewStyles(false), key))
 	}
-	row := badge + hintSep + q.text + hintSep + yes + hintSep + hintLine(st, []hint{{"esc", "cancel"}})
-	return ansi.Truncate(row, w, "…")
+	keys := hintSep + yes + hintSep + hintLine(st, []hint{{"esc", "cancel"}})
+	if room := w - ansi.StringWidth(badge+hintSep+keys); room > 1 {
+		badge += hintSep + ansi.Truncate(q.text, room, "…")
+	}
+	return ansi.Truncate(badge+keys, w, "…")
 }
