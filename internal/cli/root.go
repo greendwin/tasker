@@ -225,6 +225,7 @@ func runEnv(e *env, args []string, stdin io.Reader) int {
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 	addCompletionInstall(e, cmd)
+	paintHelp(e, cmd)
 
 	err := cmd.Execute()
 	// The warnings come last: after the command's own output and, when it

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -201,5 +202,47 @@ func TestAnErrorsPrefixIsRed(t *testing.T) {
 	Run([]string{"--color=never", "view", "zz9"}, &out, &errOut, dir)
 	if got := errOut.String(); !strings.HasPrefix(got, plainErr) {
 		t.Errorf("--color=never: stderr = %q", got)
+	}
+}
+
+// b5: help has bold headings and cyan commands and flags, and says the same as
+// it does plain.
+func TestHelpIsPainted(t *testing.T) {
+	const bold, cyan = "\x1b[1m", "\x1b[36m"
+	help := func(args ...string) string {
+		t.Helper()
+		return runColor(t, t.TempDir(), args...)
+	}
+	for _, cmd := range [][]string{{}, {"todo"}, {"cat"}, {"search"}, {"completion", "bash"}, {"sync"}} {
+		plain := help(append(slices.Clone(cmd), "--help")...)
+		painted := help(append(slices.Clone(cmd), "--help", "--color=always")...)
+		if strings.Contains(plain, "\x1b") {
+			t.Errorf("%v: painted into a buffer:\n%q", cmd, plain)
+		}
+		if got := xansi.Strip(painted); got != plain {
+			t.Errorf("%v: painted help says\n%s\nwant\n%s", cmd, got, plain)
+		}
+		if viaHelp := help(append([]string{"--color=always", "help"}, cmd...)...); viaHelp != painted {
+			t.Errorf("%v: tasker help prints\n%q\nwant\n%q", cmd, viaHelp, painted)
+		}
+	}
+	for _, c := range []struct {
+		cmd  string
+		want []string
+	}{
+		{"", []string{bold + "Usage:", bold + "Available Commands:", bold + "Flags:",
+			"\n  " + cyan + "tasker", "\n  " + cyan + "add\x1b", "\n  " + cyan + "-V\x1b", " " + cyan + "--version\x1b"}},
+		{"todo", []string{bold + "Global Flags:", "\n  " + cyan + "tasker todo\x1b", "\n      " + cyan + "--scope\x1b"}},
+	} {
+		got := help(strings.Fields("--color=always " + c.cmd + " --help")...)
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%q: help lacks %q:\n%q", c.cmd, w, got)
+			}
+		}
+	}
+	// The text before the usage stays as it is.
+	if got := help("--color=always", "todo", "--help"); !strings.HasPrefix(got, "Add the todo label, or todo/<scope> with --scope,") {
+		t.Errorf("help starts %q", got[:60])
 	}
 }
