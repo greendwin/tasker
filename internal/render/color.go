@@ -42,7 +42,10 @@ type Styles struct {
 	// Warn styles the headline of a refusal, a command that could have gone
 	// ahead had it been asked for again, and the prefix of a warning.
 	Warn func(string) string
-	// Command styles a command to type, and a file's content to paste.
+	// Error styles the prefix of an error.
+	Error func(string) string
+	// Command styles a command to type, one in a help text, a key in the TUI,
+	// and a file's content to paste.
 	Command func(string) string
 	// Label returns the style of one label's "#label" tag in a row.
 	Label func(label string) func(string) string
@@ -56,7 +59,7 @@ func NewStyles(enabled bool) Styles {
 			Ref: plain, RefDigit: plain, RefRest: plain, Pending: plain, Progress: plain,
 			Done: plain, Cancelled: plain, Review: plain, Count: plain,
 			Cat: plain, Mark: plain, Section: plain, Success: plain,
-			Warn: plain, Command: plain,
+			Warn: plain, Error: plain, Command: plain,
 			Label: func(string) func(string) string { return plain },
 		}
 	}
@@ -75,6 +78,7 @@ func NewStyles(enabled bool) Styles {
 		Section:   styleFunc(color.Bold),
 		Success:   styleFunc(color.FgGreen),
 		Warn:      styleFunc(color.FgHiYellow),
+		Error:     styleFunc(color.FgRed),
 		Command:   styleFunc(color.FgCyan),
 		Label: func(label string) func(string) string {
 			return styleFunc(labelAttr(label))

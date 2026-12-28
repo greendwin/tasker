@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	xansi "github.com/charmbracelet/x/ansi"
+
 	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/testrepo"
 	"github.com/greendwin/tasker/internal/tui"
@@ -98,7 +100,7 @@ func TestFailedSyncDoesNotWaitForTheCheck(t *testing.T) {
 	if took := time.Since(start); took > 1500*time.Millisecond {
 		t.Errorf("two failed syncs took %v", took)
 	}
-	if code != 1 || errOut.String() != "tasker: cannot reach origin: connection refused\n" || !line.Warn {
+	if code != 1 || xansi.Strip(errOut.String()) != "tasker: cannot reach origin: connection refused\n" || !line.Warn {
 		t.Errorf("exit %d, stderr %q, status line %+v", code, &errOut, line)
 	}
 }

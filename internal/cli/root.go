@@ -129,6 +129,12 @@ func printWarning(e *env, w string) {
 	fmt.Fprintln(e.stderr, st.Warn("tasker: warning:"), strings.TrimPrefix(w, "tasker: "))
 }
 
+// printError is an error on stderr, its "tasker:" in the error colour.
+func printError(e *env, err error) {
+	st := render.NewStyles(e.colorFor(e.stderr))
+	fmt.Fprintln(e.stderr, st.Error("tasker:"), message(err))
+}
+
 // isTerminal reports whether w is a terminal. It is a variable so that a test
 // can answer the question the other way: a test writes to a buffer, so the
 // terminal case is one no test could otherwise reach.
@@ -179,7 +185,7 @@ func Execute() {
 	}
 	dir, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "tasker: %s\n", err)
+		printError(&env{stderr: os.Stderr}, err)
 		os.Exit(1)
 	}
 	os.Exit(Run(os.Args[1:], os.Stdout, os.Stderr, dir))
@@ -230,7 +236,7 @@ func runEnv(e *env, args []string, stdin io.Reader) int {
 		if errors.Is(err, errRefused) {
 			return 1
 		}
-		fmt.Fprintf(stderr, "tasker: %s\n", message(err))
+		printError(e, err)
 		var st *exitStatusError
 		if errors.As(err, &st) {
 			return st.code
@@ -242,7 +248,7 @@ func runEnv(e *env, args []string, stdin io.Reader) int {
 
 // message is an error as tasker reports it. The lower layers already prefix
 // their errors with "tasker: " so that they read correctly when wrapped; the
-// prefix is stripped here because Run adds it back exactly once.
+// prefix is stripped here because printError adds it back exactly once.
 func message(err error) string {
 	return strings.TrimPrefix(err.Error(), "tasker: ")
 }

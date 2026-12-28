@@ -14,6 +14,7 @@
 - **New:** TUI: in the `L` prompt `tab` completes a label from those on the board, which are listed beside the text, the most used first.
 - **Changed:** TUI: `u` right after a comment still undoes the action before it, and now adds `the comment stays`.
 - **Changed:** `tasker todo` without `--scope` leaves a task marked `todo/<scope>` as it is and says `already todo`, as `t` in the TUI does; it used to add `todo` too.
+- **New:** in a terminal the `tasker:` before an error is red.
 - **Fixed:** TUI: `u` no longer gives a task a second alias when another process gave it one in the same moment.
 - **Fixed:** TUI: in a terminal that reports every key but not the text it types, capitals and symbols work; the hints for `Shift` do not show there.
 - TUI: the status bar's key hints and prompts line up with the category headers.

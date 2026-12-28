@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	xansi "github.com/charmbracelet/x/ansi"
+
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
@@ -174,5 +176,30 @@ func TestATerminalIsPaintedByDefault(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "\x1b") {
 		t.Errorf("a terminal list is not painted:\n%q", out.String())
+	}
+}
+
+// f6: the prefix of an error is red, whichever stream stdout is.
+func TestAnErrorsPrefixIsRed(t *testing.T) {
+	clearNoColor(t)
+	dir := testrepo.New(t)
+	const plainErr = `tasker: no task matching "zz9"`
+
+	var out, errOut bytes.Buffer
+	asTerminal(t, &errOut)
+	if code := Run([]string{"view", "zz9"}, &out, &errOut, dir); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if got := errOut.String(); !strings.HasPrefix(got, "\x1b[31mtasker:\x1b[") || strings.Count(got, "\x1b") != 2 {
+		t.Errorf("stderr = %q, want a red prefix alone", got)
+	}
+	if got := xansi.Strip(errOut.String()); !strings.HasPrefix(got, plainErr) {
+		t.Errorf("stderr = %q, want it to start %q", got, plainErr)
+	}
+
+	errOut.Reset()
+	Run([]string{"--color=never", "view", "zz9"}, &out, &errOut, dir)
+	if got := errOut.String(); !strings.HasPrefix(got, plainErr) {
+		t.Errorf("--color=never: stderr = %q", got)
 	}
 }
