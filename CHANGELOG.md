@@ -11,7 +11,7 @@
 - `tasker completion bash --install` and `tasker completion zsh --install` set completion up in `~/.bashrc` or `~/.zshrc`; running them again changes nothing. A read-only file is left alone.
 - **Changed:** TUI: hiding closed tasks with `a` or `A` also hides those that closed during the session, which used to stay until you quit. `a` hides at once when every closed task of the story, or of the category, is on screen already.
 - **Changed:** TUI: the result of a sync reads like the other status messages: `synced with origin: sent 1 task`.
-- **Fixed:** Tab in a shell that still has mcp-tasker's completion loaded no longer prints `unmatched '`; it offers nothing until you open a new shell.
+- **Fixed:** Tab in a shell that still has mcp-tasker's completion loaded no longer prints `unmatched '`. Open a new shell to have refs and commands completed.
 - **Changed:** `Ctrl+C` or SIGTERM during a command that has begun to write lets the whole command finish, so its writes still become one commit; tasker then exits with 130 or 143. A second one exits at once. It used to stop between two writes. `$EDITOR` is not affected.
 - **Changed:** `tasker search` refuses an empty `--label` or `--status`, which matched nothing or everything.
 - **Fixed:** a `tasker upgrade` whose `.tasker/` import fails partway takes back what it wrote, so the next run imports everything. When the board lacks tasks of `.tasker/`, a rerun names their old ids instead of saying "already imported".
