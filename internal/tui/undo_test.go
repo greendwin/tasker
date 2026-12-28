@@ -210,7 +210,7 @@ func TestUndoPassesOver(t *testing.T) {
 		src.reverts = []fakeRevert{{rev: task.Reverted{Instead: "cancelled, it has changed since"}}}
 		send(m, "u")
 		wantReverts(t, src, "c2")
-		wantMsg(t, m, "undid: done "+headerRefOf(t, src, idZZ1)+"; cancelled, it has changed since", false)
+		wantMsg(t, m, "already cancelled: done "+headerRefOf(t, src, idZZ1), false)
 		send(m, "U")
 		wantMsg(t, m, "nothing to redo", false)
 	})
@@ -228,7 +228,7 @@ func TestUndoFailsThenFinishes(t *testing.T) {
 			{err: errors.New("tasker: again")},
 		}
 		send(m, "u")
-		wantMsg(t, m, "boom · landed: "+headerRefOf(t, src, idZZ1), true)
+		wantMsg(t, m, "boom · partly undone: "+headerRefOf(t, src, idZZ1), true)
 		send(m, "U")
 		wantMsg(t, m, "nothing to redo", false)
 		send(m, "u")
@@ -247,12 +247,14 @@ func TestUndoFailsThenFinishes(t *testing.T) {
 		src.reverts = []fakeRevert{
 			{rev: task.Reverted{Written: []string{idZZ1}, Pulled: pulled(idAE2)}, err: boom, commits: 2},
 			{rev: task.Reverted{Pulled: pulled(idAB1)}, err: boom, commits: 1},
+			{rev: task.Reverted{Written: []string{"gone"}}, err: boom, commits: 1}, // a removal
 			{err: boom},
 			{},
 		}
 		for _, want := range []string{
-			"boom · landed: " + zz1 + " · pulled back: " + ae2,
-			"boom · pulled back: " + ab1,
+			"boom · partly undone: " + zz1 + " · pulled back: " + ae2,
+			"boom · partly undone · pulled back: " + ab1,
+			"boom · partly undone",
 			"boom",
 		} {
 			send(m, "u")
@@ -260,6 +262,14 @@ func TestUndoFailsThenFinishes(t *testing.T) {
 		}
 		send(m, "u")
 		wantMsg(t, m, "undid: start "+zz1+"; pulled back "+ae2+", "+ab1, false)
+	})
+	t.Run("a failed redo says so", func(t *testing.T) {
+		t.Parallel()
+		m, src := undoModel(t, 80)
+		send(m, "s", "u")
+		src.reverts = []fakeRevert{{rev: task.Reverted{Written: []string{"gone"}}, err: errors.New("tasker: boom"), commits: 1}}
+		send(m, "U")
+		wantMsg(t, m, "boom · partly redone", true)
 	})
 	t.Run("the failed try had done it all", func(t *testing.T) {
 		t.Parallel()
@@ -338,6 +348,7 @@ func TestUndoMessages(t *testing.T) {
 	done := "done " + ref(idZZ1)
 	changed := task.Left{ID: idCJ5, Reason: task.LeftChanged}
 	open := task.Left{ID: idAB1, Reason: task.LeftOpen}
+	cat := task.Left{ID: "c1", Reason: task.LeftNameTaken, Category: true}
 	written := []string{idZZ1}
 	for _, tt := range []struct {
 		name string
@@ -352,6 +363,12 @@ func TestUndoMessages(t *testing.T) {
 			done + "; 1 task left as it is: changed since", false},
 		{"partly, several reasons", task.Reverted{Written: written, Left: []task.Left{open, changed}},
 			done + "; 2 tasks left as they are: it has open subtasks", false},
+		{"partly, a category", task.Reverted{Written: written, Left: []task.Left{cat}},
+			done + "; 1 category left as it is: the name is taken", false},
+		{"partly, categories", task.Reverted{Written: written, Left: []task.Left{cat, cat}},
+			done + "; 2 categories left as they are: the name is taken", false},
+		{"partly, both kinds", task.Reverted{Written: written, Left: []task.Left{cat, open, changed}},
+			done + "; 2 tasks and 1 category left as they are: the name is taken", false},
 		{"not at all", task.Reverted{Left: []task.Left{changed, open}}, done + ": changed since", true},
 		{"pulled back", task.Reverted{Written: written, Pulled: []*task.Task{b.Tasks[idAE2], b.Tasks[idAB1]}},
 			done + "; pulled back " + ref(idAE2) + ", " + ref(idAB1), false},
@@ -455,6 +472,54 @@ func TestUndoLongSubjectAfterAWarning(t *testing.T) {
 	}
 	if w := ansi.StringWidth(got); w != 60 {
 		t.Errorf("status %q is %d cells, want all 60 used", got, w)
+	}
+}
+
+// A long warning is cut, so that what the undo did stays on the bar.
+func TestUndoAfterALongWarning(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		width int
+		rev   task.Reverted
+		tail  string
+	}{
+		{"half the bar", 60, task.Reverted{Written: []string{idZZ1}}, "… · undid: done "},
+		{"a long rest", 60, task.Reverted{Written: []string{idZZ1}, Left: []task.Left{{ID: idCJ5, Reason: task.LeftChanged}}},
+			"…; 1 task left as it is: changed since"},
+		{"no room", 50, task.Reverted{Written: []string{idZZ1}, Left: []task.Left{{ID: idCJ5, Reason: task.LeftChanged}}},
+			"…; 1 task left as it is: changed since"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m, src := undoModel(t, tt.width)
+			send(m, "d")
+			src.commandWarning = strings.Repeat("gc failed ", 12)
+			src.reverts = []fakeRevert{{rev: tt.rev, commits: 1}}
+			send(m, "u")
+			if got := statusRow(m); !strings.Contains(got, " · undid: ") || !strings.Contains(got, tt.tail) || ansi.StringWidth(got) > tt.width {
+				t.Errorf("status = %q, want %q in %d cells", got, tt.tail, tt.width)
+			}
+		})
+	}
+}
+
+func TestUndoAlreadyClosed(t *testing.T) {
+	t.Parallel()
+	m, src := undoModel(t, 200)
+	subject := "done " + headerRefOf(t, src, idZZ1)
+	for _, tt := range []struct {
+		rev  task.Reverted
+		want string
+	}{
+		{task.Reverted{Instead: "closed, it is already pushed"}, "already closed: " + subject},
+		{task.Reverted{Instead: "cancelled, it has subtasks", Left: []task.Left{{ID: idCJ5, Reason: task.LeftChanged}}},
+			"already cancelled: " + subject + "; 1 task left as it is: changed since"},
+	} {
+		send(m, "d")
+		src.reverts = []fakeRevert{{rev: tt.rev}}
+		send(m, "u")
+		wantMsg(t, m, tt.want, false)
 	}
 }
 

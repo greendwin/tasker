@@ -695,7 +695,7 @@ func TestRevertNewCategory(t *testing.T) {
 
 				got, undo := revert(t, a, step)
 				if row.left != "" {
-					wantReverted(t, got, nil, task.Left{ID: id, Reason: row.left})
+					wantReverted(t, got, nil, task.Left{ID: id, Reason: row.left, Category: true})
 					if boardTip(t, dir) != tip {
 						t.Error("the board moved")
 					}
@@ -742,7 +742,7 @@ func TestRedoNewCategoryNameTaken(t *testing.T) {
 				newCat(t, a, "Ideas")
 				tip := boardTip(t, dir)
 				got, _ := revert(t, a, undo)
-				wantReverted(t, got, nil, task.Left{ID: id, Reason: task.LeftNameTaken})
+				wantReverted(t, got, nil, task.Left{ID: id, Reason: task.LeftNameTaken, Category: true})
 				if boardTip(t, dir) != tip {
 					t.Error("the board moved")
 				}
@@ -769,6 +769,6 @@ func TestRevertRemovedCategory(t *testing.T) {
 		_, undo = revert(t, a, again)
 		mustCreateCat(t, a, "Story", "bugs")
 		got, _ = revert(t, a, undo)
-		wantReverted(t, got, nil, task.Left{ID: f.bugs, Reason: task.LeftStories})
+		wantReverted(t, got, nil, task.Left{ID: f.bugs, Reason: task.LeftStories, Category: true})
 	})
 }

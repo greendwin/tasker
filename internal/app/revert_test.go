@@ -606,7 +606,7 @@ func TestRevertCategoryNameTaken(t *testing.T) {
 		newCat(t, a, "Bugs")
 		theirs := stateOf(a.Board())
 		got, _ := revert(t, a, step)
-		wantReverted(t, got, nil, task.Left{ID: f.bugs, Reason: task.LeftNameTaken})
+		wantReverted(t, got, nil, task.Left{ID: f.bugs, Reason: task.LeftNameTaken, Category: true})
 		wantState(t, "undone", a, theirs)
 	})
 }
@@ -621,7 +621,7 @@ func TestRevertGoneCategory(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, undo := revert(t, a, step)
-		wantReverted(t, got, nil, task.Left{ID: f.bugs, Reason: task.LeftChanged})
+		wantReverted(t, got, nil, task.Left{ID: f.bugs, Reason: task.LeftChanged, Category: true})
 		if len(undo.Commits) != 0 {
 			t.Errorf("the undo wrote %v", undo.Commits)
 		}

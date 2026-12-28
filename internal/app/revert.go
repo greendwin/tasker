@@ -74,6 +74,9 @@ type revertPlan struct {
 	// settled are the new ones that were cancelled or closed before.
 	settled map[string]bool
 
+	// categories are the ids of the step that are categories, not tasks.
+	categories map[string]bool
+
 	// left is why a field or the place of an id was left alone, leftStatus why
 	// its status was: a pull-back settles the latter.
 	left, leftStatus reasons
@@ -105,8 +108,12 @@ type fieldWrite struct {
 type place struct{ parent, cat, ord string }
 
 func newRevertPlan(a *App, step gitbug.Step) *revertPlan {
+	categories := map[string]bool{}
+	for _, c := range step.Changes {
+		categories[c.ID] = c.After.Category
+	}
 	return &revertPlan{
-		a: a, step: step, cats: map[string]bool{},
+		a: a, step: step, cats: map[string]bool{}, categories: categories,
 		left: reasons{}, leftStatus: reasons{}, instead: reasons{},
 		settled: map[string]bool{},
 		landed:  map[string]bool{}, pulledBack: map[string]bool{},
@@ -552,7 +559,7 @@ func (p *revertPlan) report() *task.Reverted {
 			reason, ok = p.leftStatus[id]
 		}
 		if ok {
-			out.Left = append(out.Left, task.Left{ID: id, Reason: reason})
+			out.Left = append(out.Left, task.Left{ID: id, Reason: reason, Category: p.categories[id]})
 		}
 	}
 	return out

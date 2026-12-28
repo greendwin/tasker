@@ -25,11 +25,11 @@ type undoStep struct {
 }
 
 // reverting is u or U: the verb of its commit, and how the bar says it.
-type reverting struct{ verb, done, notDone string }
+type reverting struct{ verb, done, notDone, partly string }
 
 var (
-	undoing = reverting{"undo", "undid", "not undone"}
-	redoing = reverting{"redo", "redid", "not redone"}
+	undoing = reverting{"undo", "undid", "not undone", "partly undone"}
+	redoing = reverting{"redo", "redid", "not redone", "partly redone"}
 )
 
 // steps is the list r takes its steps from and the one they then go to.
@@ -74,7 +74,14 @@ func (m *Model) revertLast(r reverting, force bool) {
 		if err != nil && !(errors.Is(err, task.ErrReadBack) && wrote(rev)) {
 			(*from)[last].tried, (*from)[last].pulled = made, pulled
 			m.setError(err)
-			m.appendRefs("landed", m.tasksByID(rev.Written))
+			if wrote(rev) {
+				// Not all of what was written is a task on the board.
+				partly := r.partly
+				if ts := m.tasksByID(rev.Written); len(ts) > 0 {
+					partly += ": " + headerRefs(ts)
+				}
+				m.appendMsg(partly)
+			}
 			m.appendRefs("pulled back", rev.Pulled)
 			return
 		}
@@ -115,16 +122,15 @@ func (m *Model) showReverted(r reverting, subject string, rev *task.Reverted, so
 		m.setStatus(fitSubject(r.notDone+": ", subject, ": "+rev.Left[0].Reason, m.width), true)
 		return
 	}
-	var rest string
-	if rev.Instead != "" {
+	done, rest := r.done, ""
+	if !some { // someone else closed what the step created
+		how, _, _ := strings.Cut(rev.Instead, ",")
+		done = "already " + how
+	} else if rev.Instead != "" {
 		rest += "; " + rev.Instead
 	}
-	if n := len(rev.Left); n > 0 {
-		left := "1 task left as it is"
-		if n > 1 {
-			left = fmt.Sprintf("%d tasks left as they are", n)
-		}
-		rest += "; " + left + ": " + rev.Left[0].Reason
+	if len(rev.Left) > 0 {
+		rest += "; " + leftAsIs(rev.Left)
 	}
 	if len(rev.Pulled) > 0 {
 		rest += "; pulled back " + headerRefs(rev.Pulled)
@@ -139,9 +145,51 @@ func (m *Model) showReverted(r reverting, subject string, rev *task.Reverted, so
 	}
 	room := m.width
 	if m.msg != "" { // a warning, which setNotice appends to
+		m.msg = fitWarning(m.msg, done+": ", subject, rest, m.width)
 		room -= ansi.StringWidth(m.msg + msgSep)
 	}
-	m.setNotice(fitSubject(r.done+": ", subject, rest, room))
+	m.setNotice(fitSubject(done+": ", subject, rest, room))
+}
+
+// leftAsIs says how many tasks and categories were left alone, with the first
+// reason.
+func leftAsIs(left []task.Left) string {
+	cats := 0
+	for _, l := range left {
+		if l.Category {
+			cats++
+		}
+	}
+	var what []string
+	for _, k := range []struct {
+		n         int
+		one, many string
+	}{{len(left) - cats, "task", "tasks"}, {cats, "category", "categories"}} {
+		switch {
+		case k.n == 1:
+			what = append(what, "1 "+k.one)
+		case k.n > 1:
+			what = append(what, fmt.Sprintf("%d %s", k.n, k.many))
+		}
+	}
+	as := "as it is"
+	if len(left) > 1 {
+		as = "as they are"
+	}
+	return strings.Join(what, " and ") + " left " + as + ": " + left[0].Reason
+}
+
+// minSubject is the cells of the subject a warning before it cannot take.
+const minSubject = 4
+
+// fitWarning cuts warning for head, subject and rest to stay on a bar of w
+// cells after it: it gets what they leave free, or half the bar if that is
+// more and head, rest and a bit of the subject still fit.
+func fitWarning(warning, head, subject, rest string, w int) string {
+	w -= ansi.StringWidth(msgSep)
+	fixed, subj := ansi.StringWidth(head+rest), ansi.StringWidth(oneLine(subject))
+	free, most := w-fixed-subj, w-fixed-min(subj, minSubject)
+	return ansi.Truncate(warning, max(min(max(free, w/2), most), 1), "…")
 }
 
 // fitSubject is head, subject and rest, with subject cut so that they fit in w

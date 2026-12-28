@@ -74,6 +74,7 @@ func (p *revertPlan) planRestores() error {
 			return err
 		}
 		if isCategory(s) {
+			p.categories[r.ID] = true
 			if !s.Closed && p.a.liveCategoryNamed(s.Title, nil) != nil {
 				p.left.leave(r.ID, task.LeftNameTaken)
 				continue
