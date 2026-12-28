@@ -25,6 +25,10 @@ type prompt struct {
 	editor func(string) tea.Cmd
 	// change runs after a key or a paste changed the text, with the new text.
 	change func(string)
+	// complete is what tab can put at pos of the text, nil in a prompt
+	// without completion; cycle is the completion under way.
+	complete func(text []rune, pos int) offer
+	cycle    *cycle
 	// cancel runs on esc and ctrl+c, once the prompt is closed. A prompt that
 	// has one closes at the first of them, changed text or not.
 	cancel func()
@@ -82,6 +86,15 @@ func (m *Model) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 	if p.cancel == nil && m.armDiscard(k, &p.armed, p.line.String() != p.orig) {
 		return nil
 	}
+	if p.complete != nil && (k == "tab" || k == "shift+tab") {
+		dir := 1
+		if k == "shift+tab" {
+			dir = -1
+		}
+		p.tab(dir)
+		return nil
+	}
+	p.cycle = nil
 	switch k {
 	case "esc", "ctrl+c":
 		m.closePrompt()
@@ -125,9 +138,9 @@ func promptText(s string) []rune {
 }
 
 // promptBar is the status row while a prompt is open: the label and the
-// input, never wider than the window. When both do not fit the label is kept
-// and the input scrolls, so the cursor stays visible; a label wider than the
-// row is cut.
+// input, then the names tab offers in the room that is left, never wider than
+// the window. When label and input do not fit the label is kept and the input
+// scrolls, so the cursor stays visible; a label wider than the row is cut.
 func (m *Model) promptBar() string {
 	p := m.prompt
 	label := p.label
@@ -136,5 +149,9 @@ func (m *Model) promptBar() string {
 		label += " "
 	}
 	label = ansi.Truncate(label, m.width, "")
-	return label + p.line.view(m.width-ansi.StringWidth(label))
+	row := label + p.line.view(m.width-ansi.StringWidth(label))
+	if offers := p.offersView(m.styles(), m.width-ansi.StringWidth(row)-len(offerGap)); offers != "" {
+		row += offerGap + offers
+	}
+	return row
 }

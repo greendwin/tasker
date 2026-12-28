@@ -129,11 +129,28 @@ func StoryOf(b *task.Board, id string) string {
 func Lines(b *task.Board, v Visibility, o Options) []Line {
 	vis, folded := visible(b, v), v.Folded
 	if v.Match != nil {
-		shown := vis
-		vis = MatchSet(b, func(t *task.Task) bool { return shown[t.ID] && v.Match(t) })
+		vis = MatchSet(b, v.matchIn(vis))
 		folded = nil
 	}
 	return lines(b, vis, v.filter(b), v.All, v.Match == nil, v.TUI, folded, v.Match, o)
+}
+
+// Matches is the tasks Lines draws undimmed under v, whose Match is set, in no
+// particular order.
+func Matches(b *task.Board, v Visibility) []*task.Task {
+	var out []*task.Task
+	match := v.matchIn(visible(b, v))
+	for _, t := range b.Tasks {
+		if match(t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// matchIn is Match among the tasks of shown.
+func (v Visibility) matchIn(shown map[string]bool) func(*task.Task) bool {
+	return func(t *task.Task) bool { return shown[t.ID] && v.Match(t) }
 }
 
 // filter is what a row under v counts beneath it: everything with All,

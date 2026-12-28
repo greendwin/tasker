@@ -49,6 +49,8 @@ func TestListTasksFilters(t *testing.T) {
 		{"text", map[string]any{"text": "LOCK windows"}, bugs + winRow},
 		{"blank text", map[string]any{"text": "  "}, bugs},
 		{"text and all", map[string]any{"text": "w", "all": true}, bugs + winRow + downRow + "\n\n" + oldGroup},
+		{"tag in the text", map[string]any{"text": "#tod"}, bugs + winRow},
+		{"tag, text and all", map[string]any{"text": "#todo down", "all": true}, bugs + downRow},
 		{"status", map[string]any{"status": []string{"done"}}, bugs + downRow + "\n\n" + oldGroup},
 		{"label", map[string]any{"label": []string{"ui"}}, bugs + winRow},
 		{"labels", map[string]any{"label": []string{"ui", "todo/x"}, "all": true}, bugs + downRow},

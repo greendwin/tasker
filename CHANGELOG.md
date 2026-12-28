@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Changed:** a word `#tag` in the TUI's filter, in `tasker search` and in the `text` of the MCP tool `list_tasks` finds the tasks with a label that starts with it, in any case; with other words, all must match. It used to be searched as plain text.
+- TUI: in the filter `tab` completes a `#tag`, and the labels to choose from are listed beside the text.
+
 ## 0.10.0 — 2026-12-28
 
 - TUI: `u` undoes the last action made in this session and `U` brings it back, one action per press, for every edit except comments; a sync is not one. What someone else changed since is left alone, and the status bar says so. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled.

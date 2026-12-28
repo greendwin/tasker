@@ -283,7 +283,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		switch m.mode {
 		case modePrompt:
 			p := m.prompt
-			p.armed = false
+			p.armed, p.cycle = false, nil
 			p.edit(func() { p.line.insert(msg.Content) })
 		case modeEdit:
 			m.edit.line.insert(msg.Content)
@@ -419,6 +419,11 @@ type lineKey struct{ id, cat string }
 
 func keyOf(l render.Line) lineKey { return lineKey{l.TaskID, l.Cat} }
 
+// visibility is what the tree shows, narrowed to what match accepts.
+func (m *Model) visibility(match func(*task.Task) bool) render.Visibility {
+	return render.Visibility{All: m.all, TUI: true, Folded: m.folded, Shown: m.shown, Kept: m.kept, Match: match}
+}
+
 // rebuild recomputes the lines from the board and the visibility choices. The cursor
 // stays on the line with the same key; if that line is gone, on the same
 // index, clamped. The first build puts it on the first task row.
@@ -429,7 +434,7 @@ func (m *Model) rebuild() {
 		place = m.placeBeforeRebuild()
 	}
 	b := m.src.Board()
-	v := render.Visibility{All: m.all, TUI: true, Folded: m.folded, Shown: m.shown, Kept: m.kept, Match: m.filterMatch()}
+	v := m.visibility(m.filterMatch())
 	m.lines = render.Lines(b, v, render.Options{Color: m.opts.Color})
 	m.plain = render.Lines(b, v, render.Options{})
 	m.recordKept()

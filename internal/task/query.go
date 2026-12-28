@@ -11,7 +11,8 @@ import (
 type Query struct {
 	// Text is split into words at whitespace. Each word must be found, in any
 	// case, in the task's title, alias or description, or name the task as
-	// alias/id.
+	// alias/id. A word #tag must instead start one of the task's labels, in
+	// any case; a lone # is any label.
 	Text string
 	// Statuses are alternatives. Asking for a closed one needs no All.
 	Statuses []Status
@@ -73,12 +74,19 @@ func (q Query) matchPlace(b *Board, t *Task) bool {
 }
 
 // queryWord is one word of the text in lower case, and the id of the task it
-// names when it is an alias/id.
-type queryWord struct{ text, id string }
+// names when it is an alias/id. A tag's text is without its "#".
+type queryWord struct {
+	text, id string
+	tag      bool
+}
 
 func queryWords(b *Board, text string) []queryWord {
 	var out []queryWord
 	for _, w := range strings.Fields(strings.ToLower(text)) {
+		if tag, ok := strings.CutPrefix(w, "#"); ok {
+			out = append(out, queryWord{text: tag, tag: true})
+			continue
+		}
 		word := queryWord{text: w}
 		if alias, id, ok := strings.Cut(w, "/"); ok && IsAlias(alias) {
 			if t, err := b.lookupID(id); err == nil {
@@ -96,6 +104,12 @@ func matchWords(words []queryWord, t *Task) bool {
 	}
 	fields := []string{strings.ToLower(t.Title), strings.ToLower(t.Alias), strings.ToLower(t.Description)}
 	for _, w := range words {
+		if w.tag {
+			if !hasLabelPrefix(t, w.text) {
+				return false
+			}
+			continue
+		}
 		if w.id != "" && w.id == t.ID {
 			continue
 		}
@@ -104,6 +118,11 @@ func matchWords(words []queryWord, t *Task) bool {
 		}
 	}
 	return true
+}
+
+// hasLabelPrefix reports whether a label of t starts with the lower-case prefix.
+func hasLabelPrefix(t *Task, prefix string) bool {
+	return slices.ContainsFunc(t.Labels, func(l string) bool { return strings.HasPrefix(strings.ToLower(l), prefix) })
 }
 
 // ParseStatuses parses the spec's spellings of statuses. Its error names the
