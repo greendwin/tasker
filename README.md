@@ -556,8 +556,8 @@ Every command that writes says what it did in one headline, and then prints the
 part of the tree it touched, with `<<<` against the rows it changed. Given
 several tasks, `label`, `move`, `todo` and the status commands leave the
 headlines to the tree, except for a task it cannot speak for, such as one that
-`was already finished`. `(+N subtasks)` says how many subtasks expanding the row
-would show.
+`was already finished`. `(+N subtasks)` says how many more subtasks expanding the
+row would show.
 
 ## Commands
 
