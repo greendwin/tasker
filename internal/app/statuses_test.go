@@ -422,3 +422,30 @@ func setStatuses(t *testing.T, dir string, refs []string, s task.Status, force b
 	})
 	return out
 }
+
+// A forced close for a user who was shown the subtasks closes those and no
+// other: with one more, nothing is written.
+func TestSetStatusesOverCarriesOnlyWhatWasShown(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		story := mustCreate(t, a, "Story", "")
+		first := mustCreate(t, a, "First", story)
+		late := mustCreate(t, a, "Late", story)
+
+		written, err := a.SetStatusesOver([]string{story}, task.StatusDone, []string{first})
+		if !errors.Is(err, task.ErrMoreSubtasks) || len(written) != 0 {
+			t.Errorf("with one not shown: wrote %d, %v, want ErrMoreSubtasks", len(written), err)
+		}
+		for _, id := range []string{story, first, late} {
+			if got := a.Board().Tasks[id].Status; got != task.StatusPending {
+				t.Errorf("%s is %v, want pending", id, got)
+			}
+		}
+
+		if written, err = a.SetStatusesOver([]string{story}, task.StatusDone, []string{first, late}); err != nil || len(written) != 3 {
+			t.Errorf("with all shown: wrote %d, %v, want 3", len(written), err)
+		}
+	})
+}

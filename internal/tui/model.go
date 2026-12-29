@@ -47,6 +47,10 @@ type Source interface {
 	// SetStatuses changes the status of refs in one plan, returning the
 	// tasks it wrote, including those it pulled or carried along.
 	SetStatuses(refs []string, s task.Status, force bool) ([]*task.Task, error)
+	// SetStatusesOver is SetStatuses with force, but it refuses to carry along
+	// a subtask that is not in shown, with task.ErrMoreSubtasks and before any
+	// write.
+	SetStatusesOver(refs []string, s task.Status, shown []string) ([]*task.Task, error)
 	// Edit changes a title or description; nil leaves a field alone.
 	Edit(ref string, title, description *string) (bool, error)
 	// SetLabels adds and removes user labels on one task.

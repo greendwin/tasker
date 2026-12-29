@@ -3,6 +3,8 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/greendwin/tasker/internal/render"
@@ -86,37 +88,55 @@ func (m *Model) applyStatus(s task.Status, k string) {
 		return
 	}
 	if len(m.subtasksBehind(targets, s)) > 0 {
-		words := askWords[s]
-		m.confirm(&question{
-			badge: words.badge, style: words.style(m.styles()), key: k,
-			look: func() (string, map[string]task.Status, bool) {
-				live := m.visible(targets)
-				behind := m.subtasksBehind(live, s)
-				as := make(map[string]task.Status, len(live)+len(behind))
-				for id := range behind {
-					as[id] = s
-				}
-				for _, t := range live {
-					as[t.ID] = s
-				}
-				if len(behind) == 0 {
-					return "no " + words.open + " subtasks left", as, len(live) > 0
-				}
-				hidden := ""
-				if n := m.outOfSight(behind); n > 0 {
-					hidden = fmt.Sprintf(", %d hidden", n)
-				}
-				return fmt.Sprintf("%d %s %s too%s?", len(behind), words.open, subtaskNoun(len(behind)), hidden), as, true
-			},
-			yes: func() {
-				if live := m.visible(targets); len(live) > 0 {
-					m.writeStatus(live, s, true)
-				}
-			},
-		})
+		m.askStatus(targets, s, k)
 		return
 	}
-	m.writeStatus(targets, s, false)
+	_ = m.writeStatus(targets, s, func(ids []string) ([]*task.Task, error) {
+		return m.src.SetStatuses(ids, s, false)
+	})
+}
+
+// askStatus asks whether to move the subtasks of targets to s with them. The
+// answer is for the subtasks the question was last drawn with; with others by
+// then nothing is written and it is asked again.
+func (m *Model) askStatus(targets []*task.Task, s task.Status, k string) {
+	words := askWords[s]
+	var shown []string
+	m.confirm(&question{
+		badge: words.badge, style: words.style(m.styles()), key: k,
+		look: func() (string, map[string]task.Status, bool) {
+			live := m.visible(targets)
+			behind := m.subtasksBehind(live, s)
+			shown = slices.Sorted(maps.Keys(behind))
+			as := make(map[string]task.Status, len(live)+len(behind))
+			for id := range behind {
+				as[id] = s
+			}
+			for _, t := range live {
+				as[t.ID] = s
+			}
+			if len(behind) == 0 {
+				return "no " + words.open + " subtasks left", as, len(live) > 0
+			}
+			hidden := ""
+			if n := m.outOfSight(behind); n > 0 {
+				hidden = fmt.Sprintf(", %d hidden", n)
+			}
+			return fmt.Sprintf("%d %s %s too%s?", len(behind), words.open, subtaskNoun(len(behind)), hidden), as, true
+		},
+		yes: func() {
+			live := m.visible(targets)
+			if len(live) == 0 {
+				return
+			}
+			err := m.writeStatus(live, s, func(ids []string) ([]*task.Task, error) {
+				return m.src.SetStatusesOver(ids, s, shown)
+			})
+			if errors.Is(err, task.ErrMoreSubtasks) {
+				m.askStatus(live, s, k)
+			}
+		},
+	})
 }
 
 // askWords are the badge of the question a status asks, its style, and what
@@ -167,21 +187,27 @@ func (m *Model) outOfSight(ids map[string]bool) int {
 	return n
 }
 
-// writeStatus sets the status of all targets in one source call, then
-// finishes as every batch write does (finishWrite).
-func (m *Model) writeStatus(targets []*task.Task, s task.Status, force bool) {
+// writeStatus sets the status of all targets to s in one source call, set, then
+// finishes as every batch write does (finishWrite). It returns set's error; an
+// ErrMoreSubtasks is not shown, as the caller asks again.
+func (m *Model) writeStatus(targets []*task.Task, s task.Status, set func(ids []string) ([]*task.Task, error)) error {
 	ids := idsOf(targets)
 	words := statusWords[s]
 	var written []*task.Task
 	err := m.command(func() (render.Summary, error) {
 		named := m.tasksByID(ids)
 		var err error
-		written, err = m.src.SetStatuses(ids, s, force)
+		written, err = set(ids)
 		summary := render.Summary{Verb: words.verb, Named: named}
 		summary.Also = render.AlsoGroups(words.changed, notNamed(written, ids))
 		return summary, err
 	})
+	if errors.Is(err, task.ErrMoreSubtasks) {
+		m.rebuild()
+		return err
+	}
 	if !m.finishWrite(err) {
 		m.reportLanded(err, written)
 	}
+	return err
 }
