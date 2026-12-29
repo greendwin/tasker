@@ -82,19 +82,21 @@ func (e *env) warnUnreadable() {
 	if e.noTicketHint {
 		return
 	}
-	if h := hintText(e.opened.UnimportedTickets()); h != "" {
+	st := render.NewStyles(e.colorFor(e.stderr))
+	if h := hintText(e.opened.UnimportedTickets(), st); h != "" {
 		fmt.Fprintln(e.stderr, h) // a hint, not a warning
 	}
 }
 
 // hintText is the hint at the n git-bug tickets not on the board, or "" for
 // none.
-func hintText(n int) string {
+func hintText(n int, st render.Styles) string {
+	upgrade := st.Command("tasker upgrade")
 	switch {
 	case n == 1:
-		return "tasker: 1 git-bug ticket is not on the board; tasker upgrade imports it."
+		return "tasker: 1 git-bug ticket is not on the board; " + upgrade + " imports it."
 	case n > 1:
-		return fmt.Sprintf("tasker: %d git-bug tickets are not on the board; tasker upgrade imports them.", n)
+		return fmt.Sprintf("tasker: %d git-bug tickets are not on the board; %s imports them.", n, upgrade)
 	}
 	return ""
 }
@@ -129,10 +131,11 @@ func printWarning(e *env, w string) {
 	fmt.Fprintln(e.stderr, st.Warn("tasker: warning:"), strings.TrimPrefix(w, "tasker: "))
 }
 
-// printError is an error on stderr, its "tasker:" in the error colour.
+// printError is an error on stderr, its "tasker:" in the error colour and the
+// commands it tells to run in theirs.
 func printError(e *env, err error) {
 	st := render.NewStyles(e.colorFor(e.stderr))
-	fmt.Fprintln(e.stderr, st.Error("tasker:"), message(err))
+	fmt.Fprintln(e.stderr, st.Error("tasker:"), paintCommands(message(err), st))
 }
 
 // isTerminal reports whether w is a terminal. It is a variable so that a test

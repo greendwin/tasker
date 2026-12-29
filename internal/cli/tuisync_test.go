@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	xansi "github.com/charmbracelet/x/ansi"
+
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/task"
@@ -127,7 +129,7 @@ func TestTUIQuitStopsTheSync(t *testing.T) {
 			if !ended {
 				t.Error("tasker did not wait for the sync")
 			}
-			if out.String() != c.out || errOut.String() != c.errOut {
+			if xansi.Strip(out.String()) != c.out || errOut.String() != c.errOut {
 				t.Errorf("stdout %q, stderr %q\nwant   %q, %q", &out, &errOut, c.out, c.errOut)
 			}
 		})

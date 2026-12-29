@@ -295,3 +295,57 @@ func TestSavingSnapshotsRemovesStaleTemporaries(t *testing.T) {
 		}
 	}
 }
+
+// A process that kept the board open while another wrote must not save its
+// older snapshots over the other's.
+func TestAnOlderReadDoesNotReplaceNewerSnapshots(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	a := createTask(t, dir, "A")
+	_ = readAll(t, dir)
+	withRepo(t, dir, func(old *Repo) {
+		// It has something of its own to save.
+		if err := old.SetTitle(a, "A2"); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := old.Snapshots(); err != nil {
+			t.Fatal(err)
+		}
+		b := createTask(t, dir, "B")
+		_ = readAll(t, dir)
+		loseTask(t, dir, b) // only the other's file has it now
+	})
+	if got := readAll(t, dir); len(got) != 2 {
+		t.Errorf("%d tasks, want 2", len(got))
+	}
+}
+
+// The commits of one command become one when it ends, after its last read. The
+// board holds the same, so that read is still saved.
+func TestSnapshotsReadInACommandAreSaved(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	a := createTask(t, dir, "A")
+	withRepo(t, dir, func(r *Repo) {
+		if err := r.Begin(); err != nil {
+			t.Fatal(err)
+		}
+		for _, title := range []string{"A2", "A3"} {
+			if err := r.SetTitle(a, title); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, _, err := r.Snapshots(); err != nil {
+			t.Fatal(err)
+		}
+		if warning, err := r.End("two titles", true); warning != nil || err != nil {
+			t.Fatal(warning, err)
+		}
+	})
+	loseTask(t, dir, a)
+	if got := readAll(t, dir); len(got) != 1 || got[0].Title != "A3" {
+		t.Errorf("got %+v, want A3", got)
+	}
+}

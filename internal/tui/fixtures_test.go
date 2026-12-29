@@ -37,6 +37,11 @@ type fakeSource struct {
 	// batch landed before the error, and the next board shows that part.
 	landedOnFail bool
 
+	// shown is what each SetStatusesOver was given. arrived is the board another
+	// writer makes just before the next one.
+	shown   [][]string
+	arrived *task.Board
+
 	// createdID is the task Create returns: it is looked up on the board the
 	// write advances to, so it exists there as after a real write.
 	// reclaimedFrom is what Create reports as having lost its alias.
@@ -210,6 +215,25 @@ func (s *fakeSource) SetStatuses(refs []string, st task.Status, force bool) ([]*
 		}
 	}
 	return s.landed, s.write(line)
+}
+
+// SetStatusesOver logs a forced SetStatuses, and what was shown in s.shown. It
+// refuses as app does, by the board in s.arrived if there is one, which is then
+// the current one.
+func (s *fakeSource) SetStatusesOver(refs []string, st task.Status, shown []string) ([]*task.Task, error) {
+	s.shown = append(s.shown, shown)
+	if b := s.arrived; b != nil {
+		s.arrived = nil
+		s.boards = append([]*task.Board{b}, s.boards[1:]...)
+	}
+	for _, r := range refs {
+		for _, d := range s.Board().Descendants(r) {
+			if d.Status.Rank() < st.Rank() && !slices.Contains(refs, d.ID) && !slices.Contains(shown, d.ID) {
+				return nil, task.ErrMoreSubtasks
+			}
+		}
+	}
+	return s.SetStatuses(refs, st, true)
 }
 
 func (s *fakeSource) Edit(ref string, title, description *string) (bool, error) {

@@ -62,8 +62,8 @@ func TestSyncPrintsTheUpdateHint(t *testing.T) {
 		if code := Run([]string{"sync"}, &out, &errOut, dir); code != 0 {
 			t.Errorf("exit %d", code)
 		}
-		want := "tasker 0.8.0 is available (this is 0.7.1): " + c.get + "\n"
-		if got := errOut.String(); !strings.HasSuffix(got, want) || !strings.Contains(got, "a warning") {
+		want := "tasker 0.8.0 is available (this is 0.7.1)\n\nTo update:\n    " + c.get + "\n"
+		if got := xansi.Strip(errOut.String()); !strings.HasSuffix(got, want) || !strings.Contains(got, "a warning") {
 			t.Errorf("stderr = %q, want the warning, then %q", got, want)
 		}
 		if got := out.String(); got != "Up to date with origin.\n" {

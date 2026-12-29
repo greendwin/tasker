@@ -113,9 +113,105 @@ func TestMoveLeavesNoLockBehind(t *testing.T) {
 	}
 }
 
-// Two syncs can move the ref to the same commit, so what a lock holds does not
-// say whose it is: one the move never took stays, and so does any with the
-// new value after a move to a commit others have.
+// holdNextLock opens the lock file at path as soon as there is one, as a virus
+// scanner does, and keeps it open for d. caught is closed when it has the file,
+// freed when it has let go.
+func holdNextLock(path string, d time.Duration) (caught, freed chan struct{}) {
+	caught, freed = make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(freed)
+		for {
+			if f, err := os.Open(path); err == nil {
+				close(caught)
+				time.Sleep(d)
+				f.Close()
+				return
+			}
+		}
+	}()
+	return caught, freed
+}
+
+// A lock that stays refused for longer than a move waits is left behind. This
+// process's next move has another new value, and must know that lock for its own.
+func TestMoveDropsTheLockAnEarlierMoveLeft(t *testing.T) {
+	for name, shared := range map[string]bool{"own commit": false, "shared commit": true} {
+		t.Run(name, func(t *testing.T) {
+			b, dir := newBoardRef(t)
+			tree := emptyTree(t, b)
+			bg := context.Background()
+			var cs [3]repository.Hash
+			for i, msg := range []string{"one", "two", "three"} {
+				c, err := b.commit(bg, tree, "", msg, testWho)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cs[i] = c
+			}
+			if err := b.move(bg, "", cs[0]); err != nil {
+				t.Fatal(err)
+			}
+			move := b.move
+			if shared {
+				move = b.moveShared
+			}
+			lock := filepath.Join(dir, ".git", "refs", "tasker", "data.lock")
+			caught, freed := holdNextLock(lock, 5*renameRetryWindow/2)
+			for held := false; !held; {
+				if err := move(bg, cs[1], cs[1]); !errors.Is(err, repository.ErrRefChanged) {
+					t.Fatalf("move = %v, want ErrRefChanged", err)
+				}
+				select {
+				case <-caught:
+					held = true
+				default:
+				}
+			}
+			if _, err := os.Stat(lock); err != nil {
+				t.Fatalf("data.lock: %v, want it left behind for this test", err)
+			}
+			if err := b.move(bg, cs[0], cs[2]); err != nil {
+				t.Errorf("the next move: %v", err)
+			}
+			<-freed
+			if _, err := os.Stat(lock); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("data.lock after the moves: %v, want none", err)
+			}
+		})
+	}
+}
+
+// A fast-forward leaves no lock behind either.
+func TestMoveSharedLeavesNoLockBehind(t *testing.T) {
+	b, dir := newBoardRef(t)
+	tree := emptyTree(t, b)
+	bg := context.Background()
+	c, err := b.commit(bg, tree, "", "one", testWho)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.move(bg, "", c); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(dir, ".git", "refs", "tasker", "data.lock")
+	caught, freed := holdNextLock(lock, 200*time.Millisecond)
+	for held := false; !held; {
+		if err := b.moveShared(bg, "", c); !errors.Is(err, repository.ErrRefChanged) {
+			t.Fatalf("moveShared = %v, want ErrRefChanged", err)
+		}
+		select {
+		case <-caught:
+			held = true
+		default:
+		}
+	}
+	<-freed
+	if _, err := os.Stat(lock); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("data.lock after the move: %v, want none", err)
+	}
+}
+
+// A lock that the move never took stays, whatever it holds.
 func TestMoveKeepsAnothersLock(t *testing.T) {
 	b, dir := newBoardRef(t)
 	tree := emptyTree(t, b)
@@ -132,51 +228,43 @@ func TestMoveKeepsAnothersLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	lock := filepath.Join(dir, ".git", "refs", "tasker", "data.lock")
-	theirs := func() {
+	for name, move := range map[string]func(context.Context, repository.Hash, repository.Hash) error{
+		"move": b.move, "moveShared": b.moveShared,
+	} {
 		if err := os.WriteFile(lock, []byte(c2.String()+"\n"), 0o666); err != nil {
-			t.Error(err)
+			t.Fatal(err)
 		}
-	}
-	kept := func(what string) {
-		t.Helper()
+		if err := move(bg, c1, c2); err == nil {
+			t.Errorf("%s = nil, want an error while another holds the lock", name)
+		}
 		if _, err := os.Stat(lock); err != nil {
-			t.Errorf("%s: data.lock: %v, want it kept", what, err)
+			t.Errorf("%s: data.lock: %v, want it kept", name, err)
 		}
 		os.Remove(lock)
 	}
+}
 
-	theirs()
-	if err := b.move(bg, c1, c2); err == nil {
-		t.Error("move = nil, want an error while another holds the lock")
+// While another process moves the ref to a shared commit, a lock that holds that
+// commit may be the other's, so moveShared leaves it alone.
+func TestMoveSharedWaitsForAnother(t *testing.T) {
+	dir := t.TempDir()
+	bg := context.Background()
+	release, alone := lockSharedMoves(bg, dir)
+	if !alone {
+		t.Fatal("the first lockSharedMoves is not alone")
 	}
-	kept("a move that never had the lock")
-
-	// One that says c2 is there after a try that did have the lock.
-	caught, freed := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(freed)
-		for {
-			if f, err := os.Open(lock); err == nil {
-				close(caught)
-				// A move of its own would wait this out, which is shorter than
-				// renameRetryWindow. A busy machine needs it to be long: once the
-				// file is closed, the move may still get to remove its lock.
-				time.Sleep(renameRetryWindow * 6 / 10)
-				f.Close()
-				return
-			}
-		}
-	}()
-	for held := false; !held; {
-		if err := b.moveShared(bg, c2, c2); !errors.Is(err, repository.ErrRefChanged) {
-			t.Errorf("moveShared = %v, want ErrRefChanged", err)
-		}
-		select {
-		case <-caught:
-			held = true
-		default:
-		}
+	soon, cancel := context.WithTimeout(bg, 50*time.Millisecond)
+	defer cancel()
+	if _, alone := lockSharedMoves(soon, dir); alone {
+		t.Error("two are alone at once")
 	}
-	<-freed
-	kept("a move to a shared commit")
+	release()
+	release, alone = lockSharedMoves(bg, dir)
+	if !alone {
+		t.Error("not alone after the release")
+	}
+	release()
+	if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+		t.Errorf("left behind: %v, %v", left, err)
+	}
 }

@@ -326,10 +326,12 @@ A remote that has no board yet may still hold tickets of git-bug, or of tasker
 
 ```
 tasker: origin has 14 git-bug tickets that are not on this board, so nothing was sent.
-Import them, then sync again:
-  git fetch origin "+refs/bugs/*:refs/remotes/origin/bugs/*" "+refs/identities/*:refs/remotes/origin/identities/*"
-  tasker upgrade --move
---move also deletes this clone's git-bug refs, after a backup; origin's are not touched.
+
+To import them:
+    git fetch origin "+refs/bugs/*:refs/remotes/origin/bugs/*" "+refs/identities/*:refs/remotes/origin/identities/*"
+    tasker upgrade --move
+
+Then sync again. --move also deletes this clone's git-bug refs, after a backup; origin's are not touched.
 ```
 
 It has to be `--move`, since `--copy` skips tickets that were only fetched. Sync
@@ -365,7 +367,10 @@ or the repository in it, and gives up silently after 2 seconds. When a newer
 version is out, sync ends with:
 
 ```
-tasker 0.8.0 is available (this is 0.7.1): go install github.com/greendwin/tasker/cmd/tasker@latest
+tasker 0.8.0 is available (this is 0.7.1)
+
+To update:
+    go install github.com/greendwin/tasker/cmd/tasker@latest
 ```
 
 A tasker from a release archive names the releases page there instead of `go install`.

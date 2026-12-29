@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -363,4 +364,46 @@ func TestAChangedQuestionWaitsAgain(t *testing.T) {
 	m.Update(changedMsg{})
 	send(m, "d")
 	wantCalls(t, src, "SetStatuses ["+idAE2+"] done force=true")
+}
+
+// A subtask that arrives after the question was last drawn is not closed with
+// the others: the question is asked again.
+func TestAnAnswerCoversOnlyTheSubtasksShown(t *testing.T) {
+	t.Parallel()
+	m, src, after := questionModel(t, Options{})
+	// As many as before: the one shown is done, and another is there.
+	src.arrived = board(t, specsWith(map[string]task.Status{idAF9: task.StatusDone},
+		taskSpec{id: "more1", alias: "mo1", title: "One more", parent: idAE2, ord: "x"})...)
+	send(m, "d")
+	after(confirmDelay)
+	send(m, "d")
+	wantCalls(t, src)
+	if got, want := statusRow(m), "[DONE]  1 unfinished subtask too?  d again  esc cancel"; got != want {
+		t.Errorf("status row = %q, want %q", got, want)
+	}
+	send(m, "d") // too early for the new question
+	wantCalls(t, src)
+	after(confirmDelay)
+	send(m, "d")
+	wantCalls(t, src, "SetStatuses ["+idAE2+"] done force=true")
+	if want := [][]string{{idAF9}, {"more1"}}; !reflect.DeepEqual(src.shown, want) {
+		t.Errorf("shown = %v, want %v", src.shown, want)
+	}
+}
+
+// A question whose number stays while the subtasks differ waits again too.
+func TestAQuestionAboutOtherSubtasksWaitsAgain(t *testing.T) {
+	t.Parallel()
+	other := board(t, specsWith(map[string]task.Status{idAF9: task.StatusDone},
+		taskSpec{id: "more1", alias: "mo1", title: "One more", parent: idAE2, ord: "x"})...)
+	src := watched(standardBoard(t), other)
+	m := sized(New(src, Options{}), 80, 14)
+	at := time.Unix(1000, 0)
+	m.now = func() time.Time { return at }
+	cursorTo(t, m, idAE2, "")
+	send(m, "d")
+	at = at.Add(confirmDelay)
+	m.Update(changedMsg{})
+	send(m, "d")
+	wantCalls(t, src)
 }

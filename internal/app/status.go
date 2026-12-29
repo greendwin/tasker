@@ -80,11 +80,34 @@ func (a *App) CheckStatuses(refs []string, s task.Status, force bool) error {
 // happen. When the board cannot be read back after the writes, those tasks
 // are copies off the board as it was, at the status each write set.
 func (a *App) SetStatuses(refs []string, s task.Status, force bool) ([]*task.Task, error) {
+	return a.setStatuses(func() ([]change, error) { return a.planStatuses(refs, s, force) })
+}
+
+// SetStatusesOver is SetStatuses with force for a user who was shown which
+// descendants go along: the ids in shown. If the command would carry any other,
+// one that arrived since, it is task.ErrMoreSubtasks and nothing is written.
+func (a *App) SetStatusesOver(refs []string, s task.Status, shown []string) ([]*task.Task, error) {
+	return a.setStatuses(func() ([]change, error) {
+		named, err := a.resolveAll(refs)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range a.statusTargets(named, s, true) {
+			if !slices.Contains(named, c.task) && !slices.Contains(shown, c.task.ID) {
+				return nil, task.ErrMoreSubtasks
+			}
+		}
+		return a.planStatuses(refs, s, true)
+	})
+}
+
+// setStatuses heals the board and writes what plan then returns.
+func (a *App) setStatuses(plan func() ([]change, error)) ([]*task.Task, error) {
 	if _, err := a.Heal(); err != nil {
 		return nil, err
 	}
 
-	changes, err := a.planStatuses(refs, s, force)
+	changes, err := plan()
 	if err != nil || len(changes) == 0 {
 		return nil, err
 	}

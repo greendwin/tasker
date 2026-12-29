@@ -31,10 +31,12 @@ func (e *OldTicketsError) Error() string {
 		have, them = "git-bug ticket that is", "it"
 	}
 	return fmt.Sprintf(`tasker: %[1]s has %[2]d %[3]s not on this board, so nothing was sent.
-Import %[4]s, then sync again:
-  git fetch %[1]s "+refs/bugs/*:refs/remotes/%[1]s/bugs/*" "+refs/identities/*:refs/remotes/%[1]s/identities/*"
-  tasker upgrade --move
---move also deletes this clone's git-bug refs, after a backup; %[1]s's are not touched.`,
+
+To import %[4]s:
+    git fetch %[1]s "+refs/bugs/*:refs/remotes/%[1]s/bugs/*" "+refs/identities/*:refs/remotes/%[1]s/identities/*"
+    tasker upgrade --move
+
+Then sync again. --move also deletes this clone's git-bug refs, after a backup; %[1]s's are not touched.`,
 		e.Remote, e.Missing, have, them)
 }
 

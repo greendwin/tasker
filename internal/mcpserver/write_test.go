@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"math/rand"
 	"os/exec"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -30,13 +32,17 @@ func tip(t *testing.T, dir string) string {
 }
 
 // commits is the number of commits on refs/tasker/data.
-func commits(t *testing.T, dir string) string {
+func commits(t *testing.T, dir string) int {
 	t.Helper()
 	out, err := exec.Command("git", "-C", dir, "rev-list", "--count", "refs/tasker/data").Output()
 	if err != nil {
 		t.Fatalf("rev-list: %v", err)
 	}
-	return strings.TrimSpace(string(out))
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatalf("rev-list: %v", err)
+	}
+	return n
 }
 
 // seed opens dir, runs fn and closes the app again.
@@ -99,19 +105,9 @@ func TestCreateRootInCategory(t *testing.T) {
 	if got == nil || got.Title != "x" || b.CategoryByID[got.CatID] == nil || b.CategoryByID[got.CatID].Name != "prototype" {
 		t.Errorf("stored task = %+v", got)
 	}
-	if after := commits(t, dir); after == before {
-		t.Error("no commit")
-	} else if n, a := atoi(before), atoi(after); a != n+1 {
-		t.Errorf("commits %d -> %d, want one new", n, a)
+	if n := commits(t, dir); n != before+1 {
+		t.Errorf("commits %d -> %d, want one new", before, n)
 	}
-}
-
-func atoi(s string) int {
-	n := 0
-	for _, c := range s {
-		n = n*10 + int(c-'0')
-	}
-	return n
 }
 
 func TestCreateUnderParentPullsBack(t *testing.T) {
@@ -276,7 +272,7 @@ func TestFinishForceReportsAffected(t *testing.T) {
 			t.Errorf("unexpected affected %s", a)
 		}
 	}
-	if n := atoi(commits(t, dir)) - atoi(before); n != 1 {
+	if n := commits(t, dir) - before; n != 1 {
 		t.Errorf("%d commits, want 1", n)
 	}
 }
@@ -366,7 +362,7 @@ func TestConcurrentCreatesSerialised(t *testing.T) {
 	seed(t, dir, func(a *app.App) { mk(t, a, "first", "", "", "") })
 	cs := connect(t, dir)
 	const n = 5
-	tasksBefore, commitsBefore := len(board(t, dir).Tasks), atoi(commits(t, dir))
+	tasksBefore, commitsBefore := len(board(t, dir).Tasks), commits(t, dir)
 
 	var wg sync.WaitGroup
 	errs := make(chan error, n)
@@ -390,7 +386,7 @@ func TestConcurrentCreatesSerialised(t *testing.T) {
 	if got := len(board(t, dir).Tasks); got != tasksBefore+n {
 		t.Errorf("tasks %d -> %d, want %d new", tasksBefore, got, n)
 	}
-	if got := atoi(commits(t, dir)); got != commitsBefore+n {
+	if got := commits(t, dir); got != commitsBefore+n {
 		t.Errorf("commits %d -> %d, want %d new", commitsBefore, got, n)
 	}
 }
@@ -501,5 +497,107 @@ func TestCreateTaskReadBackFailureNamesTheReclaimedAlias(t *testing.T) {
 	}
 	if !strings.Contains(out, "disk full") {
 		t.Errorf("error %q lost the cause", out)
+	}
+}
+
+// An empty description clears it; one left out keeps it.
+func TestEditClearsTheDescription(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	var x *task.Task
+	seed(t, dir, func(a *app.App) { x = mk(t, a, "x", "", "details", "") })
+	cs := connect(t, dir)
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"task_ref": x.Alias, "title": "y"}, "details"},
+		{map[string]any{"task_ref": x.Alias, "description": ""}, ""},
+	} {
+		out, isErr := callText(t, cs, "edit_task", c.args)
+		decode(t, out, isErr)
+		if got := board(t, dir).Tasks[x.ID]; got.Description != c.want || got.Title != "y" {
+			t.Errorf("%v: title %q, description %q, want %q", c.args, got.Title, got.Description, c.want)
+		}
+	}
+}
+
+// Every tool that takes force carries the subtasks along and names them as
+// affected, in one commit.
+func TestForceCarriesTheSubtasks(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		tool     string
+		from, to task.Status
+	}{
+		{"review_task", task.StatusPending, task.StatusInReview},
+		{"reset_task", task.StatusDone, task.StatusPending},
+		{"cancel_task", task.StatusPending, task.StatusCancelled},
+	} {
+		t.Run(c.tool, func(t *testing.T) {
+			t.Parallel()
+
+			dir := testrepo.New(t)
+			var p, k, g *task.Task
+			seed(t, dir, func(a *app.App) {
+				p = mk(t, a, "parent", "", "", "")
+				k = mk(t, a, "kid", p.ID, "", "")
+				g = mk(t, a, "grandkid", k.ID, "", "")
+				if c.from != task.StatusPending {
+					if _, err := a.SetStatuses([]string{p.ID}, c.from, true); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+			before := commits(t, dir)
+			out, isErr := callText(t, connect(t, dir), c.tool, map[string]any{"task_ref": p.ID, "force": true})
+			m, _ := decode(t, out, isErr)
+			b := board(t, dir)
+			want := []string{taskRef(b.Tasks[k.ID]), taskRef(b.Tasks[g.ID])}
+			slices.Sort(want)
+			slices.Sort(m.Affected)
+			if !slices.Equal(m.Affected, want) || m.Status != c.to.String() {
+				t.Errorf("status %s, affected %v, want %s, %v", m.Status, m.Affected, c.to, want)
+			}
+			for _, x := range []*task.Task{p, k, g} {
+				if got := b.Tasks[x.ID].Status; got != c.to {
+					t.Errorf("%s is %v, want %v", x.Title, got, c.to)
+				}
+			}
+			if n := commits(t, dir); n != before+1 {
+				t.Errorf("commits %d -> %d, want one new", before, n)
+			}
+		})
+	}
+}
+
+// An ancestor ahead of the changed task is pulled back and named as affected.
+func TestStatusToolsNameThePulledBackAncestors(t *testing.T) {
+	t.Parallel()
+
+	for _, tool := range []string{"start_task", "reset_task"} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+
+			dir := testrepo.New(t)
+			var p, k *task.Task
+			seed(t, dir, func(a *app.App) {
+				p = mk(t, a, "parent", "", "", "")
+				k = mk(t, a, "kid", p.ID, "", "")
+				if _, err := a.SetStatuses([]string{p.ID}, task.StatusInReview, true); err != nil {
+					t.Fatal(err)
+				}
+			})
+			out, isErr := callText(t, connect(t, dir), tool, map[string]any{"task_ref": k.Alias})
+			m, _ := decode(t, out, isErr)
+			if want := []string{ref(p)}; !slices.Equal(m.Affected, want) {
+				t.Errorf("affected = %v, want %v", m.Affected, want)
+			}
+			if got := board(t, dir).Tasks[p.ID].Status; got != task.StatusInProgress {
+				t.Errorf("parent is %v, want in progress", got)
+			}
+		})
 	}
 }

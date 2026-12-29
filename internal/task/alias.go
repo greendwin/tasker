@@ -131,12 +131,16 @@ func assignMissingAliases(b *Board, ids []string) {
 		}
 		return missing[i].ID < missing[j].ID
 	})
+	next := 0 // every alias before it is taken
 	for _, t := range missing {
-		alias := b.firstFreeAlias(taken)
-		if alias == "" {
+		for next < AliasSpace3 && taken[AliasSeq(next)] {
+			next++
+		}
+		if next == AliasSpace3 {
 			return
 		}
-		taken[alias] = true
+		alias := AliasSeq(next)
+		next++
 		t.Alias = alias
 		b.Repairs = append(b.Repairs, Repair{
 			TaskID:  t.ID,
@@ -144,15 +148,4 @@ func assignMissingAliases(b *Board, ids []string) {
 			Message: fmt.Sprintf("task %s: had no alias, given %s", t.ID, alias),
 		})
 	}
-}
-
-// firstFreeAlias is the first alias in AliasSeq order not in taken, or ""
-// when all AliasSpace3 are taken.
-func (b *Board) firstFreeAlias(taken map[string]bool) string {
-	for i := 0; i < AliasSpace3; i++ {
-		if a := AliasSeq(i); !taken[a] {
-			return a
-		}
-	}
-	return ""
 }

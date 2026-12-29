@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,7 +20,7 @@ func TestMoveUnderParent(t *testing.T) {
 		x = mk(t, a, "x", "", "", "")
 	})
 	cs := connect(t, dir)
-	before := atoi(commits(t, dir))
+	before := commits(t, dir)
 	out, isErr := callText(t, cs, "move_task", map[string]any{"task_ref": x.Alias, "parent": ref(p)})
 	m, _ := decode(t, out, isErr)
 	if m.ID != x.ID || m.Status != "pending" {
@@ -28,7 +29,7 @@ func TestMoveUnderParent(t *testing.T) {
 	if got := board(t, dir).Tasks[x.ID]; got.ParentID != p.ID {
 		t.Errorf("parent = %q, want %q", got.ParentID, p.ID)
 	}
-	if n := atoi(commits(t, dir)); n != before+1 {
+	if n := commits(t, dir); n != before+1 {
 		t.Errorf("commits %d -> %d, want one new", before, n)
 	}
 }
@@ -111,7 +112,7 @@ func TestOrderTasks(t *testing.T) {
 		c1 = mk(t, a, "c", "", "", "")
 	})
 	cs := connect(t, dir)
-	before := atoi(commits(t, dir))
+	before := commits(t, dir)
 	out, isErr := callText(t, cs, "order_tasks", map[string]any{"task_refs": []string{ref(a1), ref(c1), ref(b1)}})
 	if isErr {
 		t.Fatalf("tool error: %s", out)
@@ -120,7 +121,7 @@ func TestOrderTasks(t *testing.T) {
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
 	}
-	if n := atoi(commits(t, dir)); n != before+1 {
+	if n := commits(t, dir); n != before+1 {
 		t.Errorf("commits %d -> %d, want one new", before, n)
 	}
 	var order []string
@@ -195,5 +196,95 @@ func TestLabelTask(t *testing.T) {
 	}
 	if tip(t, dir) != before {
 		t.Error("board changed")
+	}
+}
+
+// A pending task moved under one in review pulls it back, and names it.
+func TestMoveNamesThePulledBackParent(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	var p, x *task.Task
+	seed(t, dir, func(a *app.App) {
+		p = mk(t, a, "parent", "", "", "")
+		x = mk(t, a, "x", "", "", "")
+		if _, err := a.SetStatuses([]string{p.ID}, task.StatusInReview, false); err != nil {
+			t.Fatal(err)
+		}
+	})
+	out, isErr := callText(t, connect(t, dir), "move_task", map[string]any{"task_ref": x.Alias, "parent": p.Alias})
+	m, _ := decode(t, out, isErr)
+	if want := []string{ref(p)}; !slices.Equal(m.Affected, want) {
+		t.Errorf("affected = %v, want %v", m.Affected, want)
+	}
+	if got := board(t, dir).Tasks[p.ID].Status; got != task.StatusInProgress {
+		t.Errorf("parent is %v, want in progress", got)
+	}
+}
+
+// A task ordered after one of another parent moves beneath that parent.
+func TestOrderAcrossParents(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	var p, k1, k2, x *task.Task
+	seed(t, dir, func(a *app.App) {
+		p = mk(t, a, "p", "", "", "")
+		k1 = mk(t, a, "k1", p.ID, "", "")
+		k2 = mk(t, a, "k2", p.ID, "", "")
+		x = mk(t, a, "x", mk(t, a, "q", "", "", "").ID, "", "")
+	})
+	before := commits(t, dir)
+	out, isErr := callText(t, connect(t, dir), "order_tasks", map[string]any{"task_refs": []string{k1.Alias, x.Alias}})
+	if want := Line(k1) + "\n" + Line(x); isErr || out != want {
+		t.Errorf("out = %q, isError %v, want %q", out, isErr, want)
+	}
+	var got []string
+	for _, c := range board(t, dir).Children[p.ID] {
+		got = append(got, c.ID)
+	}
+	if want := []string{k1.ID, x.ID, k2.ID}; !slices.Equal(got, want) {
+		t.Errorf("subtasks = %v, want %v", got, want)
+	}
+	if n := commits(t, dir); n != before+1 {
+		t.Errorf("commits %d -> %d, want one new", before, n)
+	}
+}
+
+// A call that changes nothing succeeds and makes no commit.
+func TestNoOpsMakeNoCommit(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	var p, x *task.Task
+	seed(t, dir, func(a *app.App) {
+		if _, err := a.NewCategory("prototype"); err != nil {
+			t.Fatal(err)
+		}
+		p = mk(t, a, "parent", "", "", "prototype")
+		x = mk(t, a, "x", p.ID, "", "")
+		if _, err := a.SetLabels(x.ID, []string{"todo"}, nil); err != nil {
+			t.Fatal(err)
+		}
+	})
+	cs := connect(t, dir)
+	before := tip(t, dir)
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"label_task", map[string]any{"task_ref": x.Alias, "add": []string{"todo"}}},
+		{"label_task", map[string]any{"task_ref": x.Alias, "remove": []string{"gone"}}},
+		{"move_task", map[string]any{"task_ref": x.Alias, "parent": p.Alias}},
+		{"move_task", map[string]any{"task_ref": p.Alias, "category": "prototype"}},
+		{"move_task", map[string]any{"task_ref": p.Alias}},
+	} {
+		out, isErr := callText(t, cs, c.tool, c.args)
+		if m, _ := decode(t, out, isErr); m.ID == "" || len(m.Affected) != 0 {
+			t.Errorf("%s %v: %+v", c.tool, c.args, m)
+		}
+		if tip(t, dir) != before {
+			t.Fatalf("%s %v made a commit", c.tool, c.args)
+		}
 	}
 }

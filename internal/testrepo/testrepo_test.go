@@ -1,6 +1,7 @@
 package testrepo
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,5 +73,17 @@ func TestMainKeepsTheGoEnvFile(t *testing.T) {
 	}
 	if got := strings.TrimSpace(string(out)); got == "" || strings.HasPrefix(got, home) {
 		t.Errorf("GOENV = %q, under the temporary home %q", got, home)
+	}
+}
+
+// Neither New nor a git init of a test's own copies git's sample hooks.
+func TestRepositoriesHaveNoSampleHooks(t *testing.T) {
+	t.Parallel()
+	other := t.TempDir()
+	git(t, other, "init", "--quiet")
+	for _, dir := range []string{New(t), other} {
+		if _, err := os.Stat(filepath.Join(dir, ".git", "hooks")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("hooks in %s: %v, want none", dir, err)
+		}
 	}
 }

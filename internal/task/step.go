@@ -1,6 +1,9 @@
 package task
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // Step is one command, to be reverted later.
 type Step struct {
@@ -35,6 +38,10 @@ const (
 	LeftOpen      = "it has open subtasks"
 	LeftNameTaken = "the name is taken"
 )
+
+// ErrMoreSubtasks is App.SetStatusesOver's refusal to carry along a subtask it
+// was not told of.
+var ErrMoreSubtasks = errors.New("tasker: the task has got more unfinished subtasks")
 
 // OpenSubtasksError says that a revert would cancel a new task over this many
 // open subtasks. App.Revert returns it wrapped together with ErrNeedsForce,

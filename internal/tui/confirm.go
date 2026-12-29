@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"maps"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -118,12 +119,13 @@ func (m *Model) lookAgain(b *task.Board) {
 		return
 	}
 	// look goes by the rows, so those must be the board's.
+	was := q.as
 	q.as = nil
 	m.lines = render.Lines(b, m.visibility(m.filterMatch()), render.Options{})
 	var there bool
 	said := q.text
 	if q.text, q.as, there = q.look(); there {
-		if q.text != said { // not read yet
+		if q.text != said || !maps.Equal(q.as, was) { // not read yet
 			m.waitForAnswer()
 		}
 		return

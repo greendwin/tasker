@@ -282,8 +282,8 @@ func TestHealingFailsBeforeItStartsWithoutAnIdentity(t *testing.T) {
 		t.Fatalf("Board().Repairs = %d, want 2 (one on each of two distinct tasks)", len(a.Board().Repairs))
 	}
 
-	if _, err := a.Heal(); !strings.Contains(err.Error(), "user.email") {
-		t.Fatalf("Heal err = %v, want git's own user.email advice", err)
+	if _, err := a.Heal(); !strings.HasSuffix(err.Error(), "user.email\n\nTo set your account's default identity:\n    git config --global user.email \"you@example.com\"") {
+		t.Fatalf("Heal err = %v, want how to set user.email", err)
 	}
 
 	if got := testrepo.WriteCount(t, dir, child); got != childCommitsBefore {
