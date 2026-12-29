@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/git-bug/git-bug/repository"
@@ -140,7 +142,9 @@ func (b *boardRef) commitParents(ctx context.Context, tree repository.Hash, pare
 //
 // UpdateRef ignores that Windows can also refuse to remove its lock file, which
 // would fail every later write, so a try that had the lock waits up to another
-// renameRetryWindow until it is gone. UpdateRef gives up on a lock others hold
+// renameRetryWindow until it is gone. One that is still there then is remembered
+// (see leftLocks), and dropped by the next try that finds it in its way, in this
+// move or a later one. UpdateRef gives up on a lock others hold
 // after a second, which busy writers can exceed on a loaded machine; move goes
 // on for lockWaitWindow. So a move can take several seconds.
 //
@@ -152,9 +156,13 @@ func (b *boardRef) move(ctx context.Context, old, next repository.Hash) error {
 
 // moveShared is move for a next that another process may be moving the ref to
 // as well, such as a fetched tip. A lock that holds it may be the other's, so
-// one that Windows refused to remove stays.
+// moveShared keeps those moves apart with a lock of their own; when it cannot
+// get that one, a lock file that Windows refused to remove stays.
 func (b *boardRef) moveShared(ctx context.Context, old, next repository.Hash) error {
-	return b.moveRef(ctx, old, next, false)
+	defer interrupt.Hold()()
+	release, alone := lockSharedMoves(ctx, b.gitDir)
+	defer release()
+	return b.moveRef(ctx, old, next, alone)
 }
 
 func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own bool) error {
@@ -170,14 +178,12 @@ func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own b
 		if err == nil {
 			return nil
 		}
-		// The errors of a try that had the lock.
-		if own && (renameRefused(err) || errors.Is(err, repository.ErrRefChanged)) {
-			for giveUp := time.Now().Add(renameRetryWindow); dropOwnLock(lock, next) != nil && time.Now().Before(giveUp); {
-				time.Sleep(renameRetryPause) // whatever ctx says: a lock left behind is worse
+		if lockHeld(err) {
+			if leftLocks.drop(lock) || time.Now().Before(lockDeadline) {
+				continue // UpdateRef paused between its own tries
 			}
-		}
-		if lockHeld(err) && time.Now().Before(lockDeadline) {
-			continue // UpdateRef paused between its own tries
+		} else if own && !dropOwnLockSoon(lock, next) { // this try had the lock
+			leftLocks.add(lock, next)
 		}
 		if !renameRefused(err) {
 			return err
@@ -197,6 +203,56 @@ func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own b
 		case <-time.After(renameRetryPause):
 		}
 	}
+}
+
+// dropOwnLockSoon is dropOwnLock tried for up to renameRetryWindow, whatever
+// the move's ctx says: a lock left behind is worse. It reports whether the lock
+// is gone or another's.
+func dropOwnLockSoon(lock string, next repository.Hash) bool {
+	for giveUp := time.Now().Add(renameRetryWindow); dropOwnLock(lock, next) != nil; {
+		if time.Now().After(giveUp) {
+			return false
+		}
+		time.Sleep(renameRetryPause)
+	}
+	return true
+}
+
+// leftLocks are the lock files this process could not remove.
+var leftLocks lockLeftovers
+
+// lockLeftovers is, by path, what the lock files left behind hold.
+type lockLeftovers struct {
+	mu sync.Mutex
+	m  map[string][]repository.Hash
+}
+
+func (l *lockLeftovers) add(lock string, next repository.Hash) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.m == nil {
+		l.m = map[string][]repository.Hash{}
+	}
+	if !slices.Contains(l.m[lock], next) {
+		l.m[lock] = append(l.m[lock], next)
+	}
+}
+
+// drop removes the lock file at lock if it is one left behind. It reports
+// whether there was one to remove and none is left.
+func (l *lockLeftovers) drop(lock string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.m[lock]) == 0 {
+		return false
+	}
+	for _, next := range l.m[lock] {
+		if !dropOwnLockSoon(lock, next) {
+			return false
+		}
+	}
+	delete(l.m, lock)
+	return true
 }
 
 // lockHeld reports whether err is UpdateRef giving up on a lock file that

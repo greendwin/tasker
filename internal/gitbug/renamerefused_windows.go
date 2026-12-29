@@ -3,10 +3,13 @@
 package gitbug
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/git-bug/git-bug/repository"
 	"golang.org/x/sys/windows"
@@ -25,7 +28,7 @@ func renameRefused(err error) bool {
 
 // dropOwnLock removes the ref lock file at path if it is one this process left
 // there while moving the ref to next, a commit no other process moves the ref
-// to: the lock holds the new value. The error is that the file is still there, or may be.
+// to meanwhile: the lock holds the new value. The error is that the file is still there, or may be.
 func dropOwnLock(path string, next repository.Hash) error {
 	held, err := readShared(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -57,4 +60,33 @@ func readShared(path string) (string, error) {
 	defer f.Close()
 	data, err := io.ReadAll(f)
 	return string(data), err
+}
+
+// lockSharedMoves keeps every other moveShared in gitDir waiting until release
+// is called. The lock is a file open to this process alone, which Windows
+// deletes when it is closed, so a crash leaves nothing behind. alone is false
+// if another had it for lockWaitWindow, or it cannot be made.
+func lockSharedMoves(ctx context.Context, gitDir string) (release func(), alone bool) {
+	none := func() {}
+	name, err := windows.UTF16PtrFromString(filepath.Join(gitDir, "tasker-move.lock"))
+	if err != nil {
+		return none, false
+	}
+	for giveUp := time.Now().Add(lockWaitWindow); ; {
+		h, err := windows.CreateFile(name, windows.GENERIC_WRITE, 0, nil,
+			windows.CREATE_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_DELETE_ON_CLOSE, 0)
+		if err == nil {
+			return func() { _ = windows.CloseHandle(h) }, true
+		}
+		// A file on its way to be deleted reads as access denied.
+		if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) && !errors.Is(err, windows.ERROR_ACCESS_DENIED) ||
+			time.Now().After(giveUp) {
+			return none, false
+		}
+		select {
+		case <-ctx.Done():
+			return none, false // the move itself reports it
+		case <-time.After(renameRetryPause):
+		}
+	}
 }
