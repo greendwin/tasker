@@ -1,6 +1,6 @@
 ---
 name: finalize-plan
-description: Use when a superpowers implementation plan has finished executing and its work should be handed over for manual review and merge - tasker tasks need syncing and setting to in-review, review findings need filing, and fully implemented plans and specs under docs/superpowers need moving to done/.
+description: Use when a superpowers implementation plan, or a wave of tickets done without a plan file, has finished executing and its work should be handed over for manual review and merge - tasker tasks need syncing and setting to in-review, review findings need filing, and fully implemented plans and specs under docs/superpowers need moving to done/.
 ---
 
 # Finalize Plan
@@ -16,6 +16,23 @@ Run `tasker`, or the command the repository's CLAUDE.md names for it. Pass
 Read [model.md](model.md) before step 1: how specs, plans and plan headings map onto
 stories, plan tasks and tickets, and how tasks are named and cite files. Never edit a
 description or a plan file to change a path.
+
+## Without a plan file
+
+Work agreed in chat, one commit per ticket, has no plan file. A session that ran a plan
+follows that plan; only without one, and with no plan named as the argument:
+- step 1: the tickets are the `alias/id` in the subjects of the branch's commits,
+  `git log --reverse --format='%h %s' <main branch>..HEAD` (on the main branch itself,
+  `@{upstream}..HEAD`). Show the list of tickets and commits before changing anything, and
+  name each commit whose subject has no ticket. No ticket in any subject: say so and
+  stop. Never guess a ticket from what a commit changed;
+- step 2: that list is the mapping; there is no plan heading to check. `view` each ticket:
+  what its commits leave undone keeps it in progress, and the report says what is missing;
+- step 3: there is no plan task. The story of a ticket goes to review only when it has no
+  open subtask left outside review and is not a long-lived area story;
+- step 4: "the source story" is the story of the ticket the finding came from;
+- steps 5 and 6: nothing to move, no commit;
+- steps 7 and 8: as written, without the files.
 
 ## Steps
 
@@ -53,9 +70,11 @@ comment per ticket, one line per commit found in step 2, oldest first, as
 git log --reverse --format='%h %s' --no-walk=sorted <sha>... | tasker comment <ticket> -m -
 ```
 
-`view` the ticket first: a commit whose hash one of its comments has already is left out,
-and with none left there is no comment, so a rerun adds nothing. The description stays as
-it is: its last lines are the `Spec:` and `Plan:` citations.
+`view` the ticket first: a commit whose whole subject one of its comments has already is
+left out, even under another hash, and with none left there is no comment, so a rerun adds
+nothing, not even after a rebase. The subject is what lasts: a rebase or squash before the
+merge gives the commits other hashes, and `git log --grep` still finds them by the ticket's
+name. The description stays as it is: its last lines are the `Spec:` and `Plan:` citations.
 
 **4. File follow-ups** - only after step 3's `review` call, so the story's review was
 judged on the plan's work alone. Every finding from this session that no commit fixed
@@ -120,7 +139,9 @@ do not run `tasker done`; when the merge lands, give the done command from step 
 - Putting a story with open follow-ups into the `done` command, or `--force`-ing it.
 - Reviewing a story whose spec still has unbuilt sections, or using `--force` on review.
 - Writing a full path into a task, or patching paths after a move.
-- Writing the commits into a ticket's description, or repeating a comment a rerun finds.
+- Writing the commits into a ticket's description, or repeating a comment a rerun finds,
+  as when a rebase only changed the hashes.
+- Stopping because there is no plan file, when the commit subjects name the tickets.
 - Running `tasker done` - that is the user's step after merge, even when the merge was
   option 1 of finishing-a-development-branch in this session.
 - Stopping at the report without step 8, or running the branch menu before the moves are
