@@ -1,8 +1,13 @@
 package cli
 
 import (
+	"fmt"
 	"runtime/debug"
 	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/greendwin/tasker/internal/update"
 )
 
 // version is the release version stamped at link time by release builds
@@ -40,4 +45,49 @@ func displayVersion(stamped string) string {
 		return "dev"
 	}
 	return strings.TrimPrefix(stamped, "v")
+}
+
+func newVersionCmd(e *env) *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the tasker version and whether a newer one is released",
+		Long: "Print the running version, the latest release and whether this tasker is\n" +
+			"outdated, with how to update it when it is. This sends one request to GitHub, 2\n" +
+			"seconds at most, unless tasker is built from a checkout or the git setting\n" +
+			"tasker.updateCheck is false. A check that fails is reported as unknown, not as\n" +
+			"an error.\n\n" +
+			"tasker --version prints the running version alone and sends nothing.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c := newUpdateChecker(e.dir)
+			a := c.Ask(cmd.Context())
+			printVersion(e, c.Current, a)
+			return nil
+		},
+	}
+}
+
+// printVersion prints one row per fact. The labels never change, for scripts
+// and agents to read; only an outdated tasker has the update row.
+func printVersion(e *env, current string, a update.Answer) {
+	latest, status := a.Latest, ""
+	switch a.Status {
+	case update.UpToDate:
+		status = "up to date"
+	case update.Outdated:
+		status = "outdated"
+	case update.Unknown:
+		latest, status = "unknown", "unknown ("+a.Reason+")"
+	case update.Off:
+		latest, status = "-", "not checked (tasker.updateCheck is false)"
+	case update.Checkout:
+		latest, status = "-", "not checked (built from a checkout)"
+	}
+	row := func(label, value string) { fmt.Fprintf(e.stdout, "%-7s  %s\n", label, value) }
+	row("version", current)
+	row("latest", latest)
+	row("status", status)
+	if a.Status == update.Outdated {
+		row("update", howToUpdate())
+	}
 }

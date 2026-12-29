@@ -372,7 +372,7 @@ A tasker from a release archive names the releases page there instead of `go ins
 The TUI says `0.8.0 available` at the bottom right, and how to get it on the
 bottom edge of the `?` window. The answer, or why there was none, is kept in
 `tasker/update.json` in your cache folder. A tasker built from a checkout never
-asks. To turn the check off:
+asks. `tasker version` asks at once, whenever the last check was. To turn the check off:
 
 ```
 git config --global tasker.updateCheck false
@@ -594,11 +594,12 @@ row would show.
 | `tasker sync --status [--remote <name>] [-v]` | say what has not been sent, without the network |
 | `tasker tui` | work on the tree full-screen, refreshing as the tasks change |
 | `tasker upgrade [--copy\|--move]` | import git-bug tickets, mcp-tasker's `.tasker/`, and superpowers specs and plans onto the board (see [tasker upgrade](#tasker-upgrade)) |
+| `tasker version` | print the version, the latest release and, for an outdated tasker, how to update it; asks GitHub each time, unless [the check is off](#sharing-the-board) |
 | `tasker completion bash\|zsh [--install]` | set shell completion up; without `--install`, print the script (see [Shell completion](#shell-completion)) |
 
 `done`, `review` and `cancel` take `--force`. Every command takes `--color=auto|always|never`,
 and `NO_COLOR` in the environment turns colour off whatever the terminal is.
-`tasker --version` (or `-V`) prints the release the binary was built from.
+`tasker --version` (or `-V`) prints the release the binary was built from and sends nothing.
 
 ## The TUI
 

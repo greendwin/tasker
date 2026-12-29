@@ -236,3 +236,82 @@ func TestCheckNeedsTheFile(t *testing.T) {
 	r.File = filepath.Join(blocker, "update.json")
 	r.want(t, "no folder", "", 0)
 }
+
+// Ask is for someone who wants to know now: the hour does not hold it back,
+// and what it finds is kept for the others.
+func TestAskAsksEveryTime(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1", release("v0.8.0"))
+	for i := int32(1); i <= 2; i++ {
+		if got, want := r.Ask(context.Background()), (Answer{Status: Outdated, Latest: "0.8.0"}); got != want {
+			t.Errorf("Ask = %+v, want %+v", got, want)
+		}
+		if n := r.requests.Load(); n != i {
+			t.Errorf("%d requests, want %d", n, i)
+		}
+	}
+	if got := r.Known(); got != "0.8.0" {
+		t.Errorf("Known = %q after Ask", got)
+	}
+	r.want(t, "a sync within the hour", "0.8.0", 2)
+}
+
+func TestAskStatus(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, current string
+		answer        http.HandlerFunc
+		want          Answer
+	}{
+		{"same", "0.8.0", release("v0.8.0"), Answer{Status: UpToDate, Latest: "0.8.0"}},
+		{"ahead", "0.9.0-rc.1", release("v0.8.0"), Answer{Status: UpToDate, Latest: "0.8.0"}},
+		{"checkout", "dev", release("v0.8.0"), Answer{Status: Checkout}},
+		{"no release", "0.7.1", redirect("https://github.com/login"), Answer{Status: Unknown, Reason: "github.com named no release"}},
+	} {
+		if got := newRig(t, c.current, c.answer).Ask(context.Background()); got != c.want {
+			t.Errorf("%s: Ask = %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+// A failure is told as one even when an earlier attempt found a version, and
+// that version stays kept.
+func TestAskUnreachable(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1", func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() })
+	r.limit = 50 * time.Millisecond
+	if err := write(r.File, record{Version: "v0.8.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.Ask(context.Background()), (Answer{Status: Unknown, Reason: "could not reach github.com"}); got != want {
+		t.Errorf("Ask = %+v, want %+v", got, want)
+	}
+	if got := r.Known(); got != "0.8.0" {
+		t.Errorf("Known = %q, want the version kept", got)
+	}
+}
+
+func TestAskTurnedOff(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1", release("v0.8.0"))
+	if out, err := exec.Command("git", "-C", r.Dir, "config", "tasker.updateCheck", "false").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if got, want := r.Ask(context.Background()), (Answer{Status: Off}); got != want || r.requests.Load() != 0 {
+		t.Errorf("Ask = %+v after %d requests, want %+v after none", got, r.requests.Load(), want)
+	}
+}
+
+// Without a place to keep the answer it is still given.
+func TestAskWithoutTheFile(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1", release("v0.8.0"))
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.File = filepath.Join(blocker, "update.json")
+	if got, want := r.Ask(context.Background()), (Answer{Status: Outdated, Latest: "0.8.0"}); got != want {
+		t.Errorf("Ask = %+v, want %+v", got, want)
+	}
+}

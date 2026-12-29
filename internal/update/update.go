@@ -1,7 +1,7 @@
 // Package update finds out whether a newer tasker is released: one request to
 // GitHub at most once an hour, its answer kept for all repositories. It is the
-// only package that talks HTTP. Every failure is silent: a hint is not worth
-// an error.
+// only package that talks HTTP. Every failure is silent, a hint being not worth
+// an error, except to Ask, which asks each time and says what came of it.
 package update
 
 import (
@@ -72,18 +72,93 @@ func (c Checker) Check(ctx context.Context) string {
 	return c.answer(ctx, true)
 }
 
+// Status is what Ask found out about the running tasker.
+type Status int
+
+const (
+	// UpToDate is the latest release, or a candidate for a later one.
+	UpToDate Status = iota
+	Outdated
+	// Unknown is a check that failed.
+	Unknown
+	// Off is tasker.updateCheck set to false: nothing was asked.
+	Off
+	// Checkout is a build of a checkout, which no release compares to: nothing
+	// was asked.
+	Checkout
+)
+
+// Answer is what Ask found out. Latest is the latest release without its "v",
+// "" unless Status is UpToDate or Outdated; Reason says why it is Unknown.
+type Answer struct {
+	Status Status
+	Latest string
+	Reason string
+}
+
+// Ask asks for the latest release now, whenever the last attempt was, and
+// keeps what it found for Check and Known. The request takes 2 seconds at most.
+func (c Checker) Ask(ctx context.Context) Answer {
+	current := c.current()
+	if !released(current) {
+		return Answer{Status: Checkout}
+	}
+	if !c.enabled(ctx) {
+		return Answer{Status: Off}
+	}
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(c.limit, limit))
+	defer cancel()
+	at := c.now()
+	v, err := c.latest(ctx)
+	// Not being able to keep the answer is no reason to hold it back.
+	if file, ferr := c.file(); ferr == nil {
+		r := read(file)
+		r.Attempted = at
+		_ = write(file, r.with(v, err))
+	}
+	switch {
+	case errors.Is(err, errNoRelease):
+		return Answer{Status: Unknown, Reason: "github.com named no release"}
+	case err != nil:
+		return Answer{Status: Unknown, Reason: "could not reach github.com"}
+	}
+	a := Answer{Status: UpToDate, Latest: strings.TrimPrefix(v, "v")}
+	if semver.Compare(v, current) > 0 {
+		a.Status = Outdated
+	}
+	return a
+}
+
+// current is the running version with its "v".
+func (c Checker) current() string { return "v" + strings.TrimPrefix(c.Current, "v") }
+
+func (c Checker) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
+// file is where the last attempt is kept.
+func (c Checker) file() (string, error) {
+	if c.File != "" {
+		return c.File, nil
+	}
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "tasker", "update.json"), nil
+}
+
 func (c Checker) answer(ctx context.Context, ask bool) string {
-	current := "v" + strings.TrimPrefix(c.Current, "v")
+	current := c.current()
 	if !released(current) || !c.enabled(ctx) {
 		return ""
 	}
-	file := c.File
-	if file == "" {
-		dir, err := os.UserCacheDir()
-		if err != nil {
-			return ""
-		}
-		file = filepath.Join(dir, "tasker", "update.json")
+	file, err := c.file()
+	if err != nil {
+		return ""
 	}
 	r := read(file)
 	if ask {
@@ -119,11 +194,7 @@ func (c Checker) enabled(ctx context.Context) bool {
 // fails or is cut off counts too; where it cannot be, nothing is sent, or
 // every sync would ask.
 func (c Checker) refresh(ctx context.Context, file string, r record) record {
-	now := time.Now
-	if c.Now != nil {
-		now = c.Now
-	}
-	at := now()
+	at := c.now()
 	// An attempt in the future is a clock that was wrong.
 	if since := at.Sub(r.Attempted); since >= 0 && since < interval {
 		return r
@@ -135,14 +206,24 @@ func (c Checker) refresh(ctx context.Context, file string, r record) record {
 	if write(file, r) != nil {
 		return r
 	}
-	if v, err := c.latest(ctx); err != nil {
+	r = r.with(c.latest(ctx))
+	_ = write(file, r)
+	return r
+}
+
+// with is r after an attempt that ended in v or err: a failed one keeps the
+// version found before.
+func (r record) with(v string, err error) record {
+	if err != nil {
 		r.Error = err.Error()
 	} else {
 		r.Version, r.Error = v, ""
 	}
-	_ = write(file, r)
 	return r
 }
+
+// errNoRelease is an answer that does not redirect to a release.
+var errNoRelease = errors.New("no release in the answer")
 
 // latest is the tag the latest release's page redirects to.
 func (c Checker) latest(ctx context.Context) (string, error) {
@@ -169,7 +250,7 @@ func (c Checker) latest(ctx context.Context) (string, error) {
 	}
 	dir, tag := path.Split(to.Path)
 	if !strings.HasSuffix(dir, "/releases/tag/") || !semver.IsValid(tag) {
-		return "", fmt.Errorf("no release in the answer: %s, Location %q", resp.Status, location)
+		return "", fmt.Errorf("%w: %s, Location %q", errNoRelease, resp.Status, location)
 	}
 	return tag, nil
 }
