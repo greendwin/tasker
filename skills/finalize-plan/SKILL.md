@@ -45,6 +45,18 @@ accepted as they are; `review` only what execution missed:
 A qualifying story goes in the same call as the rest, last: `review <tickets> <plan> <story>`.
 Never `done`, never `--force` (it would pull unrelated open subtasks into review).
 
+Then say on each ticket which commits did it, those already in review included: one
+comment per ticket, one line per commit found in step 2, oldest first, as
+`git log --reverse --format='%h %s'` prints them:
+
+```sh
+git log --reverse --format='%h %s' --no-walk=sorted <sha>... | tasker comment <ticket> -m -
+```
+
+`view` the ticket first: a commit whose hash one of its comments has already is left out,
+and with none left there is no comment, so a rerun adds nothing. The description stays as
+it is: its last lines are the `Spec:` and `Plan:` citations.
+
 **4. File follow-ups** - only after step 3's `review` call, so the story's review was
 judged on the plan's work alone. Every finding from this session that no commit fixed
 gets a task: reviewer notes, deferred or out-of-scope items, TODOs added in the diff, open
@@ -108,6 +120,7 @@ do not run `tasker done`; when the merge lands, give the done command from step 
 - Putting a story with open follow-ups into the `done` command, or `--force`-ing it.
 - Reviewing a story whose spec still has unbuilt sections, or using `--force` on review.
 - Writing a full path into a task, or patching paths after a move.
+- Writing the commits into a ticket's description, or repeating a comment a rerun finds.
 - Running `tasker done` - that is the user's step after merge, even when the merge was
   option 1 of finishing-a-development-branch in this session.
 - Stopping at the report without step 8, or running the branch menu before the moves are
