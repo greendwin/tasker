@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.3 — 2026-12-29
 
 - **Fixed:** a sync looks for a newer tasker at most once an hour, not once a day: a new release, or a check that failed, could go unnoticed for a day. Why the last check failed is kept as `error` in `tasker/update.json` in your cache folder.
 
