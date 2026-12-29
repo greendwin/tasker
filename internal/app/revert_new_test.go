@@ -810,6 +810,26 @@ func TestRedoNewCategoryNameTaken(t *testing.T) {
 	}
 }
 
+// Undo and redo of a step that made a category and removed it again leave the
+// board as it is.
+func TestRevertCategoryCreatedAndRemoved(t *testing.T) {
+	t.Parallel()
+
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		newRevertFixture(t, a)
+		before := stateOf(a.Board())
+		step := act(t, a, func() error {
+			newCat(t, a, "ideas")
+			return a.RemoveCategory("ideas")
+		})
+		wantState(t, "done", a, before)
+		_, undo := revert(t, a, step)
+		wantState(t, "undone", a, before)
+		revert(t, a, undo)
+		wantState(t, "redone", a, before)
+	})
+}
+
 func TestRevertRemovedCategory(t *testing.T) {
 	t.Parallel()
 

@@ -192,6 +192,64 @@ func TestReadStepFindsRemovedTasks(t *testing.T) {
 	}
 }
 
+// The last head counts: a task removed over several commits is one removal,
+// and one put back is no removal.
+func TestReadStepOfATaskRemovedAndPutBack(t *testing.T) {
+	t.Parallel()
+
+	r := openJournal(t, testrepo.New(t))
+	id := create(t, r, "A")
+	head, err := r.Head(id)
+	ok(t, err)
+	restore := func() { ok(t, r.Restore(id, head, nil, nil)) }
+
+	ok(t, r.Begin())
+	ok(t, r.RemoveAt(id, head))
+	restore()
+	endScope(t, r, "", false)
+	if step := readStep(t, r, r.ScopeCommits()); len(step.Removed) != 0 || len(step.Missing) != 0 {
+		t.Errorf("removed and put back = %+v, want no removal", step)
+	}
+
+	ok(t, r.Begin())
+	ok(t, r.RemoveAt(id, head))
+	restore()
+	ok(t, r.RemoveAt(id, head))
+	endScope(t, r, "", false)
+	commits := r.ScopeCommits()
+	if len(commits) != 3 {
+		t.Fatalf("ScopeCommits = %v, want three", commits)
+	}
+	step := readStep(t, r, commits)
+	if want := []Removal{{ID: id, Head: head}}; !slices.Equal(step.Removed, want) || len(step.Changes) != 0 || len(step.Missing) != 0 {
+		t.Errorf("removed twice = %+v, want the removal %+v alone", step, want)
+	}
+}
+
+// A write that lands between End's look at the tip and its squash keeps the
+// command's commits apart, and ScopeCommits names them. Not parallel: it sets
+// beforeSquash.
+func TestScopeCommitsWhenTheSquashIsGivenUpLate(t *testing.T) {
+	dir := testrepo.New(t)
+	r, other := openJournal(t, dir), openJournal(t, dir)
+	a := create(t, r, "A")
+	b := create(t, r, "B")
+	ok(t, r.Begin())
+	ok(t, r.SetTitle(a, "A2"))
+	first := tipOf(t, r)
+	ok(t, r.SetTitle(a, "A3"))
+	second := tipOf(t, r)
+	SetBeforeSquashForTest(t, func() { ok(t, other.SetTitle(b, "B2")) })
+	endScope(t, r, "tasker: edit\n", true)
+
+	if got := r.ScopeCommits(); !slices.Equal(got, []string{first, second}) {
+		t.Errorf("ScopeCommits = %v, want [%s %s]", got, first, second)
+	}
+	if from, to := r.Squashed(); from != "" || to != "" {
+		t.Errorf("Squashed = %q, %q, want none", from, to)
+	}
+}
+
 func TestRestore(t *testing.T) {
 	t.Parallel()
 
