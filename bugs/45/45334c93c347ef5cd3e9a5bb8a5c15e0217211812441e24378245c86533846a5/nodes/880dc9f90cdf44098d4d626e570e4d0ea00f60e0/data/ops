@@ -1,0 +1,1 @@
+{"author":{"id":"87fa3255b55ca85a6a1f021b6c8d6511f29e3649f60e6de1b062b2c2f097635a"},"ops":[{"type":3,"timestamp":1798584332,"nonce":"RAvDqk91dmBwop3I4ymkyWeMRnk=","message":"d2353433 skills: finalize-plan works without a plan file, and knows its comments after a rebase (q7/a8f2cb1, u5/45334c9)","files":null}]}
