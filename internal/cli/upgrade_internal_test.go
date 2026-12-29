@@ -224,7 +224,8 @@ func TestUpgradeReportsNoImportWhenTheBoardWriteFails(t *testing.T) {
 	if out != "" {
 		t.Errorf("out = %q, want nothing", out)
 	}
-	if !strings.HasPrefix(errOut, "tasker: can't update refs/tasker/data: ") || strings.Count(errOut, "\n") != 1 {
+	// The rest of the line is git's wording.
+	if !strings.HasPrefix(errOut, "tasker: ") || !strings.Contains(errOut, "refs/tasker/data") || strings.Count(errOut, "\n") != 1 {
 		t.Errorf("stderr = %q, want only the failed board write", errOut)
 	}
 	if gitbugtest.Head(t, dir, "tasker", "data") != "" {
@@ -264,9 +265,13 @@ func TestUpgradeChangedImportThenFailedHealKeepsOnePrefixPerError(t *testing.T) 
 	gitbugtest.Ticket(t, dir, "Fresh", "")
 
 	var out, errOut bytes.Buffer
+	opens := 0
 	e := &env{dir: dir, stdout: &out, stderr: &errOut, colorMode: "never", onOpen: func(*app.App) {
-		// The import is over by the time the heal opens the board; a held
-		// lock then fails the heal's write.
+		// The import is over by the time the heal opens the board, the one
+		// time the command does; a held lock then fails the heal's write.
+		if opens++; opens > 1 {
+			t.Error("the board was opened again: the lock may now fail something else than the heal")
+		}
 		lock := filepath.Join(gitIn(t, dir, "", "rev-parse", "--absolute-git-dir"), "refs", "tasker", "data.lock")
 		if err := os.WriteFile(lock, nil, 0o644); err != nil {
 			t.Error(err)
@@ -285,7 +290,7 @@ func TestUpgradeChangedImportThenFailedHealKeepsOnePrefixPerError(t *testing.T) 
 	want := "tasker: these changed in git-bug since an earlier import, so nothing was deleted.\n" +
 		"The import landed; refs/bugs was kept. Deleting these refs by hand drops git-bug's newer edits.\n" +
 		"tasker: "
-	if !strings.HasPrefix(errText, want) || strings.Count(errText, "\n") != 4 || !strings.Contains(errText, "can't update refs/tasker/data") || !strings.HasSuffix(errText, "run tasker upgrade again once this is fixed, to save the new tasks' aliases.\n") {
+	if !strings.HasPrefix(errText, want) || strings.Count(errText, "\n") != 4 || !strings.Contains(errText, "refs/tasker/data") || !strings.HasSuffix(errText, "run tasker upgrade again once this is fixed, to save the new tasks' aliases.\n") {
 		t.Errorf("stderr = %q, want %q, then the heal error on one line and the rerun advice", errText, want)
 	}
 }
