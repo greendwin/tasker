@@ -46,7 +46,7 @@ func (m *Model) detailText(width int) []string {
 	text := strings.TrimRight(render.Detail(b, t, render.Options{Color: m.opts.Color}), "\n")
 	// The terminal renderer drops a tab, and width counts it as nothing.
 	text = strings.ReplaceAll(text, "\t", tabSpaces)
-	return strings.Split(ansi.Wrap(text, width, ""), "\n")
+	return wrapStyled(text, width)
 }
 
 // panelLines is the panel, treeHeight lines of exactly width columns.
