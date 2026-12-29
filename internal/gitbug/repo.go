@@ -115,7 +115,9 @@ func (r *Repo) Close() error {
 		r.cache.Bugs().UnregisterObserver(r.observer)
 	}
 	if r.snapshots != nil {
-		r.snapshots.save()
+		if _, tree, err := r.board.ref.tip(context.Background()); err == nil {
+			r.snapshots.save(tree)
+		}
 	}
 	return r.cache.Close()
 }
@@ -159,6 +161,8 @@ func (r *Repo) LoadedTip() string {
 func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 	ctx := context.Background()
 
+	// Before the heads: a write in between makes the read look older, not newer.
+	_, tree, _ := r.board.ref.tip(ctx)
 	refs, err := r.board.ListRefs(ctx, bugsNamespace)
 	hidden := r.board.hidden(bugsNamespace)
 	if err != nil {
@@ -200,7 +204,7 @@ func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 		snaps = append(snaps, out)
 	}
 	if caching {
-		r.snapshots.keep(read)
+		r.snapshots.keep(read, tree)
 	}
 	sort.Slice(snaps, func(i, j int) bool { return snaps[i].ID < snaps[j].ID })
 	for _, id := range hidden {

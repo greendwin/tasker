@@ -43,6 +43,9 @@ type snapshotCache struct {
 	loaded  bool
 	tasks   map[repository.Hash]task.Snapshot
 	changed bool // tasks is not what the file holds
+	// tree is the board tasks was read from. It is not the commit, as a command
+	// that ends squashes its commits into one with the same tree.
+	tree repository.Hash
 }
 
 // keptSnapshots is what the file holds. Authors and the heads are git hashes.
@@ -91,8 +94,9 @@ func (c *snapshotCache) at(head repository.Hash) (task.Snapshot, bool) {
 	return ownSnapshot(s), ok
 }
 
-// keep replaces what is kept by tasks, the board's tasks by head.
-func (c *snapshotCache) keep(tasks map[repository.Hash]task.Snapshot) {
+// keep replaces what is kept by tasks, the board's tasks by head,
+// read when its tree was tree.
+func (c *snapshotCache) keep(tasks map[repository.Hash]task.Snapshot, tree repository.Hash) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	same := len(tasks) == len(c.tasks)
@@ -103,7 +107,7 @@ func (c *snapshotCache) keep(tasks map[repository.Hash]task.Snapshot) {
 		}
 		kept[head] = ownSnapshot(s)
 	}
-	c.tasks = kept
+	c.tasks, c.tree = kept, tree
 	c.changed = c.changed || !same
 }
 
@@ -141,12 +145,14 @@ func (c *snapshotCache) load() {
 	}
 }
 
-// save writes the file when it would change. Processes that save at once each
-// write a whole file; the last one stays.
-func (c *snapshotCache) save() {
+// save writes the file when it would change, unless the board has moved on from
+// what was last read: then another process may have saved newer snapshots. now
+// is the board's tree. Processes that save at once each write a whole file; the
+// last one stays.
+func (c *snapshotCache) save(now repository.Hash) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.changed {
+	if !c.changed || now != c.tree {
 		return
 	}
 	c.changed = false
