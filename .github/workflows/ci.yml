@@ -34,5 +34,8 @@ jobs:
           git config --global user.name ci
           git config --global user.email ci@localhost
       - run: go vet ./...
-      # A slow Windows runner needs more than go test's 10 minutes a package.
-      - run: go test -timeout 30m ./...
+      # -count=1: without it go checks every file the tests touched to cache the
+      # result, which on Windows takes longer than the tests and slows the
+      # packages still running. -timeout: the default 10m per package is too
+      # close to what the largest packages take on a slow Windows runner.
+      - run: go test -count=1 -timeout 30m ./...

@@ -23,11 +23,12 @@ func startsPing(pidFile string) string {
 }
 
 // openPing waits for the ping of startsPing and opens it. The test's end stops
-// the ping if it still runs.
+// the ping if it still runs. The wait is long because on a loaded CI runner 30
+// seconds were not enough for PowerShell to start it.
 func openPing(t *testing.T, pidFile string) windows.Handle {
 	t.Helper()
 	pid := 0
-	for end := time.Now().Add(30 * time.Second); pid == 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(2 * time.Minute); pid == 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		b, _ := os.ReadFile(pidFile)
 		pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 	}

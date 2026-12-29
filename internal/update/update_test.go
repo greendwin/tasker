@@ -175,7 +175,9 @@ func TestCheckKeepsThatItWasUnfinished(t *testing.T) {
 	r.wantError(t, "")
 }
 
-// The limit holds whether or not git leaves any of it to the request.
+// The limit holds whether or not git leaves any of it to the request. The slack
+// is for starting git, which cannot be cut off and took 20 seconds on a loaded
+// Windows machine; without the limit the check would never end.
 func TestCheckTakesTwoSecondsAtMost(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "0.7.1", func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() })
@@ -184,7 +186,7 @@ func TestCheckTakesTwoSecondsAtMost(t *testing.T) {
 	if got := r.Check(context.Background()); got != "" {
 		t.Errorf("Check = %q, want none", got)
 	}
-	if took := time.Since(start); took > limit+10*time.Second {
+	if took := time.Since(start); took > limit+time.Minute {
 		t.Errorf("took %v", took)
 	}
 }
