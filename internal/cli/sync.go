@@ -116,8 +116,10 @@ func newSyncCmd(e *env) *cobra.Command {
 					check.drop()
 				default:
 					if v := check.wait(); v != "" {
-						fmt.Fprintf(e.stderr, "tasker %s is available (this is %s): %s\n",
-							v, newUpdateChecker(e.dir).Current, howToUpdate())
+						st := render.NewStyles(e.colorFor(e.stderr))
+						fmt.Fprintf(e.stderr, "tasker %s is available (this is %s)\n%s",
+							st.Success(v), st.Warn(newUpdateChecker(e.dir).Current),
+							howTo(st, "update", howToUpdate()))
 					}
 				}
 			}()
@@ -191,8 +193,9 @@ func (e *env) syncStatus(remote string, verbose bool) error {
 	if err != nil {
 		return err
 	}
+	st := render.NewStyles(e.color())
 	if len(res.IDs) == 0 {
-		fmt.Fprintf(e.stdout, "Nothing to send to %s.\n", res.Remote)
+		fmt.Fprintln(e.stdout, st.Success("Nothing to send to "+res.Remote+"."))
 		return nil
 	}
 	return e.withBoard(e.open, func(board *task.Board) {
@@ -205,8 +208,9 @@ func (e *env) syncStatus(remote string, verbose bool) error {
 		if !verbose {
 			return
 		}
+		paint := refPainter(board, st, e.color())
 		for _, c := range n.named {
-			fmt.Fprintln(e.stdout, strings.TrimRight("  "+c.ref+"  "+c.title, " "))
+			fmt.Fprintln(e.stdout, strings.TrimRight("  "+paint(c)+"  "+c.title, " "))
 		}
 	})
 }
@@ -221,13 +225,13 @@ const maxSyncItems = 10
 // nothing does not open the board.
 func (e *env) reportSync(res gitbug.SyncResult, verbose bool, open func() (*app.App, error)) error {
 	if len(res.Received)+len(res.Merged)+len(res.Sent) == 0 {
-		for _, line := range syncLines(res, nil, verbose) {
+		for _, line := range syncLines(res, nil, verbose, e.color()) {
 			fmt.Fprintln(e.stdout, line)
 		}
 		return nil
 	}
 	return e.withBoard(open, func(board *task.Board) {
-		for _, line := range syncLines(res, board, verbose) {
+		for _, line := range syncLines(res, board, verbose, e.color()) {
 			fmt.Fprintln(e.stdout, line)
 		}
 	})
@@ -239,7 +243,7 @@ func (e *env) reportMergeFailed(m *gitbug.MergeFailedError, verbose bool, open f
 	var msg error
 	_ = e.withBoard(open, func(board *task.Board) {
 		if m.Merged.Landed {
-			for _, line := range syncLines(m.Merged, board, verbose) {
+			for _, line := range syncLines(m.Merged, board, verbose, e.color()) {
 				fmt.Fprintln(e.stdout, line)
 			}
 		}
@@ -306,22 +310,39 @@ func syncStatusText(res gitbug.SyncResult, moved string) string {
 	return fmt.Sprintf("synced with %s: %s", res.Remote, moved)
 }
 
+// refPainter paints the ref of a changed task as a row of the list does. A
+// task the board lacks has only its short id, painted whole.
+func refPainter(board *task.Board, st render.Styles, color bool) func(changedTask) string {
+	if board == nil {
+		return func(c changedTask) string { return st.Ref(c.ref) }
+	}
+	paint := render.HeaderRefPainter(board, render.Options{Color: color})
+	return func(c changedTask) string {
+		if c.task == nil {
+			return st.Ref(c.ref)
+		}
+		return paint(c.task)
+	}
+}
+
 // syncLines is what a sync says: the summary line, then the task lines.
-func syncLines(res gitbug.SyncResult, board *task.Board, verbose bool) []string {
+func syncLines(res gitbug.SyncResult, board *task.Board, verbose, color bool) []string {
+	st := render.NewStyles(color)
+	paint := refPainter(board, st, color)
 	var items []string
 	for _, l := range syncLists(res) {
 		if l.verb == "sent" && !verbose {
 			continue
 		}
 		for _, c := range nameChanged(board, l.ids).named {
-			items = append(items, strings.TrimRight(fmt.Sprintf("  %-8s  %s  %s", l.verb, c.ref, c.title), " "))
+			items = append(items, strings.TrimRight(fmt.Sprintf("  %-8s  %s  %s", l.verb, paint(c), c.title), " "))
 		}
 	}
 	if !verbose && len(items) > maxSyncItems {
 		more := len(items) - maxSyncItems
-		items = append(items[:maxSyncItems], fmt.Sprintf("  … and %d more", more))
+		items = append(items[:maxSyncItems], "  "+st.Count(fmt.Sprintf("… and %d more", more)))
 	}
-	return append([]string{syncSummary(res, syncMoved(res, board))}, items...)
+	return append([]string{st.Success(syncSummary(res, syncMoved(res, board)))}, items...)
 }
 
 // mergeFailedError is the error a merge that failed ends with: which tasks
@@ -364,8 +385,9 @@ type changedNames struct {
 
 // changedTask is a changed task as a sync names it.
 type changedTask struct {
-	ref   string // alias/id, or the short id
-	title string // "" when the board lacks the task
+	ref   string     // alias/id, or the short id
+	title string     // "" when the board lacks the task
+	task  *task.Task // nil when the board lacks the task
 }
 
 // nameChanged sorts ids against board: a readable task is named, a stub or a
@@ -388,7 +410,8 @@ func nameChanged(board *task.Board, ids []string) changedNames {
 			if stubs[id] {
 				n.unreadable++
 			} else {
-				n.named = append(n.named, changedTask{ref: render.HeaderRef(board.Tasks[id]), title: board.Tasks[id].Title})
+				t := board.Tasks[id]
+				n.named = append(n.named, changedTask{ref: render.HeaderRef(t), title: render.StripControl(t.Title), task: t})
 			}
 		case board.CategoryByID[id] != nil || board.ClosedCategories[id]:
 			n.categories++

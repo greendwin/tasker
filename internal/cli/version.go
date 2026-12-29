@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/update"
 )
 
@@ -68,16 +69,18 @@ func newVersionCmd(e *env) *cobra.Command {
 }
 
 // printVersion prints one row per fact. The labels never change, for scripts
-// and agents to read; only an outdated tasker has the update row.
+// and agents to read, and are never painted; only an outdated tasker has the
+// update row.
 func printVersion(e *env, current string, a update.Answer) {
+	st := render.NewStyles(e.color())
 	latest, status := a.Latest, ""
 	switch a.Status {
 	case update.UpToDate:
-		status = "up to date"
+		status = st.Success("up to date")
 	case update.Outdated:
-		status = "outdated"
+		current, latest, status = st.Warn(current), st.Success(latest), st.Warn("outdated")
 	case update.Unknown:
-		latest, status = "unknown", "unknown ("+a.Reason+")"
+		latest, status = "unknown", st.Warn("unknown ("+a.Reason+")")
 	case update.Off:
 		latest, status = "-", "not checked (tasker.updateCheck is false)"
 	case update.Checkout:
@@ -88,6 +91,6 @@ func printVersion(e *env, current string, a update.Answer) {
 	row("latest", latest)
 	row("status", status)
 	if a.Status == update.Outdated {
-		row("update", howToUpdate())
+		row("update", st.Command(howToUpdate()))
 	}
 }

@@ -131,29 +131,37 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 // runLaterSteps runs the steps that follow the git-bug one, which ask
 // nothing: the .tasker/ import, then the superpowers import. It stops at the
 // first error, so a malformed .tasker/ keeps the superpowers step from running.
+// The hint to file the stories they made comes last, once for both.
 func runLaterSteps(e *env) error {
-	if err := runDotTasker(e); err != nil {
-		return err
+	dot, err := runDotTasker(e)
+	super := false
+	if err == nil {
+		super, err = runSuperpowers(e)
 	}
-	return runSuperpowers(e)
+	if dot || super {
+		fmt.Fprint(e.stdout, howTo(render.NewStyles(e.color()), "file the new stories in a category",
+			"tasker move <ref> --cat <category>"))
+	}
+	return err
 }
 
 // runDotTasker is upgrade's .tasker/ step: it imports mcp-tasker's tree onto
 // the board in one "tasker: upgrade .tasker" commit and prints the old-id
 // table. With no .tasker/ the board is not even opened; on a rerun nothing is
 // written, no commit, and the table still prints.
-func runDotTasker(e *env) (err error) {
+// stories is whether it made any.
+func runDotTasker(e *env) (stories bool, err error) {
 	root, err := app.RepoRoot(e.dir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if info, serr := os.Stat(filepath.Join(root, ".tasker")); serr != nil || !info.IsDir() {
 		fmt.Fprintln(e.stdout, "No .tasker/ to import.")
-		return nil
+		return false, nil
 	}
 	a, err := e.open()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() {
 		if cerr := a.Close(); err == nil {
@@ -172,14 +180,14 @@ func runDotTasker(e *env) (err error) {
 		return render.Summary{Verb: "upgrade", Words: []string{".tasker"}}, nil
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	printDotTasker(e, res)
-	return nil
+	return len(res.Stories) > 0, nil
 }
 
-// printDotTasker is the report of the .tasker/ step: the count line, one
-// line per old task with the task it became, and the hint to file new stories.
+// printDotTasker is the report of the .tasker/ step: the count line and
+// one line per old task with the task it became.
 // A rerun that finds old tasks the board lacks names them.
 func printDotTasker(e *env, res app.TaskerResult) {
 	if !res.Found {
@@ -210,19 +218,17 @@ func printDotTasker(e *env, res app.TaskerResult) {
 	for _, t := range res.PulledBack {
 		fmt.Fprintf(e.stdout, "  %s %s: recorded ahead of its subtasks, now %s\n", render.Ref(t), render.StripControl(t.Title), t.Status)
 	}
-	if len(res.Stories) > 0 {
-		fmt.Fprintln(e.stdout, "File the new stories in a category: tasker move <ref> --cat <category>")
-	}
 }
 
 // runSuperpowers is upgrade's last step: it imports the repository's
 // unfinished superpowers specs and plans no task cites, labels the open
 // tasks citing files, in one "tasker: upgrade superpowers" commit, and
 // reports what it did. Nothing written, no commit.
-func runSuperpowers(e *env) (err error) {
+// stories is whether it made any.
+func runSuperpowers(e *env) (stories bool, err error) {
 	root, err := app.RepoRoot(e.dir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if docs, err := superpowers.Read(root); err != nil || !docs.Found {
 		if err == nil {
@@ -230,11 +236,11 @@ func runSuperpowers(e *env) (err error) {
 			// not even opened.
 			fmt.Fprintln(e.stdout, "No superpowers specs or plans.")
 		}
-		return err
+		return false, err
 	}
 	a, err := e.open()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() {
 		if cerr := a.Close(); err == nil {
@@ -261,10 +267,10 @@ func runSuperpowers(e *env) (err error) {
 		return render.Summary{Verb: "upgrade", Words: []string{"superpowers"}, Also: also}, nil
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	printSuperpowers(e, a.Board(), res)
-	return nil
+	return len(res.Stories) > 0, nil
 }
 
 // printSuperpowers is the report of the superpowers step, each line only
@@ -321,9 +327,6 @@ func printSuperpowers(e *env, b *task.Board, res app.SuperpowersResult) {
 			quoted[i] = strconv.Quote(name)
 		}
 		fmt.Fprintf(e.stdout, "Skipped (tasker cannot cite these file names): %s\n", strings.Join(quoted, ", "))
-	}
-	if len(res.Stories) > 0 {
-		fmt.Fprintln(e.stdout, "File the new stories in a category: tasker move <ref> --cat <category>")
 	}
 }
 

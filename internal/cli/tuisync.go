@@ -10,6 +10,7 @@ import (
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/tui"
 )
@@ -102,7 +103,7 @@ func (s *tuiSync) stop(e *env) {
 	switch {
 	case s.end.summary == "":
 	case s.end.interrupted || !s.end.line.Warn:
-		fmt.Fprintln(e.stdout, s.end.summary)
+		fmt.Fprintln(e.stdout, render.NewStyles(e.color()).Success(s.end.summary))
 	case s.end.failed:
 		printError(e, errors.New(s.end.line.Text))
 	default:

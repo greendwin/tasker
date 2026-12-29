@@ -21,6 +21,14 @@ func Headline(b *task.Board, t *task.Task, verb string, o Options) string {
 	return st.Success("Task ") + styleRef(t, Ref(t), start, st) + st.Success(" "+verb) + "\n"
 }
 
+// HeaderRefPainter returns what prints a task of b as HeaderRef names it, in
+// the colours of a row's ref.
+func HeaderRefPainter(b *task.Board, o Options) func(*task.Task) string {
+	st := NewStyles(o.Color)
+	starts := uniqueStarts(b, o)
+	return func(t *task.Task) string { return styleRef(t, HeaderRef(t), starts[t.ID], st) }
+}
+
 // uniqueStarts is Board.UniqueStarts, or nil without colour, which is all it
 // is used for.
 func uniqueStarts(b *task.Board, o Options) map[string]int {

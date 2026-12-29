@@ -206,11 +206,9 @@ func (r *Repo) requireGitUser() error {
 	}
 	if email == "" {
 		return fmt.Errorf("%w (got '%s') from git config user.email\n"+
-			"Run\n"+
 			"\n"+
-			"  git config --global user.email \"you@example.com\"\n"+
-			"\n"+
-			"to set your account's default identity.", ErrNoIdentity, email)
+			"To set your account's default identity:\n"+
+			"    git config --global user.email \"you@example.com\"", ErrNoIdentity, email)
 	}
 
 	name, err := r.cache.GetUserName()
@@ -219,11 +217,9 @@ func (r *Repo) requireGitUser() error {
 	}
 	if name == "" {
 		return fmt.Errorf("%w (got '%s') from git config user.name\n"+
-			"Run\n"+
 			"\n"+
-			"  git config --global user.name \"Your Name\"\n"+
-			"\n"+
-			"to set your account's default identity.", ErrNoName, name)
+			"To set your account's default identity:\n"+
+			"    git config --global user.name \"Your Name\"", ErrNoName, name)
 	}
 	return nil
 }

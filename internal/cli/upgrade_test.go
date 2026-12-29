@@ -275,7 +275,7 @@ func TestUpgradeImportsSuperpowersFiles(t *testing.T) {
 	for _, want := range []string{
 		"No git-bug tickets to import.\n",
 		"Superpowers: created 1 story and 1 plan task.\n",
-		"File the new stories in a category: tasker move <ref> --cat <category>\n",
+		"\nTo file the new stories in a category:\n    tasker move <ref> --cat <category>\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("out has no %q:\n%s", want, out)
@@ -446,7 +446,7 @@ func TestUpgradeImportsDotTasker(t *testing.T) {
 	for _, row := range []string{
 		`^    s02t01 → [0-9a-f]{7} Child$`,
 		`^  s01 → [a-z]{1,2}[0-9] Basic story$`,
-		`^File the new stories in a category: tasker move <ref> --cat <category>$`,
+		`^    tasker move <ref> --cat <category>$`,
 	} {
 		if !regexp.MustCompile(`(?m)` + row).MatchString(out) {
 			t.Errorf("no line matching %s:\n%s", row, out)

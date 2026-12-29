@@ -9,6 +9,7 @@ import (
 
 	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/interrupt"
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/tui"
 )
 
@@ -52,7 +53,7 @@ func runTUI(e *env) (err error) {
 	// tuiRan is set only once the TUI is up: one that fails to start never
 	// showed its status bar, so Run still prints the unreadable warnings.
 	o := tui.Options{Color: e.color(), Version: buildVersion(), Editor: argv, EditorErr: editorErr,
-		Warning: hintText(a.UnimportedTickets()),
+		Warning: hintText(a.UnimportedTickets(), render.NewStyles(false)),
 		Started: func() { e.tuiRan = true }}
 	s := newTUISync(e.dir)
 	o.Sync = s.run

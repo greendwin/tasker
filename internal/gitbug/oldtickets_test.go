@@ -62,10 +62,12 @@ func TestSyncRefusesMissingOldTickets(t *testing.T) {
 	writeTask(t, dir, "New")
 	err := wantOldTickets(t, dir, remote, 2)
 	want := `tasker: origin has 2 git-bug tickets that are not on this board, so nothing was sent.
-Import them, then sync again:
-  git fetch origin "+refs/bugs/*:refs/remotes/origin/bugs/*" "+refs/identities/*:refs/remotes/origin/identities/*"
-  tasker upgrade --move
---move also deletes this clone's git-bug refs, after a backup; origin's are not touched.`
+
+To import them:
+    git fetch origin "+refs/bugs/*:refs/remotes/origin/bugs/*" "+refs/identities/*:refs/remotes/origin/identities/*"
+    tasker upgrade --move
+
+Then sync again. --move also deletes this clone's git-bug refs, after a backup; origin's are not touched.`
 	if err.Error() != want {
 		t.Errorf("error:\n%s\nwant:\n%s", err, want)
 	}
@@ -76,7 +78,7 @@ func TestSyncRefusesOldTicketsWithoutABoard(t *testing.T) {
 
 	remote, _, _ := gitBugRemote(t, 1)
 	err := wantOldTickets(t, newClone(t, remote), remote, 1)
-	want := "tasker: origin has 1 git-bug ticket that is not on this board, so nothing was sent.\nImport it, then"
+	want := "tasker: origin has 1 git-bug ticket that is not on this board, so nothing was sent.\n\nTo import it:\n"
 	if !strings.HasPrefix(err.Error(), want) {
 		t.Errorf("error = %q, want prefix %q", err, want)
 	}
