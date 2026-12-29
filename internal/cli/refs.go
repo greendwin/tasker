@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"errors"
+
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -10,6 +12,22 @@ import (
 // way it reaches tasks, through this file.
 func resolveCategory(b *task.Board, ref string) (*task.Category, error) {
 	return b.ResolveCategory(ref)
+}
+
+// categoryNamed is the category ref names, nil when ref names a task or
+// nothing at all: a task ref always wins, an ambiguous one included, and what
+// is neither is left to the caller's task path to report. A ref matching
+// several categories is that ambiguity.
+func categoryNamed(b *task.Board, ref string) (*task.Category, error) {
+	if _, err := b.Resolve(ref); !errors.Is(err, task.ErrNotFound) {
+		return nil, nil
+	}
+	c, err := resolveCategory(b, ref)
+	var missing *task.CategoryNotFoundError
+	if errors.As(err, &missing) {
+		return nil, nil
+	}
+	return c, err
 }
 
 // resolve is (*task.Board).Resolve with the message a person reads. The model

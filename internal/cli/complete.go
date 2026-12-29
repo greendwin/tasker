@@ -92,7 +92,7 @@ func (e *env) completeOrder(cmd *cobra.Command, args []string, toComplete string
 	if b == nil {
 		return nil, noFileNames
 	}
-	if names, err := namesCategory(b, args[0]); err == nil && names {
+	if c, err := categoryNamed(b, args[0]); err == nil && c != nil {
 		return categoryRows(b, args, toComplete), tasksFirst
 	}
 	return taskRows(b, isOpen, args, toComplete), noFileNames

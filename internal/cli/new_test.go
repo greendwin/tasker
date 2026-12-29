@@ -248,7 +248,6 @@ func refOf(t *testing.T, out, verb string) string {
 	return fields[1]
 }
 
-// boardOf reads the repository back, the way a second tasker run would.
 // seedCategories creates the named categories through the app.
 func seedCategories(t *testing.T, dir string, names ...string) {
 	t.Helper()
@@ -269,6 +268,7 @@ func seedCategories(t *testing.T, dir string, names ...string) {
 	}
 }
 
+// boardOf reads the repository back, the way a second tasker run would.
 func boardOf(t *testing.T, dir string) *task.Board {
 	t.Helper()
 

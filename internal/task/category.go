@@ -140,6 +140,8 @@ func healCategories(b *Board) {
 		return c != nil && winners[strings.ToLower(c.Name)] != c
 	}
 
+	// repoint moves t to the category to: it records the repair and changes
+	// t itself, so the passes after it and the board see the new category.
 	repoint := func(t *Task, to *Category) {
 		b.Repairs = append(b.Repairs, Repair{
 			TaskID: t.ID,
@@ -295,11 +297,11 @@ func (b *Board) ResolveCategory(ref string) (*Category, error) {
 	}
 	lower := strings.ToLower(ref)
 	exact := strings.TrimPrefix(lower, legacyPrefix)
-	if c, err, ok := b.pickCategory(ref, func(n string) bool { return n == exact }); ok {
+	if c, err := b.pickCategory(ref, func(n string) bool { return n == exact }); c != nil || err != nil {
 		return c, err
 	}
 	if len([]rune(lower)) >= minPrefixRunes {
-		if c, err, ok := b.pickCategory(ref, func(n string) bool { return strings.HasPrefix(n, lower) }); ok {
+		if c, err := b.pickCategory(ref, func(n string) bool { return strings.HasPrefix(n, lower) }); c != nil || err != nil {
 			return c, err
 		}
 	}
@@ -312,8 +314,8 @@ func (b *Board) ResolveCategory(ref string) (*Category, error) {
 }
 
 // pickCategory selects the live category whose lowercased name satisfies
-// match. ok is false when none does; a second match is an ambiguity error.
-func (b *Board) pickCategory(ref string, match func(name string) bool) (c *Category, err error, ok bool) {
+// match, nil when none does; a second match is an ambiguity error.
+func (b *Board) pickCategory(ref string, match func(name string) bool) (*Category, error) {
 	var ms []*Category
 	for _, c := range b.Categories {
 		if match(strings.ToLower(c.Name)) {
@@ -322,9 +324,9 @@ func (b *Board) pickCategory(ref string, match func(name string) bool) (c *Categ
 	}
 	switch len(ms) {
 	case 0:
-		return nil, nil, false
+		return nil, nil
 	case 1:
-		return ms[0], nil, true
+		return ms[0], nil
 	}
-	return nil, &AmbiguousCategoryError{Ref: ref, Matches: ms}, true
+	return nil, &AmbiguousCategoryError{Ref: ref, Matches: ms}
 }

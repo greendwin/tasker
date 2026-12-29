@@ -66,10 +66,11 @@ func orderRun(e *env, a *app.App, args []string, front bool) (render.Summary, er
 	o := render.Options{Color: e.color()}
 
 	if front {
-		if names, cerr := namesCategory(a.Board(), args[0]); cerr != nil || names {
-			if cerr != nil {
-				return none, cerr
-			}
+		c, cerr := categoryNamed(a.Board(), args[0])
+		if cerr != nil {
+			return none, cerr
+		}
+		if c != nil {
 			return runOrderCategories(e, a, "", args, o)
 		}
 		return runOrderFront(e, a, args, o)
@@ -79,10 +80,11 @@ func orderRun(e *env, a *app.App, args []string, front bool) (render.Summary, er
 		return none, app.ErrNothingToOrder
 	}
 
-	if names, cerr := namesCategory(a.Board(), args[0]); cerr != nil || names {
-		if cerr != nil {
-			return none, cerr
-		}
+	c, cerr := categoryNamed(a.Board(), args[0])
+	if cerr != nil {
+		return none, cerr
+	}
+	if c != nil {
 		return runOrderCategories(e, a, args[0], args[1:], o)
 	}
 
@@ -146,25 +148,6 @@ func orderRun(e *env, a *app.App, args []string, front bool) (render.Summary, er
 	return render.Summary{Verb: "order", Named: moved, Target: "after " + render.HeaderRef(anchor)}, nil
 }
 
-// namesCategory reports whether ref, the first thing an order names, is a
-// category rather than a task: it resolves to no task but does resolve to a
-// category. A task ref always wins. A ref that is neither is left to the task
-// path to report; an ambiguous category is reported as such.
-func namesCategory(b *task.Board, ref string) (bool, error) {
-	if _, err := b.Resolve(ref); !errors.Is(err, task.ErrNotFound) {
-		return false, nil
-	}
-	_, err := resolveCategory(b, ref)
-	var missing *task.CategoryNotFoundError
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.As(err, &missing):
-		return false, nil
-	}
-	return false, err
-}
-
 // resolveOrderTask is resolve for a ref an order takes as a task: a ref that
 // is no task but names a category is the mix of tasks and categories order
 // refuses, and one matching several categories is that ambiguity, not an
@@ -174,11 +157,11 @@ func resolveOrderTask(b *task.Board, ref string) (*task.Task, error) {
 	if err == nil {
 		return t, nil
 	}
-	names, cerr := namesCategory(b, ref)
+	c, cerr := categoryNamed(b, ref)
 	if cerr != nil {
 		return nil, cerr
 	}
-	if names {
+	if c != nil {
 		return nil, errOrderMix
 	}
 	return nil, err

@@ -87,9 +87,6 @@ func (a *App) MoveToCategory(ref, catRef string) (bool, error) {
 }
 
 func (a *App) moveToCategory(t *task.Task, catID string) (bool, error) {
-	if err := a.checkMove(t, nil); err != nil {
-		return false, err
-	}
 	if t.ParentID == "" && t.Cat == catID {
 		return false, nil
 	}

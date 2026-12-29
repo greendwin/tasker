@@ -51,16 +51,18 @@ type Creation struct {
 // category to group it under; with parentRef naming a task, the new task is
 // its child and cat is refused — only a story carries a category. A parentRef
 // that names no task but names a category makes a root story there; naming
-// the category both ways is ErrCategoryTwice. The new
-// task gets an alias, an order key placing it after its siblings, and the
-// parent or category link, all written with it in one commit. A parent ahead of
-// the new open task, and the chain above it, drop back to in-progress as their
-// own writes, made before the task is, and returned as Creation.Pulled. If the
-// pull-back or the creation after it fails, the ancestors that landed stay
-// pulled back, which is a valid board, and are returned with the error in a
-// Creation whose Task is nil; with none landed the Creation is nil. A task
-// that landed but cannot be read back, or is missing from the board read
-// back, is returned as written with an ErrReadBack error.
+// the category both ways is ErrCategoryTwice.
+//
+// The new task gets an alias, an order key placing it after its siblings, and
+// the parent or category link, all written with it in one commit. A parent
+// ahead of the new open task, and the chain above it, drop back to in-progress
+// as their own writes, made before the task is, and returned as
+// Creation.Pulled. If the pull-back or the creation after it fails, the
+// ancestors that landed stay pulled back, which is a valid board, and are
+// returned with the error in a Creation whose Task is nil; with none landed
+// the Creation is nil. A task that landed but cannot be read back, or is
+// missing from the board read back, is returned as written with an
+// ErrReadBack error.
 func (a *App) Create(title, parentRef, description, cat string) (*Creation, error) {
 	title, err := checkTitle(title)
 	if err != nil {

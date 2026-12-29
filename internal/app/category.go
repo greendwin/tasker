@@ -104,11 +104,10 @@ func (a *App) NewCategory(name string) (*task.Category, error) {
 		return nil, &DuplicateCategoryError{Name: name, Existing: existing}
 	}
 
+	// The categories are in key order, and Heal left none without a key.
 	last := ""
-	for _, c := range a.board.Categories {
-		if c.Ord > last {
-			last = c.Ord
-		}
+	if n := len(a.board.Categories); n > 0 {
+		last = a.board.Categories[n-1].Ord
 	}
 	id, err := a.repo.Create(name, "", []string{
 		task.KindPrefix + task.KindCategory,

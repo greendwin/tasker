@@ -215,16 +215,12 @@ func parentOrCategory(b *task.Board, ref string) (string, error) {
 	if terr == nil {
 		return t.ID, nil
 	}
-	if _, err := b.Resolve(ref); !errors.Is(err, task.ErrNotFound) {
+	c, cerr := categoryNamed(b, ref)
+	switch {
+	case cerr != nil:
+		return "", cerr
+	case c == nil:
 		return "", terr
 	}
-	c, cerr := resolveCategory(b, ref)
-	if cerr == nil {
-		return c.ID, nil
-	}
-	var missing *task.CategoryNotFoundError
-	if errors.As(cerr, &missing) {
-		return "", terr
-	}
-	return "", cerr
+	return c.ID, nil
 }
