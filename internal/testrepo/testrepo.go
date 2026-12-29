@@ -44,7 +44,15 @@ func runMain(m *testing.M) int {
 			return 1
 		}
 	}
+	// An empty template: git's sample hooks are of no use here, and Windows has
+	// refused to delete them right after a test (h9/054e129).
+	template := filepath.Join(dir, "git-template")
+	if err := os.Mkdir(template, 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, "testrepo:", err)
+		return 1
+	}
 	for k, v := range map[string]string{
+		"GIT_TEMPLATE_DIR":  template,
 		"HOME":              dir,
 		"USERPROFILE":       dir,
 		"XDG_CONFIG_HOME":   filepath.Join(dir, ".config"),
