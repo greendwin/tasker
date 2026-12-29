@@ -148,6 +148,26 @@ func TestDuplicateCategoryNamesMergeIntoOldest(t *testing.T) {
 	}
 }
 
+// A legacy slug spelled as the loser's name goes to the winner too.
+func TestLegacySlugOfADuplicateLoserGoesToTheWinner(t *testing.T) {
+	winner, loser := hexID('a'), hexID('b')
+	b := newAliasedBoard([]Snapshot{
+		catSnap(winner, "Features", "a", false), catSnap(loser, "features", "b", false),
+		{ID: "s", Labels: []string{"t:ord:a", "t:cat:features"}},
+	})
+	if got := b.Tasks["s"].CatID; got != winner {
+		t.Errorf("CatID = %q, want %q", got, winner)
+	}
+	r := repairFor(b, "s")
+	if r == nil || !reflect.DeepEqual(r.Remove, []string{"t:cat:features"}) ||
+		!reflect.DeepEqual(r.Add, []string{"t:cat:" + winner}) {
+		t.Errorf("repair = %+v", r)
+	}
+	if len(b.Conversions) != 0 {
+		t.Errorf("Conversions = %+v, want none", b.Conversions)
+	}
+}
+
 func TestDuplicateCategoryNamesTieBreakOnLowestID(t *testing.T) {
 	a, c := hexID('a'), hexID('c')
 	b := NewBoard([]Snapshot{catSnap(c, "X", "a", false), catSnap(a, "x", "b", false)})

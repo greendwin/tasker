@@ -4,8 +4,31 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
+
+// storedLabels is every label of task id as the board stores it.
+func storedLabels(t *testing.T, dir, id string) []string {
+	t.Helper()
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	snaps, _, err := r.Snapshots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range snaps {
+		if s.ID == id {
+			return s.Labels
+		}
+	}
+	t.Fatalf("task %s is not on the board", id)
+	return nil
+}
 
 // catLines is `cat list` split into lines.
 func catLines(t *testing.T, dir string) []string {
@@ -62,6 +85,52 @@ func TestCatNewListRenameRemove(t *testing.T) {
 	}
 	if lines := catLines(t, dir); len(lines) != 1 || !strings.HasPrefix(lines[0], "Bugs") {
 		t.Errorf("cat list after rm = %q", lines)
+	}
+}
+
+func TestCatListGolden(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	seedCategories(t, dir, "Bugs", "Long-lived features", "Docs")
+	mustRun(t, dir, "new", "One", "--cat", "bugs")
+	mustRun(t, dir, "done", refOf(t, mustRun(t, dir, "new", "Two", "--cat", "bugs"), "created"))
+	mustRun(t, dir, "new", "Three", "--cat", "docs")
+	want := "" +
+		"Bugs                                                     1 open / 2 stories\n" +
+		"Long-lived features                                      0 open / 0 stories\n" +
+		"Docs                                                     1 open / 1 story\n"
+	if got := mustRun(t, dir, "cat", "list"); got != want {
+		t.Errorf("cat list:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A subtask moved into a category becomes a story there, and a story moved on
+// to another category is in that one alone.
+func TestMoveCatFromUnderAStory(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	seedCategories(t, dir, "Bugs", "Features")
+	story := refOf(t, mustRun(t, dir, "new", "Story", "--cat", "bugs"), "created")
+	child := refOf(t, mustRun(t, dir, "add", story, "Child"), "added")
+
+	for i, cat := range []string{"Bugs", "Features"} {
+		mustRun(t, dir, "move", child, "--cat", cat)
+		b := boardOf(t, dir)
+		got := resolveTask(t, b, child)
+		if got.ParentID != "" || got.CatID != b.Categories[i].ID {
+			t.Errorf("in %s: ParentID = %q, CatID = %q, want none and %q", cat, got.ParentID, got.CatID, b.Categories[i].ID)
+		}
+		var cats int
+		for _, l := range storedLabels(t, dir, got.ID) {
+			if strings.HasPrefix(l, task.CatPrefix) {
+				cats++
+			}
+		}
+		if cats != 1 {
+			t.Errorf("in %s: %d category labels, want 1", cat, cats)
+		}
 	}
 }
 

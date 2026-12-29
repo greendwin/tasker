@@ -51,6 +51,32 @@ func opCount(t *testing.T, dir, id string) int {
 	return n
 }
 
+// createDuplicates makes two categories of one name, and tells the one a heal
+// keeps: the older, or the lower id when both are of the same second.
+func createDuplicates(t *testing.T, dir string) (winner, loser string) {
+	t.Helper()
+	x := createRaw(t, dir, "Features", task.KindPrefix+task.KindCategory)
+	y := createRaw(t, dir, "features", task.KindPrefix+task.KindCategory)
+
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatalf("gitbug.Open: %v", err)
+	}
+	defer func() { _ = r.Close() }()
+	created := map[string]time.Time{}
+	snaps, _, err := r.Snapshots()
+	if err != nil {
+		t.Fatalf("Snapshots: %v", err)
+	}
+	for _, s := range snaps {
+		created[s.ID] = s.CreatedAt
+	}
+	if created[y].Before(created[x]) || created[y].Equal(created[x]) && y < x {
+		return y, x
+	}
+	return x, y
+}
+
 func categoryNames(cs []*task.Category) []string {
 	var out []string
 	for _, c := range cs {
@@ -225,12 +251,13 @@ func TestHealMergesSeveralRepairsForOneCategory(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
-	winner := createRaw(t, dir, "Features", task.KindPrefix+task.KindCategory, task.OrdPrefix+"a")
-	time.Sleep(1100 * time.Millisecond) // CreatedAt decides the winner; keep it unambiguous
-	loser := createRaw(t, dir, "features", task.KindPrefix+task.KindCategory)
+	winner, loser := createDuplicates(t, dir)
+	setRawLabels(t, dir, winner, []string{task.OrdPrefix + "a"}, nil)
 	setRawLabels(t, dir, loser, []string{task.OrdPrefix + "b"}, nil)
 	setRawLabels(t, dir, loser, []string{task.OrdPrefix + "c"}, nil)
-	story := createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+loser)
+	story := createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+loser, task.AliasPrefix+"s1")
+	ops := func() [3]int { return [3]int{opCount(t, dir, winner), opCount(t, dir, loser), opCount(t, dir, story)} }
+	before := ops()
 
 	withApp(t, dir, func(a *app.App) {
 		var forLoser int
@@ -269,6 +296,12 @@ func TestHealMergesSeveralRepairsForOneCategory(t *testing.T) {
 			t.Errorf("second Heal = %v, %v; want nil, nil", repairs, err)
 		}
 	})
+	// The story and the loser's labels take one operation each; closing the
+	// loser is another.
+	want := [3]int{before[0], before[1] + 2, before[2] + 1}
+	if got := ops(); got != want {
+		t.Errorf("operations of winner, loser and story = %v, want %v", got, want)
+	}
 }
 
 func TestNewCategoryOrderedLast(t *testing.T) {
@@ -474,6 +507,27 @@ func TestOrderCategories(t *testing.T) {
 	})
 }
 
+// Only the category that moves is written, and once.
+func TestOrderCategoriesWritesOnlyTheMoved(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	var ids []string
+	withApp(t, dir, func(a *app.App) { ids = []string{newCat(t, a, "A"), newCat(t, a, "B"), newCat(t, a, "C")} })
+	ops := func() []int { return []int{opCount(t, dir, ids[0]), opCount(t, dir, ids[1]), opCount(t, dir, ids[2])} }
+
+	want := ops()
+	want[0]++
+	withApp(t, dir, func(a *app.App) {
+		if _, err := a.OrderCategories("C", []string{"A"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if got := ops(); !slices.Equal(got, want) {
+		t.Errorf("operations = %v, want %v", got, want)
+	}
+}
+
 // catNameOf is the name of the live category task t is drawn under, or "".
 func catNameOf(b *task.Board, t *task.Task) string {
 	if c := b.CategoryByID[t.CatID]; c != nil {
@@ -488,9 +542,9 @@ func TestHealKeepsCategoryOfStoryCarryingBothDuplicateIds(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
-	winner := createRaw(t, dir, "Features", task.KindPrefix+task.KindCategory, task.OrdPrefix+"a")
-	time.Sleep(1100 * time.Millisecond)
-	loser := createRaw(t, dir, "features", task.KindPrefix+task.KindCategory, task.OrdPrefix+"b")
+	winner, loser := createDuplicates(t, dir)
+	setRawLabels(t, dir, winner, []string{task.OrdPrefix + "a"}, nil)
+	setRawLabels(t, dir, loser, []string{task.OrdPrefix + "b"}, nil)
 	story := createRaw(t, dir, "Story", task.OrdPrefix+"m", task.CatPrefix+winner)
 	setRawLabels(t, dir, story, []string{task.CatPrefix + loser}, nil)
 

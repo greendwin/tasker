@@ -684,6 +684,13 @@ func TestListAllShowsEmptyCategoryHeader(t *testing.T) {
 	}
 }
 
+func TestListAllPutsUncategorizedAfterEmptyCategories(t *testing.T) {
+	b := board(t, catSpec(catID("a"), "Empty", "a"), catSpec(catID("b"), "Void", "b"),
+		taskSpec{id: idAB1, alias: "ab1", title: "One", ord: "a"})
+	want := "Empty\n\nVoid\n\n" + pad("(uncategorized)", "1 story") + "\n" + pad("  ab1: [ ] One", "") + "\n"
+	diffLines(t, render.ListAll(b, render.Options{}), want)
+}
+
 func TestLinesShowEmptyCategoryMarked(t *testing.T) {
 	e := catID("a")
 	b := board(t, catSpec(e, "Empty", "a"))

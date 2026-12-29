@@ -57,8 +57,11 @@ func TestCreateRefusesACategoryOnAChild(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	if _, err := a.Create("Design login flow", story.Task.ID, "", "backend"); !errors.Is(err, app.ErrCategoryOnChild) {
-		t.Fatalf("Create with a category on a child: err = %v, want ErrCategoryOnChild", err)
+	// One that does not exist is refused the same: no category would do.
+	for _, cat := range []string{"backend", "nope"} {
+		if _, err := a.Create("Design login flow", story.Task.ID, "", cat); !errors.Is(err, app.ErrCategoryOnChild) {
+			t.Fatalf("Create with the category %s on a child: err = %v, want ErrCategoryOnChild", cat, err)
+		}
 	}
 	if n := len(a.Board().Tasks); n != 1 {
 		t.Errorf("the board holds %d tasks, want only the story", n)
