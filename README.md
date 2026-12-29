@@ -698,6 +698,11 @@ View:
 | `?` | list every key |
 | `q` `ctrl+c` | quit |
 
+The mouse wheel moves the cursor a line at a time, or in move mode the
+placeholder; over the detail panel it scrolls the panel. Clicks do nothing. To
+select text with the mouse, hold `Shift` while dragging (in some terminals
+another key, such as `Option` in iTerm2).
+
 `(+3 closed)` after a title counts the closed subtasks a row hides.
 
 A category whose stories are all closed is left out, with its header; `A` brings

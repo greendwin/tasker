@@ -298,6 +298,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return m.editKey(msg)
 		}
 		return m.key(msg.String())
+	case tea.MouseWheelMsg:
+		return m.wheel(msg)
 	case tea.PasteMsg:
 		switch m.mode {
 		case modePrompt:
@@ -337,9 +339,13 @@ func bareModifier(code rune) bool {
 // without the kitty keyboard protocol ignores that, and one that has no text
 // for the keys is not asked. Alternate keys are not asked for: with them a
 // ctrl+ key is named by the US layout.
+//
+// It asks for the mouse in every mode: a terminal that is not asked turns each
+// notch of the wheel into three arrow keys, which look like typed ones.
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.screen())
 	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
 	if m.mode == modeNormal && !m.textless {
 		v.KeyboardEnhancements = tea.KeyboardEnhancements{
 			ReportEventTypes:           true,
