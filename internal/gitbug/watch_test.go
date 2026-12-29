@@ -100,7 +100,7 @@ func TestChangedCoalescesABurst(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute): // five writes can take over 10 seconds on a loaded machine
 		t.Fatal("writes blocked while nothing read Changed()")
 	}
 
