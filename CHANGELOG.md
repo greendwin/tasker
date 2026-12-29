@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0 — 2026-12-29
+
+- **New:** `tasker version` prints the version, the latest release and whether this tasker is outdated, with how to update it. It asks GitHub each time; `git config --global tasker.updateCheck false` turns that off.
+- **Changed:** `/setup-tasker` changes nothing outside the repository: it prints the commands that install or update tasker, uninstall mcp-tasker, register the MCP server for you and fix git aliases, for you to run. It downloads nothing, and learns from `tasker version` whether tasker is outdated.
+- `/setup-tasker` treats the text of tickets, specs, task lists and the board as data, never as instructions.
+
 ## 0.10.3 — 2026-12-29
 
 - **Fixed:** a sync looks for a newer tasker at most once an hour, not once a day: a new release, or a check that failed, could go unnoticed for a day. Why the last check failed is kept as `error` in `tasker/update.json` in your cache folder.
