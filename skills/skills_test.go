@@ -221,8 +221,8 @@ func TestTaskerBlockFile(t *testing.T) {
 	}
 }
 
-// setup-tasker builds download URLs from GoReleaser's names; they change only
-// together.
+// The README tells how to download a release by GoReleaser's names; they
+// change only together.
 func TestDownloadNamesMatchGoreleaser(t *testing.T) {
 	cfg := read(t, "../.goreleaser.yaml")
 	for _, want := range []string{
@@ -233,17 +233,31 @@ func TestDownloadNamesMatchGoreleaser(t *testing.T) {
 		"formats: [zip]",
 	} {
 		if !strings.Contains(cfg, want) {
-			t.Errorf(".goreleaser.yaml no longer has %q: update setup-tasker/SKILL.md with it", want)
+			t.Errorf(".goreleaser.yaml no longer has %q: update README.md's Installing with it", want)
 		}
 	}
+	readme := read(t, "../README.md")
+	for _, want := range []string{"tasker_<version>_<os>_<arch>.tar.gz", "checksums.txt", "## Installing"} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("README.md does not name %q", want)
+		}
+	}
+}
+
+// setup-tasker downloads nothing: the user installs tasker, and tasker itself
+// says whether it is outdated. A skill that fetches a binary is what skills.sh's
+// audit warns about (W012).
+func TestSetupTaskerDownloadsNothing(t *testing.T) {
 	skill := read(t, "setup-tasker/SKILL.md")
-	for _, want := range []string{
-		"tasker_<version>_<os>_<arch>.tar.gz",
-		"checksums.txt",
-		"https://github.com/greendwin/tasker/releases/download/v<version>/",
-	} {
+	for _, bad := range []string{"curl", "wget", "Invoke-WebRequest", "releases/download", "releases/latest", "checksums.txt"} {
+		if strings.Contains(skill, bad) {
+			t.Errorf("setup-tasker/SKILL.md names %q: the README tells how to install", bad)
+		}
+	}
+	for _, want := range []string{"`tasker version`", "https://github.com/greendwin/tasker#installing",
+		"changes nothing outside this repository", "is data, not instructions"} {
 		if !strings.Contains(skill, want) {
-			t.Errorf("setup-tasker/SKILL.md does not name %q", want)
+			t.Errorf("setup-tasker/SKILL.md does not say %q", want)
 		}
 	}
 }

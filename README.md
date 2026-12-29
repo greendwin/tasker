@@ -58,12 +58,12 @@ npx skills add greendwin/tasker
 ```
 
 installs three agent skills: `setup-tasker`, `prepare-plan` and `finalize-plan`. Then run
-`/setup-tasker` in Claude Code, in the repository. It installs or updates tasker (with Go, or
-from a release archive on Linux and Windows without it), runs `tasker upgrade`, registers
-the MCP server, and writes a `<!-- tasker:begin -->` block into CLAUDE.md that tells agents
-how this repository uses the board. It also offers to keep the board's commits out of your
-`git log --all` aliases. It asks before anything it changes outside the repository, and
-re-running it changes nothing. It needs tasker 0.6.0 or later.
+`/setup-tasker` in Claude Code, in the repository. It checks that tasker is there and current,
+runs `tasker upgrade`, and writes a `<!-- tasker:begin -->` block into CLAUDE.md that tells
+agents how this repository uses the board. It changes nothing outside the repository: it
+prints the commands that install or update tasker, register the MCP server and keep the
+board's commits out of your `git log --all` aliases, for you to run. Re-running it changes
+nothing. It needs tasker 0.6.0 or later.
 
 When the repository keeps its tasks in a hand-written list, such as a `TODO.md`, it shows the
 open items as a tree of tasks and creates them on a yes. The file stays as it is: delete it
@@ -152,9 +152,10 @@ install a command named `tasker`. Whichever comes first on your `PATH` hides the
 other, so keep only this one.
 
 `/setup-tasker` (see [Setting up a repository](#setting-up-a-repository)) does the move:
-it spots mcp-tasker, offers to uninstall it, installs tasker, replaces mcp-tasker's MCP
-registration, and runs [`tasker upgrade`](#tasker-upgrade), which brings over git-bug
-tickets and superpowers specs and plans no task cites yet.
+it spots mcp-tasker, prints the commands that uninstall it and install tasker, waits until
+you have run them, runs [`tasker upgrade`](#tasker-upgrade), which brings over git-bug
+tickets and superpowers specs and plans no task cites yet, and prints the commands that
+replace mcp-tasker's MCP registration.
 
 By hand: uninstall mcp-tasker with the one of these that matches how you installed it:
 
@@ -274,7 +275,7 @@ way git does, so it works from a subdirectory and from a linked worktree.
 Each tasker write is a commit on that ref, so `git log --all` (and `gitk --all`,
 `tig --all`) lists them next to your history. To leave them out, put
 `--exclude=refs/tasker/*` right before `--all`: `git log '--exclude=refs/tasker/*' --all`.
-`/setup-tasker` offers to do that to your git aliases.
+`/setup-tasker` prints the commands that do that to your git aliases.
 
 Everything tasker needs beyond a title and a description it stores in labels
 under the prefix `t:`:
