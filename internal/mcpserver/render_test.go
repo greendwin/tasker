@@ -167,29 +167,21 @@ func TestViewBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := a.Board()
-	got := viewText(b, []string{c.ID})
-	for _, want := range []string{
-		"# " + ref(c) + ": child\n",
-		"status: in-progress\n",
-		"parent: " + ref(s) + "\n",
-		"labels: a, b\n",
-		"\nthe description\nsecond line\n",
-		"\n## Subtasks\n. ",
-		"\n## Comments\n",
-		"Test User, ",
-		":\nlooks good",
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("view lacks %q:\n%s", want, got)
-		}
+	child := b.Tasks[c.ID]
+	want := "# " + ref(c) + ": child\n" +
+		"status: in-progress\n" +
+		"parent: " + ref(s) + "\n" +
+		"labels: a, b\n" +
+		"\nthe description\nsecond line\n" +
+		"\n## Subtasks\n" + Line(b.Children[c.ID][0]) + "\n" +
+		"\n## Comments\n" +
+		"Test User, " + child.Comments[0].At.Local().Format(commentTimeLayout) + ":\nlooks good"
+	if got := viewText(b, []string{c.ID}); got != want {
+		t.Errorf("view =\n%s\nwant\n%s", got, want)
 	}
-	if strings.Contains(got, "category:") {
-		t.Errorf("child shows a category:\n%s", got)
-	}
-	root := viewText(b, []string{s.ID})
-	if !strings.Contains(root, "category: prototype\n") || strings.Contains(root, "parent:") ||
-		strings.Contains(root, "## Comments") || strings.Contains(root, "labels:") {
-		t.Errorf("root view:\n%s", root)
+	want = "# " + ref(s) + ": story\nstatus: pending\ncategory: prototype\n\n## Subtasks\n" + Line(child)
+	if got := viewText(b, []string{s.ID}); got != want {
+		t.Errorf("root view =\n%s\nwant\n%s", got, want)
 	}
 }
 
@@ -218,16 +210,16 @@ func TestRenderStripsControl(t *testing.T) {
 	// The writers refuse control characters, so the hostile text, as another
 	// git-bug client could have stored it, is put on the loaded board.
 	x := mk(t, a, "plain", "", "", "")
-	x.Title = "bad\x1b[31m"
-	x.Description = "desc\x1b[31m"
-	x.Labels = []string{"lab\x9b"}
-	x.Comments = []task.Comment{{Author: "me\x1b", Body: "note\x1b[0m"}}
+	x.Title = "bad\x1b[31m\u009b1m"
+	x.Description = "desc\x1b[31m\u009b1m"
+	x.Labels = []string{"lab\u009b"}
+	x.Comments = []task.Comment{{Author: "me\x1b", Body: "note\x1b[0m\u009b1m"}}
 	for name, out := range map[string]string{
 		"list": listText(a.Board(), false),
 		"view": viewText(a.Board(), []string{x.ID}),
 	} {
-		if strings.ContainsRune(out, 0x1b) {
-			t.Errorf("%s output holds ESC: %q", name, out)
+		if strings.ContainsAny(out, "\x1b\u009b") {
+			t.Errorf("%s output holds ESC or CSI: %q", name, out)
 		}
 	}
 }
