@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.2 — 2026-12-30
+
+- **Changed:** TUI: a notch of the mouse wheel moves the cursor one line, not three, and over the detail panel it scrolls the panel. To select text with the mouse, hold `Shift` while dragging (in some terminals another key, such as `Option` in iTerm2).
+- **Changed:** hints and errors that tell you to run a command, such as the one about a newer tasker after a sync, put it on a line of its own under `To update:` or the like. In a terminal it is coloured.
+- **New:** in a terminal the output of `tasker sync` and `tasker version` is coloured.
+- **Changed:** `tasker upgrade` says once, at the end, how to file the new stories in a category.
+- `/finalize-plan` comments each ticket with the commits that did it, and works without a plan file: it takes the tickets from the subjects of the branch's commits.
+- **Fixed:** TUI: closing a task or moving it to review with its subtasks takes only the subtasks the question was about. When others have come since, it asks again.
+- **Fixed:** TUI: a styled title that wraps in the detail panel keeps its style on every line, and the style no longer runs into the tree.
+- **Fixed:** Windows: when another program keeps `refs/tasker/data.lock` open for longer than a write waits, the TUI or MCP server that left it behind removes it at its next write; a sync that only receives now cleans up after itself too.
+- **Fixed:** a TUI or MCP server left open no longer replaces the saved tasks in `.git/tasker/snapshots-v1` with older ones, which made the next command slower.
+
 ## 0.11.1 — 2026-12-29
 
 - Nothing changed in tasker itself since 0.11.0: only its tests did, which run faster and fail less often on a slow Windows machine.
