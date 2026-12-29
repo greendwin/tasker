@@ -12,9 +12,8 @@ import (
 // label must pass task.ValidateLabel, a removed one only has to be named and
 // not reserved (git-bug takes labels tasker would refuse, such as an imported
 // "good first issue", and they must stay removable), and none may be both
-// added and removed. A run
-// over several tasks calls it first, so a bad label refuses the whole run
-// before any task is written.
+// added and removed. A run over several tasks calls it first, so a bad label
+// refuses the whole run before any task is written.
 func (a *App) CheckLabels(add, remove []string) error {
 	for _, l := range add {
 		if err := task.ValidateLabel(l); err != nil {
