@@ -124,6 +124,21 @@ func TestListTodo(t *testing.T) {
 	}
 }
 
+// A closed task still marked todo is listed only with --all.
+func TestListTodoClosed(t *testing.T) {
+	t.Parallel()
+
+	dir, _, s2, _, c1, _ := todoSeed(t)
+	mustRun(t, dir, "todo", c1, s2)
+	mustRun(t, dir, "done", s2)
+	if out := mustRun(t, dir, "list", "--todo"); strings.Contains(out, "Story two") || !strings.Contains(out, "Child one") {
+		t.Errorf("--todo:\n%s", out)
+	}
+	if out := mustRun(t, dir, "list", "--todo", "--all"); !strings.Contains(out, "Story two") || !strings.Contains(out, "Child one") {
+		t.Errorf("--todo --all:\n%s", out)
+	}
+}
+
 func TestListTodoScope(t *testing.T) {
 	t.Parallel()
 

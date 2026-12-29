@@ -105,7 +105,14 @@ func TestLabelNamingATaskTwiceReportsItOnce(t *testing.T) {
 	dir := testrepo.New(t)
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 
-	out := mustRun(t, dir, "label", a, a, "--add", "x")
+	before := len(boardSubjects(t, dir))
+	out := mustRun(t, dir, "label", a, a, "--add", "x,x")
+	if got := len(boardSubjects(t, dir)); got != before+1 {
+		t.Errorf("commits = %d, want %d", got, before+1)
+	}
+	if got := labelsOf(t, dir, a); !slices.Equal(got, []string{"x"}) {
+		t.Errorf("labels = %v, want [x]", got)
+	}
 	if n := strings.Count(out, "Task "+a+" "); n != 1 {
 		t.Errorf("headlines for %s = %d, want 1:\n%s", a, n, out)
 	}

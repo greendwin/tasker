@@ -38,6 +38,14 @@ func TestRowLabelsStripControl(t *testing.T) {
 	}
 }
 
+// A label of invisible characters alone shows nothing and takes no place.
+func TestRowSkipsLabelsWithNothingToShow(t *testing.T) {
+	got := labelRow(t, render.NewStyles(false), "\u202e", "a", "b", "c")
+	if want := "ab1: Title #a #b #c"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestRowLabelColorsStable(t *testing.T) {
 	s := render.NewStyles(true)
 	if got := labelRow(t, s, "todo"); !strings.Contains(got, "\x1b[33m#todo") {

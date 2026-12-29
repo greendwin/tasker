@@ -745,6 +745,18 @@ func TestEditHeadlinesOnFailedReadBack(t *testing.T) {
 	wantHeadlineOnly(t, err, out, "Task "+render.Ref(tk)+" updated")
 }
 
+func TestCommentHeadlinesOnFailedReadBack(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	tk := seedApp(t, dir, func(a *app.App) *task.Task { return mustCreate(t, a, "Old", "") })
+	e, out := testEnv(dir, failReload)
+
+	text := "a comment"
+	err := runComment(e, strings.NewReader(""), tk.ID, &text)
+	wantHeadlineOnly(t, err, out, "Task "+render.Ref(tk)+" commented")
+}
+
 // runRoot runs one command line through the real command tree of e.
 func runRoot(e *env, args ...string) error {
 	cmd := newRootCmd(e)
