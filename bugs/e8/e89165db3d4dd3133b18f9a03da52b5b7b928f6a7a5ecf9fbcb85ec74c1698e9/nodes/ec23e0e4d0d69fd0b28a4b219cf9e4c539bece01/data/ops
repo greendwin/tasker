@@ -1,0 +1,1 @@
+{"author":{"id":"87fa3255b55ca85a6a1f021b6c8d6511f29e3649f60e6de1b062b2c2f097635a"},"ops":[{"type":3,"timestamp":1798584331,"nonce":"x3PCL5NR4segwEHR9bPFyigTbaA=","message":"Already fixed by df0c4697: CI runs go test with -count=1, so nothing is cached and the check is skipped. The Windows command in CLAUDE.md has -count=1 too. Nothing more to do.","files":null}]}
