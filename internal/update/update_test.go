@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -92,41 +93,62 @@ func TestCheckoutNeverAsks(t *testing.T) {
 	}
 }
 
-func TestCheckOncePerDay(t *testing.T) {
+func TestCheckOncePerHour(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, "0.7.1", release("v0.8.0"))
+	latest := "v0.8.0"
+	r := newRig(t, "0.7.1", func(w http.ResponseWriter, req *http.Request) { release(latest)(w, req) })
 	r.want(t, "first", "0.8.0", 1)
-	r.at = r.at.Add(interval - time.Minute)
-	r.want(t, "the same day", "0.8.0", 1)
+	latest = "v0.8.1"
+	r.at = r.at.Add(59 * time.Minute)
+	r.want(t, "the same hour", "0.8.0", 1)
 	r.at = r.at.Add(time.Minute)
-	r.want(t, "a day later", "0.8.0", 2)
-	r.at = r.at.Add(-100 * interval)
-	r.want(t, "after the clock went back", "0.8.0", 3)
+	r.want(t, "an hour later", "0.8.1", 2)
+	r.at = r.at.Add(-100 * time.Hour)
+	r.want(t, "after the clock went back", "0.8.1", 3)
 }
 
-func TestFailedCheckCountsAsTheDays(t *testing.T) {
+func TestFailedCheckCountsAsTheHours(t *testing.T) {
 	t.Parallel()
-	for name, answer := range map[string]http.HandlerFunc{
-		"error":         func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) },
-		"elsewhere":     redirect("https://example.com/login"),
-		"not a version": release("nightly"),
-		"escapes":       release("v0.8.0%1b[31m"),
+	for name, c := range map[string]struct {
+		answer http.HandlerFunc
+		reason string
+	}{
+		"error":         {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }, "500"},
+		"elsewhere":     {redirect("https://example.com/login"), "https://example.com/login"},
+		"not a version": {release("nightly"), "nightly"},
+		"escapes":       {release("v0.8.0%1b[31m"), "302"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			r := newRig(t, "0.7.1", answer)
+			answer := c.answer
+			r := newRig(t, "0.7.1", func(w http.ResponseWriter, req *http.Request) { answer(w, req) })
 			r.want(t, "first", "", 1)
 			r.want(t, "again", "", 1)
+			r.wantError(t, c.reason)
 			// A version known from before is not lost.
 			if err := write(r.File, record{Version: "v0.8.0"}); err != nil {
 				t.Fatal(err)
 			}
 			r.want(t, "with a version known", "0.8.0", 2)
+			answer = release("v0.8.1")
+			r.at = r.at.Add(time.Hour)
+			r.want(t, "an hour later", "0.8.1", 3)
+			r.wantError(t, "")
 		})
 	}
 }
 
-func TestCheckCutOffCountsAsTheDays(t *testing.T) {
+// wantError checks the reason kept for the last attempt: one that contains
+// reason, or none when reason is "".
+func (r *rig) wantError(t *testing.T, reason string) {
+	t.Helper()
+	got := read(r.File).Error
+	if (got == "") != (reason == "") || !strings.Contains(got, reason) {
+		t.Errorf("kept error = %q, want %q in it", got, reason)
+	}
+}
+
+func TestCheckCutOffCountsAsTheHours(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -138,6 +160,19 @@ func TestCheckCutOffCountsAsTheDays(t *testing.T) {
 		t.Errorf("Check = %q, want none", got)
 	}
 	r.want(t, "again", "", 1)
+	r.wantError(t, context.Canceled.Error())
+}
+
+// A tasker killed during the request leaves the reason written before it.
+func TestCheckKeepsThatItWasUnfinished(t *testing.T) {
+	t.Parallel()
+	var r *rig
+	r = newRig(t, "0.7.1", func(w http.ResponseWriter, req *http.Request) {
+		r.wantError(t, "unfinished")
+		release("v0.8.0")(w, req)
+	})
+	r.want(t, "first", "0.8.0", 1)
+	r.wantError(t, "")
 }
 
 // The limit holds whether or not git leaves any of it to the request.

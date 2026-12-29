@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed:** a sync looks for a newer tasker at most once an hour, not once a day: a new release, or a check that failed, could go unnoticed for a day. Why the last check failed is kept as `error` in `tasker/update.json` in your cache folder.
+
 ## 0.10.2 — 2026-12-29
 
 - **Changed:** commands are about ten times faster on a large board: `tasker list` with 630 tasks takes 0.07 seconds instead of 0.65. Tasks that did not change are kept in `.git/tasker/snapshots-v1` instead of being rebuilt from their history each time; the file can be deleted at any moment.

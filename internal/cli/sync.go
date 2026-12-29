@@ -93,7 +93,7 @@ func newSyncCmd(e *env) *cobra.Command {
 			"--status only says what has not been sent, compared with what the last sync saw.\n" +
 			"It does not contact the remote.\n\n" +
 			"In tasker tui, F5 does the same in the background, without prompting.\n\n" +
-			"In a terminal, sync also asks GitHub at most once a day whether a newer tasker is\n" +
+			"In a terminal, sync also asks GitHub at most once an hour whether a newer tasker is\n" +
 			"released. git config --global tasker.updateCheck false turns that off.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

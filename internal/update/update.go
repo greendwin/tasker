@@ -1,5 +1,5 @@
 // Package update finds out whether a newer tasker is released: one request to
-// GitHub at most once a day, its answer kept for all repositories. It is the
+// GitHub at most once an hour, its answer kept for all repositories. It is the
 // only package that talks HTTP. Every failure is silent: a hint is not worth
 // an error.
 package update
@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -30,7 +31,7 @@ const (
 	// limit is how long a check may take.
 	limit = 2 * time.Second
 	// interval is the time between two attempts.
-	interval = 24 * time.Hour
+	interval = time.Hour
 )
 
 // Checker compares the running tasker with the latest release.
@@ -49,10 +50,12 @@ type Checker struct {
 }
 
 // record is the kept file: when the last attempt was made, and the latest
-// version any attempt found, "" while none did.
+// version any attempt found, "" while none did. Error is why the last attempt
+// found none, kept for whoever looks into a missing hint: nothing shows it.
 type record struct {
 	Attempted time.Time `json:"attempted"`
 	Version   string    `json:"version"`
+	Error     string    `json:"error,omitempty"`
 }
 
 // Known is the newer version the last attempts found, without its "v", or ""
@@ -62,7 +65,7 @@ func (c Checker) Known() string {
 }
 
 // Check asks for the latest release unless an attempt was made within the
-// last day, then answers as Known does. It takes 2 seconds at most.
+// last hour, then answers as Known does. It takes 2 seconds at most.
 func (c Checker) Check(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(c.limit, limit))
 	defer cancel()
@@ -111,7 +114,7 @@ func (c Checker) enabled(ctx context.Context) bool {
 	return err == nil && strings.TrimSpace(string(out)) == "true"
 }
 
-// refresh makes the day's attempt, if it is still due, and returns the record
+// refresh makes the hour's attempt, if it is still due, and returns the record
 // after it. The attempt is written down before the request, so that one that
 // fails or is cut off counts too; where it cannot be, nothing is sent, or
 // every sync would ask.
@@ -128,45 +131,47 @@ func (c Checker) refresh(ctx context.Context, file string, r record) record {
 	if ctx.Err() != nil {
 		return r // cut off before anything was sent: not an attempt
 	}
-	r.Attempted = at
+	r.Attempted, r.Error = at, "unfinished"
 	if write(file, r) != nil {
 		return r
 	}
-	if v := c.latest(ctx); v != "" {
-		r.Version = v
-		_ = write(file, r)
+	if v, err := c.latest(ctx); err != nil {
+		r.Error = err.Error()
+	} else {
+		r.Version, r.Error = v, ""
 	}
+	_ = write(file, r)
 	return r
 }
 
-// latest is the tag the latest release's page redirects to, "" when it cannot
-// be had.
-func (c Checker) latest(ctx context.Context) string {
+// latest is the tag the latest release's page redirects to.
+func (c Checker) latest(ctx context.Context) (string, error) {
 	address := c.URL
 	if address == "" {
 		address = Latest
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, address, nil)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	resp, err := client.Do(req)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	_ = resp.Body.Close()
-	to, err := url.Parse(resp.Header.Get("Location"))
+	location := resp.Header.Get("Location")
+	to, err := url.Parse(location)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	dir, tag := path.Split(to.Path)
 	if !strings.HasSuffix(dir, "/releases/tag/") || !semver.IsValid(tag) {
-		return ""
+		return "", fmt.Errorf("no release in the answer: %s, Location %q", resp.Status, location)
 	}
-	return tag
+	return tag, nil
 }
 
 // read is the record in file; an unreadable one counts as none.

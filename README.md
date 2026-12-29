@@ -358,7 +358,7 @@ the result stays on the status bar until you press a key. Quitting stops a
 running sync. The bar also counts what has not been sent, as `3 unsynced`.
 
 A sync, from the TUI or from the command in a terminal, also looks for a newer
-tasker, at most once a day for all your repositories. It sends one HTTPS request
+tasker, at most once an hour for all your repositories. It sends one HTTPS request
 to `https://github.com/greendwin/tasker/releases/latest`, with nothing about you
 or the repository in it, and gives up silently after 2 seconds. When a newer
 version is out, sync ends with:
@@ -370,8 +370,9 @@ tasker 0.8.0 is available (this is 0.7.1): go install github.com/greendwin/taske
 A tasker from a release archive names the releases page there instead of `go install`.
 
 The TUI says `0.8.0 available` at the bottom right, and how to get it on the
-bottom edge of the `?` window. The answer is kept in `tasker/update.json` in your
-cache folder. A tasker built from a checkout never asks. To turn the check off:
+bottom edge of the `?` window. The answer, or why there was none, is kept in
+`tasker/update.json` in your cache folder. A tasker built from a checkout never
+asks. To turn the check off:
 
 ```
 git config --global tasker.updateCheck false
