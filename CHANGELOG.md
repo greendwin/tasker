@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1 — 2026-12-29
+
+- Nothing changed in tasker itself since 0.11.0: only its tests did, which run faster and fail less often on a slow Windows machine.
+
 ## 0.11.0 — 2026-12-29
 
 - **New:** `tasker version` prints the version, the latest release and whether this tasker is outdated, with how to update it. It asks GitHub each time; `git config --global tasker.updateCheck false` turns that off.
