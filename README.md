@@ -289,9 +289,14 @@ under the prefix `t:`:
 | `t:status:` | pending, in progress, in review, done or cancelled |
 | `t:kind:` | what a bug is: `t:kind:category` marks a category, which is a bug of its own |
 | `t:cat:<category id>` | the category a story is grouped under, by the id of the category's bug |
+| `t:img:` | an image on the task: its number, name, size and the hash of its picture |
 
 The whole `t:` prefix is reserved. Those labels are never shown to you, and
 category names are plain display text, so a name never becomes a label.
+
+The pictures themselves are not on the board: each is a git blob held by its own ref,
+`refs/tasker/images/<hash>`, which points at the blob and not at a commit, so `git log --all`
+never lists it and a plain `git clone` does not fetch it. See [Images](#images).
 
 ## Sharing the board
 
@@ -385,6 +390,9 @@ asks. `tasker version` asks at once, whenever the last check was. To turn the ch
 git config --global tasker.updateCheck false
 ```
 
+Sync also sends and fetches the images of tasks (see [Images](#images)). **A screenshot
+synced to a public repository is public, and removing it does not take it back.**
+
 Plain `git push` and `git fetch` never carry the board: only sync moves it. On
 the remote it is `refs/tasker/data`; sync keeps what it last saw of it in the
 tracking board `refs/tasker/remotes/<remote>/data`, which nothing else writes.
@@ -409,6 +417,38 @@ ssh it started, and exits (130 or 143) with `tasker: interrupted`; a sync whose
 push already landed first prints its `Sent ...` line. A signal that comes while
 sync records what it sent lets that finish: the sync then reports what it did
 and exits with `tasker: interrupted after the sync finished`.
+
+## Images
+
+Attach a screenshot to a task, for whoever fixes the issue, a person or an agent:
+
+```
+tasker attach d9                          # the image in the clipboard
+tasker attach d9 shot.png --name overlap  # a PNG, JPEG or GIF file
+tasker images d9                          # list them
+tasker images d9 2 --save ~/tmp           # save, to a folder or (one image) a file name
+tasker images d9 2 --open                 # open in the system's viewer
+tasker images d9 2 --rename login         # or --remove
+tasker attach d9 new.png --replace 2      # same number, same name
+```
+
+`tasker view` and the TUI's detail panel list them as `Images:`. Numbers are never reused on
+a task, even after a removal. In the TUI: `ctrl+v`, or `alt+v` where the terminal keeps
+`ctrl+v` for its own paste (Windows Terminal does), or `p`, attaches the clipboard image to
+the task under the cursor, `o` opens them, and dragging an image file onto the terminal
+attaches it. See [the TUI](#the-tui).
+
+- An image is stored with at most 256 colours, at its own pixel size; `--original` keeps the
+  file as it is. What is stored may be at most 1 MB, PNG, JPEG or GIF.
+- The clipboard is read with PowerShell on Windows and WSL, `osascript` on macOS, and
+  `wl-paste` or `xclip` on Linux. Over SSH it is the remote machine's clipboard: attach a
+  file there.
+- `tasker sync` sends and fetches the images of live tasks along with the board. An image is
+  deleted, here and on the remote, two weeks after its task is closed (or the image removed
+  or replaced); reopening the task within that keeps it. The task keeps its record and
+  shows `removed`. The remote frees the space on its own schedule.
+- **A screenshot synced to a public repository is public, and removing it does not take it
+  back.** Anyone who fetched it keeps it. Look before you attach.
 
 ## Nesting
 
@@ -582,7 +622,9 @@ row would show.
 | --- | --- |
 | `tasker list [<ref>...] [--all] [--rev] [--todo[=<scope>\|all]]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them; `--todo` (or `--todo=all`) only the tasks marked todo in any scope (`--todo=<scope>`: only `todo/<scope>`), with the tasks above them, and with `--all` the closed ones still marked; give only one of the three |
 | `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case, and a word `'#tag'` must start one of the labels; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
-| `tasker view <ref>` | print one task with its description, labels, subtasks and comments |
+| `tasker view <ref>` | print one task with its description, labels, images, subtasks and comments |
+| `tasker attach <ref> [<file>] [--name <name>] [--original] [--replace <n>]` | attach a PNG, JPEG or GIF file to a task, or the clipboard image without a file; `--replace` puts it in place of image `<n>` (see [Images](#images)) |
+| `tasker images <ref> [<n>...] [--save [<path>] [--force] \| --open \| --rename <name> \| --remove]` | list the images of a task; `--save` writes them to a folder (the current one by default) or, for one image, to a file name, and refuses to overwrite without `--force`; `--open` shows them in the viewer; `--rename` and `--remove` need numbers |
 | `tasker journal [<ref>...] [-n <count>] [--since <date\|age>]` | print what changed on the board, newest first, each command with the tasks it changed; the last 20, or all since a date (`2026-12-20`) or an age (`30m`, `12h`, `3d`, `2w`); `<ref>...` only the commands that touched those tasks or anything below them, and also shows what `tasker upgrade` imported for them |
 | `tasker new <title> [--cat <cat>] [-d/--desc <text>] [-e]` | create a story, in an existing category; `-e` then opens it in git's editor |
 | `tasker add <parent> <title> [-d/--desc <text>] [-e]` | create a task beneath another; if `<parent>` is a category (and no task), a story in it; `-e` then opens it in git's editor |
@@ -672,6 +714,8 @@ Labels and comments:
 | `t` | toggle todo on the task, or on the marked tasks |
 | `L` | edit labels (a prompt; with marks, the labels they all share); `tab` and `shift+tab` complete a label from those on the board |
 | `n` | add a comment (the editor) |
+| `ctrl+v` `alt+v` `p` | attach the clipboard image to the task under the cursor, marks ignored; `alt+v` is for terminals that keep `ctrl+v` for themselves, such as Windows Terminal |
+| `o` | open the images of the task under the cursor in the system's viewer |
 
 Marking and moving:
 
@@ -756,6 +800,13 @@ fails, it stays open with the text and the status bar shows the error, so
 `→` (a character), `alt+b` `alt+f` (a word), `home` `ctrl+a` / `end`,
 `backspace` / `delete`, `ctrl+w` (the word before the cursor), `ctrl+k` (to the
 end) and `ctrl+u` (the whole line); a paste goes in at the cursor.
+
+Images. The clipboard is read in the background, and the bar says `reading the clipboard…`.
+While you type the title of a new task, `ctrl+v` or `alt+v` holds the image (`1 image, added
+on enter`; `p` is a letter there), `enter` creates the task with it and `esc` drops it;
+renaming a task refuses it. Dragging an image file onto the terminal attaches it too, or holds it
+while a title is typed; any other paste is text, as before. `u` takes an attach back. Over SSH
+the clipboard is the remote machine's: use `tasker attach <ref> <file>` there.
 
 The detail panel is what `tasker view` prints for the task under the cursor.
 It sits beside the tree, or replaces it in a window narrower than 60 columns.
