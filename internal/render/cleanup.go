@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -47,7 +48,7 @@ func CleanupReport(r task.CleanupReport, o Options) string {
 	}
 	fmt.Fprintf(&out, "Board history   %*s   cannot be freed\n", width, sizes[0])
 	if len(here) > 0 {
-		fmt.Fprintf(&out, "Files           %*s   %s\n", width, sizes[1], fileCount(len(here)))
+		fmt.Fprintf(&out, "Files           %*s   %s\n", width, sizes[1], FileCount(len(here)))
 	}
 
 	if len(r.Files) == 0 && len(r.Unused) == 0 {
@@ -62,7 +63,7 @@ func CleanupReport(r task.CleanupReport, o Options) string {
 		for _, f := range r.Unused {
 			size += f.Size
 		}
-		line := fmt.Sprintf("On no task   %s, %s   tasker cleanup --unused", fileCount(len(r.Unused)), picture.SizeMB(size))
+		line := fmt.Sprintf("On no task   %s, %s   tasker cleanup --unused", FileCount(len(r.Unused)), picture.SizeMB(size))
 		if r.HasRemote {
 			line += " (on this machine)"
 		}
@@ -76,14 +77,14 @@ func CleanupReport(r task.CleanupReport, o Options) string {
 		if away == 1 {
 			verb = "is"
 		}
-		fmt.Fprintf(&out, "\n%s %s not on this machine\n", fileCount(away), verb)
+		fmt.Fprintf(&out, "\n%s %s not on this machine\n", FileCount(away), verb)
 	}
 	if r.Leftover > 0 {
 		verb := "are"
 		if r.Leftover == 1 {
 			verb = "is"
 		}
-		fmt.Fprintf(&out, "\n%s cleaned up %s still here; the next cleanup or sync frees them\n", fileCount(r.Leftover), verb)
+		fmt.Fprintf(&out, "\n%s cleaned up %s still here; the next cleanup or sync frees them\n", FileCount(r.Leftover), verb)
 	}
 	if len(here) > 0 {
 		out.WriteString("\nLargest\n")
@@ -92,7 +93,8 @@ func CleanupReport(r task.CleanupReport, o Options) string {
 	return out.String()
 }
 
-func fileCount(n int) string {
+// FileCount is n files in words.
+func FileCount(n int) string {
 	if n == 1 {
 		return "1 file"
 	}
@@ -137,7 +139,7 @@ func writeCleanupTypes(out *strings.Builder, files []task.CleanupFile) {
 		r.sizeText = picture.SizeMB(r.size)
 		r.closedStr = "-"
 		if r.closed > 0 {
-			r.closedStr = fileCount(r.closed) + ", " + picture.SizeMB(r.closedSize)
+			r.closedStr = FileCount(r.closed) + ", " + picture.SizeMB(r.closedSize)
 		}
 		typeW = max(typeW, ansi.StringWidth(r.typ))
 		countW = max(countW, len(fmt.Sprint(r.n)))
@@ -213,21 +215,30 @@ func writeLargest(out *strings.Builder, files []task.CleanupFile, hashLens map[s
 // for the user to agree to.
 func CleanupPlan(p task.CleanupPlan, o Options) string {
 	st := NewStyles(o.Color)
-	lens := hashLengths(p.Files)
+	files := slices.Concat(p.Files, p.Unused)
+	lens := hashLengths(files)
 	var hashW, nameW, sizeW, away int
 	var total int64
-	names, sizes := make([]string, len(p.Files)), make([]string, len(p.Files))
-	for i, f := range p.Files {
-		names[i] = ansi.Truncate(StripControl(f.Name), cleanupNameWidth, "…")
-		sizes[i] = picture.Size(int(f.Size))
+	names, sizes := make([]string, len(files)), make([]string, len(files))
+	for i, f := range files {
+		names[i], sizes[i] = shownName(f), "unknown"
+		if f.Size >= 0 {
+			sizes[i] = picture.Size(int(f.Size))
+			total += f.Size
+		}
 		hashW, nameW, sizeW = max(hashW, lens[f.Hash]), max(nameW, ansi.StringWidth(names[i])), max(sizeW, len(sizes[i]))
-		total += f.Size
 		if !f.Here {
 			away++
 		}
 	}
 	var out strings.Builder
-	for i, f := range p.Files {
+	for i, f := range files {
+		fmt.Fprintf(&out, "  %-*s  %s  %*s  ", hashW, f.Hash[:lens[f.Hash]],
+			names[i]+strings.Repeat(" ", nameW-ansi.StringWidth(names[i])), sizeW, sizes[i])
+		if i >= len(p.Files) {
+			out.WriteString("on no task, " + unusedPlace(f, p.Remote) + "\n")
+			continue
+		}
 		tickets := make([]string, len(f.Tickets))
 		for j, t := range f.Tickets {
 			tickets[j] = HeaderRef(t)
@@ -235,8 +246,7 @@ func CleanupPlan(p task.CleanupPlan, o Options) string {
 				tickets[j] += " " + st.Warn("(open)")
 			}
 		}
-		fmt.Fprintf(&out, "  %-*s  %s  %*s  %s", hashW, f.Hash[:lens[f.Hash]],
-			names[i]+strings.Repeat(" ", nameW-ansi.StringWidth(names[i])), sizeW, sizes[i], strings.Join(tickets, ", "))
+		out.WriteString(strings.Join(tickets, ", "))
 		if !f.Here {
 			out.WriteString("  not on this machine")
 		}
@@ -245,14 +255,85 @@ func CleanupPlan(p task.CleanupPlan, o Options) string {
 			fmt.Fprintf(&out, "  %*s  also named %s\n", hashW, "", name)
 		}
 	}
-	fmt.Fprintf(&out, "\n%s, %s\n", fileCount(len(p.Files)), picture.SizeMB(total))
+	fmt.Fprintf(&out, "\n%s, %s\n", FileCount(len(files)), picture.SizeMB(total))
 	switch {
 	case away == 1:
 		out.WriteString("1 file is not on this machine; its size is as it was attached\n")
 	case away > 1:
-		fmt.Fprintf(&out, "%s are not on this machine; their sizes are as they were attached\n", fileCount(away))
+		fmt.Fprintf(&out, "%s are not on this machine; their sizes are as they were attached\n", FileCount(away))
 	}
 	out.WriteString("This cannot be undone.\n")
+	return out.String()
+}
+
+// shownName is the name of f in a list. A file on no task has no type when its
+// name is not known.
+func shownName(f task.CleanupFile) string {
+	if f.Type == "" && f.Name == "" && len(f.Tickets) == 0 {
+		return "(name unknown)"
+	}
+	return ansi.Truncate(StripControl(f.Name), cleanupNameWidth, "…")
+}
+
+// unusedPlace is where a file on no task is deleted.
+func unusedPlace(f task.CleanupFile, remote string) string {
+	switch {
+	case f.Here && f.Remote:
+		return "here and on " + remote
+	case f.Remote:
+		return "on " + remote
+	}
+	return "here"
+}
+
+// CleanupKept names the files of p that stay on the remote; "" for none.
+func CleanupKept(p task.CleanupPlan) string {
+	if len(p.Kept) == 0 {
+		return ""
+	}
+	stay, them := "1 file stays", "it"
+	if len(p.Kept) > 1 {
+		stay, them = FileCount(len(p.Kept))+" stay", "them"
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "%s on %s: no commit of the board names %s, and another clone may be about to send the one that does:\n", stay, p.Remote, them)
+	files := make([]task.CleanupFile, len(p.Kept))
+	for i, h := range p.Kept {
+		files[i].Hash = h
+	}
+	lens := hashLengths(files, p.Files, p.Unused)
+	for _, h := range p.Kept {
+		out.WriteString("  " + h[:lens[h]] + "\n")
+	}
+	return out.String()
+}
+
+// UnusedDone says which files on no task were deleted on remote and here, and
+// which stay here as a task names them again.
+func UnusedDone(remote string, there, here, left []task.CleanupFile) string {
+	var out strings.Builder
+	if len(there) > 0 {
+		fmt.Fprintf(&out, "Deleted %s on %s\n", FileCount(len(there)), remote)
+	}
+	if len(here) > 0 {
+		var total int64
+		for _, f := range here {
+			total += f.Size
+		}
+		fmt.Fprintf(&out, "Deleted %s here, %s\n", FileCount(len(here)), picture.SizeMB(total))
+	}
+	if len(left) == 0 {
+		return out.String()
+	}
+	fmt.Fprintf(&out, "%s here, on a task again meanwhile:\n", filesStay(len(left)))
+	lens, sent := hashLengths(left), false
+	for _, f := range left {
+		fmt.Fprintf(&out, "  %s  %s\n", f.Hash[:lens[f.Hash]], shownName(f))
+		sent = sent || slices.ContainsFunc(there, func(t task.CleanupFile) bool { return t.Hash == f.Hash })
+	}
+	if sent {
+		out.WriteString("The next tasker sync sends what is missing on " + remote + " again\n")
+	}
 	return out.String()
 }
 
@@ -282,6 +363,7 @@ func CleanupSkipped(s task.CleanupSkipped) string {
 		{s.TooLate, "closed or attached too lately"},
 		{s.Unknown, "when their tasks were closed is not known"},
 		{s.Unparsed, "also in a record this tasker cannot read"},
+		{s.Nameless, "on no task, and their type is not known"},
 	} {
 		if r.n > 0 {
 			fmt.Fprintf(&out, "%s: %s\n", filesStay(r.n), r.why)
@@ -315,18 +397,18 @@ func CleanupDone(files []task.CleanupFile) string {
 	for _, f := range files {
 		total += f.Size
 	}
-	return fmt.Sprintf("Cleaned up %s, %s\n", fileCount(len(files)), picture.SizeMB(total))
+	return fmt.Sprintf("Cleaned up %s, %s\n", FileCount(len(files)), picture.SizeMB(total))
 }
 
 // CleanupFinished says that a cleanup with nothing new to do deleted the n
 // files that an earlier one had left here.
 func CleanupFinished(n int) string {
-	return fmt.Sprintf("Nothing new to clean up. Finished an earlier cleanup of %s.\n", fileCount(n))
+	return fmt.Sprintf("Nothing new to clean up. Finished an earlier cleanup of %s.\n", FileCount(n))
 }
 
 func filesStay(n int) string {
 	if n == 1 {
 		return "1 file stays"
 	}
-	return fileCount(n) + " stay"
+	return FileCount(n) + " stay"
 }

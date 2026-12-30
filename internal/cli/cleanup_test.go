@@ -248,8 +248,13 @@ func TestCleanupFlags(t *testing.T) {
 			{[]string{"--closed"}, "--closed needs --type"},
 			{[]string{"--closed", "--type", " , "}, "--type needs"},
 			{[]string{hash, "--closed", "--type", "all"}, "not an age"},
-			{[]string{"--type", "png"}, "--type goes with --closed"},
-			{[]string{hash, "--type", "png"}, "--type goes with --closed"},
+			{[]string{"--type", "png"}, "--type goes with --closed or --unused"},
+			{[]string{hash, "--type", "png"}, "--type goes with --closed or --unused"},
+			{[]string{"--closed", "--unused", "--type", "all"}, "--closed and --unused do not go together"},
+			{[]string{"--closed", "--unused"}, "--closed and --unused do not go together"},
+			{[]string{hash, "--unused"}, "--unused takes no hashes"},
+			{[]string{"30d", "--unused"}, "--unused takes no hashes and no age"},
+			{[]string{"--unused", "--type", ","}, "--type needs"},
 			{[]string{"--closed", "30", "--type", "all"}, "not an age"},
 			{[]string{"--closed", "3w", "--type", "all"}, "not an age"},
 			{[]string{"--closed", "-3d", "--type", "all"}, ""},
@@ -369,5 +374,110 @@ func TestCleanupThatCannotDeleteRefs(t *testing.T) {
 	}
 	if out := mustRun(t, dir, "cleanup", "--closed", "--type", "all"); !strings.Contains(out, "Finished an earlier cleanup of 1 file") || fileIsHeld(t, dir, one) {
 		t.Errorf("the next cleanup:\n%s", out)
+	}
+}
+
+// unusedOnRemote is a repository with three files on ref: number 1 stays on
+// it, and b.log and c.png were taken off after a sync. All are on origin.
+func unusedOnRemote(t *testing.T) (dir, remote, ref string, hashes []string) {
+	t.Helper()
+	dir, ref = withFiles(t, "a.png", "b\x1b[31m.log", "c.png")
+	remote = t.TempDir()
+	gitOut(t, remote, "init", "--bare")
+	gitOut(t, dir, "remote", "add", "origin", remote)
+	for n := 1; n <= 3; n++ {
+		hashes = append(hashes, hashOn(t, dir, ref, n))
+	}
+	mustRun(t, dir, "sync")
+	mustRun(t, dir, "files", ref, "--remove", "2", "--remove", "3")
+	mustRun(t, dir, "sync")
+	return dir, remote, ref, hashes
+}
+
+func TestCleanupUnused(t *testing.T) {
+	t.Parallel()
+
+	dir, remote, _, hashes := unusedOnRemote(t)
+	blob := strings.TrimSpace(gitOut(t, dir, "hash-object", "-w", filepath.Join(dir, ".git", "HEAD")))
+	gitOut(t, dir, "update-ref", "refs/tasker/files/"+blob, blob)
+	gitOut(t, dir, "push", "origin", "refs/tasker/files/"+blob)
+
+	for _, answer := range []string{"", "n\n"} {
+		unchanged(t, dir, "answer "+answer, func() {
+			out, _, code := answered(t, dir, strings.NewReader(answer), "cleanup", "--unused")
+			if code == 0 || !strings.HasSuffix(out, "Nothing was cleaned up.\n") {
+				t.Errorf("%q: exit %d\n%s", answer, code, out)
+			}
+		})
+	}
+	out, errOut, code := answered(t, dir, strings.NewReader("y\n"), "cleanup", "--unused")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	for _, want := range []string{
+		"on no task, here and on origin\n", "  " + blob[:7] + "  (name unknown)  ", "on no task, here\n",
+		"\n3 files, ", "This cannot be undone.\n", "1 file stays on origin: no commit of the board names it, ", "\n  " + blob[:7] + "\n",
+		"Clean up? [y/N] Deleted 2 files on origin\nDeleted 3 files here, ", " MB\ngit gives the space back at a later git gc.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "\x1b") || strings.Contains(out, "tasker sync") {
+		t.Errorf("stdout:\n%q", out)
+	}
+	for i, h := range hashes {
+		if fileIsHeld(t, dir, h) != (i == 0) || fileIsHeld(t, remote, h) != (i == 0) {
+			t.Errorf("file %d: here %v, there %v", i+1, fileIsHeld(t, dir, h), fileIsHeld(t, remote, h))
+		}
+	}
+	if fileIsHeld(t, dir, blob) || !fileIsHeld(t, remote, blob) {
+		t.Error("the file of no known name is to go here, and to stay there")
+	}
+	// What stays there is named although nothing is left to do.
+	if out := mustRun(t, dir, "cleanup", "--unused"); !strings.HasPrefix(out, "Nothing to clean up.\n1 file stays on origin") {
+		t.Errorf("again:\n%s", out)
+	}
+}
+
+func TestCleanupUnusedMixedAndByType(t *testing.T) {
+	t.Parallel()
+
+	dir, remote, _, hashes := unusedOnRemote(t)
+	out := mustRun(t, dir, "cleanup", "--unused", "--type", "LOG", "--yes")
+	if !strings.Contains(out, "Deleted 1 file here, ") || fileIsHeld(t, remote, hashes[1]) || !fileIsHeld(t, remote, hashes[2]) {
+		t.Errorf("--type LOG:\n%s", out)
+	}
+	out = mustRun(t, dir, "cleanup", hashes[0], hashes[2], "--yes")
+	for _, want := range []string{"\n2 files, ", "Deleted 1 file on origin\nDeleted 1 file here, ", "\nCleaned up 1 file, ", "delete the files of tasks on the remote too"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+	if fileIsHeld(t, dir, hashes[0]) || fileIsHeld(t, dir, hashes[2]) || fileIsHeld(t, remote, hashes[2]) {
+		t.Error("a file is still held")
+	}
+}
+
+// One refusal stops all, the files of tasks too.
+func TestCleanupUnusedRefused(t *testing.T) {
+	t.Parallel()
+
+	dir, _, _, hashes := unusedOnRemote(t)
+	answer := &whenRead{Reader: strings.NewReader("y\n"), fn: func() { mustRun(t, dir, "new", "Meanwhile") }}
+	out, errOut, code := answered(t, dir, answer, "cleanup", hashes[0], hashes[2])
+	if code == 0 || errOut != "tasker: the board here changed meanwhile: run tasker sync first; nothing was deleted here\n" || strings.Contains(out, "Cleaned up") {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+	unchanged(t, dir, "not synced", func() {
+		_, errOut, code := run(t, dir, "cleanup", hashes[0], hashes[2], "--yes")
+		if code == 0 || !strings.Contains(errOut, "run tasker sync first; nothing was cleaned up") {
+			t.Errorf("exit %d, stderr %q", code, errOut)
+		}
+	})
+	for _, h := range hashes {
+		if !fileIsHeld(t, dir, h) {
+			t.Error("a file is gone")
+		}
 	}
 }

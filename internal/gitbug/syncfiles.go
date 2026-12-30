@@ -121,14 +121,20 @@ func (s *syncer) finishFiles(ctx context.Context) error {
 // current is whether its board is still the one this sync left there: when it
 // moved on, someone may use an old file again, and nothing may be deleted.
 func (s *syncer) listRemoteFiles(ctx context.Context) (current bool, err error) {
+	board, err := s.readRemoteFiles(ctx)
+	return err == nil && board != "" && board == s.remoteBoard.String(), err
+}
+
+// readRemoteFiles is listRemoteFiles that returns the commit of the remote's
+// board, "" for none.
+func (s *syncer) readRemoteFiles(ctx context.Context) (board string, err error) {
 	s.remoteFiles = nil
 	out, err := gitNet(ctx, s.objs.gitDir, s.io, "ls-remote", "--quiet", "--end-of-options", s.remote,
 		boardRefName, fileRefPrefix+"*")
 	if err != nil {
-		return false, netFailed(s.remote, err)
+		return "", netFailed(s.remote, err)
 	}
 	s.remoteFiles = map[string]bool{}
-	board := ""
 	for line := range strings.Lines(out) {
 		f := strings.Fields(line)
 		switch {
@@ -139,7 +145,7 @@ func (s *syncer) listRemoteFiles(ctx context.Context) (current bool, err error) 
 			s.remoteFiles[f[0]] = true
 		}
 	}
-	return board != "" && board == s.remoteBoard.String(), nil
+	return board, nil
 }
 
 // filesIn is those of hashes that set has, sorted.

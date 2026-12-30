@@ -61,5 +61,12 @@ func chooseRemote(cfg *gitconfig.Config, flag string) (string, error) {
 	if len(real) == 1 {
 		return real[0], nil
 	}
-	return "", fmt.Errorf("tasker: choose a remote with --remote or git config tasker.sync.remote: %s", strings.Join(real, ", "))
+	return "", &manyRemotesError{remotes: strings.Join(real, ", ")}
+}
+
+// manyRemotesError is several remotes, none of them the one to use.
+type manyRemotesError struct{ remotes string }
+
+func (e *manyRemotesError) Error() string {
+	return "tasker: choose a remote with --remote or git config tasker.sync.remote: " + e.remotes
 }

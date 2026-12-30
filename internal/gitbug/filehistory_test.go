@@ -3,7 +3,11 @@ package gitbug
 import (
 	"context"
 	"errors"
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,5 +205,82 @@ func TestDropFilesPastALostOne(t *testing.T) {
 	}
 	if refOf(t, dir, fileRefPrefix+board) != board {
 		t.Error("a ref that is no file's went")
+	}
+}
+
+func TestFileHistory(t *testing.T) {
+	t.Parallel()
+
+	h := func(c string) string { return strings.Repeat(c, 40) }
+	at := func(s int64) time.Time { return time.Unix(addedAt+s, 0) }
+	dir := testrepo.New(t)
+	r := openJournal(t, dir)
+	if got, err := r.FileHistory([]string{h("a")}); err != nil || len(got) != 0 {
+		t.Errorf("no board: %v, %v", got, err)
+	}
+	const name = "a & \"b\" 画\u2028<.log"
+	id := create(t, r, "A", fileLabel(1, h("a"), addedAt, name), fileLabel(2, h("b"), addedAt, "old.log"), fileLabel(3, h("f"), addedAt, "still.png"))
+	ok(t, r.SetLabels(id, nil, []string{fileLabel(1, h("a"), addedAt, name)}))
+	// A rename keeps the time the file was added at. A clock may be behind.
+	labelAt(t, r, id, at(-500), []string{fileLabel(2, h("b"), addedAt, "new.md")}, []string{fileLabel(2, h("b"), addedAt, "old.log")})
+	ok(t, r.SetLabels(id, nil, []string{fileLabel(2, h("b"), addedAt, "new.md")}))
+	gone := create(t, r, "gone", fileLabel(1, h("c"), addedAt, "old.png"))
+	ok(t, r.SetLabels(gone, []string{fileLabel(1, h("c"), addedAt, "c.png")}, []string{fileLabel(1, h("c"), addedAt, "old.png")}))
+	ok(t, r.Remove(gone))
+	broken := "t:file:9:" + h("d") + ":a newer form"
+	ok(t, r.SetLabels(id, []string{broken}, nil))
+	// Only a text that looks like a record.
+	create(t, r, "t:file:1:"+h("e")+":1:1:-:e.log")
+
+	// None of this changes what is found.
+	for key, value := range map[string]string{
+		"color.ui": "always", "color.diff": "always", "diff.external": "false", "diff.renames": "copies", "log.showSignature": "true",
+		"core.pager": "false", "log.mailmap": "true", "log.diffMerges": "off", "log.showRoot": "false", "diff.relative": "true",
+		"diff.x.textconv": "false", "diff.x.binary": "true", "diff.noprefix": "true", "diff.context": "0", "format.pretty": "oneline", "log.follow": "true",
+	} {
+		runGit(t, dir, "config", key, value)
+	}
+	attributes := filepath.Join(t.TempDir(), "attributes")
+	ok(t, os.WriteFile(attributes, []byte("* diff=x\nops -diff\n"), 0o644))
+	runGit(t, dir, "config", "core.attributesFile", attributes)
+
+	got, err := r.FileHistory([]string{h("a"), h("b"), h("c"), h("d"), h("e"), h("9")})
+	ok(t, err)
+	names := map[string]string{}
+	for hash, f := range got {
+		if f.Hash != hash {
+			t.Errorf("%s has the record of %s", hash, f.Hash)
+		}
+		names[hash] = f.Name
+	}
+	if want := map[string]string{h("a"): name, h("b"): "new.md", h("c"): "c.png", h("d"): ""}; !maps.Equal(names, want) {
+		t.Errorf("names = %q, want %q", names, want)
+	}
+	if f := got[h("a")]; f.Bytes != 4 || f.Format != "png" || got[h("d")].Bytes != 0 {
+		t.Errorf("records = %+v", got)
+	}
+}
+
+// What another clone wrote is found as well, its merge included.
+func TestFileHistoryPastAMerge(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	syncFilesOK(t, a, nil)
+	syncFilesOK(t, b, nil)
+	hash := strings.Repeat("a", 40)
+	rb := openJournal(t, b)
+	id := create(t, rb, "B", fileLabel(1, hash, addedAt, "old.log"))
+	ok(t, rb.SetLabels(id, []string{fileLabel(1, hash, addedAt, "new.log")}, []string{fileLabel(1, hash, addedAt, "old.log")}))
+	ok(t, rb.SetLabels(id, nil, []string{fileLabel(1, hash, addedAt, "new.log")}))
+	writeTask(t, a, "A2")
+	syncFilesOK(t, b, nil)
+	syncFilesOK(t, a, nil)
+	got, err := openJournal(t, a).FileHistory([]string{hash})
+	ok(t, err)
+	if got[hash].Name != "new.log" {
+		t.Errorf("found %+v, want new.log", got)
 	}
 }

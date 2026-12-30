@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
@@ -23,7 +24,7 @@ const day = 24 * time.Hour
 
 func planCleanup(t *testing.T, a *app.App, c task.CleanupChoice) task.CleanupPlan {
 	t.Helper()
-	p, err := a.PlanCleanup(c)
+	p, err := a.PlanCleanup(c, &gitbug.RemoteFiles{})
 	if err != nil {
 		t.Fatalf("PlanCleanup(%+v): %v", c, err)
 	}
@@ -146,9 +147,8 @@ func TestPlanCleanupByHash(t *testing.T) {
 			{"unknown", "0123456789", "no file"},
 			{"ambiguous", blobHash(dupA)[:4], "more than one file"},
 			{"cleaned up", on[1].Hash[:8], "already cleaned up"},
-			{"on no task", on[2].Hash[:8], "no task names"},
 		} {
-			_, err := a.PlanCleanup(byHashes(good, tc.hash))
+			_, err := a.PlanCleanup(byHashes(good, tc.hash), &gitbug.RemoteFiles{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), tc.hash) {
 				t.Errorf("%s: %v, want an error with %q and %q", tc.name, err, tc.hash, tc.want)
 			}
@@ -168,7 +168,7 @@ func TestPlanCleanupRefusesARecordItCannotRead(t *testing.T) {
 		f := attach(t, a, id, prepared(t, []byte("named twice"), "n.log"))[0]
 		finish(t, a, task.StatusDone, id)
 		setRawLabels(t, dir, id, []string{task.FilePrefix + "x:" + f.Hash + ":oops"}, nil)
-		if _, err := a.PlanCleanup(byHashes(f.Hash)); err == nil || !strings.Contains(err.Error(), "cannot read") {
+		if _, err := a.PlanCleanup(byHashes(f.Hash), &gitbug.RemoteFiles{}); err == nil || !strings.Contains(err.Error(), "cannot read") {
 			t.Errorf("by hash: %v, want a refusal", err)
 		}
 		p := planCleanup(t, a, task.CleanupChoice{Closed: true})
@@ -356,7 +356,7 @@ func TestCleanupMarks(t *testing.T) {
 		if err := a.Reload(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := a.PlanCleanup(byHashes(first.Hash)); err == nil ||
+		if _, err := a.PlanCleanup(byHashes(first.Hash), &gitbug.RemoteFiles{}); err == nil ||
 			!strings.Contains(err.Error(), "already cleaned up") || strings.Contains(err.Error(), "still here") {
 			t.Errorf("a second time: %v", err)
 		}
@@ -479,9 +479,9 @@ func TestCleanupUnreadable(t *testing.T) {
 		}
 		_, err := a.Cleanup(p)
 		refused("Cleanup", err)
-		_, err = a.PlanCleanup(byHashes(f.Hash))
+		_, err = a.PlanCleanup(byHashes(f.Hash), &gitbug.RemoteFiles{})
 		refused("by hash", err)
-		_, err = a.PlanCleanup(task.CleanupChoice{Closed: true})
+		_, err = a.PlanCleanup(task.CleanupChoice{Closed: true}, &gitbug.RemoteFiles{})
 		refused("closed", err)
 		if boardAt(t, a) != before || !fileHeld(t, dir, f.Hash) {
 			t.Error("something was written")
@@ -497,7 +497,7 @@ func TestCleanupFinishesACrash(t *testing.T) {
 		id := mustCreate(t, a, "One", "")
 		on := attach(t, a, id, prepared(t, []byte("crashed"), "c.log"), prepared(t, []byte("next"), "n.log"), prepared(t, []byte("kept"), "k.log"))
 		markCleaned(t, dir, id, on[0])
-		if _, err := a.PlanCleanup(byHashes(on[0].Hash)); err == nil ||
+		if _, err := a.PlanCleanup(byHashes(on[0].Hash), &gitbug.RemoteFiles{}); err == nil ||
 			!strings.Contains(err.Error(), "already cleaned up, but is still here: the next cleanup or sync frees it") {
 			t.Errorf("the crashed one again: %v", err)
 		}
@@ -595,10 +595,66 @@ func TestCleanupPastALostFile(t *testing.T) {
 		if got := refs(); strings.Contains(got, on[1].Hash) || !strings.Contains(got, on[0].Hash) {
 			t.Errorf("refs = %q, want the lost file's alone", got)
 		}
-		cleanUp(t, a, planCleanup(t, a, byHashes(on[0].Hash)))
+		// Marked by a cleanup that got no further, it is a leftover as any other.
+		markCleaned(t, dir, id, on[0])
+		if err := a.Reload(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.PlanCleanup(byHashes(on[0].Hash), nil); err == nil || !strings.Contains(err.Error(), "still here") {
+			t.Errorf("by hash: %v, want that it is still here", err)
+		}
+		p := planCleanup(t, a, task.CleanupChoice{Closed: true})
+		if len(p.Files) != 0 || p.Leftover != 1 {
+			t.Errorf("%d files and %d leftovers, want the lost file alone to be left", len(p.Files), p.Leftover)
+		}
+		cleanUp(t, a, p)
 		if got := strings.TrimSpace(refs()); got != "" {
 			t.Errorf("refs = %q, want none", got)
 		}
+	})
+}
+
+// The error says what the next cleanup can do.
+func TestNotDroppedError(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id, other := mustCreate(t, a, "One", ""), mustCreate(t, a, "Two", "")
+		on := attach(t, a, id, prepared(t, []byte("one"), "1.log"), prepared(t, []byte("two"), "2.log"))
+		markCleaned(t, dir, id, on[0])
+		wantText := func(err error, want string) {
+			t.Helper()
+			var kept *app.NotDroppedError
+			if !errors.As(err, &kept) || !strings.HasSuffix(err.Error(), want) {
+				t.Errorf("error = %v, want one that ends with %q", err, want)
+			}
+		}
+		// Only the leftover is to go.
+		p := planCleanup(t, a, task.CleanupChoice{Closed: true})
+		moves := 0
+		move := func() { moves++; setRawLabels(t, dir, other, []string{"x" + strconv.Itoa(moves)}, nil) }
+		a.SetCleanupWriteForTest(move)
+		a.SetReloadForTest(func(next func() error) error {
+			err := next()
+			move()
+			return err
+		})
+		_, err := a.Cleanup(p)
+		a.SetCleanupWriteForTest(nil)
+		wantText(err, "; files of an earlier cleanup are still here: the next cleanup or sync frees them")
+
+		p = planCleanup(t, a, byHashes(on[1].Hash))
+		made := false
+		a.SetReloadForTest(func(next func() error) error {
+			if !made {
+				made = true
+				testrepo.MakeNewer(t, dir, other)
+			}
+			return next()
+		})
+		_, err = a.Cleanup(p)
+		wantText(err, "; the files are marked as cleaned up, but still here, and stay while a task cannot be read")
 	})
 }
 

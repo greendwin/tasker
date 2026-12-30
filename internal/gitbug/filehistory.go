@@ -3,8 +3,10 @@ package gitbug
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/git-bug/git-bug/entities/bug"
@@ -54,4 +56,105 @@ func (t *replayedTask) closedAt() (at time.Time, ok bool) {
 		}
 	}
 	return at, ok
+}
+
+// FileHistory is the latest record of each of hashes that any commit of the
+// board ever named, deleted tickets included. A file that only records this
+// tasker cannot read name has only its Hash.
+func (r *Repo) FileHistory(hashes []string) (map[string]task.File, error) {
+	records := map[string]task.File{}
+	tip, err := r.BoardTip()
+	if err != nil || tip == "" || len(hashes) == 0 {
+		return records, err
+	}
+	// One search for all. The options shield the answer from the user's git
+	// config and attributes; -m shows a merge against each parent.
+	code, out, stderr, err := gitExit(r.board.ref.gitDir, "--no-replace-objects", "-c", "log.diffMerges=separate",
+		"log", "-m", "--root", "-p", "-U0", "--text", "--topo-order", "--no-color", "--no-renames", "--no-follow",
+		"--no-relative", "--no-textconv", "--no-ext-diff", "--no-show-signature", "--no-notes", "--no-mailmap",
+		"--format=%x00%P", "-G"+task.FilePrefix, tip, "--")
+	if err != nil {
+		return nil, fmt.Errorf("tasker: searching the board for files: %w", err)
+	}
+	if code != 0 {
+		return nil, gitFailed("log -G"+task.FilePrefix, code, stderr)
+	}
+	wanted := map[string]bool{}
+	for _, h := range hashes {
+		wanted[h] = true
+	}
+	// The newest commit comes first, and its record counts. A merge shows what
+	// other commits wrote, so it only counts for what none of them has.
+	inMerges, inCommit := map[string]task.File{}, map[string]datedFile{}
+	merge := false
+	endCommit := func() {
+		into := records
+		if merge {
+			into = inMerges
+		}
+		for h, f := range inCommit {
+			if old, found := into[h]; !found || old.Added.IsZero() {
+				into[h] = f.File
+			}
+		}
+		clear(inCommit)
+	}
+	for line := range strings.Lines(out) {
+		if parents, ok := strings.CutPrefix(line, "\x00"); ok {
+			endCommit()
+			merge = len(strings.Fields(parents)) > 1
+			continue
+		}
+		// A pack of operations is one line of JSON, and is never changed.
+		if pack, ok := strings.CutPrefix(line, "+{"); ok {
+			readFileRecords("{"+pack, wanted, inCommit)
+		}
+	}
+	endCommit()
+	for h, f := range inMerges {
+		if old, found := records[h]; !found || old.Added.IsZero() {
+			records[h] = f
+		}
+	}
+	return records, nil
+}
+
+// datedFile is a record, and when it was put on or taken off a ticket.
+type datedFile struct {
+	task.File
+	at int64
+}
+
+// readFileRecords puts the records in a pack of operations that name a wanted
+// hash into found, a later one over an earlier one.
+func readFileRecords(pack string, wanted map[string]bool, found map[string]datedFile) {
+	var ops struct {
+		Ops []struct {
+			Timestamp      int64
+			Added, Removed []string
+		}
+	}
+	if json.Unmarshal([]byte(pack), &ops) != nil {
+		return
+	}
+	for _, op := range ops.Ops {
+		// What an operation adds replaces what it removes.
+		for _, l := range slices.Concat(op.Removed, op.Added) {
+			f, ok := task.ParseFile(l)
+			if !ok {
+				if !strings.HasPrefix(l, task.FilePrefix) {
+					continue
+				}
+				for h := range wanted {
+					if _, named := found[h]; !named && strings.Contains(l, h) {
+						found[h] = datedFile{File: task.File{Hash: h}}
+					}
+				}
+				continue
+			}
+			if old, named := found[f.Hash]; wanted[f.Hash] && (!named || old.at <= op.Timestamp) {
+				found[f.Hash] = datedFile{f, op.Timestamp}
+			}
+		}
+	}
 }

@@ -202,8 +202,9 @@ func TestCleanupSkipped(t *testing.T) {
 2 files stay: closed or attached too lately
 3 files stay: when their tasks were closed is not known
 1 file stays: also in a record this tasker cannot read
+2 files stay: on no task, and their type is not known
 `
-	if got := render.CleanupSkipped(task.CleanupSkipped{Shared: 1, TooLate: 2, Unknown: 3, Unparsed: 1}); got != want {
+	if got := render.CleanupSkipped(task.CleanupSkipped{Shared: 1, TooLate: 2, Unknown: 3, Unparsed: 1, Nameless: 2}); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 	if got := render.CleanupSkipped(task.CleanupSkipped{}); got != "" {
@@ -235,6 +236,44 @@ func TestCleanupPlanNames(t *testing.T) {
 
 1 file, `
 	if got := render.CleanupPlan(p, render.Options{}); !strings.HasPrefix(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestCleanupUnusedLists(t *testing.T) {
+	t.Parallel()
+
+	hex := func(start string) string { return start + strings.Repeat("0", 40-len(start)) }
+	named, away, never := task.CleanupFile{Hash: hex("a1"), Name: "a\x1b.log", Type: "log", Size: 2 << 10, Here: true, Remote: true},
+		task.CleanupFile{Hash: hex("b1"), Name: "b.png", Type: "png", Size: 1 << 10, Remote: true},
+		task.CleanupFile{Hash: hex("c1"), Size: 3 << 10, Here: true}
+	p := task.CleanupPlan{Remote: "up", Unused: []task.CleanupFile{never, named, away, {Hash: hex("d1"), Size: -1, Remote: true}}, Kept: []string{hex("c1"), hex("c2")}}
+	want := `  c100000  (name unknown)     3 KB  on no task, here
+  a100000  a.log              2 KB  on no task, here and on up
+  b100000  b.png              1 KB  on no task, on up
+  d100000  (name unknown)  unknown  on no task, on up
+
+4 files, 0.1 MB
+2 files are not on this machine; their sizes are as they were attached
+This cannot be undone.
+`
+	if got := render.CleanupPlan(p, render.Options{}); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	want = `2 files stay on up: no commit of the board names them, and another clone may be about to send the one that does:
+  c100000
+  c200000
+`
+	if got := render.CleanupKept(p); got != want || render.CleanupKept(task.CleanupPlan{}) != "" {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	want = `Deleted 2 files on up
+Deleted 1 file here, 0.1 MB
+1 file stays here, on a task again meanwhile:
+  a100000  a.log
+The next tasker sync sends what is missing on up again
+`
+	if got := render.UnusedDone("up", []task.CleanupFile{named, away}, []task.CleanupFile{never}, []task.CleanupFile{named}); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }

@@ -172,10 +172,11 @@ func (n namedFiles) isBroken(hash string) bool {
 	return slices.ContainsFunc(n.broken, func(l string) bool { return strings.Contains(l, hash) })
 }
 
-// leftover is how many files are here that the board says are cleaned up.
+// leftover is how many files are here that the board says are cleaned up,
+// those whose data is lost too: their refs are.
 func (n namedFiles) leftover(use gitbug.DiskUse) int {
 	count := 0
-	for hash := range use.Files {
+	for _, hash := range slices.AppendSeq(slices.Clone(use.Lost), maps.Keys(use.Files)) {
 		if n.covered[hash] && n.byHash[hash] == nil && !n.isBroken(hash) {
 			count++
 		}
@@ -194,7 +195,9 @@ func largestFirst(fs []task.CleanupFile) {
 
 // PlanCleanup finds the files that c asks for. It writes nothing. A board with
 // a ticket this tasker cannot read is refused: it might name any of them.
-func (a *App) PlanCleanup(c task.CleanupChoice) (task.CleanupPlan, error) {
+// remote is what the remote holds, nil while it was not asked: see
+// PlanCleanupAsking, which asks when c needs it.
+func (a *App) PlanCleanup(c task.CleanupChoice, remote *gitbug.RemoteFiles) (task.CleanupPlan, error) {
 	fail := func(err error) (task.CleanupPlan, error) { return task.CleanupPlan{}, err }
 	use, hasRemote, err := a.readForCleanup()
 	if err != nil {
@@ -206,10 +209,19 @@ func (a *App) PlanCleanup(c task.CleanupChoice) (task.CleanupPlan, error) {
 	n := a.namedFiles()
 	p := task.CleanupPlan{Choice: c, HasRemote: hasRemote, Leftover: n.leftover(use)}
 	var files []*task.CleanupFile
-	if c.Closed {
+	var unused []string
+	switch {
+	case c.Closed:
 		files, p.Skipped, err = a.closedFiles(n, c)
-	} else {
-		files, err = filesByHash(n, use, c.Hashes)
+	case c.Unused && remote == nil:
+		err = errAskRemote
+	case c.Unused:
+		unused = unusedFiles(n, use, *remote)
+	default:
+		files, unused, err = filesByHash(n, use, c.Hashes, remote)
+	}
+	if err == nil && (c.Unused || len(unused) > 0) {
+		err = a.planUnused(&p, unused, use, *remote)
 	}
 	if err != nil {
 		return fail(err)
@@ -238,8 +250,10 @@ func (a *App) refuseUnreadable() error {
 	return nil
 }
 
-// filesByHash is the files that the prefixes name, each once.
-func filesByHash(n namedFiles, use gitbug.DiskUse, prefixes []string) ([]*task.CleanupFile, error) {
+// filesByHash is the files that the prefixes name, each once: those that
+// tickets name, and the hashes of the others. Without the remote's files it is
+// errAskRemote for one that no ticket names or that is not known here.
+func filesByHash(n namedFiles, use gitbug.DiskUse, prefixes []string, remote *gitbug.RemoteFiles) (out []*task.CleanupFile, unused []string, err error) {
 	known := map[string]bool{}
 	for hash := range use.Files {
 		known[hash] = true
@@ -250,11 +264,16 @@ func filesByHash(n namedFiles, use gitbug.DiskUse, prefixes []string) ([]*task.C
 	for hash := range n.covered {
 		known[hash] = true
 	}
-	var out []*task.CleanupFile
+	if remote != nil {
+		for hash := range remote.Hashes {
+			known[hash] = true
+		}
+	}
+	ask := false
 	for _, given := range prefixes {
 		prefix := strings.ToLower(given)
 		if len(prefix) < 4 || len(prefix) > 40 || strings.Trim(prefix, "0123456789abcdef") != "" {
-			return nil, fmt.Errorf("tasker: %q is not a hash: give 4 to 40 of its characters, 0-9 and a-f", given)
+			return nil, nil, fmt.Errorf("tasker: %q is not a hash: give 4 to 40 of its characters, 0-9 and a-f", given)
 		}
 		var hash string
 		for h := range known {
@@ -262,28 +281,39 @@ func filesByHash(n namedFiles, use gitbug.DiskUse, prefixes []string) ([]*task.C
 				continue
 			}
 			if hash != "" {
-				return nil, fmt.Errorf("tasker: %q is the start of more than one file's hash; give more of it", given)
+				return nil, nil, fmt.Errorf("tasker: %q is the start of more than one file's hash; give more of it", given)
 			}
 			hash = h
 		}
 		f := n.byHash[hash]
 		switch {
+		case hash == "" && remote == nil:
+			ask = true
+		case hash == "" && remote.Remote != "":
+			return nil, nil, fmt.Errorf("tasker: no file here or on %s has a hash that starts with %q", remote.Remote, given)
 		case hash == "":
-			return nil, fmt.Errorf("tasker: no file has a hash that starts with %q", given)
+			return nil, nil, fmt.Errorf("tasker: no file has a hash that starts with %q", given)
 		case n.isBroken(hash):
-			return nil, fmt.Errorf("tasker: file %s is also in a record that this tasker cannot read; it stays", given)
+			return nil, nil, fmt.Errorf("tasker: file %s is also in a record that this tasker cannot read; it stays", given)
 		case f == nil && n.covered[hash]:
-			if _, here := use.Files[hash]; here {
-				return nil, fmt.Errorf("tasker: file %s was already cleaned up, but is still here: the next cleanup or sync frees it", given)
+			if _, here := use.Files[hash]; here || slices.Contains(use.Lost, hash) {
+				return nil, nil, fmt.Errorf("tasker: file %s was already cleaned up, but is still here: the next cleanup or sync frees it", given)
 			}
-			return nil, fmt.Errorf("tasker: file %s was already cleaned up", given)
+			return nil, nil, fmt.Errorf("tasker: file %s was already cleaned up", given)
+		case f == nil && remote == nil:
+			ask = true
 		case f == nil:
-			return nil, fmt.Errorf("tasker: file %s stays: no task names it", given)
+			if !slices.Contains(unused, hash) {
+				unused = append(unused, hash)
+			}
 		case !slices.Contains(out, f):
 			out = append(out, f)
 		}
 	}
-	return out, nil
+	if ask {
+		return nil, nil, errAskRemote
+	}
+	return out, unused, nil
 }
 
 // closedFiles is the files that --closed selects, and how many files on closed
@@ -403,10 +433,10 @@ func (a *App) Cleanup(p task.CleanupPlan) (left []task.CleanupFile, err error) {
 		}
 		if len(marks) > 0 {
 			if err := a.reloadAfterWrite(); err != nil {
-				return left, &NotDroppedError{err}
+				return left, &NotDroppedError{Err: err, Marked: true}
 			}
 		}
-		return a.dropCleaned(p, left)
+		return a.dropCleaned(p, left, len(marks) > 0)
 	}
 }
 
@@ -477,12 +507,13 @@ func sameUse(was, now task.CleanupFile) bool {
 
 // dropCleaned deletes the refs here of what the board says is cleaned up. When
 // the board moved, it is read and decided by again. It returns the files of p
-// that stay: left, and those that are wanted again since the marks.
-func (a *App) dropCleaned(p task.CleanupPlan, left []task.CleanupFile) (stay []task.CleanupFile, err error) {
+// that stay: left, and those that are wanted again since the marks. marked is
+// that p put some on the board.
+func (a *App) dropCleaned(p task.CleanupPlan, left []task.CleanupFile, marked bool) (stay []task.CleanupFile, err error) {
 	defer a.RefreshFiles()
 	for try := 1; ; try++ {
 		if stubs := a.board.Stubs(); len(stubs) > 0 {
-			return left, &NotDroppedError{&task.UnreadableError{Task: stubs[0]}}
+			return left, &NotDroppedError{&task.UnreadableError{Task: stubs[0]}, marked}
 		}
 		uses := task.UsesOf(a.snaps, 0)
 		stay = slices.Clone(left)
@@ -496,23 +527,34 @@ func (a *App) dropCleaned(p task.CleanupPlan, left []task.CleanupFile) (stay []t
 			return stay, nil
 		}
 		if !errors.Is(err, gitbug.ErrBoardMoved) {
-			return stay, &NotDroppedError{err}
+			return stay, &NotDroppedError{err, marked}
 		}
 		if try == maxCleanupReads {
-			return stay, &NotDroppedError{errors.New("tasker: the board keeps changing")}
+			return stay, &NotDroppedError{errors.New("tasker: the board keeps changing"), marked}
 		}
 		if err := a.reloadAfterWrite(); err != nil {
-			return stay, &NotDroppedError{err}
+			return stay, &NotDroppedError{err, marked}
 		}
 	}
 }
 
-// NotDroppedError is a cleanup whose marks are on the board, but whose refs
-// here stayed.
-type NotDroppedError struct{ Err error }
+// NotDroppedError is a cleanup that could not delete the refs here of files
+// that are marked as cleaned up on the board: by it when Marked, else only by
+// an earlier one.
+type NotDroppedError struct {
+	Err    error
+	Marked bool
+}
 
 func (e *NotDroppedError) Error() string {
-	return e.Err.Error() + "; the files are marked as cleaned up, but still here: the next cleanup or sync frees them"
+	what := "; files of an earlier cleanup are still here"
+	if e.Marked {
+		what = "; the files are marked as cleaned up, but still here"
+	}
+	if errors.Is(e.Err, task.ErrUnreadable) {
+		return e.Err.Error() + what + ", and stay while a task cannot be read"
+	}
+	return e.Err.Error() + what + ": the next cleanup or sync frees them"
 }
 
 func (e *NotDroppedError) Unwrap() error { return e.Err }

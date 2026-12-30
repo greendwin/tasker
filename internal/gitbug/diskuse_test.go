@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/testrepo"
@@ -64,6 +65,9 @@ func TestDiskUseNoBoardAndLostObject(t *testing.T) {
 	if _, found := use.Files[kept]; !found {
 		t.Errorf("the other file is missing: %v", use.Files)
 	}
+	if !slices.Equal(use.Lost, []string{hash}) {
+		t.Errorf("lost = %q, want %s", use.Lost, hash)
+	}
 }
 
 // removeObject deletes a loose object file; rel is as git gave it.
@@ -87,5 +91,12 @@ func TestDiskUseIgnoresRefNotNamedForItsBlob(t *testing.T) {
 	ok(t, err)
 	if _, found := use.Files[fake]; found || len(use.Files) != 1 || use.Files[real] <= 0 {
 		t.Errorf("files = %v, want only %s", use.Files, real)
+	}
+	tree := runGit(t, dir, "write-tree")
+	runGit(t, dir, "update-ref", "refs/tasker/files/"+tree, tree)
+	use, err = r.DiskUse()
+	ok(t, err)
+	if len(use.Files) != 1 || len(use.Lost) != 0 {
+		t.Errorf("with a ref at a tree: %+v, want the file alone", use)
 	}
 }

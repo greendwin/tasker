@@ -71,6 +71,8 @@ type syncHooks struct {
 	partial func()
 	// dropping is called right before the refs of cleaned up files here go.
 	dropping func()
+	// deleting is called right before each push of DeleteRemoteFiles.
+	deleting func()
 	// closeRepo replaces closing the sync's repository.
 	closeRepo func(r repository.Repo) error
 	// ps replaces the ps that lists what an interactive git started. Unix only.
@@ -232,17 +234,25 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return SyncResult{}, fmt.Errorf("tasker: choosing scratch refs: %w", err)
 	}
+	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, fileUses: o.FileUses, io: o.netIO(objs.gitDir), progress: o.Progress, hooks: o.hooks,
+		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}, unsentFiles: map[string]bool{}}
+	return s.rounds(o.context())
+}
+
+// netIO is how the git commands of o reach a remote from gitDir.
+func (o SyncOptions) netIO(gitDir string) netIO {
 	io := netIO{Stdin: o.Stdin, Stderr: o.Stderr, NoPrompt: o.NoPrompt, ps: o.hooks.ps}
 	if o.NoPrompt {
-		io.SSHCommand = noPromptSSH(os.Getenv, func(key string) string { return gitConfigValue(objs.gitDir, key) })
+		io.SSHCommand = noPromptSSH(os.Getenv, func(key string) string { return gitConfigValue(gitDir, key) })
 	}
-	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, fileUses: o.FileUses, io: io, progress: o.Progress, hooks: o.hooks,
-		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}, unsentFiles: map[string]bool{}}
-	ctx := o.Context
-	if ctx == nil {
-		ctx = context.Background()
+	return io
+}
+
+func (o SyncOptions) context() context.Context {
+	if o.Context == nil {
+		return context.Background()
 	}
-	return s.rounds(ctx)
+	return o.Context
 }
 
 // interrupted is the error of a sync the context stopped: ErrSyncInterrupted,

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -19,8 +20,9 @@ type DiskUse struct {
 	// History is every object the board reaches, its past included.
 	History int64
 	// Files is the size of each file held here, by hash. A file whose ref
-	// points at an object git has lost is left out.
+	// points at an object git has lost is in Lost instead.
 	Files map[string]int64
+	Lost  []string
 }
 
 // DiskUse measures the board and the files held here. It reads no content,
@@ -32,6 +34,7 @@ func (r *Repo) DiskUse() (DiskUse, error) {
 		return DiskUse{}, err
 	}
 	use := DiskUse{Files: map[string]int64{}}
+	found := map[string]bool{}
 	err = objectSizes(gitDir, nil, func(w io.Writer) error {
 		for _, h := range hashes {
 			if _, err := io.WriteString(w, h+"\n"); err != nil {
@@ -40,6 +43,7 @@ func (r *Repo) DiskUse() (DiskUse, error) {
 		}
 		return nil
 	}, func(hash, kind string, size int64) {
+		found[hash] = true
 		if kind == "blob" {
 			use.Files[hash] = size
 		}
@@ -47,6 +51,7 @@ func (r *Repo) DiskUse() (DiskUse, error) {
 	if err != nil {
 		return DiskUse{}, err
 	}
+	use.Lost = slices.DeleteFunc(hashes, func(h string) bool { return found[h] })
 
 	code, _, _, err := gitExit(gitDir, "rev-parse", "--verify", "-q", boardRefName)
 	if err != nil {
