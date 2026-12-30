@@ -34,7 +34,8 @@ func stubUpdates(t *testing.T, answer http.HandlerFunc) *atomic.Int32 {
 	old := newUpdateChecker
 	t.Cleanup(func() { newUpdateChecker = old })
 	newUpdateChecker = func(dir string) update.Checker {
-		return update.Checker{Current: "0.7.1", Dir: dir, File: file, URL: srv.URL}
+		// A busy machine can take longer than the real limit to answer.
+		return update.Checker{Current: "0.7.1", Dir: dir, File: file, URL: srv.URL, Limit: time.Minute}
 	}
 	return &n
 }

@@ -34,7 +34,7 @@ func newRig(t *testing.T, current string, answer http.HandlerFunc) *rig {
 	}))
 	t.Cleanup(srv.Close)
 	// Starting git can take longer than the real limit on a busy machine.
-	r.Checker = Checker{limit: time.Minute, Current: current, Dir: testrepo.New(t), URL: srv.URL,
+	r.Checker = Checker{Limit: time.Minute, Current: current, Dir: testrepo.New(t), URL: srv.URL,
 		File: filepath.Join(t.TempDir(), "tasker", "update.json"), Now: func() time.Time { return r.at }}
 	return r
 }
@@ -201,7 +201,7 @@ func TestCheckKeepsThatItWasUnfinished(t *testing.T) {
 func TestCheckTakesTwoSecondsAtMost(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "0.7.1", func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() })
-	r.limit = 0
+	r.Limit = 0
 	start := time.Now()
 	if got := r.Check(context.Background()); got != "" {
 		t.Errorf("Check = %q, want none", got)
@@ -301,7 +301,7 @@ func TestAskStatus(t *testing.T) {
 func TestAskUnreachable(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "0.7.1", func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() })
-	r.limit = 50 * time.Millisecond
+	r.Limit = 50 * time.Millisecond
 	if err := write(r.File, record{Version: "v0.8.0"}); err != nil {
 		t.Fatal(err)
 	}
