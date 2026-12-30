@@ -5,14 +5,19 @@ package app
 import (
 	"slices"
 
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/task"
 )
 
 // Heal writes every repair the current board carries back to the repository,
 // reloads, and returns the repairs it wrote.
 //
-// A task that carries several repairs is healed by one SetLabels call, not
-// one per repair: its repairs' Add and Remove labels are combined first, so
+// The repairs of all tasks are written together, as one board commit: an
+// import can leave every task to repair. All of them land or none does, so a
+// heal cut off midway is found and made again by the next command.
+//
+// A task that carries several repairs is healed by one write, not one
+// per repair: its repairs' Add and Remove labels are combined first, so
 // the board's "one operation per repaired task" promise survives into the
 // write. The repairs it returns are those combined ones, so none carries the
 // Message of the repair it came from. A board with no repairs writes nothing
@@ -24,19 +29,18 @@ import (
 // partway through: a repository with no usable git user.email must fail
 // whole, leaving every repair unwritten, rather than leaving some tasks
 // healed and others not because the one with the missing identity happened
-// to sort later. SetLabels checks identity too, but only once it is already
-// resolving the task it is about to change — too late to promise that nothing
-// of this Heal landed.
+// to sort later. The repairs' write checks identity too, but the conversions
+// come before it — too late to promise that nothing of this Heal landed.
 //
 // Heal is the first act of every command that writes anything, called before
 // it resolves any reference: healing can change which task holds an alias or
 // where a reference points, so a reference has to resolve against the healed
 // board.
 //
-// Legacy categories are converted first (see convert), then the label
-// repairs are written, then duplicate categories are closed.
+// Legacy categories are converted first (see convert), each in commits of its
+// own, then the repairs are written.
 //
-// A mid-run SetLabels failure returns immediately, without reloading: the
+// A mid-run write failure returns immediately, without reloading: the
 // board already in memory goes stale at that point, but that is acceptable
 // because the only thing a caller does with an error from Heal is abort, and
 // the *App handle — stale board and all — is being discarded right along
@@ -84,35 +88,12 @@ func (a *App) heal(foldIntoCommand bool) ([]task.Repair, error) {
 		a.repo.Unsquashable()
 	}
 	// netRepairs left one repair per task, so repairs is the write order.
-	for _, c := range repairs {
-		if len(c.Add) == 0 && len(c.Remove) == 0 {
-			continue
-		}
-		if err := a.repo.SetLabels(c.TaskID, c.Add, c.Remove); err != nil {
-			return nil, err
-		}
+	changes := make([]gitbug.Change, len(repairs))
+	for i, c := range repairs {
+		changes[i] = gitbug.Change{ID: c.TaskID, Add: c.Add, Remove: c.Remove, Close: c.Close, Reopen: c.Reopen}
 	}
-	// Closes and reopens go last, after every label write of the same entity.
-	// Reopens go shallowest first, ancestors before descendants, as the
-	// commands write them: a crash midway then never leaves a closed ancestor
-	// over a reopened child. Closes keep the repair order.
-	for _, c := range repairs {
-		if c.Close {
-			if err := a.repo.SetClosed(c.TaskID, true); err != nil {
-				return nil, err
-			}
-		}
-	}
-	reopens := slices.DeleteFunc(slices.Clone(repairs), func(c task.Repair) bool {
-		return !c.Reopen
-	})
-	slices.SortStableFunc(reopens, func(x, y task.Repair) int {
-		return a.board.Depth(x.TaskID) - a.board.Depth(y.TaskID)
-	})
-	for _, c := range reopens {
-		if err := a.repo.SetClosed(c.TaskID, false); err != nil {
-			return nil, err
-		}
+	if err := a.repo.ChangeMany(changes); err != nil {
+		return nil, err
 	}
 
 	if err := a.Reload(); err != nil {
@@ -131,15 +112,15 @@ func (a *App) convert(c task.Conversion) error {
 	if err != nil {
 		return err
 	}
-	for _, s := range c.Stories {
-		err := a.repo.SetLabels(s.ID,
-			[]string{task.CatPrefix + id},
-			[]string{task.CatPrefix + s.Slug})
-		if err != nil {
-			return err
+	stories := make([]gitbug.Change, len(c.Stories))
+	for i, s := range c.Stories {
+		stories[i] = gitbug.Change{
+			ID:     s.ID,
+			Add:    []string{task.CatPrefix + id},
+			Remove: []string{task.CatPrefix + s.Slug},
 		}
 	}
-	return nil
+	return a.repo.ChangeMany(stories)
 }
 
 // netRepairs is one repair per task, holding only what writing it would

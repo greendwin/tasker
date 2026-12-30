@@ -117,6 +117,43 @@ func TestBoardWithHeadStopsAtKnownNodes(t *testing.T) {
 	}
 }
 
+// Many heads at once give the board that setting them one by one does.
+func TestBoardWithHeadsIsOneByOne(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := repotest.NewGoGitRepo(t, false)
+	before, heads := shardedBoard(t, r, 3)
+	next := map[string]repository.Hash{
+		"0001": newNode(t, r, "2", heads["0001"]),
+		"0101": newNode(t, r, "2", heads["0101"]),
+		"0103": newNode(t, r, "new"),
+		"ff01": newNode(t, r, "new shard"),
+	}
+	want := before
+	for key, h := range next {
+		var err error
+		if want, err = boardWithHead(ctx, r, want, "bugs", key, h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &countingStore{objectStore: r}
+	got, err := boardWithHeads(ctx, s, before, "bugs", next)
+	if err != nil || got != want {
+		t.Fatalf("got %s, %v; want %s", got, err, want)
+	}
+	// The root and bugs, 2 shards, 2 folders with nodes, and 4 new nodes.
+	if s.trees > 12 {
+		t.Errorf("%d tree reads", s.trees)
+	}
+	if got, err := boardWithHeads(ctx, r, before, "bugs", nil); err != nil || got != before {
+		t.Errorf("no heads: %s, %v; want %s", got, err, before)
+	}
+	if _, err := boardWithHeads(ctx, r, before, "bugs", map[string]repository.Hash{"a": heads["0001"]}); err == nil {
+		t.Error("a key too short to shard gave no error")
+	}
+}
+
 func TestBoardIsShardedByIdPrefix(t *testing.T) {
 	t.Parallel()
 
