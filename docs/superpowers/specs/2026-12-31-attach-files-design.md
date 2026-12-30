@@ -68,7 +68,12 @@ images are void.**
 - **Cleaned mark**: the label `t:cleaned:<blob hash>:<unix time>` on a ticket says that the file
   with that content was cleaned up. The ticket's records of it stay, with number and name. It is a
   label of its own so that a rename in another clone at the same time does not undo it.
-- Attaching the same content to that ticket again takes the mark off. Marks on other tickets stay.
+- A mark covers the ticket's records of that content **added no later than the mark's time**; of
+  several marks the latest counts. So content attached again is a file again, also when another clone
+  attached it without having seen the mark: in doubt the file stays **(call)**. Older records of it
+  stay cleaned up. A rename and a renumbering keep the added time, so they stay covered.
+- Clocks differ: a mark's time is at least that of every record it is to cover, and a new record's is
+  later than any mark for its content on that ticket.
 
 ## What can be attached
 
@@ -147,10 +152,10 @@ Files:
 ## Sync
 
 - Order as before: receive and merge the board, send files, send the board, fetch files, delete.
-- **Wanted** is a file that some ticket on the board names and that ticket does not mark as cleaned.
+- **Wanted** is a file that some ticket on the board names and has no mark covering the record.
   The status of the ticket does not matter. Wanted files are sent when the remote lacks them, and
   fetched when they are missing here.
-- **Cleaned** is a file that at least one ticket names and every ticket naming it marks. Sync
+- **Cleaned** is a file that at least one ticket names, with every record of it covered. Sync
   deletes its ref on the remote and here.
 - A file that no ticket names is neither sent, nor fetched, nor deleted by sync.
 - The guards that exist stay: a deletion on the remote is atomic and tied to the board and the ref
@@ -218,10 +223,19 @@ Largest
 Such a file was removed, replaced, or belonged to a deleted ticket, so there is no ticket to mark.
 
 - `--unused`, or its hash, deletes it here, and on the remote in the same run when there is one.
-- The remote's copy goes only if the remote's board is one this clone has already merged; else the
-  command says to run `tasker sync` first, and does nothing.
+- With a remote, both forms need its board to be **the same as the one here**. If either side has
+  changes the other lacks, the command says to run `tasker sync` first, and does nothing: the
+  published board may still name a file that was only removed here **(call)**. The same goes for a
+  remote that cannot be reached.
+- Files that only the remote has are included: a clone made after a removal never got them. The
+  remote is asked for its files before the question. Name and size then come from the board's
+  history; what it does not tell is shown as unknown.
+- The report and the other forms never contact the remote; `On no task` there counts what is here,
+  and says so when there is a remote. A hash found neither here nor on the board is looked for on
+  the remote.
 - On the remote, a file that no commit of the board ever named is left alone: another clone may be
-  about to send the board that names it. That is the one search of history left.
+  about to send the board that names it. This search, which also gives the names and sizes above, is
+  the only one of history left.
 - Another clone's own copy stays until cleanup is run there. If it brings the file back with an
   undo, the file is wanted again, and is sent again.
 - In the TUI, undoing a removal after such a cleanup brings back the record, and the file shows as
@@ -239,9 +253,11 @@ Such a file was removed, replaced, or belonged to a deleted ticket, so there is 
 ## Testing
 
 - Two clones and a remote: a cleaned file goes everywhere and does not return after syncs in either
-  order; a rename, a new attach and a reopening in the other clone at the same time.
+  order; a rename and a reopening in the other clone at the same time, after which it stays cleaned up;
+  the same content attached there at the same time, after which it stays, with clocks apart too.
 - A finished ticket's file is still there after any amount of time and syncs.
-- `--closed` with shared files, ages and unreadable tickets; `--unused` with a remote that moved on.
+- `--closed` with shared files, ages and unreadable tickets; `--unused` with a remote that moved on,
+  with a removal not yet synced, and for a file only the remote has.
 - Files with hostile names and records; text cut over MCP; a file just at and over each limit.
 - The suite on Windows. By the user, in their terminal: a screenshot, a file copied in Explorer, and
   a dragged file that is not an image. This replaces the try left open by the images plan.
