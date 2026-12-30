@@ -66,17 +66,17 @@ images are void.**
   `t:file:<number>:<blob hash>:<bytes>:<added, unix time>:<kind>:<escaped name>`. `<kind>` is
   `<format>-<width>x<height>` for an image (`png-1760x1067`), else `-`.
 - `refs/tasker/images/` and `t:img:` disappear from the code. No migration.
-- **Cleaned mark**: the label `t:cleaned:<blob hash>:<through>:<when>` on a ticket, both unix times,
-  says that the file with that content was cleaned up at `<when>`. The ticket's records of it stay, with number and name. It is a
-  label of its own so that a rename in another clone at the same time does not undo it.
-- A mark covers the ticket's records of that content **added no later than `<through>`**, which is
-  the added time of the latest record it was made for, not the time of the cleanup: a record another
-  clone added before the cleanup, but had not synced, must not be covered. Of several marks the one
-  with the latest `<through>` counts. So content attached again is a file again, also when another clone
-  attached it without having seen the mark: in doubt the file stays **(call)**. Older records of it
-  stay cleaned up. A rename and a renumbering keep the added time, so they stay covered.
-- Clocks differ: a new record's added time is later than every record and every mark of its content
-  on that ticket.
+- **Cleaned mark**: the label `t:cleaned:<blob hash>:<added>:<when>` on a ticket, both unix times,
+  says that the file with that content, added to this ticket at `<added>`, was cleaned up at `<when>`.
+  The record stays, with number and name. The mark is a label of its own so that a rename in another
+  clone at the same time does not undo it.
+- A mark covers the ticket's records of that content whose added time **is `<added>`**, and no other;
+  a cleanup writes one for each record it knows. So content attached again is a file again, also when
+  another clone attached it without having seen the mark, or the record it was made for, and whatever
+  that clone's clock says: in doubt the file stays **(call)**. A rename and a renumbering keep the
+  added time, so they stay covered.
+- A new record's added time is later than every record and every mark of its content on that ticket, so
+  that it never equals one of them.
 
 ## What can be attached
 

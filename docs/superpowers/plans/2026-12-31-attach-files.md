@@ -22,7 +22,7 @@ whole before any task: tasks name its sections and do not repeat them.
 - Refs: `refs/tasker/files/<blob hash>`, at the blob. Only refs named by the hash they point at, and
   which point at a blob, are touched or used. Data is read out only when such a ref holds it.
 - Record: `t:file:<number>:<blob hash>:<bytes>:<added, unix time>:<kind>:<escaped name>`, `<kind>`
-  being `<format>-<width>x<height>` or `-`. Mark: `t:cleaned:<blob hash>:<through>:<when>`.
+  being `<format>-<width>x<height>` or `-`. Mark: `t:cleaned:<blob hash>:<added>:<when>`.
 - `t:img:` and `refs/tasker/images/` disappear from the code. No migration.
 - Limits: an image 1 MB stored, any other file 5 MB (`5 << 20`), 64 KB of text per MCP call. No settings.
 - Nothing is deleted except by `tasker cleanup`, and by a sync that follows its marks. Nothing is
@@ -135,7 +135,7 @@ Spec §Storage (mark), §Sync.
 const CleanedPrefix = "t:cleaned:"
 type CleanedMark struct {
 	Hash          string
-	Through, When time.Time
+	Added, When time.Time // covers the record of Hash added at exactly Added
 }
 func (m CleanedMark) Label() string
 func ParseCleaned(label string) (CleanedMark, bool) // both times at most 1 << 40
@@ -163,9 +163,9 @@ func FileLines(t *task.Task, state func(task.File) task.FileState) []string
 
 - [ ] **Step 1: Write the failing tests** in `internal/task/cleaned_test.go`:
   - `TestCleanedMark`: label `t:cleaned:<h>:5:9` both ways; other shapes refused and hidden, no error.
-  - `TestCleanedAt`: `Through` 5 covers a record added at 5, not one at 6, nor another hash at 4; of
-    marks (5, 9) and (7, 8) the date shown is 8; it holds after a rename and after renumbering.
-  - `TestNextAdded`: now 10 → 10; with a record at 10 → 11; with a mark through 20 → 21.
+  - `TestCleanedAt`: `Added` 5 covers a record added at 5, not one at 4 or 6, nor another hash at 5; of
+    marks (5, 8) and (5, 9) the date shown is 9; it holds after a rename and after renumbering.
+  - `TestNextAdded`: now 10 → 10; with a record at 10 → 11; with a mark of a record at 20 → 21.
   - `TestUsesOf`: named on a closed ticket → Wanted; covered on one and not on another → Wanted; covered
     on both → Cleaned; in a `t:file:` label that does not parse, beside a covered record → neither.
 - [ ] **Step 2: Write the failing sync tests** in `internal/gitbug/syncfiles_test.go`, two clones and a
@@ -175,7 +175,8 @@ func FileLines(t *task.Task, state func(task.File) task.FileState) []string
   - `TestSyncDeletesACleanedFile`: marked in A; A, B, A, B sync: gone in all three places; again with B first.
   - `TestSyncCleanedAgainstRename`: B renames, renumbers and reopens at the same time: still gone after both sync.
   - `TestSyncCleanedAgainstAttach`: B attached the same content to the same ticket **before** the mark was
-    made, unsynced: the file is in all three places, with B's clock an hour behind and an hour ahead.
+    made, unsynced: the file is in all three places, with B's clock an hour behind and an hour ahead; also
+    when B had not seen A's record either.
   - `TestSyncLeavesUnnamedFiles`: a ref no ticket names is not sent, fetched, or deleted.
   - `TestSyncDeletesNothingUnsettled`: a ticket of a newer tasker on the board → nothing deleted.
   - Keep every test of refusals, leases, lost objects and mending; turn those about ages into these.
@@ -454,8 +455,8 @@ func (a *App) Cleanup(p task.CleanupPlan) (left []task.CleanupFile, err error)
   - `TestPlanCleanupClosed`: shared with an open ticket → skipped; shared with a ticket that marks it →
     taken; shared with a ticket closed too lately → skipped; `OlderThan` counts from the latest of closing,
     done becoming cancelled, and the attaching; a closing that cannot be found → skipped.
-  - `TestCleanupMarks`: a mark's `Through` is the latest added time of the content on that ticket, `When`
-    is now; three tickets → one board commit, one journal step; the refs are gone.
+  - `TestCleanupMarks`: one mark per record of the content on that ticket, `Added` as in the record, `When`
+    now; three tickets → one board commit, one journal step; the refs are gone.
   - `TestCleanupAfterAChange`: between plan and cleanup, one ticket is reopened, one gets another record
     of the content, one is only renamed: the first two are left, the third is cleaned up.
   - `TestCleanupUnreadable`: a ticket of a newer tasker → an error that names it, nothing written.
