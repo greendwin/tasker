@@ -45,22 +45,32 @@ const wslPowershell = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell
 // ReadImage returns the image on the system clipboard, as PNG where the system
 // converts it.
 func ReadImage(ctx context.Context) ([]byte, error) {
+	return system().readImage(ctx)
+}
+
+// host is what this package depends on, so that every system is tested on any.
+type host struct {
+	goos     string
+	wsl      bool
+	getenv   func(string) string
+	lookPath func(string) (string, error)
+	// run waits for the program, start does not.
+	run      func(ctx context.Context, argv ...string) (stdout []byte, exit int, err error)
+	start    func(argv ...string) error
+	cacheDir func() (string, error)
+}
+
+// system is the host tasker runs on.
+func system() host {
 	return host{
 		goos:     runtime.GOOS,
 		wsl:      runtime.GOOS == "linux" && isWSL(osRelease),
 		getenv:   os.Getenv,
 		lookPath: exec.LookPath,
 		run:      runCommand,
-	}.readImage(ctx)
-}
-
-// host is what ReadImage depends on, so that every system is tested on any.
-type host struct {
-	goos     string
-	wsl      bool
-	getenv   func(string) string
-	lookPath func(string) (string, error)
-	run      func(ctx context.Context, argv ...string) (stdout []byte, exit int, err error)
+		start:    startCommand,
+		cacheDir: os.UserCacheDir,
+	}
 }
 
 func (h host) readImage(ctx context.Context) ([]byte, error) {

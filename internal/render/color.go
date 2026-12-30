@@ -34,8 +34,8 @@ type Styles struct {
 	Cat func(string) string
 	// Mark styles the "<<<" highlight marker.
 	Mark func(string) string
-	// Section styles a view's section header: "Labels:", "Subtasks:" and
-	// "Comments:".
+	// Section styles a view's section header: "Labels:", "Images:",
+	// "Subtasks:" and "Comments:".
 	Section func(string) string
 	// Success styles the headline a mutating command opens with.
 	Success func(string) string

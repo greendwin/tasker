@@ -11,7 +11,8 @@ func newViewCmd(e *env) *cobra.Command {
 	return &cobra.Command{
 		Use:   "view <ref>",
 		Short: "Print one task in full",
-		Long: "Print one task with its description, labels, subtasks and comments.\n\n" +
+		Long: "Print one task with its description, labels, images, subtasks\n" +
+			"and comments.\n\n" +
 			"<ref> is an alias, a task id, an unambiguous id prefix, or alias/id as\n" +
 			"view prints it.",
 		Args:              cobra.ExactArgs(1),
@@ -40,6 +41,6 @@ func runView(e *env, ref string) (err error) {
 		return err
 	}
 
-	fmt.Fprint(e.stdout, render.View(a.Board(), t, render.Options{Color: e.color()}))
+	fmt.Fprint(e.stdout, render.View(a.Board(), t, render.Options{Color: e.color(), ImageState: a.ImageState}))
 	return nil
 }

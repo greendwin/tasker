@@ -182,14 +182,19 @@ func TestReadImageNoWay(t *testing.T) {
 	}
 }
 
-// TestSleepHelper is no test: TestRunCommandCancelled runs it as a program
-// that does not end by itself.
+// TestSleepHelper is no test: others run it as a program that takes a minute,
+// or napTime.
 func TestSleepHelper(t *testing.T) {
 	t.Parallel()
-	if flag.Arg(0) == "sleep" {
+	switch flag.Arg(0) {
+	case "sleep":
 		time.Sleep(time.Minute)
+	case "nap":
+		time.Sleep(napTime)
 	}
 }
+
+const napTime = 3 * time.Second
 
 // A program killed because the context ended has not told anything about the
 // clipboard.

@@ -33,6 +33,9 @@ type Options struct {
 	// Highlight is keyed by entity id and marks the rows that get "<<<",
 	// lined up within each category group. A nil map highlights nothing.
 	Highlight map[string]bool
+	// ImageState tells where an image of a task in full stands; nil says that
+	// all are here.
+	ImageState func(task.Image) task.ImageState
 }
 
 // List renders the whole tree with closed tasks hidden.

@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -755,6 +759,34 @@ func TestCommentHeadlinesOnFailedReadBack(t *testing.T) {
 	text := "a comment"
 	err := runComment(e, strings.NewReader(""), tk.ID, &text)
 	wantHeadlineOnly(t, err, out, "Task "+render.Ref(tk)+" commented")
+}
+
+// An image that landed is told although the board was not read back.
+func TestImageCommandsHeadlineOnFailedReadBack(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	tk := seedApp(t, dir, func(a *app.App) *task.Task { return mustCreate(t, a, "Old", "") })
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	shot := filepath.Join(t.TempDir(), "shot.png")
+	if err := os.WriteFile(shot, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		done string
+	}{
+		{[]string{"attach", tk.ID, shot}, "image 1 attached"},
+		{[]string{"attach", tk.ID, shot, "--replace", "1"}, "image 1 replaced"},
+		{[]string{"images", tk.ID, "1", "--rename", "x"}, "image 1 renamed"},
+		{[]string{"images", tk.ID, "1", "--remove"}, "image 1 removed"},
+	} {
+		e, out := testEnv(dir, failReload)
+		wantHeadlineOnly(t, runRoot(e, c.args...), out, "Task "+render.Ref(tk)+" "+c.done)
+	}
 }
 
 // runRoot runs one command line through the real command tree of e.

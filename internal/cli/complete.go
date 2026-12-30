@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -12,8 +13,9 @@ import (
 )
 
 // What the shell offers on Tab. Each function here filters by the word typed
-// so far, never offers file names, and offers nothing when the board cannot
-// be read: an error printed during completion would land in the prompt.
+// so far, offers file names only where a path may stand, and offers nothing
+// when the board cannot be read: an error printed during completion would land
+// in the prompt.
 
 const noFileNames = cobra.ShellCompDirectiveNoFileComp
 
@@ -96,6 +98,57 @@ func (e *env) completeOrder(cmd *cobra.Command, args []string, toComplete string
 		return categoryRows(b, args, toComplete), tasksFirst
 	}
 	return taskRows(b, isOpen, args, toComplete), noFileNames
+}
+
+// completeFileNames leaves the word to the shell, which offers file names.
+func completeFileNames(*cobra.Command, []string, string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	return nil, cobra.ShellCompDirectiveDefault
+}
+
+// completeAttach offers the open tasks, then file names.
+func (e *env) completeAttach(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	if len(args) == 1 {
+		return completeFileNames(cmd, args, toComplete)
+	}
+	return e.completeRefs(1)(cmd, args, toComplete)
+}
+
+// completeImages offers the open tasks, then the numbers of the task's images.
+// The shell offers file names when none fits and --save may take a path.
+func (e *env) completeImages(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	if len(args) == 0 {
+		return e.completeRefs(1)(cmd, args, toComplete)
+	}
+	rows, directive := e.completeImageNumbers(cmd, args, toComplete)
+	if cmd.Flags().Changed("save") {
+		directive = cobra.ShellCompDirectiveDefault
+	}
+	return rows, directive
+}
+
+// completeImageNumbers offers the images of the task the first argument names,
+// but for those the others name.
+func (e *env) completeImageNumbers(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	b := e.boardForCompletion()
+	if b == nil || len(args) == 0 {
+		return nil, noFileNames
+	}
+	t, err := b.Lookup(args[0])
+	if err != nil {
+		return nil, noFileNames
+	}
+	var out []cobra.Completion
+	for _, im := range t.Images {
+		n := strconv.Itoa(im.Number)
+		if !strings.HasPrefix(n, toComplete) || slices.Contains(args[1:], n) {
+			continue
+		}
+		if name := render.StripControl(im.Name); name != "" {
+			n = describe(n, name)
+		}
+		out = append(out, n)
+	}
+	return out, noFileNames | cobra.ShellCompDirectiveKeepOrder
 }
 
 func isOpen(t *task.Task) bool {
