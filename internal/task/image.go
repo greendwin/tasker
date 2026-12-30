@@ -12,6 +12,10 @@ import (
 // data is not in the label; it lives in a git ref beside the board.
 const ImagePrefix = "t:img:"
 
+// maxImageField caps every number of a record, so counting up never overflows
+// and a number fits a 32-bit int.
+const maxImageField = 1_000_000_000
+
 // ImageKept is how long an image ref nobody names stays before it may be
 // collected.
 const ImageKept = 14 * 24 * time.Hour
@@ -74,14 +78,14 @@ func ParseImage(label string) (Image, bool) {
 	if len(parts) != 6 {
 		return Image{}, false
 	}
-	number, ok1 := parseCount(parts[0])
+	number, ok1 := parseNumber(parts[0])
 	size := strings.Split(parts[2], "x")
 	if len(size) != 2 {
 		return Image{}, false
 	}
-	width, ok2 := parseCount(size[0])
-	height, ok3 := parseCount(size[1])
-	bytes, ok4 := parseCount(parts[3])
+	width, ok2 := parseNumber(size[0])
+	height, ok3 := parseNumber(size[1])
+	bytes, ok4 := parseNumber(parts[3])
 	added, ok5 := parseCount(parts[4])
 	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || number == 0 || !isImageHash(parts[1]) {
 		return Image{}, false
@@ -96,7 +100,7 @@ func ParseImage(label string) (Image, bool) {
 	}, true
 }
 
-// parseCount reads plain decimal digits: no sign, no space, no overflow.
+// parseCount reads plain decimal digits (no sign, no space).
 func parseCount(s string) (int, bool) {
 	if s == "" {
 		return 0, false
@@ -108,6 +112,12 @@ func parseCount(s string) (int, bool) {
 	}
 	n, err := strconv.Atoi(s)
 	return n, err == nil
+}
+
+// parseNumber is parseCount held to maxImageField.
+func parseNumber(s string) (int, bool) {
+	n, ok := parseCount(s)
+	return n, ok && n <= maxImageField
 }
 
 // isImageHash accepts a blob hash of either git hash size, in lower case.
@@ -176,6 +186,9 @@ func resolveImageDuplicates(b *Board, id string, raw []string) {
 		return imageBefore(losers[i], losers[j])
 	})
 
+	if highest+len(losers) > maxImageField {
+		return // the new numbers would not parse; leave the clash as it is
+	}
 	r := Repair{TaskID: id}
 	var moved []string
 	for _, old := range losers {

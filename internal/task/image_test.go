@@ -149,3 +149,109 @@ func TestDuplicateImageRepairRemovesTheStoredLabel(t *testing.T) {
 		t.Errorf("Repairs[0] = %+v, want the stored label %q removed", r, stored)
 	}
 }
+
+func TestParseImageCapsEveryNumber(t *testing.T) {
+	t.Parallel()
+	at := func(field int, n string) string {
+		parts := []string{"1", hashA, "10x20", "30", "1", "n"}
+		switch field {
+		case 0:
+			parts[0] = n
+		case 1:
+			parts[2] = n + "x20"
+		case 2:
+			parts[2] = "10x" + n
+		case 3:
+			parts[3] = n
+		}
+		return ImagePrefix + strings.Join(parts, ":")
+	}
+	for field := 0; field < 4; field++ {
+		if _, ok := ParseImage(at(field, "1000000000")); !ok {
+			t.Errorf("field %d: the cap itself was refused", field)
+		}
+		if _, ok := ParseImage(at(field, "1000000001")); ok {
+			t.Errorf("field %d: a number above the cap was accepted", field)
+		}
+	}
+}
+
+func TestHugeImageNumberHeldTwiceOverflowsNothing(t *testing.T) {
+	t.Parallel()
+	keep := testImage(1, hashC, 1, "keep")
+	huge := "t:img:9223372036854775807:"
+	b, tk := imageBoard(keep.Label(),
+		huge+hashA+":10x20:30:1:a", huge+hashB+":10x20:30:2:b")
+	if want := []Image{keep}; !reflect.DeepEqual(tk.Images, want) {
+		t.Errorf("Images = %+v, want only %+v", tk.Images, want)
+	}
+	for _, r := range b.Repairs {
+		if len(r.Add) > 0 && strings.HasPrefix(r.Add[0], ImagePrefix) {
+			t.Errorf("unexpected image repair %+v", r)
+		}
+	}
+}
+
+func TestDuplicateAtTheCapIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	a := testImage(maxImageField, hashA, 1, "a")
+	c := testImage(maxImageField, hashB, 2, "b")
+	b, tk := imageBoard(a.Label(), c.Label())
+	if len(tk.Images) != 2 {
+		t.Errorf("Images = %+v, want both kept", tk.Images)
+	}
+	for _, r := range b.Repairs {
+		if len(r.Add) > 0 && strings.HasPrefix(r.Add[0], ImagePrefix) {
+			t.Errorf("repair would write a number above the cap: %+v", r)
+		}
+	}
+}
+
+func TestDuplicateLosersGetNumbersInOrder(t *testing.T) {
+	t.Parallel()
+	a1 := testImage(1, hashA, 1, "a1")
+	b1 := testImage(1, hashB, 2, "b1")
+	c1 := testImage(1, hashC, 3, "c1")
+	d2 := testImage(2, hashA, 1, "d2")
+	e2 := testImage(2, hashB, 2, "e2")
+	want := []Image{a1, d2, b1, c1, e2}
+	want[2].Number, want[3].Number, want[4].Number = 3, 4, 5
+
+	for _, labels := range [][]string{
+		{a1.Label(), b1.Label(), c1.Label(), d2.Label(), e2.Label()},
+		{e2.Label(), d2.Label(), c1.Label(), b1.Label(), a1.Label()},
+		{c1.Label(), e2.Label(), a1.Label(), b1.Label(), d2.Label()},
+	} {
+		// Map order picks which loser is met first; repeat until it would show.
+		for range 30 {
+			checkLoserOrder(t, labels, want, []Image{b1, c1, e2})
+		}
+	}
+}
+
+func checkLoserOrder(t *testing.T, labels []string, want, losers []Image) {
+	t.Helper()
+	b, tk := imageBoard(labels...)
+	if !reflect.DeepEqual(tk.Images, want) {
+		t.Errorf("labels %v:\nImages = %+v\nwant     %+v", labels, tk.Images, want)
+	}
+	r := b.Repairs[0]
+	if wantAdd := []string{want[2].Label(), want[3].Label(), want[4].Label()}; !reflect.DeepEqual(r.Add, wantAdd) {
+		t.Errorf("Add = %v, want %v", r.Add, wantAdd)
+	}
+	if wantRemove := []string{losers[0].Label(), losers[1].Label(), losers[2].Label()}; !reflect.DeepEqual(r.Remove, wantRemove) {
+		t.Errorf("Remove = %v, want %v", r.Remove, wantRemove)
+	}
+}
+
+func TestDuplicateImageTieBreakFallsToTheLabel(t *testing.T) {
+	t.Parallel()
+	x := testImage(1, hashA, 1, "x")
+	y := testImage(1, hashA, 1, "y")
+	for _, labels := range [][]string{{x.Label(), y.Label()}, {y.Label(), x.Label()}} {
+		_, tk := imageBoard(labels...)
+		if got, _ := tk.ImageNumbered(1); got != x {
+			t.Errorf("labels %v: number 1 = %+v, want %+v", labels, got, x)
+		}
+	}
+}
