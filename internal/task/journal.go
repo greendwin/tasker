@@ -33,12 +33,16 @@ type TaskChange struct {
 	Before, After JournalState
 	// LabelsAdded and LabelsRemoved are user labels, sorted.
 	LabelsAdded, LabelsRemoved []string
+	// ImagesAdded and ImagesRemoved are image records as stored, sorted; one
+	// that ParseImage refuses is not among them.
+	ImagesAdded, ImagesRemoved []string
 	Comments                   int // comments added
 }
 
 // Empty reports whether nothing changed.
 func (c TaskChange) Empty() bool {
-	return !c.Created && c.Before == c.After && len(c.LabelsAdded)+len(c.LabelsRemoved)+c.Comments == 0
+	return !c.Created && c.Before == c.After && c.Comments == 0 &&
+		len(c.LabelsAdded)+len(c.LabelsRemoved)+len(c.ImagesAdded)+len(c.ImagesRemoved) == 0
 }
 
 // JournalState is the fields of a task, or of a category, at one moment.

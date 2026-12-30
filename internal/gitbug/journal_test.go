@@ -317,3 +317,42 @@ func TestNetSkipsForeignOperations(t *testing.T) {
 		t.Errorf("net = %+v, want the label mine and the title alone", c)
 	}
 }
+
+func TestJournalImageLabels(t *testing.T) {
+	t.Parallel()
+
+	img := func(number int, hash, name string) string {
+		return task.Image{Number: number, Hash: strings.Repeat(hash, 40), Width: 3, Height: 2, Bytes: 9, Added: time.Unix(5, 0), Name: name}.Label()
+	}
+	r := openJournal(t, testrepo.New(t))
+	id := create(t, r, "A", img(1, "a", ""))
+	scoped(t, r, "tasker: images", func() {
+		ok(t, r.SetLabels(id, []string{img(3, "c", ""), img(2, "b", "x.png"), img(4, "d", ""), "x"}, nil))
+		ok(t, r.SetLabels(id, []string{img(2, "b", "y.png")}, []string{img(1, "a", ""), img(2, "b", "x.png"), img(4, "d", "")}))
+	})
+	ok(t, r.SetLabels(id, []string{"t:img:broken"}, nil))
+	ok(t, r.SetLabels(id, nil, []string{img(3, "c", "")}))
+
+	entries := journal(t, r, task.JournalQuery{})
+	if len(entries) != 4 {
+		t.Fatalf("got %d entries, want 4: %+v", len(entries), entries)
+	}
+	for i, want := range []struct{ labels, added, removed []string }{
+		{removed: []string{img(3, "c", "")}},
+		{}, // the broken record is hidden, as on the board
+		{labels: []string{"x"}, added: []string{img(2, "b", "y.png"), img(3, "c", "")}, removed: []string{img(1, "a", "")}},
+		{added: []string{img(1, "a", "")}},
+	} {
+		var c task.TaskChange
+		if len(entries[i].Changes) > 0 {
+			c = entries[i].Changes[0]
+		}
+		if !slices.Equal(c.ImagesAdded, want.added) || !slices.Equal(c.ImagesRemoved, want.removed) ||
+			!slices.Equal(c.LabelsAdded, want.labels) || len(c.LabelsRemoved) != 0 {
+			t.Errorf("entry %d = %+v, want images +%v -%v and labels +%v", i, c, want.added, want.removed, want.labels)
+		}
+		if (len(entries[i].Changes) == 0) != (i == 1) {
+			t.Errorf("entry %d has %d changes", i, len(entries[i].Changes))
+		}
+	}
+}

@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -203,6 +204,7 @@ func journalWhat(b *task.Board, c task.TaskChange) []string {
 	for _, l := range c.LabelsRemoved {
 		what = append(what, "-"+StripControl(l))
 	}
+	what = append(what, journalImages(c)...)
 	if !c.Created && from.Description != to.Description {
 		what = append(what, "description edited")
 	}
@@ -211,6 +213,41 @@ func journalWhat(b *task.Board, c task.TaskChange) []string {
 		what = append(what, "comment added")
 	case c.Comments > 1:
 		what = append(what, fmt.Sprintf("%d comments added", c.Comments))
+	}
+	return what
+}
+
+// journalImages lists what c did to each image, by number. An image keeps its
+// number when it is replaced or renamed, so that one is on both sides.
+func journalImages(c task.TaskChange) []string {
+	byNumber := func(labels []string) map[int]task.Image {
+		images := map[int]task.Image{}
+		for _, l := range labels {
+			if im, ok := task.ParseImage(l); ok {
+				images[im.Number] = im
+			}
+		}
+		return images
+	}
+	added, removed := byNumber(c.ImagesAdded), byNumber(c.ImagesRemoved)
+	did := map[int]string{}
+	for n := range removed {
+		did[n] = "removed"
+	}
+	for n, im := range added {
+		old, had := removed[n]
+		switch {
+		case !had:
+			did[n] = "added"
+		case old.Hash == im.Hash && old.Name != im.Name:
+			did[n] = "renamed"
+		default:
+			did[n] = "replaced"
+		}
+	}
+	var what []string
+	for _, n := range slices.Sorted(maps.Keys(did)) {
+		what = append(what, fmt.Sprintf("image %d %s", n, did[n]))
 	}
 	return what
 }

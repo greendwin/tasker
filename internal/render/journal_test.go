@@ -101,6 +101,49 @@ func TestJournalChanges(t *testing.T) {
 	}
 }
 
+func TestJournalImages(t *testing.T) {
+	t.Parallel()
+
+	img := func(number int, hash, name string) string {
+		return task.Image{Number: number, Hash: strings.Repeat(hash, 40), Width: 3, Height: 2, Bytes: 9, Added: time.Unix(5, 0), Name: name}.Label()
+	}
+	base := state("d1", "One", task.StatusPending)
+	for name, tc := range map[string]struct {
+		created        bool
+		added, removed []string
+		want           string
+	}{
+		"added":    {added: []string{img(1, "a", "")}, want: "One · image 1 added"},
+		"removed":  {removed: []string{img(1, "a", "")}, want: "One · image 1 removed"},
+		"replaced": {added: []string{img(1, "b", "x.png")}, removed: []string{img(1, "a", "x.png")}, want: "One · image 1 replaced"},
+		"renamed":  {added: []string{img(1, "a", "y.png")}, removed: []string{img(1, "a", "x.png")}, want: "One · image 1 renamed"},
+		"replaced by the same picture": {
+			added:   []string{strings.Replace(img(1, "a", "x.png"), ":5:", ":6:", 1)}, // attached later
+			removed: []string{img(1, "a", "x.png")},
+			want:    "One · image 1 replaced",
+		},
+		"by number": {
+			added:   []string{img(10, "a", ""), img(2, "b", ""), img(3, "c", "y.png")},
+			removed: []string{img(1, "d", ""), img(2, "e", ""), img(3, "c", "")},
+			want:    "One · image 1 removed · image 2 replaced · image 3 renamed · image 10 added",
+		},
+		"with a new task": {created: true, added: []string{img(1, "a", "")}, want: "One · created · image 1 added"},
+		"broken record":   {added: []string{"t:img:9:\x1b[31m", img(1, "a", "")}, want: "One · image 1 added"},
+	} {
+		c := task.TaskChange{ID: "ddddddd1111", Created: tc.created, Before: base, After: base,
+			ImagesAdded: tc.added, ImagesRemoved: tc.removed}
+		if tc.created {
+			c.Before = task.JournalState{}
+		}
+		got := render.Journal(journalBoard(), []task.JournalEntry{{At: time.Now(), Subject: "tasker: x ddddddd",
+			Changes: []task.TaskChange{c}}}, false, render.Options{})
+		lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+		if len(lines) != 3 || strings.TrimLeft(lines[2], " ") != tc.want {
+			t.Errorf("%s: got\n%s\nwant %q", name, got, tc.want)
+		}
+	}
+}
+
 // A new task that took over an alias or made room in the order says nothing of
 // the other tasks it touched but their number.
 func TestJournalSideEffects(t *testing.T) {

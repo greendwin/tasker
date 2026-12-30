@@ -406,8 +406,14 @@ func (t *replayedTask) net(id string, at []int) task.TaskChange {
 		c.Before = task.JournalState{}
 	}
 	for l, n := range labels {
+		_, image := task.ParseImage(l)
 		switch {
-		case task.IsReserved(l) || n == 0:
+		case n == 0:
+		case image && n > 0:
+			c.ImagesAdded = append(c.ImagesAdded, l)
+		case image:
+			c.ImagesRemoved = append(c.ImagesRemoved, l)
+		case task.IsReserved(l):
 		case n > 0:
 			c.LabelsAdded = append(c.LabelsAdded, l)
 		default:
@@ -416,6 +422,8 @@ func (t *replayedTask) net(id string, at []int) task.TaskChange {
 	}
 	slices.Sort(c.LabelsAdded)
 	slices.Sort(c.LabelsRemoved)
+	slices.Sort(c.ImagesAdded)
+	slices.Sort(c.ImagesRemoved)
 	return c
 }
 

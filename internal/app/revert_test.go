@@ -4,10 +4,12 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
@@ -343,6 +345,226 @@ func TestRevertLeavesWhatChangedSince(t *testing.T) {
 			}
 		})
 	})
+}
+
+func replaceImage(t *testing.T, a *app.App, id string, number int, img picture.Prepared) {
+	t.Helper()
+	if _, err := a.ReplaceImage(id, number, img); err != nil {
+		t.Fatalf("ReplaceImage: %v", err)
+	}
+}
+
+func renameImage(t *testing.T, a *app.App, id string, number int, name string) {
+	t.Helper()
+	if _, err := a.RenameImage(id, number, name); err != nil {
+		t.Fatalf("RenameImage: %v", err)
+	}
+}
+
+func removeImages(t *testing.T, a *app.App, id string, numbers ...int) {
+	t.Helper()
+	if _, err := a.RemoveImages(id, numbers); err != nil {
+		t.Fatalf("RemoveImages: %v", err)
+	}
+}
+
+func TestRevertImages(t *testing.T) {
+	t.Parallel()
+
+	for name, row := range map[string]struct {
+		had bool // the task has image 1 before the step
+		act func(t *testing.T, a *app.App, x string)
+	}{
+		"attach":  {false, func(t *testing.T, a *app.App, x string) { attach(t, a, x, testPicture(t, "a.png", 1)) }},
+		"another": {true, func(t *testing.T, a *app.App, x string) { attach(t, a, x, testPicture(t, "b.png", 2)) }},
+		"replace": {true, func(t *testing.T, a *app.App, x string) { replaceImage(t, a, x, 1, testPicture(t, "", 2)) }},
+		"rename":  {true, func(t *testing.T, a *app.App, x string) { renameImage(t, a, x, 1, "b") }},
+		"remove":  {true, func(t *testing.T, a *app.App, x string) { removeImages(t, a, x, 1) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := testrepo.New(t)
+			withApp(t, dir, func(a *app.App) {
+				x := mustCreate(t, a, "X", "")
+				if row.had {
+					attach(t, a, x, testPicture(t, "a.png", 1))
+				}
+				before, had := stateOf(a.Board()), imageLabels(t, dir, x)
+				step := act(t, a, func() error { row.act(t, a, x); return nil })
+				after, has := stateOf(a.Board()), imageLabels(t, dir, x)
+				if slices.Equal(had, has) {
+					t.Fatal("test setup: the action changed no image")
+				}
+
+				undone, undo := revert(t, a, step)
+				wantReverted(t, undone, []string{x})
+				wantState(t, "undone", a, before)
+				if got := imageLabels(t, dir, x); !slices.Equal(got, had) {
+					t.Errorf("undone: labels = %q, want %q", got, had)
+				}
+				redone, _ := revert(t, a, undo)
+				wantReverted(t, redone, []string{x})
+				wantState(t, "redone", a, after)
+				if got := imageLabels(t, dir, x); !slices.Equal(got, has) {
+					t.Errorf("redone: labels = %q, want %q", got, has)
+				}
+			})
+		})
+	}
+}
+
+// imageLabels is the image records of a task as they are stored.
+func imageLabels(t *testing.T, dir, id string) []string {
+	t.Helper()
+	labels := slices.DeleteFunc(rawLabels(t, dir, id), func(l string) bool { return !strings.HasPrefix(l, task.ImagePrefix) })
+	slices.Sort(labels)
+	return labels
+}
+
+func TestRevertImageChangedSince(t *testing.T) {
+	t.Parallel()
+
+	for name, row := range map[string]struct {
+		act, since func(t *testing.T, a *app.App, x string) // on a task with image 1
+		want       []string
+		silent     bool // it reads as before the step, which is nothing to report
+	}{
+		"attached, then renamed": {
+			act:   func(t *testing.T, a *app.App, x string) { attach(t, a, x, testPicture(t, "b.png", 2)) },
+			since: func(t *testing.T, a *app.App, x string) { renameImage(t, a, x, 2, "c") },
+			want:  []string{"1 a.png", "2 c.png"},
+		},
+		"two attached, one removed": {
+			act: func(t *testing.T, a *app.App, x string) {
+				attach(t, a, x, testPicture(t, "b.png", 2), testPicture(t, "c.png", 3))
+			},
+			since: func(t *testing.T, a *app.App, x string) { removeImages(t, a, x, 2) },
+			want:  []string{"1 a.png", "3 c.png"},
+		},
+		"attached, then removed": {
+			act:    func(t *testing.T, a *app.App, x string) { attach(t, a, x, testPicture(t, "b.png", 2)) },
+			since:  func(t *testing.T, a *app.App, x string) { removeImages(t, a, x, 2) },
+			want:   []string{"1 a.png"},
+			silent: true,
+		},
+		"replaced, then removed": {
+			act:   func(t *testing.T, a *app.App, x string) { replaceImage(t, a, x, 1, testPicture(t, "", 2)) },
+			since: func(t *testing.T, a *app.App, x string) { removeImages(t, a, x, 1) },
+		},
+		"renamed, then back": {
+			act:    func(t *testing.T, a *app.App, x string) { renameImage(t, a, x, 1, "b") },
+			since:  func(t *testing.T, a *app.App, x string) { renameImage(t, a, x, 1, "a") },
+			want:   []string{"1 a.png"},
+			silent: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			withApp(t, testrepo.New(t), func(a *app.App) {
+				x := mustCreate(t, a, "X", "")
+				attach(t, a, x, testPicture(t, "a.png", 1))
+				step := act(t, a, func() error { row.act(t, a, x); return nil })
+				row.since(t, a, x)
+
+				got, _ := revert(t, a, step)
+				var left []task.Left
+				if !row.silent {
+					left = append(left, task.Left{ID: x, Reason: task.LeftChanged})
+				}
+				wantReverted(t, got, nil, left...)
+				wantImages(t, a, x, row.want...)
+			})
+		})
+	}
+}
+
+// Another image, attached since, is no reason to leave the step's alone.
+func TestRevertImageBesideAnother(t *testing.T) {
+	t.Parallel()
+
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		x := mustCreate(t, a, "X", "")
+		step := act(t, a, func() error { attach(t, a, x, testPicture(t, "a.png", 1)); return nil })
+		attach(t, a, x, testPicture(t, "b.png", 2))
+		got, _ := revert(t, a, step)
+		wantReverted(t, got, []string{x})
+		wantImages(t, a, x, "2 b.png")
+	})
+}
+
+func TestRevertBrokenImageRecord(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	var x string
+	withApp(t, dir, func(a *app.App) { x = mustCreate(t, a, "X", "") })
+	const broken = task.ImagePrefix + "1:broken"
+	setRawLabels(t, dir, x, []string{broken, strangeImage(1, strings.Repeat("a", 40), "a.png").Label()}, nil)
+	withApp(t, dir, func(a *app.App) {
+		tip, err := a.BoardTip()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := revert(t, a, task.Step{Commits: []string{tip}})
+		wantReverted(t, got, []string{x})
+		if got := imageLabels(t, dir, x); !slices.Equal(got, []string{broken}) {
+			t.Errorf("labels = %q, want only the broken one, which nothing reads", got)
+		}
+	})
+}
+
+func TestRevertCreateWithImage(t *testing.T) {
+	t.Parallel()
+
+	create := func(t *testing.T, a *app.App) (x string, step task.Step) {
+		t.Helper()
+		step = act(t, a, func() error {
+			x = mustCreate(t, a, "X", "")
+			attach(t, a, x, testPicture(t, "a.png", 1), testPicture(t, "b.png", 2))
+			return nil
+		})
+		return x, step
+	}
+
+	t.Run("as created", func(t *testing.T) {
+		t.Parallel()
+		withApp(t, testrepo.New(t), func(a *app.App) {
+			x, step := create(t, a)
+			after := stateOf(a.Board())
+			undone, undo := revert(t, a, step)
+			wantReverted(t, undone, []string{x})
+			if undone.Instead != "" || a.Board().Tasks[x] != nil {
+				t.Errorf("Reverted = %+v, want the task removed", undone)
+			}
+			redone, _ := revert(t, a, undo)
+			wantReverted(t, redone, []string{x})
+			wantState(t, "redone", a, after)
+			files, missing, err := a.ImageFiles(x, nil)
+			if err != nil || len(files) != 2 || len(missing) != 0 {
+				t.Errorf("ImageFiles = %d files, %v, %v, want both images", len(files), missing, err)
+			}
+		})
+	})
+
+	for name, since := range map[string]func(t *testing.T, a *app.App, x string){
+		"another attached": func(t *testing.T, a *app.App, x string) { attach(t, a, x, testPicture(t, "c.png", 3)) },
+		"one renamed":      func(t *testing.T, a *app.App, x string) { renameImage(t, a, x, 1, "c") },
+		"one removed":      func(t *testing.T, a *app.App, x string) { removeImages(t, a, x, 1) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			withApp(t, testrepo.New(t), func(a *app.App) {
+				x, step := create(t, a)
+				since(t, a, x)
+				got, _ := revert(t, a, step)
+				wantReverted(t, got, []string{x})
+				if got.Instead != cancelChanged {
+					t.Fatalf("Instead = %q, want %q", got.Instead, cancelChanged)
+				}
+				wantStatus(t, a.Board(), "X", x, task.StatusCancelled)
+			})
+		})
+	}
 }
 
 func TestRevertPlace(t *testing.T) {
