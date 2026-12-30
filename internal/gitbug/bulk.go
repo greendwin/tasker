@@ -31,6 +31,11 @@ type Change struct {
 // It writes past the cache, which follows as it does another process's write.
 // Ctrl+C is held only while the board moves: before that nothing has changed.
 func (r *Repo) ChangeMany(changes []Change) error {
+	return r.changeMany(r.board.objects, changes)
+}
+
+// changeMany is ChangeMany building the board's folders in store.
+func (r *Repo) changeMany(store objectStore, changes []Change) error {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -59,7 +64,7 @@ func (r *Repo) ChangeMany(changes []Change) error {
 		return fmt.Sprintf("%s%d %s\n", boardMessagePrefix, len(written), bugsNamespace)
 	}
 	err = r.board.writeBoard(ctx, message, func(root repository.Hash) (repository.Hash, bool, error) {
-		shards, err := shardTrees(ctx, r.board.objects, root, bugsNamespace)
+		shards, err := shardTrees(ctx, store, root, bugsNamespace)
 		if err != nil {
 			return "", false, fmt.Errorf("%s: %w", r.board.ref.name(), err)
 		}
@@ -95,7 +100,7 @@ func (r *Repo) ChangeMany(changes []Change) error {
 			return "", false, nil
 		}
 		written = sortedKeys(next)
-		tree, err := built.withHeads(ctx, r.board.objects, root, bugsNamespace, next)
+		tree, err := built.withHeads(ctx, store, root, bugsNamespace, next)
 		if err != nil {
 			return "", false, err
 		}

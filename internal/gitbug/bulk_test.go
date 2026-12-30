@@ -284,9 +284,10 @@ func boardTreeReads(r *Repo, f func()) int {
 	return s.trees
 }
 
-// A round lost to another writer reads the heads only of the tasks that share
-// a shard with what the other wrote. Not parallel: it sets duringMove.
-func TestChangeManyReadsFewHeadsInALostRound(t *testing.T) {
+// The round after one lost to another writer reads the heads only of the tasks
+// that share a shard with what the other wrote, and builds only that shard.
+// Not parallel: it sets duringMove.
+func TestChangeManyKeepsWhatALostRoundBuilt(t *testing.T) {
 	dir := testrepo.New(t)
 	r, other := openBulk(t, dir), openBulk(t, dir)
 	ids := createTasks(t, r, 12)
@@ -298,17 +299,19 @@ func TestChangeManyReadsFewHeadsInALostRound(t *testing.T) {
 			sharing++
 		}
 	}
+	s := &treeCounter{objectStore: r.board.objects}
 	lost := 0
 	SetDuringMoveForTest(t, func() {
 		if lost++; lost > 1 {
 			return
 		}
+		s.stored = 0
 		if err := other.SetLabels(ids[0], []string{"theirs"}, nil); err != nil {
 			t.Error(err)
 		}
 	})
 	reads := boardTreeReads(r, func() {
-		if err := r.ChangeMany(changes); err != nil {
+		if err := r.changeMany(s, changes); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -316,6 +319,11 @@ func TestChangeManyReadsFewHeadsInALostRound(t *testing.T) {
 	// the author's, for reading the tasks' operations.
 	if most := 4 * (len(ids) + sharing + 1); reads > most {
 		t.Errorf("%d tree reads for heads, want at most %d", reads, most)
+	}
+	// The root, the namespace, the shard, and for each change in it its folder
+	// and its nodes.
+	if most := 3 + 2*sharing; s.stored > most {
+		t.Errorf("the second round stored %d trees, want at most %d", s.stored, most)
 	}
 	if got := bulkLabels(t, r)[ids[0]]; !slices.Equal(got, []string{"old", "theirs", "new"}) {
 		t.Errorf("the task both wrote has %v", got)
