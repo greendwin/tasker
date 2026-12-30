@@ -1,13 +1,22 @@
 // This file is the image steps of tasker sync. The images that tickets of the
 // board name and the remote lacks go before the board; once the board is in
 // line, those missing here are fetched, and those no longer in use are deleted
-// on the remote and here. A step that fails is a warning, and the next sync tries again.
+// on the remote and here. A step that fails is a warning, and the next sync
+// tries again.
 package gitbug
 
 import (
+	"bytes"
+	"compress/zlib"
 	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -412,17 +421,21 @@ func objectKinds(gitDir string, hashes []string) (map[string]string, error) {
 	return kinds, nil
 }
 
-// dropLostImages deletes the image refs whose object is not here, and reports
-// whether there were any: git fetches nothing while one exists. Such a ref
-// holds nothing, and an image still in use is fetched again later in the sync.
-func (s *syncer) dropLostImages() (dropped bool, err error) {
+// mendImages deletes the image refs whose object is gone, as git fetches
+// nothing while one exists; mended is whether there were any. Such a ref holds
+// nothing, and an image still in use is fetched again later in the sync.
+//
+// A damaged object is set aside first, and is gone then. One that git cannot
+// reach may be the only copy of an image, so its ref stays, and outOfReach is
+// set.
+func (s *syncer) mendImages() (mended, outOfReach bool, err error) {
 	gitDir := s.objs.gitDir
 	code, out, stderr, err := gitExit(gitDir, "for-each-ref", "--format=%(objectname) %(refname)", imageRefPrefix)
 	if err != nil {
-		return false, fmt.Errorf("tasker: %w", err)
+		return false, false, fmt.Errorf("tasker: %w", err)
 	}
 	if code != 0 {
-		return false, gitFailed("for-each-ref "+imageRefPrefix, code, stderr)
+		return false, false, gitFailed("for-each-ref "+imageRefPrefix, code, stderr)
 	}
 	var named []string
 	for line := range strings.Lines(out) {
@@ -432,31 +445,101 @@ func (s *syncer) dropLostImages() (dropped bool, err error) {
 	}
 	kinds, err := objectKinds(gitDir, named)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	var drop strings.Builder
+	var damaged, unread []string
+	var why string // of the first unread
 	lost := 0
 	for _, h := range named {
 		if _, here := kinds[h]; here {
 			continue
 		}
-		// A damaged object counts as missing above; here git complains of it.
-		code, _, stderr, err := gitExit(gitDir, "cat-file", "-e", h)
-		if err != nil || code == 0 || strings.TrimSpace(stderr) != "" {
-			continue
+		here, complaint, err := askObject(gitDir, h)
+		if err != nil {
+			return false, false, err
 		}
-		lost++
-		drop.WriteString("option no-deref\ndelete " + imageRefPrefix + h + " " + h + "\n")
+		if complaint != "" && setDamagedAside(gitDir, h) {
+			damaged = append(damaged, h)
+			// A pack may have it as well.
+			if here, complaint, err = askObject(gitDir, h); err != nil {
+				return false, false, err
+			}
+		} else if complaint == "" && !here {
+			lost++
+		}
+		switch {
+		case here:
+		case complaint != "":
+			if unread = append(unread, h); why == "" {
+				why = complaint
+			}
+		default:
+			drop.WriteString("option no-deref\ndelete " + imageRefPrefix + h + " " + h + "\n")
+		}
 	}
-	if lost == 0 {
-		return false, nil
+	if drop.Len() > 0 {
+		if err := updateRefs(gitDir, drop.String()); err != nil {
+			return false, false, fmt.Errorf("tasker: deleting refs of lost images: %w", err)
+		}
 	}
-	if err := updateRefs(gitDir, drop.String()); err != nil {
-		return false, fmt.Errorf("tasker: deleting refs of lost images: %w", err)
+	again := "; sync fetches what is still in use and on " + s.remote
+	if lost > 0 {
+		s.warnImages("the data of " + counted(lost, "image was", "images were") + " missing here" + again)
 	}
-	s.warnImages("the data of " + counted(lost, "image was", "images were") + " missing here; " +
-		"sync fetches what is still in use and on " + s.remote)
-	return true, nil
+	if len(damaged) > 0 {
+		s.warnImages("the data of " + namedHashes(damaged) + " damaged here" + again)
+	}
+	if len(unread) > 0 {
+		s.warnImages("the data of " + namedHashes(unread) + " out of reach: " + strings.TrimSpace(why))
+	}
+	return lost+len(damaged) > 0, len(unread) > 0, nil
+}
+
+// askObject reports whether git has the object, and what it complains of: an
+// object it finds and cannot read counts as missing.
+func askObject(gitDir, hash string) (here bool, complaint string, err error) {
+	out, complaint, err := gitRunLoud(gitDir, hash+"\n", "cat-file", "--batch-check=%(objecttype)")
+	if err != nil {
+		return false, "", fmt.Errorf("tasker: %w", err)
+	}
+	return !strings.HasSuffix(strings.TrimSpace(out), " missing"), strings.TrimSpace(complaint), nil
+}
+
+// setDamagedAside renames the file of an object whose content is not that of
+// the object, and reports whether it did. Nobody can use it, git writes the
+// object anew only without it, and a gc deletes files of the new name after
+// two weeks. Any doubt, such as a file that cannot be read, leaves it alone.
+func setDamagedAside(gitDir, hash string) bool {
+	dir := filepath.Join(gitDir, "objects", hash[:2])
+	file := filepath.Join(dir, hash[2:])
+	packed, err := os.ReadFile(file)
+	if err != nil {
+		return false
+	}
+	sum := sha1.New()
+	if len(hash) == 2*sha256.Size {
+		sum = sha256.New()
+	}
+	// The content is in memory, so what fails here is the content's fault.
+	if z, err := zlib.NewReader(bytes.NewReader(packed)); err == nil {
+		if _, err := io.Copy(sum, z); err == nil && hex.EncodeToString(sum.Sum(nil)) == hash {
+			return false
+		}
+	}
+	return os.Rename(file, filepath.Join(dir, "tmp_obj_damaged_"+hash[2:])) == nil
+}
+
+// namedHashes names up to three images by their hashes, with the verb.
+func namedHashes(hashes []string) string {
+	const most = 3
+	if len(hashes) == 1 {
+		return "image " + hashes[0] + " is"
+	}
+	if n := len(hashes) - most; n > 0 {
+		return fmt.Sprintf("images %s and %d more are", strings.Join(hashes[:most], ", "), n)
+	}
+	return "images " + strings.Join(hashes, ", ") + " are"
 }
 
 // imageRefNames is what follows imageRefPrefix in the refs of gitDir, images

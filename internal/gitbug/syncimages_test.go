@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -221,10 +222,15 @@ func TestSyncDeletesNothingWithoutAtomicPush(t *testing.T) {
 	}
 }
 
+// objectFile is where dir has the object hash.
+func objectFile(dir, hash string) string {
+	return filepath.Join(dir, ".git", "objects", hash[:2], hash[2:])
+}
+
 // loseImage removes the data of an image from dir and leaves its ref.
 func loseImage(t *testing.T, dir, hash string) (object string) {
 	t.Helper()
-	object = filepath.Join(dir, ".git", "objects", hash[:2], hash[2:])
+	object = objectFile(dir, hash)
 	ok(t, os.Chmod(object, 0o644)) // Windows does not remove a read-only file
 	ok(t, os.Remove(object))
 	return object
@@ -258,6 +264,137 @@ func TestSyncReceivesPastALostImage(t *testing.T) {
 	}
 }
 
+// A damaged object of an image stops git too, from receiving and from sending.
+// It is of no use to anybody: the image comes back from the remote, and what is
+// left of the file goes to where git's own cleanup finds it.
+func TestSyncPastADamagedImage(t *testing.T) {
+	t.Parallel()
+
+	for name, content := range map[string]string{
+		"empty":   "",
+		"garbage": "garbage",
+	} {
+		for _, sends := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, sends %v", name, sends), func(t *testing.T) {
+				t.Parallel()
+				remote := newRemote(t)
+				a, b := newClone(t, remote), newClone(t, remote)
+				writeTask(t, a, "A")
+				hashes := putImages(t, a, 2)
+				syncImagesOK(t, a, allImages(task.ImageLive))
+				syncOK(t, b)
+				id := writeTask(t, b, "B")
+				syncOK(t, b)
+				file := loseImage(t, a, hashes[0])
+				ok(t, os.WriteFile(file, []byte(content), 0o444))
+				var sent []string
+				if sends {
+					sent = []string{writeTask(t, a, "A2")}
+				}
+
+				res := syncImagesOK(t, a, allImages(task.ImageLive))
+				if !slices.Equal(res.Received, []string{id}) || !slices.Equal(res.Sent, sent) {
+					t.Errorf("received %v and sent %v, want %s and %v", res.Received, res.Sent, id, sent)
+				}
+				if got, want := refOf(t, remote, boardRefName), refOf(t, a, boardRefName); got != want {
+					t.Errorf("the remote's board is at %s, A's at %s", got, want)
+				}
+				if res.ImagesReceived != 1 || countRefs(t, a) != 2 {
+					t.Errorf("received %d images, A has %d, want 1 and 2", res.ImagesReceived, countRefs(t, a))
+				}
+				if got := runGit(t, a, "cat-file", "blob", hashes[0]); got != "picture 0" {
+					t.Errorf("the image reads %q", got)
+				}
+				if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], hashes[0]+" is damaged") {
+					t.Errorf("warnings = %q, want one that names the image", res.Warnings)
+				}
+				aside, err := os.ReadFile(filepath.Join(filepath.Dir(file), "tmp_obj_damaged_"+hashes[0][2:]))
+				if err != nil || string(aside) != content {
+					t.Errorf("the damaged file is not set aside: %q, %v", aside, err)
+				}
+			})
+		}
+	}
+}
+
+// An object that is here and cannot be reached may be the only copy of an
+// image: its ref stays, and the board comes all the same.
+func TestSyncKeepsAnImageOutOfReach(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("no folder is out of reach here")
+	}
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	syncOK(t, b)
+	id := writeTask(t, b, "B")
+	syncOK(t, b)
+
+	// The image is alone in its folder: with an object of the board there the
+	// board itself would be out of reach.
+	used := map[string]bool{}
+	for _, dir := range []string{a, remote} {
+		for line := range strings.Lines(runGit(t, dir, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)") + "\n") {
+			used[line[:2]] = true
+		}
+	}
+	image := ""
+	for i := 0; image == "" || used[image[:2]]; i++ {
+		image = runGitIn(t, a, fmt.Sprint("picture ", i), "hash-object", "--stdin")
+		if !used[image[:2]] {
+			runGitIn(t, a, fmt.Sprint("picture ", i), "hash-object", "-w", "--stdin")
+		}
+	}
+	runGit(t, a, "update-ref", imageRefPrefix+image, image)
+	folder := filepath.Dir(objectFile(a, image))
+	ok(t, os.Chmod(folder, 0))
+	reach := func() { ok(t, os.Chmod(folder, 0o755)) }
+	t.Cleanup(reach)
+
+	res := syncImagesOK(t, a, allImages(task.ImageLive))
+	wantReceived(t, res, id)
+	if !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.Contains(w, image+" is out of reach") }) {
+		t.Errorf("warnings = %q, want one that names the image", res.Warnings)
+	}
+	reach()
+	if got := refOf(t, a, imageRefPrefix+image); got != image {
+		t.Errorf("the image's ref is at %q, want %q", got, image)
+	}
+	if res := syncImagesOK(t, a, allImages(task.ImageLive)); res.ImagesSent != 1 || len(res.Warnings) != 0 {
+		t.Errorf("sent %d images, want 1; warnings %q", res.ImagesSent, res.Warnings)
+	}
+}
+
+// A file git may not open says nothing of what is in it. git goes by the name
+// that is there and refuses, so this board cannot come.
+func TestSyncKeepsAnImageFileItMayNotRead(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("no file is unreadable here")
+	}
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	image := putImages(t, a, 1)[0]
+	syncImagesOK(t, a, allImages(task.ImageLive))
+	syncOK(t, b)
+	writeTask(t, b, "B")
+	syncOK(t, b)
+	file := objectFile(a, image)
+	ok(t, os.Chmod(file, 0))
+	if _, err := Sync(a, SyncOptions{Stderr: io.Discard, ImageLives: allImages(task.ImageLive)}); err == nil {
+		t.Error("the sync went past the file: update this test and the comment above it")
+	}
+	ok(t, os.Chmod(file, 0o444))
+	if got := runGit(t, a, "cat-file", "blob", image); got != "picture 0" || countRefs(t, a) != 1 {
+		t.Errorf("the image reads %q, A has %d", got, countRefs(t, a))
+	}
+}
+
 // Any other broken ref stays, and the sync fails as git does.
 func TestSyncDropsNoOtherBrokenRef(t *testing.T) {
 	t.Parallel()
@@ -269,10 +406,6 @@ func TestSyncDropsNoOtherBrokenRef(t *testing.T) {
 	}{
 		{"misnamed", func(t *testing.T, dir, _ string) string { return imageRefPrefix + strings.Repeat("a", 40) }},
 		{"elsewhere", func(t *testing.T, dir, _ string) string { return "refs/heads/" + lost }},
-		{"damaged object", func(t *testing.T, dir, image string) string {
-			ok(t, os.WriteFile(loseImage(t, dir, image), nil, 0o644))
-			return ""
-		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

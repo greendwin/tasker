@@ -389,24 +389,31 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 }
 
 // fetchBoard fetches the remote's board into the scratch namespace. An image
-// ref whose object is missing makes git refuse, so after a failure of no known
-// kind such refs are dropped and the fetch tried once more.
+// ref whose object git cannot read makes it refuse, so after a failure of no
+// known kind the image refs are mended and the fetch tried once more.
 func (s *syncer) fetchBoard(ctx context.Context) error {
-	fetch := func() error {
-		_, err := gitNet(ctx, s.objs.gitDir, s.io, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags",
-			"--no-recurse-submodules", "--refmap=", "--end-of-options", s.remote,
-			"+"+boardRefName+"*:refs/"+s.scratch+"/"+boardRefKey+"*")
+	fetch := func(io netIO, options ...string) error {
+		args := append([]string{"fetch", "--quiet", "--no-write-fetch-head", "--no-tags",
+			"--no-recurse-submodules", "--refmap="}, options...)
+		_, err := gitNet(ctx, s.objs.gitDir, io, append(args, "--end-of-options", s.remote,
+			"+"+boardRefName+"*:refs/"+s.scratch+"/"+boardRefKey+"*")...)
 		return err
 	}
-	err := fetch()
+	err := fetch(s.io)
 	var ne *netError
 	if !errors.As(err, &ne) || ne.failure.kind != failNone || ctx.Err() != nil || s.imageLives == nil {
 		return err
 	}
-	if dropped, dropErr := s.dropLostImages(); dropErr != nil || !dropped {
+	mended, outOfReach, mendErr := s.mendImages()
+	switch {
+	case mendErr != nil || !mended && !outOfReach:
 		return err // git's own reason tells more
+	case outOfReach:
+		io := s.io
+		io.SkipBrokenRefs = true
+		return fetch(io, "--no-auto-gc")
 	}
-	return fetch()
+	return fetch(s.io)
 }
 
 // fastForward moves the board from local to the fetched remoteTip, refusing a

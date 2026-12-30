@@ -23,10 +23,10 @@ var duringImageLives func()
 // image is live while a task that is not closed names it, and for
 // task.ImageKept after its last use; when no task on the board names it by
 // then, it is spare instead. So is an image that only a task this tasker cannot
-// read names: a tasker that reads it sends the image. It is unknown when no board commit ever
-// named it, as another clone may be about to send the one that does. While
-// the board has a task this tasker cannot read, which may name any image, or
-// when the board moved meanwhile, unknown stands for dead too.
+// read names: a tasker that reads it sends the image. It is unknown when no
+// board commit ever named it, as another clone may be about to send the one
+// that does. While the board has a task this tasker cannot read, which may name
+// any image, or when the board moved meanwhile, unknown stands for dead too.
 func (r *Repo) ImageLives(hashes []string, now time.Time) (map[string]task.ImageLife, error) {
 	ctx := context.Background()
 	lives := make(map[string]task.ImageLife, len(hashes))

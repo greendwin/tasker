@@ -134,6 +134,10 @@ come back.
   (changed after the final review)
 - An image step that fails is a warning in the sync's result, and the board syncs all the
   same; the next sync tries again. Ctrl+C stops it like the rest of the sync.
+- git receives nothing while an image ref has no readable object. The ref is dropped when the data
+  is gone; a damaged file is set aside first, and the image fetched again. When the data is there
+  but out of reach, the ref stays. The board arrives in each case, with a warning; only an object
+  file that may not be opened still stops it. (changed after the final review)
 - The output says how many images were sent and received, only when there were any **(call)**.
 
 ## CLI

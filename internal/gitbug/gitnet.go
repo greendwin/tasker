@@ -31,6 +31,10 @@ type netIO struct {
 	// git's own choice) as GIT_SSH_COMMAND; Stdin is then ignored.
 	NoPrompt   bool
 	SSHCommand string
+	// SkipBrokenRefs makes git pass over refs whose object it does not find,
+	// where it would refuse. The command must not clean up (--no-auto-gc):
+	// what only such a ref keeps would look unused.
+	SkipBrokenRefs bool
 }
 
 // locationVars are the variables that point git at a repository other than
@@ -145,6 +149,9 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 		cmd.Env = append(cmd.Env, noPromptEnv(io.SSHCommand)...)
 	} else {
 		cmd.Stdin = io.Stdin
+	}
+	if io.SkipBrokenRefs {
+		cmd.Env = append(cmd.Env, "GIT_REF_PARANOIA=0")
 	}
 	filter := newStderrFilter(io.Stderr)
 	cmd.Stderr = filter

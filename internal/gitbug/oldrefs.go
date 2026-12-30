@@ -450,13 +450,20 @@ func updateRefs(gitDir, cmds string) error {
 // gitRun runs git on gitDir with stdin, out of reach of the terminal's Ctrl+C
 // (see ownGroup), returning its standard output.
 func gitRun(gitDir, stdin string, args ...string) (string, error) {
+	out, _, err := gitRunLoud(gitDir, stdin, args...)
+	return out, err
+}
+
+// gitRunLoud is gitRun that returns git's standard error too: some commands
+// succeed and complain.
+func gitRunLoud(gitDir, stdin string, args ...string) (out, complaint string, err error) {
 	cmd := exec.Command("git", append([]string{"--git-dir=" + gitDir}, args...)...)
 	cmd.Stdin = strings.NewReader(stdin)
 	ownGroup(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return stdout.String(), fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		return stdout.String(), stderr.String(), fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
-	return stdout.String(), nil
+	return stdout.String(), stderr.String(), nil
 }
