@@ -268,3 +268,20 @@ func TestMoveSharedWaitsForAnother(t *testing.T) {
 		t.Errorf("left behind: %v, %v", left, err)
 	}
 }
+
+// The one ahead may wait long itself, while others take data.lock in turn.
+func TestLockSharedMovesOutwaitsAMove(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	release, alone := lockSharedMoves(context.Background(), dir)
+	if !alone {
+		t.Fatal("the first lockSharedMoves is not alone")
+	}
+	time.AfterFunc(lockWaitWindow+time.Second, release)
+	release, alone = lockSharedMoves(context.Background(), dir)
+	defer release()
+	if !alone {
+		t.Error("gave up while the move ahead may still be waiting")
+	}
+}
