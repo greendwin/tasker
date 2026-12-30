@@ -220,7 +220,7 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 		io.SSHCommand = noPromptSSH(os.Getenv, func(key string) string { return gitConfigValue(objs.gitDir, key) })
 	}
 	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, imageLives: o.ImageLives, io: io, progress: o.Progress,
-		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}}
+		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}, unsentImages: map[string]bool{}}
 	ctx := o.Context
 	if ctx == nil {
 		ctx = context.Background()
@@ -281,8 +281,8 @@ type syncer struct {
 	remoteBoard repository.Hash
 	// remoteImages is the images the remote holds, nil when not known.
 	remoteImages map[string]bool
-	// triedImages is whether a send has already tried to send the images.
-	triedImages bool
+	// unsentImages is the images offered to the remote that did not land.
+	unsentImages map[string]bool
 }
 
 // add records what one step of the sync did in s.res. An id already in

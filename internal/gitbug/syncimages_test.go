@@ -151,6 +151,40 @@ func TestSyncDeletesNothingWhenTheRemoteMovedOn(t *testing.T) {
 	}
 }
 
+// Another clone deletes an image, dead on the board it has, while this one sends
+// the board that names it again. Serial: it swaps a seam.
+func TestSyncSendsAgainWhatWasDeletedMeanwhile(t *testing.T) {
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	writeTask(t, a, "A")
+	hashes := putImages(t, a, 2)
+	syncImagesOK(t, a, allImages(task.ImageLive))
+	writeTask(t, a, "A2")
+	onSyncPush(t, func() { runGit(t, remote, "update-ref", "-d", imageRefPrefix+hashes[0]) })
+	res := syncImagesOK(t, a, allImages(task.ImageLive))
+	if countRefs(t, remote) != 2 || res.ImagesSent != 1 || len(res.Warnings) != 0 {
+		t.Errorf("the remote has %d images and %d were sent, want 2 and 1; warnings %q", countRefs(t, remote), res.ImagesSent, res.Warnings)
+	}
+}
+
+func TestSyncOffersARefusedImageOnce(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	writeTask(t, a, "A")
+	putImages(t, a, 1)
+	hook := "#!/bin/sh\ncase $1 in refs/tasker/images/*) echo $1 >> offered; exit 1;; esac\n"
+	ok(t, os.MkdirAll(filepath.Join(remote, "hooks"), 0o755))
+	ok(t, os.WriteFile(filepath.Join(remote, "hooks", "update"), []byte(hook), 0o755))
+	res := syncImagesOK(t, a, allImages(task.ImageLive))
+	offered, err := os.ReadFile(filepath.Join(remote, "offered"))
+	ok(t, err)
+	if n := strings.Count(string(offered), "\n"); n != 1 || res.ImagesSent != 0 || len(res.Warnings) != 1 {
+		t.Errorf("offered %d times and %d sent, want once and none; warnings %q", n, res.ImagesSent, res.Warnings)
+	}
+}
+
 // Between the last look at the remote and the deletion come other image steps,
 // which may take long. A board that arrives there meanwhile may use the image
 // again, and this clone's board cannot tell.

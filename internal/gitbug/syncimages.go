@@ -59,7 +59,6 @@ func (s *syncer) warnImages(text string) {
 
 // sendImages sends the images the board names before the board goes.
 func (s *syncer) sendImages(ctx context.Context) error {
-	s.triedImages = true
 	held, err := imageRefs(s.objs.gitDir)
 	if err != nil || len(held) == 0 {
 		return err
@@ -101,12 +100,8 @@ func (s *syncer) finishImages(ctx context.Context) error {
 			}
 			return err
 		},
-		func(ctx context.Context) error {
-			if s.triedImages {
-				return nil
-			}
-			return s.pushImages(ctx, held, lives)
-		},
+		// Again: another clone may have deleted some while the board went.
+		func(ctx context.Context) error { return s.pushImages(ctx, held, lives) },
 		func(ctx context.Context) error { return s.fetchImages(ctx, lives) },
 		func(ctx context.Context) error {
 			if !current {
@@ -166,18 +161,20 @@ func (s *syncer) stillDead(hashes []string) ([]string, error) {
 }
 
 // pushImages sends the live ones of held that the remote lacks. A spare one is
-// not sent: whoever took it off its ticket before a sync did not publish it.
+// not sent: whoever took it off its ticket before a sync did not publish it. One
+// that did not land is not offered again in this sync.
 func (s *syncer) pushImages(ctx context.Context, held map[string]bool, lives map[string]task.ImageLife) error {
 	if s.remoteImages == nil {
 		return nil // not known: the failure to list them is said already
 	}
-	send := slices.DeleteFunc(withLife(held, lives, task.ImageLive), func(h string) bool { return s.remoteImages[h] })
+	send := slices.DeleteFunc(withLife(held, lives, task.ImageLive), func(h string) bool { return s.remoteImages[h] || s.unsentImages[h] })
 	var refused refusals
 	for hashes := range slices.Chunk(send, maxImageRefspecs) {
 		var refspecs []string
 		for _, h := range hashes {
 			// Without force git leaves a ref there that is something else.
 			refspecs = append(refspecs, h+":"+imageRefPrefix+h)
+			s.unsentImages[h] = true // until it is known to be there
 		}
 		out, err := s.pushRefs(ctx, nil, refspecs)
 		refused.add(slices.Collect(strings.Lines(pushRefusals(out))))
@@ -185,7 +182,9 @@ func (s *syncer) pushImages(ctx context.Context, held map[string]bool, lives map
 		for line := range strings.Lines(out) {
 			if isNew := strings.HasPrefix(line, "*"); isNew || strings.HasPrefix(line, "=") {
 				hash, _, _ := strings.Cut(line[1:], ":")
-				s.remoteImages[strings.TrimSpace(hash)] = true
+				hash = strings.TrimSpace(hash)
+				s.remoteImages[hash] = true
+				delete(s.unsentImages, hash)
 				if isNew {
 					sent++
 				}
