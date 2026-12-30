@@ -2,6 +2,9 @@
 
 Task: `d7/ee24358`. Approved by the user on 2026-12-30.
 
+Changed by `2026-12-31-attach-files-design.md`: images become files, and nothing is deleted after two
+weeks. Where the two differ, that one holds.
+
 Marked **(call)**: decided by the writer, not by the user; open to change at review.
 
 ## Why
