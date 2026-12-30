@@ -523,7 +523,7 @@ ReadPasted func(text string) ([]picture.Prepared, error) // nil, nil: the paste 
 
 - [ ] **Step 1: Write the failing tests:**
   - `TestPastedImages`: a bare path; `'a b.png'`; `"a b.png"`; `a\ b.png`; two on one line; one a
-    line; `file:///…%20…`; `C:\x\a b.png` under WSL goes through `wslpath -u`; a missing file, a
+    line; a space after the path, as herdr sends it; `file:///…%20…`; `C:\x\a b.png` under WSL goes through `wslpath -u`; a missing file, a
     text file, prose, and a mix of image and text file → nil; more than 64 KB → nil without a stat.
   - `TestCreateWithImage`: `c`, a title, `ctrl+v` → `1 image, added on enter`; again → `2 images, …`;
     `enter` → `Create` then `AttachImages` in one source `Command`, and one step to undo.
@@ -536,7 +536,12 @@ ReadPasted func(text string) ([]picture.Prepared, error) // nil, nil: the paste 
   - `TestRenameRefusesImages`: `ctrl+v` while renaming a task or a category changes nothing and says
     `finish the title first, then ctrl+v`.
   - `TestPasteAttaches`: in the normal mode a paste `ReadPasted` knows attaches to the cursor's task;
-    any other leaves the bar alone; while a title is typed a paste is text.
+    any other leaves the bar alone.
+  - `TestPasteWhileTyping`: a paste `ReadPasted` knows is held for a new task, as `ctrl+v` is, and
+    never typed into the title; while renaming it is refused with the same message as `ctrl+v`; any
+    other paste is typed as text, in order with the keys pressed after it.
+  - `ReadPasted` as `internal/cli/tui.go` wires it: `herdr-paste-1798638165141669100.png` gives an
+    image with no name; `herdr-paste-notes.png` keeps its name.
 - [ ] **Step 2:** `go test ./internal/desktop ./internal/tui` → FAIL. **Step 3: Implement**; held
   images live on `inlineEdit`, so that closing the row drops them, and a late read finds its row by
   pointer. **Step 4:** the same run → PASS.

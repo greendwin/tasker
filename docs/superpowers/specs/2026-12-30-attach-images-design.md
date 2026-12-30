@@ -186,7 +186,12 @@ Images:
   `ctrl+v` is refused with a message **(call)**.
 - Dragging a file onto the terminal: a paste in the normal mode that is the path of one or
   more image files attaches them; any other paste is ignored, as today. Quoted and escaped
-  paths are understood, and Windows paths under WSL. While a title is typed, a paste is text.
+  paths are understood, and Windows paths under WSL.
+- **A paste while a title is typed** is text, unless all of it is the path of image files that
+  exist: then it is what `ctrl+v` would be there, held for a new task and refused while renaming.
+  herdr turns `ctrl+v` on an image into such a paste, so without this the path would land in the
+  title **(call)**. The name herdr makes up, `herdr-paste-<digits>.png`, is not kept: that image
+  has no name, like any other from the clipboard **(call)**.
 - `o`: open the images of the task under the cursor.
 - `u` and `U` take back and redo an attach like any other change.
 - The clipboard is read, and the image shrunk, in the background: the bar says
@@ -233,9 +238,10 @@ Images:
 - Go only, `CGO_ENABLED=0`, Linux, macOS and Windows.
 - GitHub accepts a ref that points at a blob: tested on 2026-12-30 with a tiny ref on this
   repository's remote, which was pushed, listed, fetched back as a blob and deleted.
-- **Early in the plan:** with a real screenshot in the clipboard, see that `ctrl+v` or `alt+v`
-  reaches the TUI in the user's terminal (Ghostty by `TERM_PROGRAM`, on WSL), and that the
-  image can be read. The user has to do the pressing.
+- **Tried on 2026-12-30** with a real screenshot, on WSL in herdr, in the key modes of the tree and
+  of a title: `alt+v` arrives, and the image is read from the Windows clipboard in 0.5 to 1.2 s
+  (887x182, 22,674 bytes). `ctrl+v` does not arrive as a key: herdr saves the image and pastes the
+  file's path, with a space after it. A dragged file arrives the same way, as a Linux path.
 - The README covers the commands, keys, the 256 colours and the two weeks.
 
 ## Left to the builder
