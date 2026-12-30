@@ -176,11 +176,11 @@ func TestViewBlock(t *testing.T) {
 		"\n## Subtasks\n" + Line(b.Children[c.ID][0]) + "\n" +
 		"\n## Comments\n" +
 		"Test User, " + child.Comments[0].At.Local().Format(commentTimeLayout) + ":\nlooks good"
-	if got := viewText(b, []string{c.ID}); got != want {
+	if got := viewText(b, []string{c.ID}, nil); got != want {
 		t.Errorf("view =\n%s\nwant\n%s", got, want)
 	}
 	want = "# " + ref(s) + ": story\nstatus: pending\ncategory: prototype\n\n## Subtasks\n" + Line(child)
-	if got := viewText(b, []string{s.ID}); got != want {
+	if got := viewText(b, []string{s.ID}, nil); got != want {
 		t.Errorf("root view =\n%s\nwant\n%s", got, want)
 	}
 }
@@ -190,7 +190,7 @@ func TestViewBadRefIsStub(t *testing.T) {
 
 	a := open(t)
 	x := mk(t, a, "good", "", "", "")
-	got := viewText(a.Board(), []string{"zz", x.ID})
+	got := viewText(a.Board(), []string{"zz", x.ID}, nil)
 	blocks := strings.Split(got, "\n\n---\n\n")
 	if len(blocks) != 2 {
 		t.Fatalf("blocks = %q", blocks)
@@ -216,7 +216,7 @@ func TestRenderStripsControl(t *testing.T) {
 	x.Comments = []task.Comment{{Author: "me\x1b", Body: "note\x1b[0m\u009b1m"}}
 	for name, out := range map[string]string{
 		"list": listText(a.Board(), false),
-		"view": viewText(a.Board(), []string{x.ID}),
+		"view": viewText(a.Board(), []string{x.ID}, nil),
 	} {
 		if strings.ContainsAny(out, "\x1b\u009b") {
 			t.Errorf("%s output holds ESC or CSI: %q", name, out)
@@ -250,12 +250,12 @@ func TestViewUnreadableTask(t *testing.T) {
 	t.Parallel()
 
 	b := stubBoard()
-	got := viewText(b, []string{stubNewer, stubDamaged[:7]})
+	got := viewText(b, []string{stubNewer, stubDamaged[:7]}, nil)
 	want := "# " + stubNewer + ": needs a newer tasker\n\n---\n\n# " + stubDamaged + ": cannot be read: bad op"
 	if got != want {
 		t.Errorf("view:\n%s\nwant:\n%s", got, want)
 	}
-	kid := viewText(b, []string{"k1"})
+	kid := viewText(b, []string{"k1"}, nil)
 	if !strings.Contains(kid, "# k1/"+idKid[:7]+": Kid") {
 		t.Errorf("kid view:\n%s", kid)
 	}

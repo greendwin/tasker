@@ -124,7 +124,8 @@ Every ref accepts what the CLI does: an alias, an id, an id prefix or `alias/id`
 |---|---|---|
 | `create_task` | `title`, `parent?`, `description?`, `category?` | mutation |
 | `list_tasks` | `todo?` (bool), `todo_scope?`, `text?`, `status?[]`, `label?[]`, `category?`, `parent?`, `all?` (bool) | text |
-| `view_tasks` | `task_refs[]` | text |
+| `view_tasks` | `task_refs[]` | text, with an `## Images` section for a task that has images |
+| `view_images` | `task_ref`, `numbers?[]` | the pictures as image content, each after a text line with its number and name |
 | `journal` | `task_refs?[]`, `count?`, `since?` | text, as `tasker journal` prints it, with the ref on every task's line |
 | `edit_task` | `task_ref`, `title?`, `description?` | mutation |
 | `start_task` | `task_ref` | mutation |
