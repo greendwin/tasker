@@ -66,7 +66,7 @@ whole before any task: tasks name its sections and do not repeat them.
 
 ---
 
-### Task 1: Images become files: names, record and ref
+### Task 1: Images become files: names, record and ref (e3/7720b6f)
 
 A change of names and formats only: what can be attached, and when it is deleted, stay as they are.
 Spec §Storage (ref and record), §CLI (`files`), §MCP (tool name).
@@ -119,7 +119,7 @@ log.Label() == "t:file:2:"+h+":0:5:-:crash.log"
   `grep -rnE 't:img:|tasker/images' internal` → nothing.
 - [ ] **Step 5: Commit** `refactor: images on a ticket become files (y3/da854e0)`.
 
-### Task 2: Nothing expires; marks say what was cleaned up
+### Task 2: Nothing expires; marks say what was cleaned up (m9/5b56cb8)
 
 Spec §Storage (mark), §Sync.
 
@@ -193,7 +193,7 @@ func FileLines(t *task.Task, state func(task.File) task.FileState) []string
 - [ ] **Step 6:** `go test ./...` → PASS; `grep -rnE 'ImageKept|two weeks|14 \* 24' internal` → nothing.
 - [ ] **Step 7: Commit** `feat: files stay until a mark says they were cleaned up (y3/da854e0)`.
 
-### Task 3: attachment: any file, its limits and its name
+### Task 3: attachment: any file, its limits and its name (s6/fbc3407)
 
 Spec §What can be attached, §Names.
 
@@ -246,7 +246,7 @@ var ErrNotShown error
 - [ ] **Step 4:** `go test ./...` → PASS.
 - [ ] **Step 5: Commit** `feat: prepare any file for a ticket (y3/da854e0)`.
 
-### Task 4: tasker attach and tasker files
+### Task 4: tasker attach and tasker files (r9/49ecd30)
 
 Spec §CLI, §Safety.
 
@@ -276,7 +276,7 @@ Spec §CLI, §Safety.
 - [ ] **Step 4:** the same → PASS.
 - [ ] **Step 5: Commit** `feat: tasker attach takes any files, tasker files handles them (y3/da854e0)`.
 
-### Task 5: desktop: files from the clipboard and from a paste
+### Task 5: desktop: files from the clipboard and from a paste (p2/2b8d000)
 
 Spec §TUI (clipboard, pastes).
 
@@ -318,7 +318,7 @@ func readPasted(text string) ([]attachment.Prepared, error)
 - [ ] **Step 4:** the same → PASS; `go vet ./...` for the three systems.
 - [ ] **Step 5: Commit** `feat: attach files copied in a file manager (y3/da854e0)`.
 
-### Task 6: TUI
+### Task 6: TUI (n5/59b0c52)
 
 Spec §TUI. The details panel already follows from Task 2.
 
@@ -344,7 +344,7 @@ Spec §TUI. The details panel already follows from Task 2.
 - [ ] **Step 4:** `go test ./internal/tui ./internal/cli` → PASS.
 - [ ] **Step 5: Commit** `feat: paste, hold and attach any file in the TUI (y3/da854e0)`.
 
-### Task 7: view_files over MCP
+### Task 7: view_files over MCP (j3/7de5027)
 
 Spec §MCP.
 
@@ -365,7 +365,7 @@ Spec §MCP.
 - [ ] **Step 4:** the same → PASS.
 - [ ] **Step 5: Commit** `feat: agents read the files of a ticket (y3/da854e0)`.
 
-### Task 8: tasker cleanup reports
+### Task 8: tasker cleanup reports (e4/8b721bf)
 
 Spec §Cleanup, the report.
 
@@ -417,7 +417,7 @@ func CleanupReport(r task.CleanupReport, o Options) string
 - [ ] **Step 4:** the same → PASS.
 - [ ] **Step 5: Commit** `feat: tasker cleanup shows what takes the space (c8/82a0c1c)`.
 
-### Task 9: tasker cleanup by hash and by type from closed tasks
+### Task 9: tasker cleanup by hash and by type from closed tasks (e6/f23f196)
 
 Spec §Cleanup, the table and the rules under it.
 
@@ -477,7 +477,7 @@ func (a *App) Cleanup(p task.CleanupPlan) (left []task.CleanupFile, err error)
 - [ ] **Step 5:** `go test ./...` → PASS.
 - [ ] **Step 6: Commit** `feat: tasker cleanup frees files by hash and by type (c8/82a0c1c)`.
 
-### Task 10: tasker cleanup --unused, here and on the remote
+### Task 10: tasker cleanup --unused, here and on the remote (m2/da6ca70)
 
 Spec §Files on no ticket.
 
@@ -527,7 +527,7 @@ func (r *Repo) FileHistory(hashes []string) (map[string]task.File, error)
 - [ ] **Step 4:** `go test ./...` → PASS.
 - [ ] **Step 5: Commit** `feat: tasker cleanup --unused, on the remote too (c8/82a0c1c)`.
 
-### Task 11: README, the other systems, and a try in the user's terminal
+### Task 11: README, the other systems, and a try in the user's terminal (v3/0065a6a)
 
 Spec §Documentation, §Testing (last point).
 
