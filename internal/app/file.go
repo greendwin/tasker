@@ -5,7 +5,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -170,7 +169,7 @@ func (a *App) Files(ref string, numbers []int) ([]task.FileContent, []task.Missi
 		if name == "" {
 			name = unnamedFile(t, im.Number, format)
 		}
-		files = append(files, task.FileContent{File: im, Name: uniqueName(name, used), Data: data})
+		files = append(files, task.FileContent{File: im, Name: uniqueName(name, used), Data: data, Format: string(format)})
 	}
 	return files, missing, nil
 }
@@ -408,7 +407,7 @@ func unnamedFile(t *task.Task, number int, format picture.Format) string {
 
 // keepEnding gives a name without an ending that of the old name.
 func keepEnding(name, old string) string {
-	if ending := path.Ext(old); path.Ext(name) == "" && ending != "" {
+	if ending := attachment.Ending(old); attachment.Ending(name) == "" && ending != "" {
 		return attachment.SafeName(name+ending, "")
 	}
 	return name
@@ -421,8 +420,8 @@ func uniqueName(name string, used map[string]bool) string {
 	if dot := strings.LastIndexByte(name, '.'); dot >= 0 {
 		stem, ending = name[:dot], name[dot:]
 		// A compound ending stays whole: a-2.tar.gz, not a.tar-2.gz.
-		if tar, ok := strings.CutSuffix(strings.ToLower(stem), ".tar"); ok && tar != "" {
-			stem, ending = stem[:len(tar)], stem[len(tar):]+ending
+		if cut := len(stem) - len(".tar"); cut > 0 && strings.EqualFold(stem[cut:], ".tar") {
+			stem, ending = stem[:cut], stem[cut:]+ending
 		}
 	}
 	unique := name

@@ -34,9 +34,10 @@ func OpenFiles(files []task.FileContent) error { return system().openFiles(files
 func (h host) openFiles(files []task.FileContent) error {
 	names := make([]string, len(files))
 	for i, f := range files {
+		// The record and the content must both say image.
 		format, ok := picture.Sniff(f.Data)
-		if !ok {
-			return fmt.Errorf("tasker: image %d is not a PNG, JPEG or GIF; it was not opened", f.File.Number)
+		if !f.IsImage() || !ok {
+			return fmt.Errorf("tasker: file %d is not an image; it was not opened", f.File.Number)
 		}
 		names[i] = strconv.Itoa(f.File.Number) + format.Ending()
 	}

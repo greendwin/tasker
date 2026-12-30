@@ -18,7 +18,10 @@ func MissingReason(m task.MissingFile) string {
 	case task.FileCleaned:
 		return "cleaned up " + m.Cleaned.Local().Format("2006-01-02")
 	case task.FileTooLarge:
-		return "larger than the 1 MB an image may take"
+		if m.File.IsImage() {
+			return "larger than the 1 MB an image may take"
+		}
+		return "larger than the 5 MB a file may take"
 	}
 	return ""
 }

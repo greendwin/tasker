@@ -1069,3 +1069,63 @@ func TestFilesGivesALargeOrdinaryFile(t *testing.T) {
 		}
 	})
 }
+
+// Only an image, by its record and by its content, has a format to be shown with.
+func TestFilesFormatNeedsRecordAndContent(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	var id string
+	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Task", "") })
+	pic := testPicture(t, "a.png", 1)
+	over := writeBlob(t, dir, string(pic.Data)+"ordinary")
+	text := writeBlob(t, dir, "just text")
+	for _, h := range []string{over, text} {
+		gitIn(t, dir, "update-ref", fileRef(h), h)
+	}
+	ordinary := strangeFile(2, over, "b.png")
+	ordinary.Format, ordinary.Width, ordinary.Height = "", 0, 0
+	setRawLabels(t, dir, id, []string{strangeFile(3, text, "c.png").Label(), ordinary.Label()}, nil)
+	withApp(t, dir, func(a *app.App) {
+		attach(t, a, id, pic, textFile(t, "notes.txt", "hello"))
+		files, missing, err := a.Files(id, nil)
+		if err != nil || len(missing) != 0 || len(files) != 4 {
+			t.Fatalf("Files = %d files, missing %v, %v", len(files), missing, err)
+		}
+		want := map[string]string{"b.png": "", "c.png": "", "a.png": "png", "notes.txt": ""}
+		for _, f := range files {
+			if f.Format != want[f.Name] || f.IsImage() != (want[f.Name] != "") {
+				t.Errorf("%s: format %q, want %q", f.Name, f.Format, want[f.Name])
+			}
+		}
+	})
+}
+
+func TestUniqueNameWithAKelvinSign(t *testing.T) {
+	t.Parallel()
+
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		name := "\u212a.TAR.gz" // the Kelvin sign is 3 bytes, and lower case k is 1
+		attach(t, a, id, textFile(t, name, "1"), textFile(t, name, "2"))
+		want := []string{name, "\u212a-2.TAR.gz"}
+		if got := fileNames(t, a, id); !slices.Equal(got, want) {
+			t.Errorf("names %q, want %q", got, want)
+		}
+	})
+}
+
+func TestRenameEndingRuleIsSafeNames(t *testing.T) {
+	t.Parallel()
+
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		attach(t, a, id, textFile(t, "notes."+strings.Repeat("e", 20), "a")) // too long to be an ending
+		if _, err := a.RenameFile(id, 1, "x"); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.Board().Tasks[id].Files[0].Name; got != "x" {
+			t.Errorf("old name has no ending: got %q", got)
+		}
+	})
+}

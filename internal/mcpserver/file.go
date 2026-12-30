@@ -80,8 +80,13 @@ func viewFiles(a *app.App, in filesArgs) (*mcp.CallToolResult, error) {
 		}
 		shown = append(shown, n)
 		if f, ok := byNumber[n]; ok {
-			res.Content = append(res.Content, &mcp.TextContent{Text: fileHeading(f.File)},
-				&mcp.ImageContent{Data: f.Data, MIMEType: imageMIME(f.Data)})
+			res.Content = append(res.Content, &mcp.TextContent{Text: fileHeading(f.File)})
+			if f.IsImage() {
+				res.Content = append(res.Content, &mcp.ImageContent{Data: f.Data, MIMEType: imageMIME(f.Data)})
+			} else {
+				res.Content = append(res.Content, &mcp.TextContent{
+					Text: "not an image; save it with tasker files " + taskRef(t) + " --save"})
+			}
 			continue
 		}
 		im, _ := t.FileNumbered(n)

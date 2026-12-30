@@ -39,7 +39,8 @@ const (
 	FileAway
 	// FileCleaned is one that was cleaned up, whether or not its data is here.
 	FileCleaned
-	// FileTooLarge is one that is here and takes more than an image may.
+	// FileTooLarge is one that is here and takes more than its record allows:
+	// 1 MB for an image, 5 MB for any other file.
 	FileTooLarge
 )
 
@@ -48,7 +49,13 @@ type FileContent struct {
 	File File
 	Name string // safe and unique in its list
 	Data []byte
+	// Format is that of the content, only when the record says image and the
+	// content is one; else "", and the file is not shown or opened as a picture.
+	Format string
 }
+
+// IsImage reports whether the file may be shown or opened as a picture.
+func (f FileContent) IsImage() bool { return f.Format != "" }
 
 // MissingFile is a file a ticket names whose data could not be had.
 type MissingFile struct {

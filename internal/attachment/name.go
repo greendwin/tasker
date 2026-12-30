@@ -96,6 +96,13 @@ func plainEnding(name string) (stem, ending string) {
 	return name[:dot], name[dot:]
 }
 
+// Ending is the ending of an ordinary file's name, with its dot, as SafeName
+// counts it: "" for none, or when it is too long to be one.
+func Ending(name string) string {
+	_, ending := plainEnding(name)
+	return ending
+}
+
 // cut shortens s to at most n bytes without splitting a character.
 func cut(s string, n int) string {
 	if len(s) > n {

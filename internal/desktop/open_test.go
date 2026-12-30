@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -36,7 +37,11 @@ func openHost(t *testing.T, goos string, tools []string) (h host, cache string, 
 }
 
 func imageFile(number int, data string) task.FileContent {
-	return task.FileContent{File: task.File{Number: number}, Name: "../evil & calc.exe", Data: []byte(data)}
+	f := task.FileContent{File: task.File{Number: number}, Name: "../evil & calc.exe", Data: []byte(data)}
+	if format, ok := picture.Sniff(f.Data); ok {
+		f.Format = string(format)
+	}
+	return f
 }
 
 func TestOpenFiles(t *testing.T) {
@@ -140,11 +145,35 @@ func TestOpenFilesRefusesOtherContent(t *testing.T) {
 	t.Parallel()
 	h, cache, calls := openHost(t, "linux", []string{"xdg-open"})
 	err := h.openFiles([]task.FileContent{imageFile(1, pngData), imageFile(2, "MZ...")})
-	if err == nil || !strings.Contains(err.Error(), "image 2") {
+	if err == nil || !strings.Contains(err.Error(), "file 2") {
 		t.Errorf("got %v, want an error that names image 2", err)
 	}
 	if left, _ := os.ReadDir(cache); len(left) != 0 || len(*calls) != 0 {
 		t.Errorf("wrote %v, ran %v", left, *calls)
+	}
+}
+
+// Opening needs the record and the content to say image.
+func TestOpenFilesRefusesWhatTheRecordDoesNotCallAnImage(t *testing.T) {
+	t.Parallel()
+	ordinary := imageFile(2, pngData) // a PNG by content, an ordinary file by record
+	ordinary.Format = ""
+	for name, f := range map[string]task.FileContent{"ordinary over PNG": ordinary, "text": imageFile(2, "text")} {
+		h, cache, calls := openHost(t, "linux", []string{"xdg-open"})
+		err := h.openFiles([]task.FileContent{imageFile(1, pngData), f})
+		if err == nil || err.Error() != "tasker: file 2 is not an image; it was not opened" {
+			t.Errorf("%s: got %v", name, err)
+		}
+		if left, _ := os.ReadDir(cache); len(left) != 0 || len(*calls) != 0 {
+			t.Errorf("%s: wrote %v, ran %v", name, left, *calls)
+		}
+	}
+	// A record that says image over text is no image either: the content is looked at too.
+	lying := imageFile(3, "text")
+	lying.Format = "png"
+	h, _, _ := openHost(t, "linux", []string{"xdg-open"})
+	if err := h.openFiles([]task.FileContent{lying}); err == nil {
+		t.Error("opened text that the record calls a PNG")
 	}
 }
 

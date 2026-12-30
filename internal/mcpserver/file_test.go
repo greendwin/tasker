@@ -276,6 +276,67 @@ func TestViewFilesTooLarge(t *testing.T) {
 	}
 }
 
+// Only an image, by its record and by its content, goes out as a picture.
+func TestViewFilesOnlyImagesAreSent(t *testing.T) {
+	t.Parallel()
+
+	dir, tk, _ := withFiles(t, shot(t, "a.png", 1))
+	notes, err := attachment.Prepare([]byte("plain notes"), "notes.txt", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	over := string(shot(t, "", 2).Data) + "ordinary"
+	lying := "text under an image record"
+	hashes := map[string]string{}
+	for _, data := range []string{over, lying} {
+		cmd := exec.Command("git", "hash-object", "-w", "--stdin")
+		cmd.Dir, cmd.Stdin = dir, strings.NewReader(data)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := strings.TrimSpace(string(out))
+		git(t, dir, "update-ref", fileRefs+h, h)
+		hashes[data] = h
+	}
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app2, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app2.AttachFiles(tk.ID, []attachment.Prepared{notes}); err != nil {
+		t.Fatal(err)
+	}
+	_ = app2.Close()
+	at := time.Unix(5, 0)
+	labels := []string{
+		task.File{Number: 3, Hash: hashes[over], Bytes: len(over), Added: at, Name: "b.png"}.Label(),
+		task.File{Number: 4, Hash: hashes[lying], Format: "png", Width: 3, Height: 2, Bytes: len(lying), Added: at, Name: "c.png"}.Label(),
+	}
+	if err := errors.Join(r.SetLabels(tk.ID, labels, nil), r.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	res := callFiles(t, connect(t, dir), map[string]any{"task_ref": tk.ID})
+	if res.IsError || len(res.Content) != 8 {
+		t.Fatalf("result = %+v, want 8 parts", res.Content)
+	}
+	for i, c := range res.Content {
+		_, isImage := c.(*mcp.ImageContent)
+		if isImage != (i == 1) {
+			t.Errorf("part %d is %T; only part 1 is a picture", i, c)
+		}
+	}
+	for _, i := range []int{3, 5, 7} {
+		if txt, _ := res.Content[i].(*mcp.TextContent); txt == nil || !strings.HasPrefix(txt.Text, "not an image; save it with tasker files ") {
+			t.Errorf("part %d = %+v, want the note", i, res.Content[i])
+		}
+	}
+}
+
 const fileRefs = "refs/tasker/files/"
 
 func git(t *testing.T, dir string, args ...string) {
