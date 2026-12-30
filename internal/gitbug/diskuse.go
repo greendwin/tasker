@@ -61,10 +61,11 @@ func (r *Repo) DiskUse() (DiskUse, error) {
 }
 
 // lenientFileRefs is the hashes that file refs are named for, also those whose
-// object is lost, which for-each-ref would refuse to list.
+// object is lost: with the variable at 0 git leaves them out, and asked for the
+// type of the object it fails.
 func lenientFileRefs(gitDir string) ([]string, error) {
 	cmd := exec.Command("git", "--git-dir="+gitDir, "for-each-ref", "--format=%(objectname) %(refname)", fileRefPrefix)
-	cmd.Env = append(gitEnv(), "GIT_REF_PARANOIA=0")
+	cmd.Env = append(gitEnv(), "GIT_REF_PARANOIA=1")
 	ownGroup(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

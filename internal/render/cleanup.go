@@ -241,6 +241,9 @@ func CleanupPlan(p task.CleanupPlan, o Options) string {
 			out.WriteString("  not on this machine")
 		}
 		out.WriteString("\n")
+		for _, name := range otherNames(f) {
+			fmt.Fprintf(&out, "  %*s  also named %s\n", hashW, "", name)
+		}
 	}
 	fmt.Fprintf(&out, "\n%s, %s\n", fileCount(len(p.Files)), picture.SizeMB(total))
 	switch {
@@ -251,6 +254,21 @@ func CleanupPlan(p task.CleanupPlan, o Options) string {
 	}
 	out.WriteString("This cannot be undone.\n")
 	return out.String()
+}
+
+// otherNames is the names of f on its tickets but for the one it is listed by.
+func otherNames(f task.CleanupFile) []string {
+	seen := map[string]bool{"": true, StripControl(f.Name): true}
+	var out []string
+	for _, t := range f.Tickets {
+		for _, r := range t.Uncleaned(f.Hash) {
+			if name := StripControl(r.Name); !seen[name] {
+				seen[name] = true
+				out = append(out, name)
+			}
+		}
+	}
+	return out
 }
 
 // CleanupSkipped is a line for each reason why --closed left files.

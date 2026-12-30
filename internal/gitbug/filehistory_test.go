@@ -140,3 +140,66 @@ func TestDropFilesNeedsTheBoard(t *testing.T) {
 		t.Errorf("held = %v, want the file", held)
 	}
 }
+
+// Two clones that each cancel the same done ticket: the later time counts,
+// whichever of the two the merge puts last.
+func TestClosedAtCancelledInTwoClones(t *testing.T) {
+	t.Parallel()
+
+	inBothOrders(t, func(t *testing.T, s fileRepos, syncAll func()) {
+		at := func(day int64) time.Time { return time.Unix(1700000000+day*86400, 0) }
+		var ids []string
+		change(t, s.a, func(r *Repo) {
+			for _, title := range []string{"X", "Y"} {
+				id := create(t, r, title)
+				closeAt(t, r, id, true, at(3))
+				ids = append(ids, id)
+			}
+		})
+		syncAll()
+		for dir, days := range map[string][2]int64{s.a: {5, 9}, s.b: {9, 5}} {
+			change(t, dir, func(r *Repo) {
+				for i, id := range ids {
+					labelAt(t, r, id, at(days[i]), []string{"t:status:cancelled"}, nil)
+				}
+			})
+		}
+		syncAll()
+		for where, dir := range map[string]string{"A": s.a, "B": s.b} {
+			change(t, dir, func(r *Repo) {
+				for i, id := range ids {
+					if got, found, err := r.ClosedAt(id); err != nil || !found || !got.Equal(at(9)) {
+						t.Errorf("%s, ticket %d: %v, %v, %v; want day 9", where, i, got, found, err)
+					}
+				}
+			})
+		}
+	})
+}
+
+// A ref whose object git lost keeps no other from going, and can go itself.
+// A ref that is named for something else than a blob is not a file's.
+func TestDropFilesPastALostOne(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	r := openJournal(t, dir)
+	create(t, r, "A")
+	lost, good := storeFile(t, r, "lost"), storeFile(t, r, "good")
+	board, err := r.BoardTip()
+	ok(t, err)
+	runGit(t, dir, "update-ref", fileRefPrefix+board, board)
+	loseFile(t, dir, lost)
+
+	ok(t, r.DropFiles([]string{good, board}, board))
+	if refOf(t, dir, fileRefPrefix+good) != "" || refOf(t, dir, fileRefPrefix+lost) == "" {
+		t.Error("the good file is still here, or the lost one went with it")
+	}
+	ok(t, r.DropFiles([]string{lost, board}, board))
+	if refOf(t, dir, fileRefPrefix+lost) != "" {
+		t.Error("the ref of the lost file is still here")
+	}
+	if refOf(t, dir, fileRefPrefix+board) != board {
+		t.Error("a ref that is no file's went")
+	}
+}

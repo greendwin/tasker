@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
@@ -207,5 +208,33 @@ func TestCleanupSkipped(t *testing.T) {
 	}
 	if got := render.CleanupSkipped(task.CleanupSkipped{}); got != "" {
 		t.Errorf("nothing skipped: %q", got)
+	}
+}
+
+// The same content can have another name on another ticket: a user who agrees
+// to delete it sees them all.
+func TestCleanupPlanNames(t *testing.T) {
+	t.Parallel()
+
+	hash := "9523e52" + strings.Repeat("0", 33)
+	at := func(day int64) time.Time { return time.Unix(day*86400, 0) }
+	one, two := ticket("y1", "527a4fb0000", task.StatusDone), ticket("d9", "ee243580000", task.StatusDone)
+	one.Files = []task.File{
+		{Number: 1, Hash: hash, Added: at(1), Name: "spec.md"},
+		{Number: 2, Hash: strings.Repeat("1", 40), Added: at(1), Name: "unrelated.md"},
+		{Number: 3, Hash: hash, Added: at(2), Name: "gone.md"},
+	}
+	one.Cleaned = []task.CleanedMark{{Hash: hash, Added: at(2), When: at(3)}}
+	two.Files = []task.File{
+		{Number: 1, Hash: hash, Added: at(1), Name: "no\x1btes.txt"},
+		{Number: 2, Hash: hash, Added: at(4), Name: "spec.md"},
+	}
+	p := task.CleanupPlan{Files: []task.CleanupFile{{Hash: hash, Name: "spec.md", Size: 20 << 10, Here: true, Tickets: []*task.Task{one, two}}}}
+	want := `  9523e52  spec.md  20 KB  y1/527a4fb, d9/ee24358
+           also named notes.txt
+
+1 file, `
+	if got := render.CleanupPlan(p, render.Options{}); !strings.HasPrefix(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }

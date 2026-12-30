@@ -4,10 +4,13 @@ package gitbug
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/git-bug/git-bug/entities/bug"
 	"github.com/git-bug/git-bug/entities/common"
+
+	"github.com/greendwin/tasker/internal/task"
 )
 
 // ClosedAt is when the ticket was last made done or cancelled, by the clock of
@@ -27,15 +30,22 @@ func (r *Repo) ClosedAt(id string) (at time.Time, ok bool, err error) {
 
 // closedAt is ClosedAt. The latest time counts, whatever the order of the
 // changes: clocks disagree, and too late a time only keeps a file longer. A
-// closing of a closed ticket counts too: two clones may each have closed it.
+// closing or cancelling of a closed ticket counts too: two clones may each have
+// done it.
 func (t *replayedTask) closedAt() (at time.Time, ok bool) {
 	if !t.states[len(t.states)-1].Status.Closed() {
 		return time.Time{}, false
 	}
+	cancelled := task.StatusPrefix + task.StatusCancelled.String()
 	for i, op := range t.ops {
 		before, after := t.states[i].Status, t.states[i+1].Status
-		set, _ := op.(*bug.SetStatusOperation)
-		again := set != nil && set.Status == common.ClosedStatus
+		again := false
+		switch o := op.(type) {
+		case *bug.SetStatusOperation:
+			again = o.Status == common.ClosedStatus
+		case *bug.LabelChangeOperation:
+			again = slices.ContainsFunc(o.Added, func(l common.Label) bool { return l.String() == cancelled })
+		}
 		if !after.Closed() || before == after && !again {
 			continue
 		}

@@ -171,28 +171,30 @@ func runCleanup(e *env, stdin io.Reader, c task.CleanupChoice, yes bool) error {
 		}
 	}
 	left, err := cleanUp(e, plan)
+	fmt.Fprint(e.stdout, render.CleanupLeft(left))
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(e.stdout, render.CleanupLeft(left))
 	done := without(plan.Files, left)
 	if len(done) == 0 {
 		fmt.Fprintln(e.stdout, "Nothing was cleaned up.")
 		return errRefused
 	}
-	fmt.Fprint(e.stdout, render.CleanupDone(done)+"git gives the space back at a later git gc, two weeks or more from now.\n")
+	fmt.Fprint(e.stdout, render.CleanupDone(done)+"git gives the space back at a later git gc.\n")
 	if plan.HasRemote {
 		fmt.Fprint(e.stdout, howTo(render.NewStyles(e.color()), "delete them on the remote too", "tasker sync"))
 	}
 	return nil
 }
 
-// cleanUp cleans up the files of p as one command.
+// cleanUp cleans up the files of p as one command. When the marks landed and
+// the refs stayed, the command is still a step of the journal.
 func cleanUp(e *env, p task.CleanupPlan) (left []task.CleanupFile, err error) {
+	var kept *app.NotDroppedError
 	err = withApp(e, func(a *app.App) error {
 		return e.command(a, func() (render.Summary, error) {
 			var err error
-			if left, err = a.Cleanup(p); err != nil {
+			if left, err = a.Cleanup(p); err != nil && !errors.As(err, &kept) {
 				return render.Summary{}, err
 			}
 			s := render.Summary{Verb: "cleanup"}
@@ -206,6 +208,9 @@ func cleanUp(e *env, p task.CleanupPlan) (left []task.CleanupFile, err error) {
 			return s, nil
 		})
 	})
+	if err == nil && kept != nil {
+		err = kept
+	}
 	return left, err
 }
 

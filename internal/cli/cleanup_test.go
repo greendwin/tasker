@@ -3,7 +3,9 @@ package cli_test
 import (
 	"bytes"
 	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -284,11 +286,11 @@ func TestCleanupEnd(t *testing.T) {
 	t.Parallel()
 
 	dir, ref := withFiles(t, "a.png", "b.png")
-	if out := mustRun(t, dir, "cleanup", hashOn(t, dir, ref, 1), "--yes"); !strings.Contains(out, "git gc") || strings.Contains(out, "tasker sync") {
+	if out := mustRun(t, dir, "cleanup", hashOn(t, dir, ref, 1), "--yes"); !strings.Contains(out, "\ngit gives the space back at a later git gc.\n") || strings.Contains(out, "tasker sync") {
 		t.Errorf("without a remote:\n%s", out)
 	}
 	gitOut(t, dir, "remote", "add", "origin", "ssh://nobody@127.0.0.1:1/nowhere.git")
-	if out := mustRun(t, dir, "cleanup", hashOn(t, dir, ref, 2), "--yes"); !strings.Contains(out, "git gc") || !strings.Contains(out, "tasker sync") {
+	if out := mustRun(t, dir, "cleanup", hashOn(t, dir, ref, 2), "--yes"); !strings.Contains(out, "\ngit gives the space back at a later git gc.\n") || !strings.Contains(out, "tasker sync") {
 		t.Errorf("with a remote:\n%s", out)
 	}
 	out, _, code := run(t, dir, "cleanup", "--closed", "--type", "all")
@@ -335,4 +337,37 @@ func TestCompleteCleanup(t *testing.T) {
 	wantCompletions(t, dir, []string{"cleanup", "--type", ""}, []string{"all", "log", "none", "png"})
 	wantCompletions(t, dir, []string{"cleanup", "--closed", "--type", "png,l"}, []string{"png,log"})
 	wantCompletions(t, dir, []string{"cleanup", ""}, nil)
+}
+
+// The marks are on the board, but git cannot delete the ref: what stays for
+// another reason is still named, nothing is said to be cleaned up, and the
+// journal has the step.
+func TestCleanupThatCannotDeleteRefs(t *testing.T) {
+	t.Parallel()
+
+	dir, ref := withFiles(t, "a.png", "b.png")
+	one, two := hashOn(t, dir, ref, 1), hashOn(t, dir, ref, 2)
+	lock := filepath.Join(dir, ".git", "refs", "tasker", "files", one+".lock")
+	answer := &whenRead{Reader: strings.NewReader("y\n"), fn: func() {
+		mustRun(t, dir, "files", ref, "--remove", "2")
+		if err := os.WriteFile(lock, nil, 0o644); err != nil {
+			t.Error(err)
+		}
+	}}
+	out, errOut, code := answered(t, dir, answer, "cleanup", one, two)
+	if code == 0 || strings.Contains(out, "Cleaned up") || !strings.Contains(out, "1 file stays, as its tasks changed meanwhile:\n  "+two[:7]+"  b.png\n") {
+		t.Errorf("exit %d, stdout:\n%s", code, out)
+	}
+	if !strings.HasPrefix(errOut, "tasker: ") || !strings.Contains(errOut, "marked as cleaned up, but still here: the next cleanup or sync frees them") {
+		t.Errorf("stderr %q", errOut)
+	}
+	if out := mustRun(t, dir, "journal", ref); !strings.Contains(out, "  cleanup "+ref) {
+		t.Errorf("journal:\n%s", out)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if out := mustRun(t, dir, "cleanup", "--closed", "--type", "all"); !strings.Contains(out, "Finished an earlier cleanup of 1 file") || fileIsHeld(t, dir, one) {
+		t.Errorf("the next cleanup:\n%s", out)
+	}
 }

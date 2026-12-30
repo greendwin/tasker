@@ -4,7 +4,9 @@ import (
 	"crypto/sha1"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -354,7 +356,8 @@ func TestCleanupMarks(t *testing.T) {
 		if err := a.Reload(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := a.PlanCleanup(byHashes(first.Hash)); err == nil || !strings.Contains(err.Error(), "already cleaned up") {
+		if _, err := a.PlanCleanup(byHashes(first.Hash)); err == nil ||
+			!strings.Contains(err.Error(), "already cleaned up") || strings.Contains(err.Error(), "still here") {
 			t.Errorf("a second time: %v", err)
 		}
 	})
@@ -494,6 +497,10 @@ func TestCleanupFinishesACrash(t *testing.T) {
 		id := mustCreate(t, a, "One", "")
 		on := attach(t, a, id, prepared(t, []byte("crashed"), "c.log"), prepared(t, []byte("next"), "n.log"), prepared(t, []byte("kept"), "k.log"))
 		markCleaned(t, dir, id, on[0])
+		if _, err := a.PlanCleanup(byHashes(on[0].Hash)); err == nil ||
+			!strings.Contains(err.Error(), "already cleaned up, but is still here: the next cleanup or sync frees it") {
+			t.Errorf("the crashed one again: %v", err)
+		}
 		p := planCleanup(t, a, byHashes(on[1].Hash))
 		if p.Leftover != 1 {
 			t.Errorf("leftover = %d, want 1", p.Leftover)
@@ -507,25 +514,90 @@ func TestCleanupFinishesACrash(t *testing.T) {
 	})
 }
 
-// A board that moves after the marks may name the file again: it stays here.
-func TestCleanupKeepsTheRefsWhenTheBoardMovesAfterTheMarks(t *testing.T) {
+// Others write to the board after the marks: a file that a ticket names again
+// stays and is reported, and any other write changes nothing.
+func TestCleanupWhenTheBoardMovesAfterTheMarks(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		times      int // how many of the reads find the board moved
+		attach     bool
+		left, held bool
+		fails      bool
+	}{
+		{name: "named again", times: 1, attach: true, left: true, held: true},
+		{name: "another write", times: 1},
+		{name: "a busy board", times: 1 << 30, held: true, fails: true},
+		{name: "a busy board that names it again", times: 1 << 30, attach: true, left: true, held: true, fails: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := testrepo.New(t)
+			withApp(t, dir, func(a *app.App) {
+				id, other := mustCreate(t, a, "One", ""), mustCreate(t, a, "Two", "")
+				on := attach(t, a, id, prepared(t, []byte("data"), "a.log"), prepared(t, []byte("more"), "b.log"))
+				p := planCleanup(t, a, byHashes(on[0].Hash, on[1].Hash))
+				reads := 0
+				a.SetReloadForTest(func(next func() error) error {
+					err := next()
+					if reads++; reads <= tc.times {
+						withApp(t, dir, func(b *app.App) {
+							if tc.attach && reads == 1 {
+								attach(t, b, other, prepared(t, []byte("data"), "a.log"))
+							} else {
+								mustCreate(t, b, "Unrelated", "")
+							}
+						})
+					}
+					return err
+				})
+				left, err := a.Cleanup(p)
+				var kept *app.NotDroppedError
+				if errors.As(err, &kept) != tc.fails || !tc.fails && err != nil {
+					t.Errorf("error = %v", err)
+				}
+				if tc.fails && err != nil && !strings.Contains(err.Error(), "the next cleanup or sync frees them") {
+					t.Errorf("error = %v", err)
+				}
+				if tc.left != (len(left) == 1 && left[0].Hash == on[0].Hash) || !tc.left && len(left) != 0 {
+					t.Errorf("left %q", names(left))
+				}
+				if n := len(marksOn(t, dir, id)); n != 2 {
+					t.Errorf("%d marks, want 2", n)
+				}
+				if fileHeld(t, dir, on[0].Hash) != tc.held || fileHeld(t, dir, on[1].Hash) != tc.fails {
+					t.Errorf("held = %v, %v", fileHeld(t, dir, on[0].Hash), fileHeld(t, dir, on[1].Hash))
+				}
+			})
+		})
+	}
+}
+
+// A file whose data git lost keeps no other from going, and goes itself.
+func TestCleanupPastALostFile(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
-		id, other := mustCreate(t, a, "One", ""), mustCreate(t, a, "Two", "")
-		f := attach(t, a, id, prepared(t, []byte("data"), "a.log"))[0]
-		p := planCleanup(t, a, byHashes(f.Hash))
-		a.SetReloadForTest(func(next func() error) error {
-			err := next()
-			withApp(t, dir, func(b *app.App) { attach(t, b, other, prepared(t, []byte("data"), "a.log")) })
-			return err
-		})
-		if left := cleanUp(t, a, p); len(left) != 0 || len(marksOn(t, dir, id)) != 1 {
-			t.Errorf("left %q, marks %v", names(left), marksOn(t, dir, id))
+		id := mustCreate(t, a, "One", "")
+		on := attach(t, a, id, prepared(t, []byte("lost"), "l.log"), prepared(t, []byte("good"), "g.log"))
+		object := filepath.Join(dir, ".git", "objects", on[0].Hash[:2], on[0].Hash[2:])
+		_ = os.Chmod(object, 0o644) // Windows does not remove a read-only file
+		if err := os.Remove(object); err != nil {
+			t.Fatal(err)
 		}
-		if !fileHeld(t, dir, f.Hash) {
-			t.Error("a file that a ticket names again is gone")
+		refs := func() string {
+			return gitOutIn(t, dir, "for-each-ref", "--format=%(refname)", "refs/tasker/files")
+		}
+		cleanUp(t, a, planCleanup(t, a, byHashes(on[1].Hash)))
+		if got := refs(); strings.Contains(got, on[1].Hash) || !strings.Contains(got, on[0].Hash) {
+			t.Errorf("refs = %q, want the lost file's alone", got)
+		}
+		cleanUp(t, a, planCleanup(t, a, byHashes(on[0].Hash)))
+		if got := strings.TrimSpace(refs()); got != "" {
+			t.Errorf("refs = %q, want none", got)
 		}
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -199,13 +200,38 @@ func fileRefs(gitDir string) (map[string]bool, error) {
 	return held, nil
 }
 
-// dropFileRefs deletes the refs of hashes that fileRefs lists, all or none. It
-// fails, and deletes none, when the board is not at the commit board by then.
+// dropFileRefs deletes the refs of hashes that fileRefs lists, all or none, and
+// those whose object is lost, which fileRefs fails on. It fails, and deletes
+// none, when the board is not at the commit board by then.
 func dropFileRefs(gitDir string, hashes []string, board string) error {
 	if len(hashes) == 0 {
 		return nil
 	}
-	held, err := fileRefs(gitDir)
+	refs, err := lenientFileRefs(gitDir)
+	if err != nil {
+		return err
+	}
+	held := map[string]bool{}
+	for _, h := range refs {
+		if slices.Contains(hashes, h) {
+			held[h] = true
+		}
+	}
+	if len(held) == 0 {
+		return nil
+	}
+	err = objectSizes(gitDir, nil, func(w io.Writer) error {
+		for _, h := range refs {
+			if _, err := io.WriteString(w, h+"\n"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, func(hash, kind string, _ int64) {
+		if kind != "blob" {
+			delete(held, hash) // no file's
+		}
+	})
 	if err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -272,6 +273,9 @@ func filesByHash(n namedFiles, use gitbug.DiskUse, prefixes []string) ([]*task.C
 		case n.isBroken(hash):
 			return nil, fmt.Errorf("tasker: file %s is also in a record that this tasker cannot read; it stays", given)
 		case f == nil && n.covered[hash]:
+			if _, here := use.Files[hash]; here {
+				return nil, fmt.Errorf("tasker: file %s was already cleaned up, but is still here: the next cleanup or sync frees it", given)
+			}
 			return nil, fmt.Errorf("tasker: file %s was already cleaned up", given)
 		case f == nil:
 			return nil, fmt.Errorf("tasker: file %s stays: no task names it", given)
@@ -366,11 +370,12 @@ func (a *App) closedFor(f *task.CleanupFile, olderThan time.Duration, now time.T
 // Cleanup marks the files of p that are still as p has them, all in one board
 // commit, and then deletes the refs here of all that the board says is cleaned
 // up, also by an earlier cleanup that did not get that far. It returns the
-// files of p that it left because their tickets changed.
+// files of p that it left because their tickets changed, also beside a
+// NotDroppedError: then the marks landed, and the refs here stayed.
 //
-// The marks land only on the board that the files were checked on; when it
-// moved, they are checked again. The refs go only while the board is the one
-// read back after the marks, else they stay for the next cleanup or sync.
+// The marks land only on the board that the files were checked on, and the
+// refs go only while the board is the one read after the marks; each time it
+// moved, it is read and checked again.
 func (a *App) Cleanup(p task.CleanupPlan) (left []task.CleanupFile, err error) {
 	for try := 1; ; try++ {
 		if err := a.Reload(); err != nil {
@@ -398,12 +403,11 @@ func (a *App) Cleanup(p task.CleanupPlan) (left []task.CleanupFile, err error) {
 		}
 		if len(marks) > 0 {
 			if err := a.reloadAfterWrite(); err != nil {
-				return left, err
+				return left, &NotDroppedError{err}
 			}
 		}
-		break
+		return a.dropCleaned(p, left)
 	}
-	return left, a.dropCleaned()
 }
 
 // cleanupMarks is the marks for the files of p that the loaded board has as p
@@ -471,34 +475,47 @@ func sameUse(was, now task.CleanupFile) bool {
 	return true
 }
 
-// dropCleaned deletes the refs here of what the loaded board says is cleaned
-// up. When the board moved since, they stay: a ticket may name one again.
-func (a *App) dropCleaned() error {
-	uses := task.UsesOf(a.snaps, len(a.board.Stubs()))
-	if !uses.Settled {
-		return nil
-	}
-	held, err := a.repo.FileRefs()
-	if err != nil {
-		return notDropped(err)
-	}
-	var hashes []string
-	for h := range uses.Cleaned {
-		if held[h] {
-			hashes = append(hashes, h)
+// dropCleaned deletes the refs here of what the board says is cleaned up. When
+// the board moved, it is read and decided by again. It returns the files of p
+// that stay: left, and those that are wanted again since the marks.
+func (a *App) dropCleaned(p task.CleanupPlan, left []task.CleanupFile) (stay []task.CleanupFile, err error) {
+	defer a.RefreshFiles()
+	for try := 1; ; try++ {
+		if stubs := a.board.Stubs(); len(stubs) > 0 {
+			return left, &NotDroppedError{&task.UnreadableError{Task: stubs[0]}}
+		}
+		uses := task.UsesOf(a.snaps, 0)
+		stay = slices.Clone(left)
+		for _, f := range p.Files {
+			if !uses.Cleaned[f.Hash] && !slices.ContainsFunc(left, func(l task.CleanupFile) bool { return l.Hash == f.Hash }) {
+				stay = append(stay, f)
+			}
+		}
+		err := a.repo.DropFiles(slices.Sorted(maps.Keys(uses.Cleaned)), a.tip)
+		if err == nil {
+			return stay, nil
+		}
+		if !errors.Is(err, gitbug.ErrBoardMoved) {
+			return stay, &NotDroppedError{err}
+		}
+		if try == maxCleanupReads {
+			return stay, &NotDroppedError{errors.New("tasker: the board keeps changing")}
+		}
+		if err := a.reloadAfterWrite(); err != nil {
+			return stay, &NotDroppedError{err}
 		}
 	}
-	err = a.repo.DropFiles(hashes, a.tip)
-	a.RefreshFiles()
-	if err == nil || errors.Is(err, gitbug.ErrBoardMoved) {
-		return nil
-	}
-	return notDropped(err)
 }
 
-func notDropped(err error) error {
-	return fmt.Errorf("%w; what the board has as cleaned up is still here, and goes with the next cleanup or sync", err)
+// NotDroppedError is a cleanup whose marks are on the board, but whose refs
+// here stayed.
+type NotDroppedError struct{ Err error }
+
+func (e *NotDroppedError) Error() string {
+	return e.Err.Error() + "; the files are marked as cleaned up, but still here: the next cleanup or sync frees them"
 }
+
+func (e *NotDroppedError) Unwrap() error { return e.Err }
 
 // FileType is the ending of the name in lower case, the format of an image
 // without one, else "none".
