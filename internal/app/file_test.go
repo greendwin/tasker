@@ -166,7 +166,7 @@ func TestAttachRefusedStoresNothing(t *testing.T) {
 			t.Errorf("AttachFiles on no task: %v, want ErrNotFound", err)
 		}
 		var none *app.NoFileError
-		if _, err := a.ReplaceFile(id, 4, p); !errors.As(err, &none) || none.Number != 4 {
+		if _, _, err := a.ReplaceFile(id, 4, p); !errors.As(err, &none) || none.Number != 4 {
 			t.Errorf("ReplaceFile of no file: %v, want NoFileError", err)
 		} else if want := "tasker: " + render.HeaderRef(a.Board().Tasks[id]) + " has no file 4"; err.Error() != want {
 			t.Errorf("error %q, want %q", err, want)
@@ -220,9 +220,12 @@ func TestReplaceKeepsNumberAndName(t *testing.T) {
 		old := attach(t, a, id, testPicture(t, "shot.png", 1), testPicture(t, "", 2))[0]
 		replace := func(n int, p attachment.Prepared, want string) {
 			t.Helper()
-			got, err := a.ReplaceFile(id, n, p)
+			got, changed, err := a.ReplaceFile(id, n, p)
 			if err != nil {
 				t.Fatalf("ReplaceFile: %v", err)
+			}
+			if !changed {
+				t.Error("ReplaceFile says nothing changed")
 			}
 			if got.Number != n || got.Name != want {
 				t.Errorf("file %d %q, want %d %q", got.Number, got.Name, n, want)
@@ -631,9 +634,12 @@ func TestReplaceCleanedWithItself(t *testing.T) {
 		wantHeld(t, "the remote", remote, old[0].Hash, false)
 		wantHeld(t, "A", dir, old[0].Hash, false)
 
-		again, err := a.ReplaceFile(id, 1, p)
+		again, changed, err := a.ReplaceFile(id, 1, p)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !changed {
+			t.Error("a cleaned up file replaced by itself: changed = false")
 		}
 		if again.Hash != old[0].Hash || again.Number != 1 || !again.Added.After(old[0].Added) {
 			t.Errorf("replaced by %+v, want the same content, added later than %+v", again, old[0])
@@ -719,7 +725,7 @@ func TestAttachRefusesPastTheLastTime(t *testing.T) {
 		if got, err := a.AttachFiles(id, []attachment.Prepared{p}); err == nil || len(got) != 0 {
 			t.Errorf("AttachFiles = %v, %v; want an error", got, err)
 		}
-		if got, err := a.ReplaceFile(id, 1, p); err == nil {
+		if got, _, err := a.ReplaceFile(id, 1, p); err == nil {
 			t.Errorf("ReplaceFile = %v, want an error", got)
 		}
 		if got := boardTip(t, dir); got != tip {
@@ -819,7 +825,7 @@ func TestFilesOnABoardThatMoved(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
-		if got, err := a.ReplaceFile(id, 2, testPicture(t, "c.png", 3)); !errors.As(err, &none) {
+		if got, _, err := a.ReplaceFile(id, 2, testPicture(t, "c.png", 3)); !errors.As(err, &none) {
 			t.Errorf("ReplaceFile = %v, %v; want that there is no file 2", got, err)
 		}
 		wantFiles(t, a, id)
@@ -1126,6 +1132,65 @@ func TestRenameEndingRuleIsSafeNames(t *testing.T) {
 		}
 		if got := a.Board().Tasks[id].Files[0].Name; got != "x" {
 			t.Errorf("old name has no ending: got %q", got)
+		}
+	})
+}
+
+func TestReplaceWithItself(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		p := testPicture(t, "shot.png", 1)
+		old := attach(t, a, id, p)[0]
+		replace := func(p attachment.Prepared) (task.File, bool) {
+			t.Helper()
+			got, changed, err := a.ReplaceFile(id, 1, p)
+			if err != nil {
+				t.Fatalf("ReplaceFile: %v", err)
+			}
+			return got, changed
+		}
+
+		// The same content under the same name, given or kept: nothing is written.
+		tip := boardTip(t, dir)
+		for _, same := range []attachment.Prepared{p, testPicture(t, "", 1)} {
+			if got, changed := replace(same); changed || got != old {
+				t.Errorf("replaced by itself: %+v, %v; want %+v, false", got, changed, old)
+			}
+		}
+		if got := boardTip(t, dir); got != tip {
+			t.Error("replacing a file by itself wrote to the board")
+		}
+
+		// A name that is the same once it is made safe is the same.
+		if _, changed := replace(testPicture(t, "../shot.png", 1)); changed {
+			t.Error("a name the same after SafeName counts as new")
+		}
+
+		// A new name for the same content renames the record and keeps its time.
+		got, changed := replace(testPicture(t, "other.png", 1))
+		if !changed || got.Name != "other.png" || got.Hash != old.Hash || !got.Added.Equal(old.Added) {
+			t.Errorf("renamed by replacing: %+v, %v", got, changed)
+		}
+		wantFiles(t, a, id, "1 other.png")
+
+		// The data is not here: it is stored, and the board stays as it is.
+		cmd := exec.Command("git", "update-ref", "-d", fileRef(old.Hash))
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		tip = boardTip(t, dir)
+		if got, changed := replace(testPicture(t, "other.png", 1)); changed || got.Hash != old.Hash {
+			t.Errorf("replaced with the data away: %+v, %v", got, changed)
+		}
+		if !fileHeld(t, dir, old.Hash) {
+			t.Error("the data was not stored again")
+		}
+		if got := boardTip(t, dir); got != tip {
+			t.Error("storing the data again wrote to the board")
 		}
 	})
 }

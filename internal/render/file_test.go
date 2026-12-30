@@ -35,13 +35,14 @@ func TestDetailFiles(t *testing.T) {
 	}
 
 	ad7.Files = specFiles()
+	ad7.Files[1] = task.File{Number: 2, Hash: "b", Name: "crash.log", Bytes: 620 << 10, Added: ad7.Files[1].Added}
 	cleanUp(ad7, ad7.Files[2])
 	want := `
 Labels: crypto, security
 
 Files:
-  1  login-overlap.png  1760x1067  83 KB  2026-12-30 14:02
-  2                     1338x467   31 KB  2026-12-30 14:05
+  1  login-overlap.png  1760x1067   83 KB  2026-12-30 14:02
+  2  crash.log                     620 KB  2026-12-30 14:05
   3  old.png            cleaned up 2026-12-31
 
 Subtasks:

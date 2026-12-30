@@ -46,8 +46,9 @@ func newFilesCmd(e *env) *cobra.Command {
 			"that is a folder or ends in a slash is a folder; any other is the file name for\n" +
 			"a single file. A folder with a number for a name is written as ./2. No file is\n" +
 			"overwritten without --force.\n\n" +
-			"--open shows them in the system's viewer. A file that is not on this machine\n" +
-			"is named, and the others are saved or opened all the same.",
+			"--open shows the images among them in the system's viewer; any other file is\n" +
+			"named, to be saved with --save. A file that is not on this machine is named\n" +
+			"too, and the others are saved or opened all the same.",
 		Example: "  tasker files d9 --save\n" +
 			"  tasker files d9 2 --save ~/tmp\n" +
 			"  tasker files d9 2 --save ~/tmp/other.png\n" +
@@ -64,7 +65,7 @@ func newFilesCmd(e *env) *cobra.Command {
 	// there is read as an argument.
 	cmd.Flags().Lookup("save").NoOptDefVal = "."
 	cmd.Flags().BoolVar(&f.force, "force", false, "let --save overwrite files")
-	cmd.Flags().BoolVar(&f.open, "open", false, "open the files in the system's viewer")
+	cmd.Flags().BoolVar(&f.open, "open", false, "open the images in the system's viewer")
 	cmd.Flags().StringVar(&f.name, "rename", "", "give one file this `name`")
 	cmd.Flags().BoolVar(&f.remove, "remove", false, "take the files given off the task")
 	cmd.MarkFlagsMutuallyExclusive("save", "open", "rename", "remove")
@@ -125,7 +126,7 @@ func runFiles(e *env, ref string, args []string, f filesFlags) (err error) {
 			return saveFiles(e, files, single, f.savePath, f.force)
 		})
 	case f.open:
-		return withFiles(e, a, t, numbers, func(files []task.FileContent, _ bool) error { return openFiles(files) })
+		return withFiles(e, a, t, numbers, func(files []task.FileContent, _ bool) error { return openImages(e, files) })
 	}
 	return listFiles(e, a, t, numbers)
 }
@@ -228,6 +229,31 @@ func withFiles(e *env, a *app.App, t *task.Task, numbers []int, do func(files []
 		return errRefused
 	}
 	return err
+}
+
+// openImages opens the pictures among files. Each of the others is named on
+// stderr, and makes the command fail; with no picture the viewer is not started.
+func openImages(e *env, files []task.FileContent) error {
+	var images []task.FileContent
+	refused := false
+	for _, f := range files {
+		if f.IsImage() {
+			images = append(images, f)
+			continue
+		}
+		which := strings.TrimSpace(fmt.Sprintf("file %d %s", f.File.Number, render.StripControl(f.File.Name)))
+		printError(e, fmt.Errorf("tasker: %s: not an image; use --save", which))
+		refused = true
+	}
+	if len(images) > 0 {
+		if err := openFiles(images); err != nil {
+			return err
+		}
+	}
+	if refused {
+		return errRefused
+	}
+	return nil
 }
 
 // saveFiles writes the files to the folder or file name typed. All are

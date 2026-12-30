@@ -775,12 +775,16 @@ func TestFileCommandsHeadlineOnFailedReadBack(t *testing.T) {
 	if err := os.WriteFile(shot, buf.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	other := filepath.Join(t.TempDir(), "other.txt")
+	if err := os.WriteFile(other, []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		args []string
 		done string
 	}{
-		{[]string{"attach", tk.ID, shot}, "image 1 attached"},
-		{[]string{"attach", tk.ID, shot, "--replace", "1"}, "image 1 replaced"},
+		{[]string{"attach", tk.ID, shot}, "file 1 attached"},
+		{[]string{"attach", tk.ID, other, "--replace", "1"}, "file 1 replaced"},
 		{[]string{"files", tk.ID, "1", "--rename", "x"}, "file 1 renamed"},
 		{[]string{"files", tk.ID, "1", "--remove"}, "file 1 removed"},
 	} {

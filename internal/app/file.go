@@ -57,15 +57,18 @@ func (a *App) AttachFiles(ref string, imgs []attachment.Prepared) ([]task.File, 
 }
 
 // ReplaceFile puts a file in place of the one with that number. It keeps the
-// name too, unless img has one. A record with an error is as in AttachFiles.
-func (a *App) ReplaceFile(ref string, number int, img attachment.Prepared) (task.File, error) {
+// name too, unless img has one. changed says whether the board changed. The
+// same content under the same name changes nothing, unless the record was
+// cleaned up: then it is written anew. A record with an error is as in
+// AttachFiles.
+func (a *App) ReplaceFile(ref string, number int, img attachment.Prepared) (f task.File, changed bool, err error) {
 	t, err := a.fileTask(ref)
 	if err != nil {
-		return task.File{}, err
+		return task.File{}, false, err
 	}
 	old, err := pickFiles(t, []int{number})
 	if err != nil {
-		return task.File{}, err
+		return task.File{}, false, err
 	}
 	name := img.Name
 	if name == "" {
@@ -73,17 +76,24 @@ func (a *App) ReplaceFile(ref string, number int, img attachment.Prepared) (task
 	}
 	past, err := a.pastFiles(t)
 	if err != nil {
-		return task.File{}, err
+		return task.File{}, false, err
 	}
 	record, err := a.storeFile(past, img, number, name)
 	if err != nil {
-		return task.File{}, err
+		return task.File{}, false, err
+	}
+	if _, cleaned := t.CleanedAt(old[0]); !cleaned && record.Hash == old[0].Hash {
+		// The same file: only what the record says may change, not when it was added.
+		record.Added = old[0].Added
+		if record == old[0] {
+			return old[0], false, nil // storeFile has put the data back if it was not here
+		}
 	}
 	written, err := a.labelFiles(t.ID, []task.File{record}, a.storedFileLabels(t.ID, old))
 	if len(written) == 0 {
-		return task.File{}, err
+		return task.File{}, false, err
 	}
-	return written[0], err
+	return written[0], true, err
 }
 
 // RenameFile names a file and reports whether that changed its name.

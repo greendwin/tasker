@@ -349,7 +349,7 @@ func TestRevertLeavesWhatChangedSince(t *testing.T) {
 
 func replaceFile(t *testing.T, a *app.App, id string, number int, img attachment.Prepared) {
 	t.Helper()
-	if _, err := a.ReplaceFile(id, number, img); err != nil {
+	if _, _, err := a.ReplaceFile(id, number, img); err != nil {
 		t.Fatalf("ReplaceFile: %v", err)
 	}
 }

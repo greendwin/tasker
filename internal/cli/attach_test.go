@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"math/rand"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -56,7 +57,7 @@ func wantFiles(t *testing.T, dir, ref string, want ...string) {
 		got = append(got, strings.TrimSpace(strconv.Itoa(im.Number)+" "+im.Name))
 	}
 	if !slices.Equal(got, want) {
-		t.Errorf("images = %q, want %q", got, want)
+		t.Errorf("files = %q, want %q", got, want)
 	}
 }
 
@@ -95,7 +96,7 @@ func TestAttachFile(t *testing.T) {
 	before := boardSubjects(t, dir)
 
 	out := mustRun(t, dir, "attach", a, shot)
-	wantHeadline(t, out, "Task "+a+" image 1 attached")
+	wantHeadline(t, out, "Task "+a+" file 1 attached")
 	if !strings.Contains(out, "A") || !strings.Contains(out, "<<<") {
 		t.Errorf("the task is not shown in context:\n%s", out)
 	}
@@ -103,7 +104,7 @@ func TestAttachFile(t *testing.T) {
 
 	// A path is relative to the working directory; the name follows the format.
 	writeFile(t, pngBytes(t, 2), dir, "other.jpg")
-	wantHeadline(t, mustRun(t, dir, "attach", a, "other.jpg"), "Task "+a+" image 2 attached")
+	wantHeadline(t, mustRun(t, dir, "attach", a, "other.jpg"), "Task "+a+" file 2 attached")
 	wantFiles(t, dir, a, "1 shot.png", "2 other.png")
 
 	if view := mustRun(t, dir, "view", a); !strings.Contains(view, "\nFiles:\n  1  shot.png   3x2  1 KB  ") {
@@ -124,7 +125,7 @@ func TestAttachFlags(t *testing.T) {
 
 	before := boardSubjects(t, dir)
 	out := mustRun(t, dir, "attach", a, fresh, "--replace", "1")
-	wantHeadline(t, out, "Task "+a+" image 1 replaced")
+	wantHeadline(t, out, "Task "+a+" file 1 replaced")
 	requireOneCommit(t, dir, before, "tasker: attach "+headerRef(t, dir, a))
 	wantFiles(t, dir, a, "1 shot.png")
 	if filesOf(t, dir, a)[0].Hash == first.Hash {
@@ -205,7 +206,7 @@ func TestAttachClipboard(t *testing.T) {
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 
 	cli.StubClipboard(t, func() ([]byte, error) { return pngBytes(t, 1), nil })
-	wantHeadline(t, mustRun(t, dir, "attach", a), "Task "+a+" image 1 attached")
+	wantHeadline(t, mustRun(t, dir, "attach", a), "Task "+a+" file 1 attached")
 	mustRun(t, dir, "attach", a, "--name", "shot")
 	wantFiles(t, dir, a, "1", "2 shot.png")
 
@@ -220,12 +221,100 @@ func TestAttachClipboard(t *testing.T) {
 func TestAttachHelp(t *testing.T) {
 	t.Parallel()
 	out := mustRun(t, t.TempDir(), "attach", "--help")
-	for _, want := range []string{"SSH", "public"} {
+	for _, want := range []string{"SSH", "public", "256 colours", "1 MB", "5 MB", "tasker cleanup --unused", "copies"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the help lacks %q:\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "deleted") {
 		t.Errorf("the help says that images are deleted:\n%s", out)
+	}
+}
+
+func TestAttachSeveral(t *testing.T) {
+	t.Parallel()
+
+	dir, files := testrepo.New(t), t.TempDir()
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	spec := writeFile(t, []byte("# spec"), files, "spec.md")
+	shot := writeFile(t, pngBytes(t, 1), files, "shot.png")
+	mk := writeFile(t, []byte("all:\n"), files, "Makefile")
+
+	before := boardSubjects(t, dir)
+	out := mustRun(t, dir, "attach", a, spec, shot, mk)
+	wantHeadline(t, out, "Task "+a+" files 1, 2, 3 attached")
+	requireOneCommit(t, dir, before, "tasker: attach "+headerRef(t, dir, a))
+	wantFiles(t, dir, a, "1 spec.md", "2 shot.png", "3 Makefile")
+
+	// All or none: a second file that cannot be had leaves the ticket and the refs as they were.
+	bulky := writeFile(t, bytes.Repeat([]byte("x"), 5<<20+1), files, "bulky.log")
+	fresh := writeFile(t, []byte("new data"), files, "fresh.txt")
+	refs := fileRefs(t, dir)
+	for _, bad := range []struct{ path, word string }{
+		{filepath.Join(files, "none.txt"), "none.txt"},
+		{bulky, "bulky.log"},
+		{files, "folder"},
+	} {
+		wantRefused(t, dir, []string{"attach", a, fresh, bad.path}, bad.word)
+		wantFiles(t, dir, a, "1 spec.md", "2 shot.png", "3 Makefile")
+		if got := fileRefs(t, dir); got != refs {
+			t.Errorf("a refused attach left refs:\n%s\nwas:\n%s", got, refs)
+		}
+	}
+}
+
+// fileRefs lists the refs that hold files.
+func fileRefs(t *testing.T, dir string) string {
+	t.Helper()
+	cmd := exec.Command("git", "for-each-ref", "refs/tasker/files/")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+func TestAttachOneFileFlags(t *testing.T) {
+	t.Parallel()
+
+	dir, files := testrepo.New(t), t.TempDir()
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	one := writeFile(t, []byte("one"), files, "one.txt")
+	two := writeFile(t, []byte("two"), files, "two.txt")
+	mustRun(t, dir, "attach", a, one)
+	wantRefused(t, dir, []string{"attach", a, one, two, "--name", "x"}, "tasker: --name goes with one file")
+	wantRefused(t, dir, []string{"attach", a, one, two, "--replace", "1"}, "tasker: --replace goes with one file")
+}
+
+func TestReplaceWithItself(t *testing.T) {
+	t.Parallel()
+
+	dir, files := testrepo.New(t), t.TempDir()
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	spec := writeFile(t, []byte("# spec"), files, "spec.md")
+	mustRun(t, dir, "attach", a, spec)
+
+	tip := boardTip(t, dir)
+	out := mustRun(t, dir, "attach", a, spec, "--replace", "1")
+	wantHeadline(t, out, "Task "+a+" file 1 is already that")
+	mustRun(t, dir, "attach", a, spec, "--replace", "1", "--name", "spec.md")
+	if got := boardTip(t, dir); got != tip {
+		t.Error("replacing a file by itself wrote to the board")
+	}
+
+	out = mustRun(t, dir, "attach", a, spec, "--replace", "1", "--name", "plan.md")
+	wantHeadline(t, out, "Task "+a+" file 1 renamed")
+	wantFiles(t, dir, a, "1 plan.md")
+
+	// The data is not here: it is stored, and the board stays.
+	loseFile(t, dir, a, 1)
+	tip = boardTip(t, dir)
+	mustRun(t, dir, "attach", a, spec, "--replace", "1")
+	if got := boardTip(t, dir); got != tip {
+		t.Error("storing the data again wrote to the board")
+	}
+	if out := mustRun(t, dir, "files", a); strings.Contains(out, "not on this machine") {
+		t.Errorf("the data is still not here:\n%s", out)
 	}
 }

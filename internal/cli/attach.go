@@ -2,10 +2,13 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/attachment"
@@ -30,39 +33,46 @@ func newAttachCmd(e *env) *cobra.Command {
 	var f attachFlags
 	var replace int
 	cmd := &cobra.Command{
-		Use:   "attach <ref> [<file>]",
-		Short: "Attach an image to a task",
-		Long: "Attach an image to a task: a PNG, JPEG or GIF file, or the image in the\n" +
+		Use:   "attach <ref> [<file>...]",
+		Short: "Attach files to a task",
+		Long: "Attach files to a task: any regular file, several at once, or the image in the\n" +
 			"clipboard when no file is given. Over SSH that is the clipboard of the remote\n" +
-			"machine.\n\n" +
+			"machine. All files are attached in one step, or none.\n\n" +
 			"A PNG or JPEG is stored as a PNG with at most 256 colours, in its own size in\n" +
-			"pixels, unless that is no smaller. A GIF, an animated PNG, a JPEG that carries\n" +
-			"a rotation, and anything given with --original are stored as the file is. What\n" +
-			"is stored may take up to 1 MB.\n\n" +
-			"tasker sync sends images along with the board: a screenshot synced to a public\n" +
-			"repository is public, and removing it later does not take it back.",
-		Args:              cobra.RangeArgs(1, 2),
+			"pixels, unless that is no smaller; what is stored may take up to 1 MB. A GIF, an\n" +
+			"animated PNG, a JPEG that carries a rotation, and anything given with --original\n" +
+			"are stored as the file is. Any other file is stored as it is, and may take up to\n" +
+			"5 MB.\n\n" +
+			"--replace with the same content and name changes nothing.\n\n" +
+			"tasker sync sends files along with the board: a file synced to a public\n" +
+			"repository is public. Taking it off the task does not take it back;\n" +
+			"tasker cleanup --unused does, but not from copies that were already made.",
+		Args:              cobra.MinimumNArgs(1),
 		ValidArgsFunction: e.completeAttach,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("replace") {
 				f.replace = &replace
 			}
-			file := ""
-			if len(args) > 1 {
-				file = args[1]
-			}
-			return runAttach(cmd.Context(), e, args[0], file, len(args) > 1, f)
+			return runAttach(cmd.Context(), e, args[0], args[1:], f)
 		},
 	}
-	cmd.Flags().StringVar(&f.name, "name", "", "the image's `name`; a file gives its own")
-	cmd.Flags().BoolVar(&f.original, "original", false, "do not shrink the image")
+	cmd.Flags().StringVar(&f.name, "name", "", "the file's `name`; a file gives its own")
+	cmd.Flags().BoolVar(&f.original, "original", false, "do not shrink an image")
 	cmd.Flags().IntVar(&replace, "replace", 0,
-		"put the image in place of the one with this `number`; it keeps the name unless --name is given")
+		"put the file in place of the one with this `number`; it keeps the name unless --name is given")
 	completeFlag(cmd, "replace", e.completeFileNumbers)
 	return cmd
 }
 
-func runAttach(ctx context.Context, e *env, ref, file string, fromFile bool, f attachFlags) (err error) {
+func runAttach(ctx context.Context, e *env, ref string, given []string, f attachFlags) (err error) {
+	if len(given) > 1 {
+		switch {
+		case f.name != "":
+			return errors.New("tasker: --name goes with one file")
+		case f.replace != nil:
+			return errors.New("tasker: --replace goes with one file")
+		}
+	}
 	a, err := e.open()
 	if err != nil {
 		return err
@@ -83,51 +93,80 @@ func runAttach(ctx context.Context, e *env, ref, file string, fromFile bool, f a
 			return &app.NoFileError{Ref: render.HeaderRef(t), Number: *f.replace}
 		}
 	}
-	var data []byte
-	name := f.name
-	if fromFile {
-		if data, err = readGiven(e.path(file), file); err != nil {
+	// Every file is read and prepared before one is stored.
+	var prepared []attachment.Prepared
+	for _, file := range given {
+		data, err := readGiven(e.path(file), file)
+		if err != nil {
 			return err
 		}
+		name := f.name
 		if name == "" && f.replace == nil {
 			name = filepath.Base(file)
 		}
-	} else if data, err = readClipboard(ctx); err != nil {
-		return err
+		img, err := attachment.Prepare(data, name, f.original)
+		if err != nil {
+			return err
+		}
+		prepared = append(prepared, img)
 	}
-	img, err := attachment.Prepare(data, name, f.original)
-	if err == nil && !fromFile && !img.IsImage() {
-		err = picture.ErrUnknownFormat // the clipboard gives pictures only
+	if len(given) == 0 {
+		data, err := readClipboard(ctx)
+		if err != nil {
+			return err
+		}
+		img, err := attachment.Prepare(data, f.name, f.original)
+		if err == nil && !img.IsImage() {
+			err = picture.ErrUnknownFormat // the clipboard gives pictures only
+		}
+		if err != nil {
+			return err
+		}
+		prepared = append(prepared, img)
 	}
-	if err != nil {
-		return err
+	if f.name != "" && prepared[0].Name == "" {
+		return fmt.Errorf("tasker: %q cannot be the name of a file", f.name)
 	}
-	if f.name != "" && img.Name == "" {
-		return fmt.Errorf("tasker: %q cannot be the name of an image", f.name)
-	}
-	return e.command(a, func() (render.Summary, error) { return attachRun(e, a, t.ID, img, f.replace) })
+	return e.command(a, func() (render.Summary, error) { return attachRun(e, a, t.ID, prepared, f.replace) })
 }
 
-func attachRun(e *env, a *app.App, id string, img attachment.Prepared, replace *int) (render.Summary, error) {
+func attachRun(e *env, a *app.App, id string, files []attachment.Prepared, replace *int) (render.Summary, error) {
 	named, err := a.Board().Resolve(id)
 	if err != nil {
 		return render.Summary{}, err
 	}
-	var added []task.File
-	did := "attached"
-	if replace == nil {
-		added, err = a.AttachFiles(id, []attachment.Prepared{img})
-	} else {
-		did = "replaced"
-		var im task.File
-		if im, err = a.ReplaceFile(id, *replace, img); im.Number != 0 {
-			added = []task.File{im}
-		}
+	if replace != nil {
+		return replaceRun(e, a, named, *replace, files[0])
 	}
+	added, err := a.AttachFiles(id, files)
 	if len(added) == 0 {
 		return render.Summary{}, err
 	}
-	return printFilesChanged(e, a, named, "attach", fmt.Sprintf("image %d %s", added[0].Number, did), err)
+	which := make([]string, len(added))
+	for i, f := range added {
+		which[i] = strconv.Itoa(f.Number)
+	}
+	noun := "file "
+	if len(added) > 1 {
+		noun = "files "
+	}
+	return printFilesChanged(e, a, named, "attach", noun+strings.Join(which, ", ")+" attached", err)
+}
+
+func replaceRun(e *env, a *app.App, named *task.Task, number int, img attachment.Prepared) (render.Summary, error) {
+	old, _ := named.FileNumbered(number)
+	got, changed, err := a.ReplaceFile(named.ID, number, img)
+	if err != nil && !changed {
+		return render.Summary{}, err
+	}
+	if !changed {
+		return render.Summary{}, printUpdated(e, a, named.ID, false, "", fmt.Sprintf("file %d is already that", number))
+	}
+	did := "replaced"
+	if got.Hash == old.Hash && got.Added.Equal(old.Added) {
+		did = "renamed" // only the name differs
+	}
+	return printFilesChanged(e, a, named, "attach", fmt.Sprintf("file %d %s", number, did), err)
 }
 
 // printFilesChanged is what a command that changed the files of named

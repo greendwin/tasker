@@ -105,9 +105,9 @@ func completeFileNames(*cobra.Command, []string, string) ([]cobra.Completion, co
 	return nil, cobra.ShellCompDirectiveDefault
 }
 
-// completeAttach offers the open tasks, then file names.
+// completeAttach offers the open tasks, then file names, any number of them.
 func (e *env) completeAttach(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
-	if len(args) == 1 {
+	if len(args) >= 1 {
 		return completeFileNames(cmd, args, toComplete)
 	}
 	return e.completeRefs(1)(cmd, args, toComplete)

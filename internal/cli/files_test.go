@@ -338,6 +338,84 @@ func TestFilesOpen(t *testing.T) {
 	wantRefused(t, dir, []string{"files", a, "2", "--open"}, "tasker: no viewer")
 }
 
+// Serial: it swaps the viewer.
+func TestFilesOpenImagesOnly(t *testing.T) {
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	files := t.TempDir()
+	mustRun(t, dir, "attach", a, writeFile(t, pngBytes(t, 1), files, "shot.png"), writeFile(t, []byte("boom\n"), files, "crash.log"))
+	// The record says image over the content of a script.
+	board, err := app.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = board.AttachFiles(a, []attachment.Prepared{{Data: []byte("#!/bin/sh\n"), Format: picture.PNG, Width: 3, Height: 2, Name: "fake.png"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := board.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var opened []int
+	var calls int
+	cli.StubViewer(t, func(files []task.FileContent) error {
+		calls++
+		opened = nil
+		for _, f := range files {
+			opened = append(opened, f.File.Number)
+		}
+		return nil
+	})
+	wantRefused(t, dir, []string{"files", a, "--open"},
+		"file 2 crash.log: not an image; use --save", "file 3 fake.png: not an image; use --save")
+	if !slices.Equal(opened, []int{1}) {
+		t.Errorf("opened %v, want the picture alone", opened)
+	}
+
+	calls = 0
+	wantRefused(t, dir, []string{"files", a, "2", "3", "--open"}, "file 2 crash.log: not an image")
+	if calls != 0 {
+		t.Error("the viewer was started with no image to open")
+	}
+}
+
+func TestFilesSaveMode(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("no execute bits")
+	}
+
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	files, out := t.TempDir(), t.TempDir()
+	script := writeFile(t, []byte("#!/bin/sh\n"), files, "run.sh")
+	if err := os.Chmod(script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, dir, "attach", a, script)
+
+	mode := func() os.FileMode {
+		t.Helper()
+		info, err := os.Stat(filepath.Join(out, "run.sh"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Mode()
+	}
+	mustRun(t, dir, "files", a, "--save", out)
+	if mode()&0o111 != 0 {
+		t.Errorf("saved with mode %v", mode())
+	}
+	if err := os.Chmod(filepath.Join(out, "run.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, dir, "files", a, "--save", out, "--force")
+	if mode()&0o111 != 0 {
+		t.Errorf("saved over an executable with mode %v", mode())
+	}
+}
+
 func TestFilesRemoveNeedsANumber(t *testing.T) {
 	t.Parallel()
 

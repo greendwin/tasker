@@ -220,7 +220,6 @@ func TestCompleteFiles(t *testing.T) {
 		{[]string{"files", "zz", ""}, nil},
 		{[]string{"attach", a, "--replace", ""}, []string{one, two, three}},
 		{[]string{"attach", a, "--name", ""}, nil},
-		{[]string{"attach", a, "shot.png", ""}, nil},
 	} {
 		wantCompletions(t, dir, tc.args, tc.want)
 	}
@@ -231,6 +230,8 @@ func TestCompleteFiles(t *testing.T) {
 		args, want []string
 	}{
 		{[]string{"attach", a, ""}, nil},
+		{[]string{"attach", a, "shot.png", ""}, nil},
+		{[]string{"attach", a, "shot.png", "log.txt", ""}, nil},
 		{[]string{"files", a, "--save", ""}, []string{one, two, three}},
 		{[]string{"files", a, "--save="}, nil},
 	} {
