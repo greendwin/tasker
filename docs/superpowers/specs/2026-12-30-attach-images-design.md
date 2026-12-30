@@ -75,10 +75,13 @@ come back.
 
 ### Shrinking
 
-- An image is stored as a PNG with at most 256 colours, in its original pixel size. On six
-  UI screenshots of 109–429 KB this gave 31–114 KB, smaller than JPEG at quality 80 on every
-  one. The quality was not compared by eye: do that on real screenshots before settling the
-  way the colours are picked.
+- An image is stored as a PNG with at most 256 colours, in its original pixel size. On ten
+  UI screenshots (git-bug's and pprof's) of 109–429 KB this gives 35–122 KB.
+- Compared by eye, whole and zoomed: plain median cut turned the faint background of a
+  panel into that of the page and left grey fringes on small coloured text. So the colours
+  that fill areas are kept exactly, and the rest are split by how far apart they are more
+  than by how many pixels they have. With that, panels, labels, icons and text edges look
+  the same as before; only faint tints on the edges of zoomed letters differ.
 - Whichever is smaller is stored, the shrunk image or the given file **(call)**.
 - `--original` stores the file as it is.
 - Accepted: PNG, JPEG and GIF, recognised by content, not by name **(call)**. Anything else
