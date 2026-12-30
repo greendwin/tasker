@@ -194,11 +194,11 @@ var ErrStagingOnly = errors.New("tasker: refs/tasker/upgrade holds an unfinished
 // checkStagingRef refuses, changing nothing, a refs/tasker/upgrade that is
 // the only place the tasks are.
 func checkStagingRef(ctx context.Context, src repoObjects) error {
-	staging, err := optionalRef(ctx, src.objects, boardRefNamespace, stagingRefKey)
+	staging, err := optionalRef(ctx, src.objects, src.gitDir, boardRefNamespace, stagingRefKey)
 	if err != nil || staging == "" {
 		return err
 	}
-	board, err := optionalRef(ctx, src.objects, boardRefNamespace, boardRefKey)
+	board, err := optionalRef(ctx, src.objects, src.gitDir, boardRefNamespace, boardRefKey)
 	if err != nil || board != "" {
 		return err
 	}
@@ -215,7 +215,7 @@ func checkStagingRef(ctx context.Context, src repoObjects) error {
 // removeStagingRef deletes the refs/tasker/upgrade a 0.5 upgrade left,
 // reporting whether there was one.
 func removeStagingRef(ctx context.Context, src repoObjects) (bool, error) {
-	staging, err := optionalRef(ctx, src.objects, boardRefNamespace, stagingRefKey)
+	staging, err := optionalRef(ctx, src.objects, src.gitDir, boardRefNamespace, stagingRefKey)
 	if err != nil || staging == "" {
 		return false, err
 	}

@@ -324,7 +324,7 @@ func backoff(ctx context.Context, round int) error {
 func (s *boardStorage) trackingTree(ctx context.Context, remote string) (repository.Hash, string, error) {
 	ns := boardRefNamespace + "/remotes/" + remote
 	name := "refs/" + ns + "/" + boardRefKey
-	commit, err := s.ref.git.ResolveRef(ctx, ns, boardRefKey)
+	commit, err := resolveRef(ctx, s.ref.git, s.ref.gitDir, ns, boardRefKey)
 	if errors.Is(err, repository.ErrNotFound) {
 		return "", name, nil
 	}

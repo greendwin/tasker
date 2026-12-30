@@ -332,7 +332,7 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 			res, done, err = SyncResult{}, false, cerr
 		}
 	}()
-	tracking, err := optionalRef(ctx, s.objs.objects, s.trackingNS(), boardRefKey)
+	tracking, err := optionalRef(ctx, s.objs.objects, s.objs.gitDir, s.trackingNS(), boardRefKey)
 	if err != nil {
 		return SyncResult{}, false, err
 	}
@@ -341,7 +341,7 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 		"+"+boardRefName+"*:refs/"+s.scratch+"/"+boardRefKey+"*"); err != nil {
 		return SyncResult{}, false, netFailed(s.remote, err)
 	}
-	remoteTip, err := optionalRef(ctx, s.objs.objects, s.scratch, boardRefKey)
+	remoteTip, err := optionalRef(ctx, s.objs.objects, s.objs.gitDir, s.scratch, boardRefKey)
 	if err != nil {
 		return SyncResult{}, false, err
 	}
@@ -352,7 +352,7 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 		}
 		tracking = remoteTip
 	}
-	local, err := optionalRef(ctx, s.objs.objects, boardRefNamespace, boardRefKey)
+	local, err := optionalRef(ctx, s.objs.objects, s.objs.gitDir, boardRefNamespace, boardRefKey)
 	if err != nil {
 		return SyncResult{}, false, err
 	}
@@ -491,7 +491,7 @@ func (s *syncer) setTracking(next, old repository.Hash) (ok bool, err error) {
 	if code == 0 {
 		return true, nil
 	}
-	now, err := optionalRef(context.Background(), s.objs.objects, s.trackingNS(), boardRefKey)
+	now, err := optionalRef(context.Background(), s.objs.objects, s.objs.gitDir, s.trackingNS(), boardRefKey)
 	if err != nil {
 		return false, err
 	}

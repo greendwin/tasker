@@ -46,7 +46,7 @@ func open(dir string, source func(gitDir string) repository.ChangeSource) (*Repo
 	}
 	// The count only feeds a hint, so a repository whose refs cannot be
 	// listed opens as one with nothing to hint at.
-	unimported, err := listUnimportedTickets(context.Background(), o.objects)
+	unimported, err := listUnimportedTickets(context.Background(), o.objects, o.gitDir)
 	if err != nil {
 		unimported = 0
 	}
@@ -107,8 +107,8 @@ func openObjects(dir, cacheNamespace string) (o repoObjects, err error) {
 // unimportedTickets is, while refs/tasker/data does not exist, how many
 // git-bug tickets the repository has under the local refs/bugs; 0 once the
 // board exists, when git-bug's refs are git-bug's own business.
-func unimportedTickets(ctx context.Context, objects *repository.GoGitRepo) (int, error) {
-	board, err := optionalRef(ctx, objects, boardRefNamespace, boardRefKey)
+func unimportedTickets(ctx context.Context, objects *repository.GoGitRepo, gitDir string) (int, error) {
+	board, err := optionalRef(ctx, objects, gitDir, boardRefNamespace, boardRefKey)
 	if err != nil || board != "" {
 		return 0, err
 	}

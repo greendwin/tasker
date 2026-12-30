@@ -222,8 +222,8 @@ func splitOldRefs(refs map[string]repository.Hash) (local oldHeads, remotes map[
 }
 
 // optionalRef is the commit refs/<ns>/<key> points at, "" when it is absent.
-func optionalRef(ctx context.Context, git *repository.GoGitRepo, ns, key string) (repository.Hash, error) {
-	h, err := git.ResolveRef(ctx, ns, key)
+func optionalRef(ctx context.Context, git *repository.GoGitRepo, gitDir, ns, key string) (repository.Hash, error) {
+	h, err := resolveRef(ctx, git, gitDir, ns, key)
 	if errors.Is(err, repository.ErrNotFound) {
 		return "", nil
 	}

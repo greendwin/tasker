@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -84,9 +85,39 @@ func openBoardRefAt(git *repository.GoGitRepo, gitDir, configDir, ns, key string
 // name is the full ref name, as error texts show it.
 func (b *boardRef) name() string { return "refs/" + b.ns + "/" + b.key }
 
+// resolveRef is git.ResolveRef for refs/<ns>/<key>, except that a ref whose file
+// cannot be read is an error, after a wait of up to renameRetryWindow: Windows
+// can refuse to open it for a moment while another process replaces it. go-git
+// drops that error and answers from packed-refs, so a board there looked absent,
+// and a write then replaced it with a new one.
+func resolveRef(ctx context.Context, git *repository.GoGitRepo, gitDir, ns, key string) (repository.Hash, error) {
+	path := filepath.Join(gitDir, "refs", filepath.FromSlash(ns), key)
+	for giveUp := time.Now().Add(renameRetryWindow); ; {
+		text, err := readShared(path)
+		if h := strings.TrimSpace(text); err == nil && validHash(h) {
+			return repository.Hash(h), ctx.Err()
+		}
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			break // packed, absent, or a file for git-bug to judge
+		}
+		if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
+			break // left empty by git, which allows a packed ref beside it
+		}
+		if time.Now().After(giveUp) {
+			return "", err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(renameRetryPause):
+		}
+	}
+	return git.ResolveRef(ctx, ns, key)
+}
+
 // tip returns the board commit and its tree; both are "" when the ref is absent.
 func (b *boardRef) tip(ctx context.Context) (commit, tree repository.Hash, err error) {
-	commit, err = b.git.ResolveRef(ctx, b.ns, b.key)
+	commit, err = resolveRef(ctx, b.git, b.gitDir, b.ns, b.key)
 	if errors.Is(err, repository.ErrNotFound) {
 		return "", "", nil
 	}

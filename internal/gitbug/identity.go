@@ -159,7 +159,7 @@ func (r *Repo) gitBugIdentity(ctx context.Context) (*cache.IdentityCache, bool, 
 	if err != nil || id == "" {
 		return nil, false, err
 	}
-	head, err := optionalRef(ctx, r.board.objects, "identities", id.String())
+	head, err := optionalRef(ctx, r.board.objects, r.board.ref.gitDir, "identities", id.String())
 	if err != nil {
 		return nil, false, err
 	}

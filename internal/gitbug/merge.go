@@ -39,7 +39,7 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 		return SyncResult{}, false, err
 	}
 	// Resolving the identity may have written it onto the board.
-	now, err := optionalRef(ctx, s.objs.objects, boardRefNamespace, boardRefKey)
+	now, err := optionalRef(ctx, s.objs.objects, s.objs.gitDir, boardRefNamespace, boardRefKey)
 	if err != nil {
 		return SyncResult{}, false, err
 	}
@@ -66,7 +66,7 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 	}
 	// The merge read the remote's entities from the tracking ref; a commit
 	// naming remoteTip as a parent must hold what remoteTip holds.
-	tracking, err := optionalRef(ctx, s.objs.objects, s.trackingNS(), boardRefKey)
+	tracking, err := optionalRef(ctx, s.objs.objects, s.objs.gitDir, s.trackingNS(), boardRefKey)
 	if err != nil || tracking != remoteTip {
 		return SyncResult{}, false, err
 	}
@@ -126,7 +126,7 @@ func (s *syncer) heal(ctx context.Context, merged, remoteTip repository.Hash, se
 			s.add(SyncResult{Warnings: []string{"could not heal the merged board: " + strings.TrimPrefix(err.Error(), "tasker: ")}})
 		}
 	}
-	now, err := optionalRef(ctx, s.objs.objects, boardRefNamespace, boardRefKey)
+	now, err := optionalRef(ctx, s.objs.objects, s.objs.gitDir, boardRefNamespace, boardRefKey)
 	if err != nil {
 		return SyncResult{}, false, err
 	}
