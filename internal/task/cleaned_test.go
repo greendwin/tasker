@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-func cleaned(hash string, through, when int64) string {
-	return CleanedMark{Hash: hash, Through: time.Unix(through, 0), When: time.Unix(when, 0)}.Label()
+func cleaned(hash string, added, when int64) string {
+	return CleanedMark{Hash: hash, Added: time.Unix(added, 0), When: time.Unix(when, 0)}.Label()
 }
 
 func TestCleanedMark(t *testing.T) {
@@ -18,9 +18,9 @@ func TestCleanedMark(t *testing.T) {
 	long := strings.Repeat("0f", 32)
 	top := strconv.FormatInt(1<<40, 10)
 	for label, want := range map[string]CleanedMark{
-		"t:cleaned:" + hashA + ":5:9":                {Hash: hashA, Through: time.Unix(5, 0), When: time.Unix(9, 0)},
-		"t:cleaned:" + long + ":0:" + top:            {Hash: long, Through: time.Unix(0, 0), When: time.Unix(1<<40, 0)},
-		"t:cleaned:" + hashA + ":" + top + ":" + "0": {Hash: hashA, Through: time.Unix(1<<40, 0), When: time.Unix(0, 0)},
+		"t:cleaned:" + hashA + ":5:9":                {Hash: hashA, Added: time.Unix(5, 0), When: time.Unix(9, 0)},
+		"t:cleaned:" + long + ":0:" + top:            {Hash: long, Added: time.Unix(0, 0), When: time.Unix(1<<40, 0)},
+		"t:cleaned:" + hashA + ":" + top + ":" + "0": {Hash: hashA, Added: time.Unix(1<<40, 0), When: time.Unix(0, 0)},
 	} {
 		if got := want.Label(); got != label {
 			t.Errorf("Label() = %q, want %q", got, label)
@@ -62,7 +62,8 @@ func TestCleanedMark(t *testing.T) {
 func TestCleanedAt(t *testing.T) {
 	t.Parallel()
 
-	at5, at6, other := testFile(1, hashA, 5, "a.png"), testFile(2, hashA, 6, "b.png"), testFile(3, hashB, 4, "c.png")
+	at4, at5 := testFile(1, hashA, 4, "z.png"), testFile(2, hashA, 5, "a.png")
+	at6, other := testFile(3, hashA, 6, "b.png"), testFile(4, hashB, 5, "c.png")
 	want := func(tk *Task, f File, when int64) {
 		t.Helper()
 		got, ok := tk.CleanedAt(f)
@@ -70,22 +71,20 @@ func TestCleanedAt(t *testing.T) {
 			t.Errorf("CleanedAt(%s) = %d, %v; want %d", f.Name, got.Unix(), ok, when)
 		}
 	}
-	labels := []string{at5.Label(), at6.Label(), other.Label(), cleaned(hashA, 5, 9)}
-	_, tk := fileBoard(labels...)
+	_, tk := fileBoard(at4.Label(), at5.Label(), at6.Label(), other.Label(), cleaned(hashA, 5, 9))
+	want(tk, at4, 0)
 	want(tk, at5, 9)
 	want(tk, at6, 0)
 	want(tk, other, 0)
 
-	// The mark that covers the most counts, whichever comes first.
+	// The latest mark that covers it counts, whichever comes first.
 	for _, marks := range [][]string{
-		{cleaned(hashA, 5, 9), cleaned(hashA, 7, 8)},
-		{cleaned(hashA, 7, 8), cleaned(hashA, 5, 9)},
-		{cleaned(hashA, 7, 8), cleaned(hashA, 7, 6)},
-		{cleaned(hashA, 7, 6), cleaned(hashA, 7, 8)},
+		{cleaned(hashA, 5, 8), cleaned(hashA, 5, 9), cleaned(hashA, 6, 10)},
+		{cleaned(hashA, 6, 10), cleaned(hashA, 5, 9), cleaned(hashA, 5, 8)},
 	} {
 		_, tk := fileBoard(append(marks, at5.Label(), at6.Label())...)
-		want(tk, at5, 8)
-		want(tk, at6, 8)
+		want(tk, at5, 9)
+		want(tk, at6, 10)
 	}
 
 	renamed := at5
@@ -94,7 +93,7 @@ func TestCleanedAt(t *testing.T) {
 	want(tk, tk.Files[0], 9)
 
 	// Held twice, number 1 stays with the older record; the other moves on.
-	_, tk = fileBoard(testFile(1, hashB, 3, "b.png").Label(), at5.Label(), cleaned(hashA, 5, 9))
+	_, tk = fileBoard(testFile(1, hashB, 3, "b.png").Label(), testFile(1, hashA, 5, "a.png").Label(), cleaned(hashA, 5, 9))
 	moved, _ := tk.FileNumbered(2)
 	if moved.Hash != hashA {
 		t.Fatalf("files = %+v, want the second renumbered", tk.Files)
@@ -136,6 +135,7 @@ func TestUsesOf(t *testing.T) {
 	t.Parallel()
 
 	rec, mark := testFile(1, hashA, 5, "a.png").Label(), cleaned(hashA, 5, 9)
+	older := testFile(2, hashA, 4, "a.png").Label()
 	ticket := func(closed bool, labels ...string) Snapshot { return Snapshot{Closed: closed, Labels: labels} }
 	for name, tc := range map[string]struct {
 		snaps           []Snapshot
@@ -151,6 +151,8 @@ func TestUsesOf(t *testing.T) {
 		"covered on the other of two":      {[]Snapshot{ticket(true, rec), ticket(false, rec, mark)}, true, false},
 		"covered on both":                  {[]Snapshot{ticket(false, rec, mark), ticket(true, mark, rec)}, false, true},
 		"attached again":                   {[]Snapshot{ticket(false, rec, mark, testFile(2, hashA, 6, "a").Label())}, true, false},
+		"an older record unmarked":         {[]Snapshot{ticket(false, older, rec, mark)}, true, false},
+		"a mark for each record":           {[]Snapshot{ticket(false, older, rec, mark, cleaned(hashA, 4, 9))}, false, true},
 		"unreadable alone":                 {[]Snapshot{ticket(false, "t:file:new:"+hashA)}, false, false},
 		"unreadable beside a covered one":  {[]Snapshot{ticket(false, rec, mark, "t:file:new:"+hashA)}, false, false},
 		"unreadable on another, read last": {[]Snapshot{ticket(false, rec, mark), ticket(true, "t:file:new:"+hashA)}, false, false},

@@ -7,21 +7,21 @@ import (
 )
 
 // CleanedPrefix starts the label that says a file of the ticket was cleaned
-// up: t:cleaned:<hash>:<through>:<when>. The file's records stay on the ticket.
+// up: t:cleaned:<hash>:<added>:<when>. The file's record stays on the ticket.
 const CleanedPrefix = "t:cleaned:"
 
-// CleanedMark says that the ticket's records of the content Hash that were
-// added no later than Through were cleaned up at When. Through is the added
-// time of the latest record the mark was made for, not the time of the
-// cleanup: one that another clone added meanwhile must not be covered.
+// CleanedMark says that the ticket's record of the content Hash that was added
+// at Added was cleaned up at When. It says nothing of a record added at any other
+// time: another clone may have added one that whoever made the mark did not
+// see, and its clock may be behind.
 type CleanedMark struct {
-	Hash          string
-	Through, When time.Time
+	Hash        string
+	Added, When time.Time
 }
 
 // Label is the mark as stored on the ticket.
 func (m CleanedMark) Label() string {
-	return CleanedPrefix + m.Hash + ":" + strconv.FormatInt(m.Through.Unix(), 10) + ":" + strconv.FormatInt(m.When.Unix(), 10)
+	return CleanedPrefix + m.Hash + ":" + strconv.FormatInt(m.Added.Unix(), 10) + ":" + strconv.FormatInt(m.When.Unix(), 10)
 }
 
 // ParseCleaned reads a mark, and like ParseFile refuses all but what Label
@@ -35,33 +35,32 @@ func ParseCleaned(label string) (CleanedMark, bool) {
 	if len(parts) != 3 || !isFileHash(parts[0]) {
 		return CleanedMark{}, false
 	}
-	through, ok1 := parseTime(parts[1])
+	added, ok1 := parseTime(parts[1])
 	when, ok2 := parseTime(parts[2])
 	if !ok1 || !ok2 {
 		return CleanedMark{}, false
 	}
-	return CleanedMark{Hash: parts[0], Through: through, When: when}, true
+	return CleanedMark{Hash: parts[0], Added: added, When: when}, true
 }
 
 // Covers reports whether the mark says that f was cleaned up.
-func (m CleanedMark) Covers(f File) bool { return m.Hash == f.Hash && !f.Added.After(m.Through) }
+func (m CleanedMark) Covers(f File) bool { return m.Hash == f.Hash && m.Added.Equal(f.Added) }
 
 // CleanedAt is when f, a file of the ticket, was cleaned up; ok is false when
-// it was not. Of several marks the one that covers the most counts.
+// it was not. Of several marks that cover it the latest counts.
 func (t *Task) CleanedAt(f File) (when time.Time, ok bool) {
-	var last CleanedMark
 	for _, m := range t.Cleaned {
-		if m.Covers(f) && (!ok || m.Through.After(last.Through) || m.Through.Equal(last.Through) && m.When.After(last.When)) {
-			last, ok = m, true
+		if m.Covers(f) && (!ok || m.When.After(when)) {
+			when, ok = m.When, true
 		}
 	}
-	return last.When, ok
+	return when, ok
 }
 
 // NextAdded is the added time for a new record of hash: now, or just after the
-// latest record and mark of that content on the ticket. So no mark made without
-// seeing the new record covers it, whatever the clocks say. After a hostile
-// label it can be a time that ParseFile refuses.
+// latest record and mark of that content on the ticket, so that no mark there
+// covers the new record. After a hostile label it can be a time that ParseFile
+// refuses.
 func (t *Task) NextAdded(hash string, now time.Time) time.Time {
 	next := now.Unix()
 	for _, f := range t.Files {
@@ -71,7 +70,7 @@ func (t *Task) NextAdded(hash string, now time.Time) time.Time {
 	}
 	for _, m := range t.Cleaned {
 		if m.Hash == hash {
-			next = max(next, m.Through.Unix()+1)
+			next = max(next, m.Added.Unix()+1)
 		}
 	}
 	return time.Unix(next, 0)

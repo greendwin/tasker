@@ -851,9 +851,9 @@ func fileLabel(number int, hash string, added int64, name string) string {
 	return task.File{Number: number, Hash: hash, Format: "png", Width: 2, Height: 3, Bytes: 4, Added: time.Unix(added, 0), Name: name}.Label()
 }
 
-// markLabel says that the records of hash added until through were cleaned up.
-func markLabel(hash string, through int64) string {
-	return task.CleanedMark{Hash: hash, Through: time.Unix(through, 0), When: time.Unix(through+7200, 0)}.Label()
+// markLabel says that the record of hash added at added was cleaned up.
+func markLabel(hash string, added int64) string {
+	return task.CleanedMark{Hash: hash, Added: time.Unix(added, 0), When: time.Unix(added+7200, 0)}.Label()
 }
 
 // syncBoard syncs dir as its board says, without a warning.
@@ -1006,19 +1006,52 @@ func TestSyncCleanedAgainstRename(t *testing.T) {
 func TestSyncCleanedAgainstAttach(t *testing.T) {
 	t.Parallel()
 
+	// attachAgain puts the content on the ticket in dir, whose clock is ahead.
+	attachAgain := func(t *testing.T, s fileRepos, dir string, ahead time.Duration) {
+		t.Helper()
+		change(t, dir, func(r *Repo) {
+			storeFile(t, r, "picture")
+			snaps, _, err := r.Snapshots()
+			ok(t, err)
+			added := task.NewBoard(snaps).Tasks[s.id].NextAdded(s.hash, time.Unix(addedAt, 0).Add(ahead))
+			ok(t, r.SetLabels(s.id, []string{fileLabel(2, s.hash, added.Unix(), "again.png")}, nil))
+		})
+	}
 	for name, ahead := range map[string]time.Duration{"clock behind": -time.Hour, "same clock": 0, "clock ahead": time.Hour} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			inBothOrders(t, func(t *testing.T, s fileRepos, syncAll func()) {
-				change(t, s.b, func(r *Repo) {
-					snaps, _, err := r.Snapshots()
-					ok(t, err)
-					added := task.NewBoard(snaps).Tasks[s.id].NextAdded(s.hash, time.Unix(addedAt, 0).Add(ahead))
-					ok(t, r.SetLabels(s.id, []string{fileLabel(2, s.hash, added.Unix(), "again.png")}, nil))
-				})
+				attachAgain(t, s, s.b, ahead)
 				s.mark(t, s.a)
 				syncAll()
 				s.want(t, "attached meanwhile", true)
+			})
+		})
+	}
+	// Nor did B see the record that the mark was made for.
+	for name, ahead := range map[string]time.Duration{"clock behind, unseen": -time.Hour, "clock ahead, unseen": time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			inBothOrders(t, func(t *testing.T, s fileRepos, syncAll func()) {
+				record := fileLabel(1, s.hash, addedAt, "a.png")
+				change(t, s.a, func(r *Repo) { s.id = create(t, r, "Shared without a file") })
+				syncBoard(t, s.a)
+				syncBoard(t, s.b)
+				change(t, s.a, func(r *Repo) {
+					// The first ticket's use would keep the file.
+					snaps, _, err := r.Snapshots()
+					ok(t, err)
+					for _, snap := range snaps {
+						if slices.Contains(snap.Labels, record) {
+							ok(t, r.SetLabels(snap.ID, []string{markLabel(s.hash, addedAt)}, nil))
+						}
+					}
+					ok(t, r.SetLabels(s.id, []string{record}, nil))
+				})
+				attachAgain(t, s, s.b, ahead)
+				s.mark(t, s.a)
+				syncAll()
+				s.want(t, "attached meanwhile, unseen", true)
 			})
 		})
 	}

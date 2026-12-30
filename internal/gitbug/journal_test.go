@@ -364,7 +364,7 @@ func TestJournalCleanedFiles(t *testing.T) {
 
 	a, b := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	r := openJournal(t, testrepo.New(t))
-	id := create(t, r, "A", fileLabel(1, a, 5, ""), fileLabel(2, b, 5, ""), fileLabel(3, a, 4, ""), fileLabel(4, a, 6, ""))
+	id := create(t, r, "A", fileLabel(1, a, 5, ""), fileLabel(2, b, 5, ""), fileLabel(3, a, 5, ""), fileLabel(4, a, 6, ""), fileLabel(5, a, 4, ""))
 	ok(t, r.SetLabels(id, []string{markLabel(a, 5)}, nil))
 	ok(t, r.SetLabels(id, []string{markLabel(b, 4)}, nil))
 	ok(t, r.SetLabels(id, []string{fileLabel(7, a, 5, "")}, []string{fileLabel(1, a, 5, "")}))

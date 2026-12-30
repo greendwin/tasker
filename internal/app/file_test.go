@@ -480,7 +480,7 @@ func TestAttachReadBackFailureReportsTheFiles(t *testing.T) {
 // tasker cleanup in another process does.
 func markCleaned(t *testing.T, dir, id string, f task.File) {
 	t.Helper()
-	setRawLabels(t, dir, id, []string{task.CleanedMark{Hash: f.Hash, Through: f.Added, When: cleanedOn}.Label()}, nil)
+	setRawLabels(t, dir, id, []string{task.CleanedMark{Hash: f.Hash, Added: f.Added, When: cleanedOn}.Label()}, nil)
 }
 
 var cleanedOn = time.Unix(1798700000, 0)
@@ -655,7 +655,7 @@ func TestReplaceCleanedWithItself(t *testing.T) {
 	})
 }
 
-// A mark made elsewhere may cover a record that is off this ticket by now, so
+// A mark made elsewhere may be for a record that is off this ticket by now, so
 // a new one is later than that too.
 func TestAttachIsLaterThanARemovedRecord(t *testing.T) {
 	t.Parallel()
@@ -763,11 +763,13 @@ func TestUndoAttachKeepsAMark(t *testing.T) {
 		old := attach(t, a, id, p)[0]
 		var again task.File
 		step := act(t, a, func() error { again = attach(t, a, id, p)[0]; return nil })
+		markCleaned(t, dir, id, old)
 		markCleaned(t, dir, id, again)
 		revert(t, a, step)
 		wantFiles(t, a, id, "1 a.png")
-		if when, ok := a.Board().Tasks[id].CleanedAt(old); !ok || !when.Equal(cleanedOn) {
-			t.Errorf("CleanedAt = %v, %v; want the mark still there", when, ok)
+		tk := a.Board().Tasks[id]
+		if when, ok := tk.CleanedAt(old); !ok || !when.Equal(cleanedOn) || len(tk.Cleaned) != 2 {
+			t.Errorf("CleanedAt = %v, %v with marks %+v; want both still there", when, ok, tk.Cleaned)
 		}
 	})
 }

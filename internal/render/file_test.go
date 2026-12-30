@@ -22,7 +22,7 @@ func specFiles() []task.File {
 
 // cleanUp marks the file as cleaned up on 2026-12-31.
 func cleanUp(t *task.Task, f task.File) {
-	t.Cleaned = append(t.Cleaned, task.CleanedMark{Hash: f.Hash, Through: f.Added, When: time.Date(2026, 12, 31, 9, 0, 0, 0, time.Local)})
+	t.Cleaned = append(t.Cleaned, task.CleanedMark{Hash: f.Hash, Added: f.Added, When: time.Date(2026, 12, 31, 9, 0, 0, 0, time.Local)})
 }
 
 func TestDetailFiles(t *testing.T) {
