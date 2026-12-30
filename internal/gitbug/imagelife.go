@@ -9,10 +9,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/git-bug/git-bug/entities/bug"
 	"github.com/git-bug/git-bug/repository"
 
 	"github.com/greendwin/tasker/internal/task"
 )
+
+// duringImageLives, when set, is called once ImageLives has read the board and
+// before it checks that the board did not move. Tests only.
+var duringImageLives func()
 
 // ImageLives is what the board says of each of hashes at the time now. An
 // image is live while a task that is not closed names it, and for
@@ -66,6 +71,9 @@ func (r *Repo) ImageLives(hashes []string, now time.Time) (map[string]task.Image
 			dead = append(dead, h)
 		}
 	}
+	if duringImageLives != nil {
+		duringImageLives()
+	}
 	after, _, err := r.board.ref.tip(ctx)
 	if err != nil {
 		return nil, err
@@ -91,15 +99,16 @@ func namesImage(labels []string, hash string) bool {
 
 // lastImageUse is the last moment an image no open task names was in use: the
 // later of the last board commit that added or removed its name, a deleted
-// task's included, and the last closing of each task of closedOn, which name
-// it. known is false when no commit named it or a closing cannot be told.
+// task's included, and the last closing or reopening of each task of closedOn,
+// which name it. known is false when no commit named it or a closing cannot be
+// told.
 func (r *Repo) lastImageUse(j *journalReader, tip repository.Hash, hash string, closedOn []string) (used time.Time, known bool, err error) {
 	used, known, err = r.imageNamedAt(tip, hash)
 	if err != nil || !known {
 		return time.Time{}, false, err
 	}
 	for _, id := range closedOn {
-		at, ok := j.task(id).lastClosed()
+		at, ok := j.task(id).lastStatusChange()
 		if !ok {
 			return time.Time{}, false, nil
 		}
@@ -142,14 +151,16 @@ func (r *Repo) imageNamedAt(tip repository.Hash, hash string) (at time.Time, ok 
 	return at, ok, nil
 }
 
-// lastClosed is the latest time the task went from open to closed. ok is false
-// when it never did, or t is nil: a task that cannot be read.
-func (t *replayedTask) lastClosed() (at time.Time, ok bool) {
+// lastStatusChange is the latest time the task was closed or reopened. Every
+// such operation counts, whatever the state before it: of two clones that each
+// closed the task, the second closed a closed one once merged. ok is false when
+// there is none, or t is nil: a task that cannot be read.
+func (t *replayedTask) lastStatusChange() (at time.Time, ok bool) {
 	if t == nil {
 		return time.Time{}, false
 	}
-	for i, op := range t.ops {
-		if t.states[i].Status.Closed() || !t.states[i+1].Status.Closed() {
+	for _, op := range t.ops {
+		if _, status := op.(*bug.SetStatusOperation); !status {
 			continue
 		}
 		if !ok || op.Time().After(at) {

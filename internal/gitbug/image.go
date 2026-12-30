@@ -58,7 +58,10 @@ func (r *Repo) HoldImage(hash string) error {
 }
 
 // ReadImageData is the data of an image. The git binary reads it: another
-// process may have packed or fetched it since this Repo was opened.
+// process may have packed or fetched it since this Repo was opened. It reads any
+// blob of the repository, held by an image ref or not. A hash can come from
+// someone else's ticket, so before showing or sending the data a caller checks
+// that ImageRefs has it.
 func (r *Repo) ReadImageData(hash string) ([]byte, error) {
 	if !isFullHash(hash) {
 		return nil, badImageHash(hash)

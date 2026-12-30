@@ -39,12 +39,22 @@ func wantLife(t *testing.T, dir, hash string, now time.Time, want task.ImageLife
 // closeAt closes a task as if at the time at. The commit is of now.
 func closeAt(t *testing.T, r *Repo, id string, at time.Time) {
 	t.Helper()
+	setClosedAt(t, r, id, true, at)
+}
+
+// setClosedAt closes or reopens a task as if at the time at.
+func setClosedAt(t *testing.T, r *Repo, id string, closed bool, at time.Time) {
+	t.Helper()
 	ctx := context.Background()
 	author, err := r.author()
 	ok(t, err)
 	cached, err := r.cache.Bugs().Resolve(ctx, entity.Id(id))
 	ok(t, err)
-	_, err = cached.CloseRaw(author, at.Unix(), nil)
+	if closed {
+		_, err = cached.CloseRaw(author, at.Unix(), nil)
+	} else {
+		_, err = cached.OpenRaw(author, at.Unix(), nil)
+	}
 	ok(t, err)
 	ok(t, cached.Commit(ctx))
 }
@@ -133,6 +143,67 @@ func TestImageLivesFromTheLastClosing(t *testing.T) {
 	closeAt(t, r, id, time.Now().Add(10*day))
 	wantLife(t, dir, hash, time.Now().Add(23*day), task.ImageLive)
 	wantLife(t, dir, hash, time.Now().Add(25*day), task.ImageDead)
+}
+
+// Two clones closed the task before either saw the other's closing. Merged, the
+// later closing finds the task closed already, and still counts.
+func TestImageLivesFromTheLaterOfTwoClosings(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	ra := openJournal(t, a)
+	hash := storeImage(t, ra, "picture")
+	id := create(t, ra, "A", imageLabel(hash))
+	syncOK(t, a)
+	syncOK(t, b)
+
+	now := time.Now()
+	closeAt(t, ra, id, now.Add(1*day))
+	rb := openJournal(t, b)
+	ok(t, rb.SetTitle(id, "later")) // orders b's closing after a's
+	closeAt(t, rb, id, now.Add(20*day))
+	wantLife(t, b, hash, now.Add(33*day), task.ImageLive)
+	syncOK(t, a)
+	syncOK(t, b)
+	syncOK(t, a)
+	for _, dir := range []string{a, b} {
+		wantLife(t, dir, hash, now.Add(33*day), task.ImageLive)
+		wantLife(t, dir, hash, now.Add(35*day), task.ImageDead)
+	}
+}
+
+// A reopening shows the task in use too, when a closing ordered after it has
+// an earlier time.
+func TestImageLivesFromAReopening(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	r := openJournal(t, dir)
+	hash := storeImage(t, r, "picture")
+	id := create(t, r, "A", imageLabel(hash))
+	now := time.Now()
+	closeAt(t, r, id, now.Add(1*day))
+	setClosedAt(t, r, id, false, now.Add(20*day))
+	closeAt(t, r, id, now.Add(2*day))
+	wantLife(t, dir, hash, now.Add(33*day), task.ImageLive)
+	wantLife(t, dir, hash, now.Add(35*day), task.ImageDead)
+}
+
+// A write that lands while the board is being read may use the image again.
+// Serial: it sets duringImageLives.
+func TestImageLivesWhenTheBoardMovesMeanwhile(t *testing.T) {
+	dir := testrepo.New(t)
+	r := openJournal(t, dir)
+	hash := storeImage(t, r, "picture")
+	id := create(t, r, "A", imageLabel(hash))
+	ok(t, r.SetClosed(id, true))
+	later := time.Now().Add(15 * day)
+	wantLife(t, dir, hash, later, task.ImageDead)
+
+	duringImageLives = func() { ok(t, r.SetClosed(id, false)) }
+	t.Cleanup(func() { duringImageLives = nil })
+	wantLife(t, dir, hash, later, task.ImageUnknown)
 }
 
 func TestImageOnTwoTasksLives(t *testing.T) {
