@@ -13,9 +13,6 @@ import (
 	"github.com/greendwin/tasker/internal/tui"
 )
 
-// runTUIProgram runs the TUI; a variable so tests can make it fail.
-var runTUIProgram = tui.Run
-
 // stdin is where the TUI reads keys from; a variable so tests can replace it.
 var stdin io.Reader = os.Stdin
 
@@ -37,7 +34,7 @@ func newTUICmd(e *env) *cobra.Command {
 }
 
 func runTUI(e *env) (err error) {
-	if !isTerminal(e.stdout) {
+	if !e.isTerminal(e.stdout) {
 		return errors.New("tasker: tui needs a terminal")
 	}
 	a, err := e.openWatching()
@@ -55,7 +52,7 @@ func runTUI(e *env) (err error) {
 	o := tui.Options{Color: e.color(), Version: buildVersion(), Editor: argv, EditorErr: editorErr,
 		Warning: hintText(a.UnimportedTickets(), render.NewStyles(false)),
 		Started: func() { e.tuiRan = true }}
-	s := newTUISync(e.dir)
+	s := newTUISync(e)
 	o.Sync = s.run
 	o.Unsynced = func() (string, int) { return tuiUnsynced(e.dir) }
 	o.NewVersion = func() tui.NewVersion { return tuiNewVersion(e.dir) }
@@ -65,7 +62,11 @@ func runTUI(e *env) (err error) {
 	// The screen is closed by then. CallerExits still holds, so a signal the
 	// TUI quit on does not cut the sync off while it stops.
 	defer s.stop(e)
-	err = runTUIProgram(tuiSource{a}, o, stdin, e.stdout)
+	run := tui.Run
+	if e.tuiProgram != nil {
+		run = e.tuiProgram
+	}
+	err = run(tuiSource{a}, o, stdin, e.stdout)
 	var ended *tui.SignalError
 	if errors.As(err, &ended) {
 		return &exitStatusError{code: interrupt.ExitStatus(ended.Signal), err: err}

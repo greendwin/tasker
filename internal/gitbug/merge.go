@@ -25,14 +25,6 @@ import (
 // refs/<scratch>/merge.
 const mergeRefKey = "merge"
 
-// duringMerge, when set, is called after the entity merge and before the
-// board moves. Tests only.
-var duringMerge func()
-
-// afterPartial, when set, is called once keepPartial's commit has landed,
-// before it is classified. Tests only.
-var afterPartial func()
-
 // merge merges the diverged boards local and remoteTip, moves the board to
 // the merge and pushes it. done is false, with no error, when the board moved
 // under the merge or the push lost to a faster pusher: the next round starts
@@ -66,8 +58,8 @@ func (s *syncer) merge(ctx context.Context, local, remoteTip repository.Hash) (r
 	if err != nil {
 		return SyncResult{}, false, err
 	}
-	if duringMerge != nil {
-		duringMerge()
+	if s.hooks.merged != nil {
+		s.hooks.merged()
 	}
 	if ctx.Err() != nil {
 		return SyncResult{}, false, ErrSyncInterrupted
@@ -191,8 +183,8 @@ func (s *syncer) landPartial(ctx context.Context, board *boardRef, local, remote
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("tasker: moving %s: %w", boardRefName, err)
 	}
-	if afterPartial != nil {
-		afterPartial()
+	if s.hooks.partial != nil {
+		s.hooks.partial()
 	}
 	return s.classify(context.Background(), local, remoteTip, partial, false)
 }

@@ -15,8 +15,8 @@ import (
 
 // These tests are in-package because the question they ask — what tasker does
 // when its output *is* a terminal — cannot be asked from outside: a test writes
-// to a buffer, so the real answer is always "no colour". Swapping the isTerminal
-// seam is what lets the terminal case be stated at all, and with it the two
+// to a buffer, so the real answer is always "no colour". env's terminal seam
+// is what lets the terminal case be stated at all, and with it the two
 // overrides a reader relies on, --color=never and NO_COLOR.
 
 // clearNoColor guarantees NO_COLOR is unset for the duration of one test,
@@ -32,21 +32,16 @@ func clearNoColor(t *testing.T) {
 	}
 }
 
-// asTerminal makes exactly the given writers count as terminals for the
-// duration of one test.
-func asTerminal(t *testing.T, terminals ...io.Writer) {
-	t.Helper()
+// terminals is an env.terminal for which exactly the given writers are
+// terminals.
+func terminals(ws ...io.Writer) func(io.Writer) bool {
+	return func(w io.Writer) bool { return slices.Contains(ws, w) }
+}
 
-	prev := isTerminal
-	t.Cleanup(func() { isTerminal = prev })
-	isTerminal = func(w io.Writer) bool {
-		for _, term := range terminals {
-			if w == term {
-				return true
-			}
-		}
-		return false
-	}
+// runAs is Run over e, which holds the seams the test sets.
+func runAs(e *env, args []string, stdout, stderr io.Writer, dir string) int {
+	e.dir, e.stdout, e.stderr = dir, stdout, stderr
+	return runEnv(e, args, nil)
 }
 
 // seedForce builds a story with a task and an open subtask beneath it, and
@@ -88,13 +83,14 @@ func colorRef(t *testing.T, out string) string {
 // a reader redirected stderr into, on the grounds that some other stream was a
 // terminal.
 func TestARefusalIsPaintedForTheStreamItIsPrintedOn(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	ref := seedForce(t, dir)
 
 	var out, errOut bytes.Buffer
-	asTerminal(t, &out)
 
-	if code := Run([]string{"done", ref}, &out, &errOut, dir); code != 1 {
+	if code := runAs(&env{terminal: terminals(&out)}, []string{"done", ref}, &out, &errOut, dir); code != 1 {
 		t.Fatalf("exit %d, want 1\n%s%s", code, out.String(), errOut.String())
 	}
 	if errOut.String() == "" {
@@ -113,9 +109,8 @@ func TestARefusalOnATerminalStderrIsPainted(t *testing.T) {
 	ref := seedForce(t, dir)
 
 	var out, errOut bytes.Buffer
-	asTerminal(t, &errOut)
 
-	if code := Run([]string{"done", ref}, &out, &errOut, dir); code != 1 {
+	if code := runAs(&env{terminal: terminals(&errOut)}, []string{"done", ref}, &out, &errOut, dir); code != 1 {
 		t.Fatalf("exit %d, want 1\n%s%s", code, out.String(), errOut.String())
 	}
 	if !strings.Contains(errOut.String(), "\x1b") {
@@ -126,13 +121,14 @@ func TestARefusalOnATerminalStderrIsPainted(t *testing.T) {
 // --color=never is the reader's override: a terminal is painted by default, and
 // this is how that default is refused.
 func TestColorNeverLeavesATerminalUnpainted(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	seedForce(t, dir)
 
 	var out, errOut bytes.Buffer
-	asTerminal(t, &out, &errOut)
 
-	if code := Run([]string{"--color=never", "list"}, &out, &errOut, dir); code != 0 {
+	if code := runAs(&env{terminal: terminals(&out, &errOut)}, []string{"--color=never", "list"}, &out, &errOut, dir); code != 0 {
 		t.Fatalf("exit %d\n%s%s", code, out.String(), errOut.String())
 	}
 	if strings.Contains(out.String(), "\x1b") {
@@ -151,9 +147,8 @@ func TestNoColorLeavesATerminalUnpainted(t *testing.T) {
 		t.Setenv("NO_COLOR", value)
 
 		var out, errOut bytes.Buffer
-		asTerminal(t, &out, &errOut)
 
-		if code := Run([]string{"list"}, &out, &errOut, dir); code != 0 {
+		if code := runAs(&env{terminal: terminals(&out, &errOut)}, []string{"list"}, &out, &errOut, dir); code != 0 {
 			t.Fatalf("exit %d\n%s%s", code, out.String(), errOut.String())
 		}
 		if strings.Contains(out.String(), "\x1b") {
@@ -170,9 +165,8 @@ func TestATerminalIsPaintedByDefault(t *testing.T) {
 	seedForce(t, dir)
 
 	var out, errOut bytes.Buffer
-	asTerminal(t, &out, &errOut)
 
-	if code := Run([]string{"list"}, &out, &errOut, dir); code != 0 {
+	if code := runAs(&env{terminal: terminals(&out, &errOut)}, []string{"list"}, &out, &errOut, dir); code != 0 {
 		t.Fatalf("exit %d\n%s%s", code, out.String(), errOut.String())
 	}
 	if !strings.Contains(out.String(), "\x1b") {
@@ -187,8 +181,7 @@ func TestAnErrorsPrefixIsRed(t *testing.T) {
 	const plainErr = `tasker: no task matching "zz9"`
 
 	var out, errOut bytes.Buffer
-	asTerminal(t, &errOut)
-	if code := Run([]string{"view", "zz9"}, &out, &errOut, dir); code != 1 {
+	if code := runAs(&env{terminal: terminals(&errOut)}, []string{"view", "zz9"}, &out, &errOut, dir); code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
 	if got := errOut.String(); !strings.HasPrefix(got, "\x1b[31mtasker:\x1b[") || strings.Count(got, "\x1b") != 2 {
@@ -199,7 +192,7 @@ func TestAnErrorsPrefixIsRed(t *testing.T) {
 	}
 
 	errOut.Reset()
-	Run([]string{"--color=never", "view", "zz9"}, &out, &errOut, dir)
+	runAs(&env{terminal: terminals(&errOut)}, []string{"--color=never", "view", "zz9"}, &out, &errOut, dir)
 	if got := errOut.String(); !strings.HasPrefix(got, plainErr) {
 		t.Errorf("--color=never: stderr = %q", got)
 	}
@@ -208,6 +201,8 @@ func TestAnErrorsPrefixIsRed(t *testing.T) {
 // b5: help has bold headings and cyan commands and flags, and says the same as
 // it does plain.
 func TestHelpIsPainted(t *testing.T) {
+	t.Parallel()
+
 	const bold, cyan = "\x1b[1m", "\x1b[36m"
 	help := func(args ...string) string {
 		t.Helper()
@@ -252,7 +247,6 @@ func TestHelpIsPainted(t *testing.T) {
 func TestColorCountsAfterAMistake(t *testing.T) {
 	clearNoColor(t)
 	var out, errOut bytes.Buffer
-	asTerminal(t, &errOut)
 	for _, tt := range []struct {
 		args  []string
 		plain bool
@@ -267,7 +261,7 @@ func TestColorCountsAfterAMistake(t *testing.T) {
 		{[]string{"list", "--al", "--", "--color=never"}, false},
 	} {
 		errOut.Reset()
-		if code := Run(tt.args, &out, &errOut, t.TempDir()); code != 1 {
+		if code := runAs(&env{terminal: terminals(&errOut)}, tt.args, &out, &errOut, t.TempDir()); code != 1 {
 			t.Errorf("%q: exit %d, want 1", tt.args, code)
 		}
 		if got := errOut.String(); strings.Contains(got, "\x1b") == tt.plain || !strings.Contains(got, "tasker:") {

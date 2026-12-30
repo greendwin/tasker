@@ -64,6 +64,13 @@ func runMain(m *testing.M) int {
 			return 1
 		}
 	}
+	// These go before the core.sshCommand a test configures in its repository.
+	for _, k := range []string{"GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT"} {
+		if err := os.Unsetenv(k); err != nil {
+			fmt.Fprintln(os.Stderr, "testrepo:", err)
+			return 1
+		}
+	}
 	home = dir
 	return m.Run()
 }

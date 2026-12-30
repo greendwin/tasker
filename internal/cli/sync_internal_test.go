@@ -76,6 +76,8 @@ func summaryBoard(t *testing.T) (dir string, ids, refs []string) {
 }
 
 func TestSyncSummaryLines(t *testing.T) {
+	t.Parallel()
+
 	dir, ids, refs := summaryBoard(t)
 	title := func(i int) string {
 		a, err := app.Open(dir)
@@ -120,8 +122,8 @@ func TestSyncSummaryLines(t *testing.T) {
 				item("sent", 12), item("sent", 13))},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			stubSync(t, c.res, nil)
 			e, out := testEnv(dir, nil)
+			e.syncBoard = syncReturns(c.res, nil)
 			args := []string{"sync"}
 			if c.verbose {
 				args = append(args, "-v")
@@ -137,8 +139,11 @@ func TestSyncSummaryLines(t *testing.T) {
 }
 
 func TestSyncMergeFailedMessage(t *testing.T) {
+	t.Parallel()
+
 	dir, ids, refs := summaryBoard(t)
-	stubSync(t, gitbug.SyncResult{}, &gitbug.MergeFailedError{
+	e, out := testEnv(dir, nil)
+	e.syncBoard = syncReturns(gitbug.SyncResult{}, &gitbug.MergeFailedError{
 		Remote: "origin",
 		Failed: []gitbug.MergeFailure{
 			{ID: ids[0], Namespace: "bugs", Reason: "remote bug is not readable"},
@@ -148,7 +153,6 @@ func TestSyncMergeFailedMessage(t *testing.T) {
 		},
 		Merged: gitbug.SyncResult{Remote: "origin", Received: ids[1:2], Landed: true},
 	})
-	e, out := testEnv(dir, nil)
 	code := runEnv(e, []string{"sync"}, nil)
 	if want := "Synced with origin: received 1 task.\n  received  " + refs[1] + "  T"; !strings.HasPrefix(out.String(), want) {
 		t.Errorf("stdout = %q, want the summary first", out)
@@ -225,22 +229,21 @@ func TestSyncLeavesNoOpenedApp(t *testing.T) {
 	}
 }
 
-// stubSync makes the sync command's sync return res and err.
-func stubSync(t *testing.T, res gitbug.SyncResult, err error) {
-	t.Helper()
-	old := syncBoard
-	syncBoard = func(string, gitbug.SyncOptions) (gitbug.SyncResult, error) { return res, err }
-	t.Cleanup(func() { syncBoard = old })
+// syncReturns is an env.syncBoard that only returns res and err.
+func syncReturns(res gitbug.SyncResult, err error) func(string, gitbug.SyncOptions) (gitbug.SyncResult, error) {
+	return func(string, gitbug.SyncOptions) (gitbug.SyncResult, error) { return res, err }
 }
 
 func TestSyncPartialPrintsWhatWentOut(t *testing.T) {
+	t.Parallel()
+
 	dir, id := syncedClone(t)
 	errRecord := errors.New("tasker: could not record what was sent to origin: locked; run tasker sync again")
-	stubSync(t, gitbug.SyncResult{}, &gitbug.PartialSyncError{
+	e, out := testEnv(dir, nil)
+	e.syncBoard = syncReturns(gitbug.SyncResult{}, &gitbug.PartialSyncError{
 		Result: gitbug.SyncResult{Remote: "origin", Sent: []string{id}, Landed: true},
 		Err:    errRecord,
 	})
-	e, out := testEnv(dir, nil)
 	code := runEnv(e, []string{"sync"}, nil)
 	if got := out.String(); got != "Synced with origin: sent 1 task.\n" {
 		t.Errorf("stdout = %q, want the summary of what was sent", got)
@@ -252,10 +255,12 @@ func TestSyncPartialPrintsWhatWentOut(t *testing.T) {
 }
 
 func TestSyncPrintsWarnings(t *testing.T) {
+	t.Parallel()
+
 	dir, _ := syncedClone(t)
-	stubSync(t, gitbug.SyncResult{Remote: "origin",
-		Warnings: []string{"could not remove scratch refs: locked"}}, nil)
 	e, out := testEnv(dir, nil)
+	e.syncBoard = syncReturns(gitbug.SyncResult{Remote: "origin",
+		Warnings: []string{"could not remove scratch refs: locked"}}, nil)
 	code := runEnv(e, []string{"sync"}, nil)
 	errOut := e.stderr.(*bytes.Buffer).String()
 	if code != 0 || out.String() != "Up to date with origin.\n" ||
@@ -298,9 +303,9 @@ func TestSyncInterruptedExitStatus(t *testing.T) {
 // was interrupted.
 func TestSyncFinishedDespiteSignal(t *testing.T) {
 	dir, _ := syncedClone(t)
-	stubSync(t, gitbug.SyncResult{Remote: "origin"}, nil)
 	stubSignals(t, context.Background(), os.Interrupt)
 	e, out := testEnv(dir, nil)
+	e.syncBoard = syncReturns(gitbug.SyncResult{Remote: "origin"}, nil)
 	code := runEnv(e, []string{"sync"}, nil)
 	errOut := e.stderr.(*bytes.Buffer).String()
 	if code != 130 || out.String() != "Up to date with origin.\n" ||
@@ -332,9 +337,9 @@ func TestListenSignalsWithoutSignal(t *testing.T) {
 // can fail before the signal cancels the sync.
 func TestSyncFailureAfterSignalIsInterrupt(t *testing.T) {
 	dir, _ := syncedClone(t)
-	stubSync(t, gitbug.SyncResult{}, errors.New("tasker: git fetch origin: killed by signal"))
 	stubSignals(t, context.Background(), os.Interrupt)
 	e, _ := testEnv(dir, nil)
+	e.syncBoard = syncReturns(gitbug.SyncResult{}, errors.New("tasker: git fetch origin: killed by signal"))
 	code := runEnv(e, []string{"sync"}, nil)
 	if errOut := e.stderr.(*bytes.Buffer).String(); code != 130 || errOut != "tasker: interrupted\n" {
 		t.Errorf("exit %d, stderr %q", code, errOut)
@@ -345,12 +350,12 @@ func TestSyncFailureAfterSignalIsInterrupt(t *testing.T) {
 // was interrupted.
 func TestSyncInterruptedDuringFailedMergeListsTheFailures(t *testing.T) {
 	dir, _ := syncedClone(t)
-	stubSync(t, gitbug.SyncResult{}, errors.Join(gitbug.ErrSyncInterrupted, &gitbug.MergeFailedError{
+	stubSignals(t, context.Background(), os.Interrupt)
+	e, _ := testEnv(dir, nil)
+	e.syncBoard = syncReturns(gitbug.SyncResult{}, errors.Join(gitbug.ErrSyncInterrupted, &gitbug.MergeFailedError{
 		Remote: "origin",
 		Failed: []gitbug.MergeFailure{{ID: "def5678aaaaaaaaaaaaaaaaaaaaa", Namespace: "bugs", Reason: "bad op"}},
 	}))
-	stubSignals(t, context.Background(), os.Interrupt)
-	e, _ := testEnv(dir, nil)
 	code := runEnv(e, []string{"sync"}, nil)
 	errOut := e.stderr.(*bytes.Buffer).String()
 	if code != 130 || !strings.Contains(errOut, "def5678  bad op\n") || !strings.HasSuffix(errOut, "tasker: interrupted\n") {
@@ -362,12 +367,12 @@ func TestSyncInterruptedDuringFailedMergeListsTheFailures(t *testing.T) {
 // interrupt after the failed tasks are listed.
 func TestSyncInterruptedErrorWithoutSignalListsTheFailures(t *testing.T) {
 	dir, _ := syncedClone(t)
-	stubSync(t, gitbug.SyncResult{}, errors.Join(gitbug.ErrSyncInterrupted, &gitbug.MergeFailedError{
+	stubSignals(t, context.Background(), nil)
+	e, _ := testEnv(dir, nil)
+	e.syncBoard = syncReturns(gitbug.SyncResult{}, errors.Join(gitbug.ErrSyncInterrupted, &gitbug.MergeFailedError{
 		Remote: "origin",
 		Failed: []gitbug.MergeFailure{{ID: "def5678aaaaaaaaaaaaaaaaaaaaa", Namespace: "bugs", Reason: "bad op"}},
 	}))
-	stubSignals(t, context.Background(), nil)
-	e, _ := testEnv(dir, nil)
 	code := runEnv(e, []string{"sync"}, nil)
 	errOut := e.stderr.(*bytes.Buffer).String()
 	if code != 130 || !strings.Contains(errOut, "def5678  bad op\n") || !strings.HasSuffix(errOut, "tasker: interrupted\n") {
@@ -377,16 +382,16 @@ func TestSyncInterruptedErrorWithoutSignalListsTheFailures(t *testing.T) {
 
 // Push progress is asked for only where someone can watch it.
 func TestSyncProgressOnlyInATerminal(t *testing.T) {
+	t.Parallel()
+
 	for _, terminal := range []bool{true, false} {
 		dir := testrepo.New(t)
 		e, _ := testEnv(dir, nil)
 		if terminal {
-			asTerminal(t, e.stderr)
+			e.terminal = terminals(e.stderr)
 		}
-		old := syncBoard
-		t.Cleanup(func() { syncBoard = old })
 		var got gitbug.SyncOptions
-		syncBoard = func(_ string, o gitbug.SyncOptions) (gitbug.SyncResult, error) {
+		e.syncBoard = func(_ string, o gitbug.SyncOptions) (gitbug.SyncResult, error) {
 			got = o
 			return gitbug.SyncResult{Remote: "origin"}, nil
 		}

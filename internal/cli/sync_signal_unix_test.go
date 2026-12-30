@@ -17,12 +17,10 @@ import (
 // replaced by body, and returns the exit code and stderr.
 func signalSync(t *testing.T, body func(o gitbug.SyncOptions) error) (int, string) {
 	t.Helper()
-	prev := syncBoard
-	syncBoard = func(_ string, o gitbug.SyncOptions) (gitbug.SyncResult, error) {
+	e, _ := testEnv(testrepo.New(t), nil)
+	e.syncBoard = func(_ string, o gitbug.SyncOptions) (gitbug.SyncResult, error) {
 		return gitbug.SyncResult{Remote: "origin"}, body(o)
 	}
-	t.Cleanup(func() { syncBoard = prev })
-	e, _ := testEnv(testrepo.New(t), nil)
 	code := runEnv(e, []string{"sync"}, nil)
 	return code, e.stderr.(*bytes.Buffer).String()
 }

@@ -217,6 +217,8 @@ func TestRevertNewTask(t *testing.T) {
 
 // A write that lands between the look and the removal keeps the task.
 func TestRevertNewTaskWrittenToMeanwhile(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		n := newNewTask(t, a)
@@ -246,6 +248,8 @@ func TestRevertNewTaskWrittenToMeanwhile(t *testing.T) {
 // A revert that failed anywhere can be run again, and the commits of both
 // tries redo the whole.
 func TestRevertNewTaskFailsMidway(t *testing.T) {
+	t.Parallel()
+
 	boom := errors.New("boom")
 	t.Run("removal", func(t *testing.T) {
 		withApp(t, testrepo.New(t), func(a *app.App) {
@@ -312,6 +316,8 @@ func TestRevertNewTaskFailsMidway(t *testing.T) {
 // A cancel writes the label, then closes. One that stopped in between leaves
 // a task that was not created pending reading as pending.
 func TestRevertNewTaskHalfCancelled(t *testing.T) {
+	t.Parallel()
+
 	for _, status := range []task.Status{task.StatusPending, task.StatusInProgress, task.StatusInReview} {
 		t.Run(status.String(), func(t *testing.T) {
 			dir := testrepo.New(t)

@@ -142,7 +142,7 @@ func openBoardOn(o repoObjects, ref *boardRef, source func(gitDir string) reposi
 	}
 	r, err := openCache(o.composed, o.gitDir, func(gitDir string) repository.ChangeSource {
 		if inner := source(gitDir); inner != nil {
-			return boardSource{inner: withBackstop(inner), storage: storage}
+			return boardSource{inner: inner, storage: storage}
 		}
 		return nil
 	})

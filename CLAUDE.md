@@ -28,9 +28,11 @@ Run the Go build from this checkout — `go run ./cmd/tasker <command>` — not 
 
 Run the suite: `go test ./...`.
 
-Tests run in parallel within each package (`t.Parallel()`); a test that swaps a
-package-level seam, calls a `*ForTest` hook or sets env stays serial. Every
-package whose tests make repositories has a `TestMain` calling `testrepo.Main`.
+Tests run in parallel within each package (`t.Parallel()`), unless they change what
+the whole process shares: a package-level variable, env, the working directory, the
+signals (`interrupt.*ForTest`). A hook held by an object of the test's own (`App`'s
+`Set*ForTest`, a field of `env` or `SyncOptions`) leaves the test parallel; give a new
+seam that shape. Every package whose tests make repositories has a `TestMain` calling `testrepo.Main`.
 
 ### Running the suite on Windows from WSL
 

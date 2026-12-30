@@ -7,10 +7,13 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/interrupt"
 	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/tui"
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )
@@ -31,6 +34,17 @@ type env struct {
 	// appOpen, when set, opens the board instead of app.Open, so a test can
 	// make opening fail. Tests only.
 	appOpen func(dir string) (*app.App, error)
+	// terminal and stdinTerminal, when set, answer isTerminal and
+	// stdinIsTerminal: a test writes to a buffer and reads from one, so the
+	// terminal case is one no test could otherwise reach. Tests only.
+	terminal      func(w io.Writer) bool
+	stdinTerminal func(r io.Reader) bool
+	// syncBoard runs a sync instead of app.Sync, and tuiProgram the TUI
+	// instead of tui.Run, when set. Tests only.
+	syncBoard  func(dir string, o gitbug.SyncOptions) (gitbug.SyncResult, error)
+	tuiProgram func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error
+	// stopNotice, when set, replaces stopNoticeAfter. Tests only.
+	stopNotice time.Duration
 	// opened is the app the command opened last; Run reads its board for
 	// the unreadable-task warnings once the command is done.
 	opened *app.App
@@ -138,19 +152,22 @@ func printError(e *env, err error) {
 	fmt.Fprintln(e.stderr, st.Error("tasker:"), paintCommands(message(err), st))
 }
 
-// isTerminal reports whether w is a terminal. It is a variable so that a test
-// can answer the question the other way: a test writes to a buffer, so the
-// terminal case is one no test could otherwise reach.
-var isTerminal = func(w io.Writer) bool {
+// isTerminal reports whether w is a terminal.
+func (e *env) isTerminal(w io.Writer) bool {
+	if e.terminal != nil {
+		return e.terminal(w)
+	}
 	f, ok := w.(*os.File)
 	return ok && isatty.IsTerminal(f.Fd())
 }
 
 // stdinIsTerminal reports whether r, a command's stdin, is a terminal:
 // someone is there to answer a question. Under mintty (Git Bash on Windows)
-// the terminal is a Cygwin pty, which reads lines like any other. A variable
-// so that a test can answer it either way.
-var stdinIsTerminal = func(r io.Reader) bool {
+// the terminal is a Cygwin pty, which reads lines like any other.
+func (e *env) stdinIsTerminal(r io.Reader) bool {
+	if e.stdinTerminal != nil {
+		return e.stdinTerminal(r)
+	}
 	f, ok := r.(*os.File)
 	return ok && (isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd()))
 }
@@ -172,7 +189,7 @@ func (e *env) colorFor(w io.Writer) bool {
 	if _, ok := os.LookupEnv("NO_COLOR"); ok {
 		return false
 	}
-	return isTerminal(w)
+	return e.isTerminal(w)
 }
 
 // color is colorFor the stream most output goes to.

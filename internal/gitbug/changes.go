@@ -13,18 +13,10 @@ import (
 // whether or not a filesystem event arrived: fsnotify can miss events.
 const watchBackstop = 30 * time.Second
 
-// backstopPeriod is watchBackstop, a variable so a test can shorten it.
-var backstopPeriod = watchBackstop
-
-// withBackstop merges a periodic source into inner.
-func withBackstop(inner repository.ChangeSource) repository.ChangeSource {
-	return repository.Merge(inner, repository.Periodic(backstopPeriod))
-}
-
 // boardSource turns moves of refs/tasker/data into Changes naming the entities
 // whose head changed, appeared or vanished.
 type boardSource struct {
-	inner   repository.ChangeSource // withBackstop(repository.NewAutoSource(gitDir, poll))
+	inner   repository.ChangeSource // see openWatching
 	storage *boardStorage
 }
 

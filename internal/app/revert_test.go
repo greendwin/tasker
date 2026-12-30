@@ -750,6 +750,8 @@ func TestRevertGoneTask(t *testing.T) {
 }
 
 func TestRevertFailsMidway(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		f := newRevertFixture(t, a)
 		before := stateOf(a.Board())
@@ -795,6 +797,8 @@ func TestRevertFailsMidway(t *testing.T) {
 
 // The write landed: the result is whole, the pulled parents as they were set.
 func TestRevertFailedReadBack(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		f := newRevertFixture(t, a)
 		step := act(t, a, func() error { setStatusIn(t, a, task.StatusDone, false, f.c1); return nil })
@@ -820,6 +824,8 @@ func TestRevertFailedReadBack(t *testing.T) {
 // Moves go shallowest first, so one that fails leaves no loop behind it. With
 // the reload failing too, the error must not say that everything landed.
 func TestRevertFailsBetweenMoves(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		f := newRevertFixture(t, a)
@@ -923,6 +929,8 @@ func TestRevertOnAStaleBoardThatNeedsARepair(t *testing.T) {
 // Wherever a revert that moves work under a closed parent fails, no heal is
 // needed after it, so the tries together redo to the board as it was.
 func TestRevertFailsAroundAMove(t *testing.T) {
+	t.Parallel()
+
 	boom := errors.New("boom")
 	cases := []struct {
 		name string
@@ -1067,6 +1075,8 @@ func TestRevertPullsBackATaskOfTheStep(t *testing.T) {
 // The alias a reopened task got goes when the task is closed again, and not
 // before: an open task has one.
 func TestRevertKeepsTheAliasOfAnOpenTask(t *testing.T) {
+	t.Parallel()
+
 	setup := func(t *testing.T, a *app.App, dir string) (x string, undo task.Step) {
 		x = mustCreate(t, a, "X", "")
 		step := act(t, a, func() error { setStatusIn(t, a, task.StatusDone, false, x); return nil })
@@ -1110,6 +1120,8 @@ func TestRevertKeepsTheAliasOfAnOpenTask(t *testing.T) {
 
 // A write that fails may have landed in part, so the board is read again.
 func TestRevertReloadsAfterItsFirstWriteFails(t *testing.T) {
+	t.Parallel()
+
 	withApp(t, testrepo.New(t), func(a *app.App) {
 		x := mustCreate(t, a, "X", "")
 		step := act(t, a, func() error { setStatusIn(t, a, task.StatusDone, false, x); return nil })

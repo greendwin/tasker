@@ -5,6 +5,7 @@ package gitbug
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,19 +18,19 @@ import (
 )
 
 // syncWithHangingSSH starts an interactive sync whose ssh hangs, and returns
-// ssh's pid, the cancel and the sync's error.
-func syncWithHangingSSH(t *testing.T) (pid int, cancel func(), done chan error) {
+// ssh's pid, the cancel and the sync's error. ps is syncHooks.ps.
+func syncWithHangingSSH(t *testing.T, ps string) (pid int, cancel func(), done chan error) {
 	t.Helper()
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	t.Setenv("PIDFILE", pidFile)
-	t.Setenv("GIT_SSH_COMMAND", writeScript(t, "ssh", `echo $$ > "$PIDFILE.tmp"; mv "$PIDFILE.tmp" "$PIDFILE"; exec sleep 60`))
+	ssh := writeScript(t, "ssh", fmt.Sprintf("echo $$ > '%[1]s.tmp'; mv '%[1]s.tmp' '%[1]s'; exec sleep 60", pidFile))
 	dir := newClone(t, "ssh://h.invalid/x")
+	useSSH(t, dir, ssh)
 	writeTask(t, dir, "A")
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	done = make(chan error, 1)
 	go func() {
-		_, err := Sync(dir, SyncOptions{Context: ctx})
+		_, err := Sync(dir, SyncOptions{Context: ctx, hooks: syncHooks{ps: ps}})
 		done <- err
 	}()
 	for end := time.Now().Add(10 * time.Second); pid == 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
@@ -57,7 +58,9 @@ func stopsInterrupted(t *testing.T, done chan error) {
 }
 
 func TestInteractiveCancelLeavesNoChild(t *testing.T) {
-	pid, cancel, done := syncWithHangingSSH(t)
+	t.Parallel()
+
+	pid, cancel, done := syncWithHangingSSH(t, "")
 	cancel()
 	stopsInterrupted(t, done)
 	for end := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(20 * time.Millisecond) {
@@ -69,15 +72,16 @@ func TestInteractiveCancelLeavesNoChild(t *testing.T) {
 
 // Without a ps that works a cancel still ends git, and quickly.
 func TestInteractiveCancelWithoutPs(t *testing.T) {
+	t.Parallel()
+
 	for name, ps := range map[string]string{
 		"missing": "no-such-ps",
 		"hanging": writeScript(t, "ps", "exec sleep 60"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			prev := psCommand
-			psCommand = ps
-			t.Cleanup(func() { psCommand = prev })
-			_, cancel, done := syncWithHangingSSH(t)
+			t.Parallel()
+
+			_, cancel, done := syncWithHangingSSH(t, ps)
 			cancel()
 			stopsInterrupted(t, done)
 		})

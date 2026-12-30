@@ -65,7 +65,7 @@ func TestCancelEndsTheWholeJob(t *testing.T) {
 	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", startsPing(pidFile)+"; Start-Sleep 60")
 	cmd.WaitDelay = netWaitDelay
 	done := make(chan error, 1)
-	go func() { done <- runNet(cmd, false) }()
+	go func() { done <- runNet(cmd, false, "") }()
 
 	child := openPing(t, pidFile)
 	cancel()
@@ -87,7 +87,7 @@ func TestAFinishedCommandLeavesItsChildrenAlone(t *testing.T) {
 
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	cmd := exec.CommandContext(context.Background(), "powershell", "-NoProfile", "-Command", startsPing(pidFile))
-	if err := runNet(cmd, false); err != nil {
+	if err := runNet(cmd, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	child := openPing(t, pidFile)
@@ -106,7 +106,7 @@ func TestHelperRunNet(t *testing.T) {
 		return
 	}
 	cmd := exec.CommandContext(context.Background(), "powershell", "-NoProfile", "-Command", startsPing(pidFile)+"; Start-Sleep 60")
-	fmt.Println(runNet(cmd, false))
+	fmt.Println(runNet(cmd, false, ""))
 }
 
 // Killing tasker itself, as the Task Manager does, ends what its network

@@ -18,6 +18,8 @@ import (
 )
 
 func TestTUISyncLines(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	moved := gitbug.SyncResult{Remote: "origin", Landed: true, Received: []string{"aaaaaaa1", "bbbbbbb2", "ccccccc3"}}
 	both := moved
@@ -53,8 +55,8 @@ func TestTUISyncLines(t *testing.T) {
 			"origin has old tickets; run tasker sync to see how to import them", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			stubSync(t, c.res, c.err)
-			if got, want := newTUISync(dir).run(), (tui.SyncResult{Text: c.want, Warn: c.warn}); got != want {
+			e := &env{dir: dir, syncBoard: syncReturns(c.res, c.err)}
+			if got, want := newTUISync(e).run(), (tui.SyncResult{Text: c.want, Warn: c.warn}); got != want {
 				t.Errorf("run = %+v\nwant  %+v", got, want)
 			}
 		})
@@ -62,14 +64,14 @@ func TestTUISyncLines(t *testing.T) {
 }
 
 func TestTUISyncDoesNotPrompt(t *testing.T) {
-	old := syncBoard
-	t.Cleanup(func() { syncBoard = old })
+	t.Parallel()
+
 	var got gitbug.SyncOptions
-	syncBoard = func(_ string, o gitbug.SyncOptions) (gitbug.SyncResult, error) {
+	e := &env{dir: testrepo.New(t), syncBoard: func(_ string, o gitbug.SyncOptions) (gitbug.SyncResult, error) {
 		got = o
 		return gitbug.SyncResult{Remote: "origin"}, nil
-	}
-	newTUISync(testrepo.New(t)).run()
+	}}
+	newTUISync(e).run()
 	if !got.NoPrompt || got.Context == nil || got.Stdin != nil || got.Stderr != nil {
 		t.Errorf("options = %+v, want no prompt, a context and no streams", got)
 	}
@@ -78,6 +80,8 @@ func TestTUISyncDoesNotPrompt(t *testing.T) {
 // Quitting cancels the sync and waits for it, whatever Options.Sync's caller
 // does, and says only what the user would miss.
 func TestTUIQuitStopsTheSync(t *testing.T) {
+	t.Parallel()
+
 	received := gitbug.SyncResult{Remote: "origin", Landed: true, Received: []string{"aaaaaaa1"}}
 	warned := received
 	warned.Warnings = []string{"old tickets"}
@@ -98,15 +102,16 @@ func TestTUIQuitStopsTheSync(t *testing.T) {
 		{"slow", gitbug.SyncResult{}, gitbug.ErrSyncInterrupted, true, "", "tasker: stopping the sync…\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := testrepo.New(t)
-			oldSync, oldAfter, oldTUI := syncBoard, stopNoticeAfter, runTUIProgram
-			t.Cleanup(func() { syncBoard, stopNoticeAfter, runTUIProgram = oldSync, oldAfter, oldTUI })
-			stopNoticeAfter = time.Minute
+			var out, errOut bytes.Buffer
+			e := &env{terminal: terminals(&out), stopNotice: time.Minute}
 			if c.slow {
-				stopNoticeAfter = time.Millisecond
+				e.stopNotice = time.Millisecond
 			}
 			started, ended := make(chan struct{}), false
-			syncBoard = func(_ string, o gitbug.SyncOptions) (gitbug.SyncResult, error) {
+			e.syncBoard = func(_ string, o gitbug.SyncOptions) (gitbug.SyncResult, error) {
 				close(started)
 				<-o.Context.Done()
 				if c.slow {
@@ -115,15 +120,13 @@ func TestTUIQuitStopsTheSync(t *testing.T) {
 				ended = true
 				return c.res, c.err
 			}
-			runTUIProgram = func(_ tui.Source, o tui.Options, _ io.Reader, _ io.Writer) error {
+			e.tuiProgram = func(_ tui.Source, o tui.Options, _ io.Reader, _ io.Writer) error {
 				o.Started()
 				go o.Sync()
 				<-started
 				return nil
 			}
-			var out, errOut bytes.Buffer
-			asTerminal(t, &out)
-			if code := Run([]string{"tui"}, &out, &errOut, dir); code != 0 {
+			if code := runAs(e, []string{"tui"}, &out, &errOut, dir); code != 0 {
 				t.Errorf("exit %d", code)
 			}
 			if !ended {
@@ -154,12 +157,12 @@ func TestTUIQuitPaintsAFailedSync(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := testrepo.New(t)
 			var out, errOut bytes.Buffer
-			asTerminal(t, &errOut)
-			s := newTUISync(dir)
+			e := &env{dir: dir, stdout: &out, stderr: &errOut, terminal: terminals(&errOut)}
+			s := newTUISync(e)
 			ended := make(chan struct{})
 			close(ended)
 			s.done, s.end = ended, tuiSyncEnd(dir, c.res, c.err)
-			s.stop(&env{stdout: &out, stderr: &errOut})
+			s.stop(e)
 			if out.Len() != 0 || errOut.String() != c.want {
 				t.Errorf("stdout %q, stderr %q, want %q on stderr", &out, &errOut, c.want)
 			}
@@ -169,11 +172,14 @@ func TestTUIQuitPaintsAFailedSync(t *testing.T) {
 
 // A sync the TUI already showed the result of is not said again.
 func TestTUIQuitAfterASync(t *testing.T) {
-	stubSync(t, gitbug.SyncResult{Remote: "origin", Landed: true}, nil)
-	s := newTUISync(testrepo.New(t))
-	s.run()
+	t.Parallel()
+
 	var out bytes.Buffer
-	s.stop(&env{stdout: &out, stderr: &out})
+	e := &env{dir: testrepo.New(t), stdout: &out, stderr: &out,
+		syncBoard: syncReturns(gitbug.SyncResult{Remote: "origin", Landed: true}, nil)}
+	s := newTUISync(e)
+	s.run()
+	s.stop(e)
 	if out.Len() != 0 {
 		t.Errorf("printed %q", &out)
 	}
@@ -182,14 +188,15 @@ func TestTUIQuitAfterASync(t *testing.T) {
 // F5 right before quitting: Bubble Tea may start the command only after the
 // program has ended.
 func TestTUISyncAfterQuit(t *testing.T) {
-	old := syncBoard
-	t.Cleanup(func() { syncBoard = old })
-	syncBoard = func(string, gitbug.SyncOptions) (gitbug.SyncResult, error) {
+	t.Parallel()
+
+	e := &env{dir: t.TempDir(), stdout: io.Discard, stderr: io.Discard}
+	e.syncBoard = func(string, gitbug.SyncOptions) (gitbug.SyncResult, error) {
 		t.Error("a sync started after stop")
 		return gitbug.SyncResult{}, nil
 	}
-	s := newTUISync(t.TempDir())
-	s.stop(&env{stdout: io.Discard, stderr: io.Discard})
+	s := newTUISync(e)
+	s.stop(e)
 	s.run()
 }
 
@@ -238,7 +245,7 @@ func TestTUISyncHealsUnderAnOpenBoard(t *testing.T) {
 			t.Errorf("Close: %v", err)
 		}
 	}()
-	s := newTUISync(b)
+	s := newTUISync(&env{dir: b})
 	first := make(chan tui.SyncResult, 1)
 	go func() { first <- s.run() }()
 	title := "Edited during the sync"

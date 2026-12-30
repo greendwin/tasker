@@ -19,12 +19,17 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Seams for tests: syncBoard runs the sync, and syncSignals listens for the
-// signals that stop it.
-var (
-	syncBoard   = app.Sync
-	syncSignals = listenSignals
-)
+// syncSignals listens for the signals that stop the sync; a variable so tests
+// can replace it.
+var syncSignals = listenSignals
+
+// sync is app.Sync, or syncBoard when set.
+func (e *env) sync(o gitbug.SyncOptions) (gitbug.SyncResult, error) {
+	if e.syncBoard != nil {
+		return e.syncBoard(e.dir, o)
+	}
+	return app.Sync(e.dir, o)
+}
 
 // listenSignals returns a context the first SIGINT or SIGTERM cancels, then
 // stops listening, so a second signal has its default effect. got is the
@@ -105,7 +110,7 @@ func newSyncCmd(e *env) *cobra.Command {
 			defer interrupt.CallerExits()()
 			// Only a terminal's user sees the hint, so only then is it asked for.
 			var check *updateCheck
-			if isTerminal(e.stderr) {
+			if e.isTerminal(e.stderr) {
 				check = startUpdateCheck(context.Background(), e.dir)
 			}
 			hint := false
@@ -124,9 +129,9 @@ func newSyncCmd(e *env) *cobra.Command {
 				}
 			}()
 			ctx, got, stop := syncSignals()
-			res, err := syncBoard(e.dir, gitbug.SyncOptions{
+			res, err := e.sync(gitbug.SyncOptions{
 				Remote: remote, Stdin: cmd.InOrStdin(), Stderr: e.stderr,
-				Progress: isTerminal(e.stderr), Context: ctx,
+				Progress: e.isTerminal(e.stderr), Context: ctx,
 			})
 			stop()
 			sig := got()

@@ -25,12 +25,14 @@ func TestPaintCommands(t *testing.T) {
 
 // The commands of an error and of a hint are painted on a terminal alone.
 func TestErrorAndHintCommandsAreCyan(t *testing.T) {
+	t.Parallel()
+
 	st := render.NewStyles(true)
-	stubSync(t, gitbug.SyncResult{}, &gitbug.OldTicketsError{Remote: "origin", Missing: 2})
+	syncFails := syncReturns(gitbug.SyncResult{}, &gitbug.OldTicketsError{Remote: "origin", Missing: 2})
 	dir := testrepo.New(t)
 	for _, color := range []string{"always", "never"} {
 		var out, errOut bytes.Buffer
-		Run([]string{"--color=" + color, "sync"}, &out, &errOut, dir)
+		runAs(&env{syncBoard: syncFails}, []string{"--color=" + color, "sync"}, &out, &errOut, dir)
 		if got, want := strings.Contains(errOut.String(), "\n    "+st.Command("tasker upgrade --move")+"\n"), color == "always"; got != want {
 			t.Errorf("--color=%s: painted = %t in %q", color, got, errOut.String())
 		}
@@ -59,10 +61,9 @@ func TestSyncIsPainted(t *testing.T) {
 	if err := a.Close(); err != nil {
 		t.Fatal(err)
 	}
-	stubSync(t, gitbug.SyncResult{Remote: "origin", Received: []string{id}, Landed: true}, nil)
+	received := syncReturns(gitbug.SyncResult{Remote: "origin", Received: []string{id}, Landed: true}, nil)
 	out.Reset()
-	asTerminal(t, &out, &errOut)
-	Run([]string{"--color=always", "sync"}, &out, &errOut, dir)
+	runAs(&env{terminal: terminals(&out, &errOut), syncBoard: received}, []string{"--color=always", "sync"}, &out, &errOut, dir)
 	st := render.NewStyles(true)
 	want := st.Success("Synced with origin: received 1 task.") + "\n  received  " +
 		st.Ref(ref[:1]) + st.RefDigit(ref[1:]) + st.RefRest("/"+id[:7]) + "  A story\n"
@@ -75,7 +76,7 @@ func TestSyncIsPainted(t *testing.T) {
 	}
 
 	out.Reset()
-	Run([]string{"--color=always", "version"}, &out, &errOut, dir)
+	runAs(&env{terminal: terminals(&out, &errOut)}, []string{"--color=always", "version"}, &out, &errOut, dir)
 	want = "version  " + st.Warn("0.7.1") + "\nlatest   " + st.Success("0.8.0") + "\nstatus   " + st.Warn("outdated") + "\nupdate   " + st.Command(goInstall) + "\n"
 	if got := out.String(); got != want {
 		t.Errorf("version = %q\nwant      %q", got, want)

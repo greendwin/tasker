@@ -48,7 +48,7 @@ func hang(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
 
 func TestSyncPrintsTheUpdateHint(t *testing.T) {
 	requests := stubUpdates(t, released080)
-	stubSync(t, gitbug.SyncResult{Remote: "origin", Warnings: []string{"a warning"}}, nil)
+	synced := syncReturns(gitbug.SyncResult{Remote: "origin", Warnings: []string{"a warning"}}, nil)
 	oldVersion := version
 	t.Cleanup(func() { version = oldVersion })
 	dir := testrepo.New(t)
@@ -58,8 +58,7 @@ func TestSyncPrintsTheUpdateHint(t *testing.T) {
 	} {
 		version = c.stamp
 		var out, errOut bytes.Buffer
-		asTerminal(t, &errOut)
-		if code := Run([]string{"sync"}, &out, &errOut, dir); code != 0 {
+		if code := runAs(&env{terminal: terminals(&errOut), syncBoard: synced}, []string{"sync"}, &out, &errOut, dir); code != 0 {
 			t.Errorf("exit %d", code)
 		}
 		want := "tasker 0.8.0 is available (this is 0.7.1)\n\nTo update:\n    " + c.get + "\n"
@@ -79,10 +78,9 @@ func TestSyncUpdateHintNeedsATerminal(t *testing.T) {
 	requests := stubUpdates(t, released080)
 	dir, _ := syncedClone(t)
 	var out, errOut bytes.Buffer
-	asTerminal(t, &out) // standard error is not one
-	Run([]string{"sync"}, &out, &errOut, dir)
-	asTerminal(t, &out, &errOut)
-	Run([]string{"sync", "--status"}, &out, &errOut, dir)
+	// Standard error is not a terminal.
+	runAs(&env{terminal: terminals(&out)}, []string{"sync"}, &out, &errOut, dir)
+	runAs(&env{terminal: terminals(&out, &errOut)}, []string{"sync", "--status"}, &out, &errOut, dir)
 	if n := requests.Load(); n != 0 || strings.Contains(errOut.String(), "available") {
 		t.Errorf("%d requests, stderr %q; want none", n, &errOut)
 	}
@@ -90,13 +88,12 @@ func TestSyncUpdateHintNeedsATerminal(t *testing.T) {
 
 func TestFailedSyncDoesNotWaitForTheCheck(t *testing.T) {
 	stubUpdates(t, hang)
-	stubSync(t, gitbug.SyncResult{}, errors.New("tasker: cannot reach origin: connection refused"))
+	syncFails := syncReturns(gitbug.SyncResult{}, errors.New("tasker: cannot reach origin: connection refused"))
 	dir := testrepo.New(t)
 	var out, errOut bytes.Buffer
-	asTerminal(t, &errOut)
 	start := time.Now()
-	code := Run([]string{"sync"}, &out, &errOut, dir)
-	line := newTUISync(dir).run()
+	code := runAs(&env{terminal: terminals(&errOut), syncBoard: syncFails}, []string{"sync"}, &out, &errOut, dir)
+	line := newTUISync(&env{dir: dir, syncBoard: syncFails}).run()
 	if took := time.Since(start); took > 1500*time.Millisecond {
 		t.Errorf("two failed syncs took %v", took)
 	}
@@ -108,10 +105,8 @@ func TestFailedSyncDoesNotWaitForTheCheck(t *testing.T) {
 // The TUI shows what is known at its start without asking, and F5's sync asks.
 func TestTUINewVersion(t *testing.T) {
 	requests := stubUpdates(t, released080)
-	stubSync(t, gitbug.SyncResult{Remote: "origin"}, nil)
-	old := runTUIProgram
-	t.Cleanup(func() { runTUIProgram = old })
-	runTUIProgram = func(_ tui.Source, o tui.Options, _ io.Reader, _ io.Writer) error {
+	synced := syncReturns(gitbug.SyncResult{Remote: "origin"}, nil)
+	program := func(_ tui.Source, o tui.Options, _ io.Reader, _ io.Writer) error {
 		if got := o.NewVersion(); got != (tui.NewVersion{}) || requests.Load() != 0 {
 			t.Errorf("before a sync: %+v after %d requests", got, requests.Load())
 		}
@@ -122,8 +117,7 @@ func TestTUINewVersion(t *testing.T) {
 		return nil
 	}
 	var out, errOut bytes.Buffer
-	asTerminal(t, &out)
-	if code := Run([]string{"tui"}, &out, &errOut, testrepo.New(t)); code != 0 {
+	if code := runAs(&env{terminal: terminals(&out), syncBoard: synced, tuiProgram: program}, []string{"tui"}, &out, &errOut, testrepo.New(t)); code != 0 {
 		t.Errorf("exit %d: %s", code, &errOut)
 	}
 }

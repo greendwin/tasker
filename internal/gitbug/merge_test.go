@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/git-bug/git-bug/repository"
@@ -14,13 +15,6 @@ import (
 	"github.com/greendwin/tasker/internal/interrupt"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
-
-// onMerge sets duringMerge for the test.
-func onMerge(t *testing.T, f func()) {
-	t.Helper()
-	duringMerge = f
-	t.Cleanup(func() { duringMerge = nil })
-}
 
 // divergedPair makes two clones of one remote whose boards diverged: both
 // hold a shared task, A has sent ta, and B has written tb.
@@ -188,15 +182,17 @@ func TestSyncMergeRemoteNeedsNewer(t *testing.T) {
 }
 
 func TestSyncMergeRerunsWhenTheBoardMoves(t *testing.T) {
+	t.Parallel()
+
 	remote, _, b, _, ta, tb := divergedPair(t)
 	var tc string
-	onMerge(t, func() {
+	hooks := syncHooks{merged: func() {
 		if tc == "" {
 			tc = writeTask(t, b, "C")
 		}
-	})
+	}}
 
-	res := syncOK(t, b)
+	res := syncHooked(t, b, hooks)
 	wantResult(t, res, []string{ta}, []string{tb, tc}, nil)
 	for _, dir := range []string{b, remote} {
 		if !testrepo.TaskStored(t, dir, tc) {
@@ -209,16 +205,18 @@ func TestSyncMergeRerunsWhenTheBoardMoves(t *testing.T) {
 }
 
 func TestSyncMergeThenPushLostMergesAgain(t *testing.T) {
+	t.Parallel()
+
 	remote, a, b, _, ta, tb := divergedPair(t)
 	var td string
-	onMerge(t, func() {
+	hooks := syncHooks{merged: func() {
 		if td == "" {
 			td = writeTask(t, a, "D")
 			syncOK(t, a)
 		}
-	})
+	}}
 
-	res := syncOK(t, b)
+	res := syncHooked(t, b, hooks)
 	wantResult(t, res, []string{ta, td}, []string{tb}, nil)
 	for _, id := range []string{tb, td} {
 		if !testrepo.TaskStored(t, remote, id) {
@@ -308,13 +306,15 @@ func TestSyncMergeThenPushRefusedIsPartial(t *testing.T) {
 }
 
 func TestSyncMergeInterrupted(t *testing.T) {
+	t.Parallel()
+
 	_, _, b, _, _, _ := divergedPair(t)
 	bTip := refOf(t, b, boardRefName)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	onMerge(t, cancel)
+	hooks := syncHooks{merged: cancel}
 
-	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}, Context: ctx})
+	_, err := Sync(b, SyncOptions{hooks: hooks, Stderr: &bytes.Buffer{}, Context: ctx})
 	if !errors.Is(err, ErrSyncInterrupted) {
 		t.Fatalf("err = %v, want ErrSyncInterrupted", err)
 	}
@@ -629,6 +629,8 @@ func TestSyncMergeWhereNoTaskMergedLandsTheRemotesTopLevel(t *testing.T) {
 }
 
 func TestSyncMergeFailureIsNotPartial(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "shared")
@@ -636,10 +638,7 @@ func TestSyncMergeFailureIsNotPartial(t *testing.T) {
 	syncOK(t, b)
 	tb := writeTask(t, b, "B")
 	var tbad, rTip, bTip string
-	onSyncPush(t, func() {
-		if tbad != "" {
-			return
-		}
+	hooks := syncHooks{pushed: sync.OnceFunc(func() {
 		// B's push landed. A takes it and sends a task git-bug cannot read,
 		// B writes another task, and B's tracking update loses, so the next
 		// round merges.
@@ -650,9 +649,9 @@ func TestSyncMergeFailureIsNotPartial(t *testing.T) {
 		writeTask(t, b, "C")
 		runGit(t, b, "update-ref", originTracking, pushed)
 		rTip, bTip = refOf(t, remote, boardRefName), refOf(t, b, boardRefName)
-	})
+	})}
 
-	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	_, err := Sync(b, SyncOptions{hooks: hooks, Stderr: &bytes.Buffer{}})
 	var p *PartialSyncError
 	if errors.As(err, &p) {
 		t.Fatalf("err is a PartialSyncError: %v", err)
@@ -761,6 +760,7 @@ func TestMergeFailedSummary(t *testing.T) {
 // A Ctrl+C that arrives once the partial merge has landed must not cost the
 // failed list: the landed merge is still classified, and the error is the
 // MergeFailedError, joined with the interrupt.
+// Serial: a hold is the process's, and another test's would count here.
 func TestSyncInterruptAfterPartialLandsKeepsFailedList(t *testing.T) {
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
@@ -774,8 +774,8 @@ func TestSyncInterruptAfterPartialLandsKeepsFailedList(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	held := false
-	SetAfterPartialForTest(t, func() { held = interrupt.Held(); cancel() })
-	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}, Context: ctx})
+	hooks := syncHooks{partial: func() { held = interrupt.Held(); cancel() }}
+	_, err := Sync(b, SyncOptions{hooks: hooks, Stderr: &bytes.Buffer{}, Context: ctx})
 	m := wantMergeFailed(t, err, tbad)
 	if !m.Merged.Landed {
 		t.Errorf("Merged = %+v, want Landed", m.Merged)
@@ -791,6 +791,8 @@ func TestSyncInterruptAfterPartialLandsKeepsFailedList(t *testing.T) {
 // A board that moves under a partial merge makes the round run again, and
 // both the change and what merged are kept.
 func TestSyncPartialMergeRerunsWhenTheBoardMoves(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "shared")
@@ -803,13 +805,13 @@ func TestSyncPartialMergeRerunsWhenTheBoardMoves(t *testing.T) {
 	rTip := refOf(t, remote, boardRefName)
 	var tc string
 	merges := 0
-	onMerge(t, func() {
+	hooks := syncHooks{merged: func() {
 		if merges++; merges == 1 {
 			tc = writeTask(t, b, "C")
 		}
-	})
+	}}
 
-	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	_, err := Sync(b, SyncOptions{hooks: hooks, Stderr: &bytes.Buffer{}})
 	m := wantMergeFailed(t, err, tbad)
 	wantResult(t, m.Merged, []string{ta}, nil, nil)
 	if merges != 2 {

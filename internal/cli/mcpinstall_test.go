@@ -125,7 +125,7 @@ func TestMcpInstallColorPerStream(t *testing.T) {
 		e, out := testEnv(t.TempDir(), nil)
 		e.colorMode = ""
 		errOut := e.stderr.(*bytes.Buffer)
-		asTerminal(t, terminal(out, errOut))
+		e.terminal = terminals(terminal(out, errOut))
 		if code := runEnv(e, []string{"mcp", "install"}, nil); code != 0 {
 			t.Fatalf("exit %d, stderr %q", code, errOut)
 		}
