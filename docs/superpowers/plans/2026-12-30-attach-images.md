@@ -49,7 +49,7 @@ task: tasks name its sections and do not repeat them.
 
 ---
 
-### Task 1: desktop: the clipboard image, and a try in the user's terminal
+### Task 1: desktop: the clipboard image, and a try in the user's terminal (w2/a6b6e6b)
 
 First because the feature rests on it (spec §Constraints and checks). Spec §Clipboard.
 
@@ -105,7 +105,7 @@ func (h host) readImage(ctx context.Context) ([]byte, error)
   and checks. **If neither key arrives, or the image cannot be read, stop and tell the user.**
 - [ ] **Step 6: Commit** `feat: read the clipboard image`, the spec edit included.
 
-### Task 2: picture: formats, shrinking and names
+### Task 2: picture: formats, shrinking and names (v1/ef89f60)
 
 Spec §Shrinking, §Names, §Safety.
 
@@ -169,7 +169,7 @@ func Size(bytes int) string                 // "83 KB", "1.2 MB"; 1024 to the KB
   record the outcome in the spec's §Shrinking.
 - [ ] **Step 6: Commit** `feat: shrink and name images`.
 
-### Task 3: task: the image records of a ticket
+### Task 3: task: the image records of a ticket (w1/d7a7431)
 
 Spec §Storage, §Numbers.
 
@@ -221,7 +221,7 @@ func (t *Task) ImageNumbered(n int) (Image, bool)
   `url.PathEscape` plus `:` as `%3A`. **Step 4:** `go test ./internal/task` → PASS.
 - [ ] **Step 5: Commit** `feat: image records on a ticket`.
 
-### Task 4: gitbug: image blobs, and which are live
+### Task 4: gitbug: image blobs, and which are live (w1/d7a7431, g8/ed8ffd4)
 
 Spec §Storage, §Freeing the space.
 
@@ -272,7 +272,7 @@ func dropImageRefs(gitDir string, hashes []string) error
   No commit found → `ImageUnknown`. (`-S` over this repository's 1,385 board commits takes 0.16 s.)
 - [ ] **Step 4:** the same run → PASS. **Step 5: Commit** `feat: store images beside the board`.
 
-### Task 5: app: attach, replace, rename, remove, read
+### Task 5: app: attach, replace, rename, remove, read (w1/d7a7431, g8/ed8ffd4)
 
 Spec §Numbers, §Names, §Freeing the space (no remote), §CLI (file names).
 
@@ -324,7 +324,7 @@ type NoImageError struct { Ref string; Number int } // "tasker: d9/ee24358 has n
   tries again.
 - [ ] **Step 4:** the same run → PASS. **Step 5: Commit** `feat: attach images to a task`.
 
-### Task 6: journal and undo know images
+### Task 6: journal and undo know images (z9/d777731)
 
 Spec §CLI (journal), §TUI (`u`, `U`), §Freeing the space (undone tickets).
 
@@ -350,7 +350,7 @@ Spec §CLI (journal), §TUI (`u`, `U`), §Freeing the space (undone tickets).
   the images of that task alone; `stillAsPlanned` needs no change, it compares raw labels.
 - [ ] **Step 4:** the same run → PASS. **Step 5: Commit** `feat: images in the journal and in undo`.
 
-### Task 7: sync sends, fetches and cleans up images
+### Task 7: sync sends, fetches and cleans up images (g8/ed8ffd4, f4/9f7dc5e)
 
 Spec §Sync, §Freeing the space.
 
@@ -397,7 +397,7 @@ ImagesSent, ImagesReceived int
 - [ ] **Step 4:** the same run → PASS, and `go test ./internal/gitbug` → PASS.
 - [ ] **Step 5: Commit** `feat: sync images`.
 
-### Task 8: CLI: attach, images, and the Images section
+### Task 8: CLI: attach, images, and the Images section (u0/abceb00)
 
 Spec §CLI, §Safety.
 
@@ -453,7 +453,7 @@ func OpenFiles(files []task.ImageFile) error // writes them to the user's cache 
 - [ ] **Step 5: Run it for real** in a scratch repository: attach a file and the clipboard, view,
   save, open. **Step 6: Commit** `feat: tasker attach and tasker images`.
 
-### Task 9: TUI: attach to and open from the task under the cursor
+### Task 9: TUI: attach to and open from the task under the cursor (o9/a13dc9e)
 
 Spec §TUI, without the new title and dragged files.
 
@@ -490,16 +490,18 @@ OpenImages    func(files []task.ImageFile) error
     their reason; a task without images says `no images`.
   - `TestPanelImages`: the panel shows the section `Detail` gives, states included; after a sync's
     result the state is asked again.
-  - The key window tests at 80x24 pass uncut with one new item.
+  - The key window tests pass, uncut at 80x24; `TestKeyWindowItemsFollowTheTable` gets the new rows.
 - [ ] **Step 2:** `go test ./internal/tui` → FAIL.
 - [ ] **Step 3: Implement.** Work in the background goes the way of `startSync`: a `tea.Cmd` that
   returns a message holding the task's id. The source is only touched in the update loop. Keys, in
   `groupNotes`: `ctrl+v` with `win: "ctrl+v p o"`, help `attach / open images`; `alt+v` is a further
-  key of the same entry; `p` and `o` are `joined`; none has a rank or hint.
+  key of the same entry; `p` and `o` are `joined`; none has a rank or hint. The window has no row
+  to spare at 80x24 (tried), so `L` and `n` share one: `win: "L n"`, help `edit labels / comment`,
+  `n` `joined`. With that it fits.
 - [ ] **Step 4:** `go test ./internal/tui ./internal/cli` → PASS.
 - [ ] **Step 5: Commit** `feat: attach and open images in the TUI`.
 
-### Task 10: TUI: images for a new task, and dragged files
+### Task 10: TUI: images for a new task, and dragged files (o9/a13dc9e)
 
 Spec §TUI.
 
@@ -541,7 +543,7 @@ ReadPasted func(text string) ([]picture.Prepared, error) // nil, nil: the paste 
 - [ ] **Step 5: Try it with the user**, in their terminal, with a real screenshot: on a task, on a new
   task, `u`, `U`, `o`, and a dragged file. **Step 6: Commit** `feat: images for a new task, and dragged files`.
 
-### Task 11: MCP: agents see the images
+### Task 11: MCP: agents see the images (l3/0cc7600)
 
 Spec §MCP.
 
