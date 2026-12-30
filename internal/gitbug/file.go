@@ -1,5 +1,5 @@
-// This file stores the data of images beside the board: each is a git blob
-// held by a ref of its own, refs/tasker/images/<blob hash>. The ref points at
+// This file stores the data of files beside the board: each is a git blob
+// held by a ref of its own, refs/tasker/files/<blob hash>. The ref points at
 // the blob and at no commit, so git log --all and a plain clone skip it.
 package gitbug
 
@@ -16,24 +16,24 @@ import (
 	"github.com/greendwin/tasker/internal/picture"
 )
 
-// imageRefPrefix starts the name of every image ref.
-const imageRefPrefix = "refs/" + boardRefNamespace + "/images/"
+// fileRefPrefix starts the name of every file ref.
+const fileRefPrefix = "refs/" + boardRefNamespace + "/files/"
 
-// StoreImage stores data as an image and returns its hash. Storing the same
+// StoreFile stores data as a file and returns its hash. Storing the same
 // data again is no error.
-func (r *Repo) StoreImage(data []byte) (hash string, err error) {
+func (r *Repo) StoreFile(data []byte) (hash string, err error) {
 	h, err := r.git.StoreData(context.Background(), data)
 	if err != nil {
-		return "", fmt.Errorf("tasker: storing an image: %w", err)
+		return "", fmt.Errorf("tasker: storing a file: %w", err)
 	}
-	return h.String(), r.HoldImage(h.String())
+	return h.String(), r.HoldFile(h.String())
 }
 
-// HoldImage makes the ref that keeps the image, whose data is here already. A
-// ref of that name that is no image's is left as it is, and is an error.
-func (r *Repo) HoldImage(hash string) error {
+// HoldFile makes the ref that keeps the file, whose data is here already. A
+// ref of that name that is no file's is left as it is, and is an error.
+func (r *Repo) HoldFile(hash string) error {
 	if !isFullHash(hash) {
-		return badImageHash(hash)
+		return badFileHash(hash)
 	}
 	gitDir := r.board.ref.gitDir
 	code, kind, stderr, err := gitExit(gitDir, "cat-file", "-t", hash)
@@ -44,9 +44,9 @@ func (r *Repo) HoldImage(hash string) error {
 		return gitFailed("cat-file -t "+hash, code, stderr)
 	}
 	if kind = strings.TrimSpace(kind); kind != "blob" {
-		return fmt.Errorf("tasker: %s is a %s, not an image", hash, kind)
+		return fmt.Errorf("tasker: %s is a %s, not a file", hash, kind)
 	}
-	ref := imageRefPrefix + hash
+	ref := fileRefPrefix + hash
 	code, _, stderr, err = gitExit(gitDir, "update-ref", ref, hash, strings.Repeat("0", len(hash)))
 	if err != nil {
 		return fmt.Errorf("tasker: %w", err)
@@ -55,24 +55,24 @@ func (r *Repo) HoldImage(hash string) error {
 		return nil
 	}
 	// It may be there already.
-	if held, err := imageRefs(gitDir); err != nil || held[hash] {
+	if held, err := fileRefs(gitDir); err != nil || held[hash] {
 		return err
 	}
 	return gitFailed("update-ref "+ref, code, stderr)
 }
 
-// ErrImageTooLarge is ReadImageData's refusal of an image larger than
+// ErrFileTooLarge is ReadFileData's refusal of a file larger than
 // picture.MaxStored: what a sync fetched was not measured before.
-var ErrImageTooLarge = errors.New("tasker: the image is too large")
+var ErrFileTooLarge = errors.New("tasker: the file is too large")
 
-// ReadImageData is the data of an image. The git binary reads it: another
+// ReadFileData is the data of a file. The git binary reads it: another
 // process may have packed or fetched it since this Repo was opened. It reads any
-// blob of the repository, held by an image ref or not. A hash can come from
+// blob of the repository, held by a file ref or not. A hash can come from
 // someone else's ticket, so before showing or sending the data a caller checks
-// that ImageRefs has it.
-func (r *Repo) ReadImageData(hash string) ([]byte, error) {
+// that FileRefs has it.
+func (r *Repo) ReadFileData(hash string) ([]byte, error) {
 	if !isFullHash(hash) {
-		return nil, badImageHash(hash)
+		return nil, badFileHash(hash)
 	}
 	read := func(what string) (string, error) {
 		code, out, stderr, err := gitExit(r.board.ref.gitDir, "cat-file", what, hash)
@@ -90,10 +90,10 @@ func (r *Repo) ReadImageData(hash string) ([]byte, error) {
 	}
 	size, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
 	if err != nil {
-		return nil, fmt.Errorf("tasker: the size of an image: %w", err)
+		return nil, fmt.Errorf("tasker: the size of a file: %w", err)
 	}
 	if size > picture.MaxStored {
-		return nil, ErrImageTooLarge
+		return nil, ErrFileTooLarge
 	}
 	if out, err = read("blob"); err != nil {
 		return nil, err
@@ -101,12 +101,12 @@ func (r *Repo) ReadImageData(hash string) ([]byte, error) {
 	return []byte(out), nil
 }
 
-// ImageRefs is the hashes of the images held here.
-func (r *Repo) ImageRefs() (map[string]bool, error) { return imageRefs(r.board.ref.gitDir) }
+// FileRefs is the hashes of the files held here.
+func (r *Repo) FileRefs() (map[string]bool, error) { return fileRefs(r.board.ref.gitDir) }
 
-// DropImages deletes the refs of the images, those that are held here. git
+// DropFiles deletes the refs of the files, those that are held here. git
 // frees the space itself, at a later gc.
-func (r *Repo) DropImages(hashes []string) error { return dropImageRefs(r.board.ref.gitDir, hashes) }
+func (r *Repo) DropFiles(hashes []string) error { return dropFileRefs(r.board.ref.gitDir, hashes) }
 
 // LabelsEver is every label starting with prefix that the task's history ever
 // added, held now or not, in the order they were first added.
@@ -139,32 +139,32 @@ func (r *Repo) HasRemote() (bool, error) {
 	return len(cfg.Subsections("remote")) > 0, nil
 }
 
-// imageRefs is the hashes of the images held in gitDir. A ref not named by the
+// fileRefs is the hashes of the files held in gitDir. A ref not named by the
 // blob it points at is not tasker's and is left out.
-func imageRefs(gitDir string) (map[string]bool, error) {
-	code, out, stderr, err := gitExit(gitDir, "for-each-ref", "--format=%(objectname) %(objecttype) %(refname)", imageRefPrefix)
+func fileRefs(gitDir string) (map[string]bool, error) {
+	code, out, stderr, err := gitExit(gitDir, "for-each-ref", "--format=%(objectname) %(objecttype) %(refname)", fileRefPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("tasker: %w", err)
 	}
 	if code != 0 {
-		return nil, gitFailed("for-each-ref "+imageRefPrefix, code, stderr)
+		return nil, gitFailed("for-each-ref "+fileRefPrefix, code, stderr)
 	}
 	held := map[string]bool{}
 	for line := range strings.Lines(out) {
 		f := strings.Fields(line)
-		if len(f) == 3 && f[1] == "blob" && isFullHash(f[0]) && f[2] == imageRefPrefix+f[0] {
+		if len(f) == 3 && f[1] == "blob" && isFullHash(f[0]) && f[2] == fileRefPrefix+f[0] {
 			held[f[0]] = true
 		}
 	}
 	return held, nil
 }
 
-// dropImageRefs deletes the refs of hashes that imageRefs lists, all or none.
-func dropImageRefs(gitDir string, hashes []string) error {
+// dropFileRefs deletes the refs of hashes that fileRefs lists, all or none.
+func dropFileRefs(gitDir string, hashes []string) error {
 	if len(hashes) == 0 {
 		return nil
 	}
-	held, err := imageRefs(gitDir)
+	held, err := fileRefs(gitDir)
 	if err != nil {
 		return err
 	}
@@ -175,13 +175,13 @@ func dropImageRefs(gitDir string, hashes []string) error {
 		}
 		delete(held, h) // git refuses the same ref twice
 		// no-deref: a symbolic ref goes itself, not the ref it names.
-		cmds.WriteString("option no-deref\ndelete " + imageRefPrefix + h + " " + h + "\n")
+		cmds.WriteString("option no-deref\ndelete " + fileRefPrefix + h + " " + h + "\n")
 	}
 	if cmds.Len() == 0 {
 		return nil
 	}
 	if err := updateRefs(gitDir, cmds.String()); err != nil {
-		return fmt.Errorf("tasker: deleting image refs: %w", err)
+		return fmt.Errorf("tasker: deleting file refs: %w", err)
 	}
 	return nil
 }
@@ -192,6 +192,6 @@ func isFullHash(s string) bool {
 	return (len(s) == 40 || len(s) == 64) && strings.Trim(s, "0123456789abcdef") == ""
 }
 
-func badImageHash(hash string) error {
-	return fmt.Errorf("tasker: not an image hash: %q", hash)
+func badFileHash(hash string) error {
+	return fmt.Errorf("tasker: not a file hash: %q", hash)
 }

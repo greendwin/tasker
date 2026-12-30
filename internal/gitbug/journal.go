@@ -406,13 +406,13 @@ func (t *replayedTask) net(id string, at []int) task.TaskChange {
 		c.Before = task.JournalState{}
 	}
 	for l, n := range labels {
-		_, image := task.ParseImage(l)
+		_, file := task.ParseFile(l)
 		switch {
 		case n == 0:
-		case image && n > 0:
-			c.ImagesAdded = append(c.ImagesAdded, l)
-		case image:
-			c.ImagesRemoved = append(c.ImagesRemoved, l)
+		case file && n > 0:
+			c.FilesAdded = append(c.FilesAdded, l)
+		case file:
+			c.FilesRemoved = append(c.FilesRemoved, l)
 		case task.IsReserved(l):
 		case n > 0:
 			c.LabelsAdded = append(c.LabelsAdded, l)
@@ -422,8 +422,8 @@ func (t *replayedTask) net(id string, at []int) task.TaskChange {
 	}
 	slices.Sort(c.LabelsAdded)
 	slices.Sort(c.LabelsRemoved)
-	slices.Sort(c.ImagesAdded)
-	slices.Sort(c.ImagesRemoved)
+	slices.Sort(c.FilesAdded)
+	slices.Sort(c.FilesRemoved)
 	return c
 }
 

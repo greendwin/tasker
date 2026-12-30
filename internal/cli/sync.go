@@ -286,7 +286,7 @@ type syncList struct {
 }
 
 // syncMoved says what a sync moved: "received 3 tasks, sent 1 task, sent 2
-// images", or "board changes only" when no task, category or image was among
+// files", or "board changes only" when no task, category or file was among
 // it.
 func syncMoved(res gitbug.SyncResult, board *task.Board) string {
 	var parts []string
@@ -298,13 +298,13 @@ func syncMoved(res gitbug.SyncResult, board *task.Board) string {
 	for _, l := range []struct {
 		verb string
 		n    int
-	}{{"sent", res.ImagesSent}, {"received", res.ImagesReceived}} {
+	}{{"sent", res.FilesSent}, {"received", res.FilesReceived}} {
 		switch l.n {
 		case 0:
 		case 1:
-			parts = append(parts, l.verb+" 1 image")
+			parts = append(parts, l.verb+" 1 file")
 		default:
-			parts = append(parts, fmt.Sprintf("%s %d images", l.verb, l.n))
+			parts = append(parts, fmt.Sprintf("%s %d files", l.verb, l.n))
 		}
 	}
 	if len(parts) == 0 {

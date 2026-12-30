@@ -55,7 +55,7 @@ func TestCompleteRefs(t *testing.T) {
 
 	for _, cmd := range []string{
 		"view", "list", "journal", "edit", "comment", "label", "todo", "untodo", "move",
-		"order", "start", "review", "done", "cancel", "add", "attach", "images",
+		"order", "start", "review", "done", "cancel", "add", "attach", "files",
 	} {
 		wantCompletions(t, dir, []string{cmd, ""}, []string{rowA, rowB})
 	}
@@ -201,23 +201,23 @@ func TestCompleteNoFiles(t *testing.T) {
 	}
 }
 
-func TestCompleteImages(t *testing.T) {
+func TestCompleteFiles(t *testing.T) {
 	t.Parallel()
 
-	dir, a := withImages(t, "shot.png", "", "b\x1b c.png")
+	dir, a := withFiles(t, "shot.png", "", "b\x1b c.png")
 	closed := refOf(t, mustRun(t, dir, "new", "B"), "created")
 	mustRun(t, dir, "done", closed)
 	one, two, three := "1\tshot.png", "2", "3\tb c.png"
 	for _, tc := range []struct {
 		args, want []string
 	}{
-		{[]string{"images", ""}, []string{a + "\tA"}},
-		{[]string{"images", a, ""}, []string{one, two, three}},
-		{[]string{"images", a, "3"}, []string{three}},
-		{[]string{"images", a, "1", ""}, []string{two, three}},
-		{[]string{"images", a, "--remove", ""}, []string{one, two, three}},
-		{[]string{"images", a, "1", "--rename", ""}, nil},
-		{[]string{"images", "zz", ""}, nil},
+		{[]string{"files", ""}, []string{a + "\tA"}},
+		{[]string{"files", a, ""}, []string{one, two, three}},
+		{[]string{"files", a, "3"}, []string{three}},
+		{[]string{"files", a, "1", ""}, []string{two, three}},
+		{[]string{"files", a, "--remove", ""}, []string{one, two, three}},
+		{[]string{"files", a, "1", "--rename", ""}, nil},
+		{[]string{"files", "zz", ""}, nil},
 		{[]string{"attach", a, "--replace", ""}, []string{one, two, three}},
 		{[]string{"attach", a, "--name", ""}, nil},
 		{[]string{"attach", a, "shot.png", ""}, nil},
@@ -231,8 +231,8 @@ func TestCompleteImages(t *testing.T) {
 		args, want []string
 	}{
 		{[]string{"attach", a, ""}, nil},
-		{[]string{"images", a, "--save", ""}, []string{one, two, three}},
-		{[]string{"images", a, "--save="}, nil},
+		{[]string{"files", a, "--save", ""}, []string{one, two, three}},
+		{[]string{"files", a, "--save="}, nil},
 	} {
 		got, directive := completions(t, dir, tc.args...)
 		if !slices.Equal(got, tc.want) || directive != files {

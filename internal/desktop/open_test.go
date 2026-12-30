@@ -35,8 +35,8 @@ func openHost(t *testing.T, goos string, tools []string) (h host, cache string, 
 	return h, cache, calls
 }
 
-func imageFile(number int, data string) task.ImageFile {
-	return task.ImageFile{Image: task.Image{Number: number}, Name: "../evil & calc.exe", Data: []byte(data)}
+func imageFile(number int, data string) task.FileContent {
+	return task.FileContent{File: task.File{Number: number}, Name: "../evil & calc.exe", Data: []byte(data)}
 }
 
 func TestOpenFiles(t *testing.T) {
@@ -73,7 +73,7 @@ func TestOpenFiles(t *testing.T) {
 			t.Parallel()
 			h, cache, calls := openHost(t, c.goos, c.tools)
 			h.wsl = c.wsl
-			if err := h.openFiles([]task.ImageFile{imageFile(1, pngData), imageFile(2, jpegData), imageFile(10, gifData)}); err != nil {
+			if err := h.openFiles([]task.FileContent{imageFile(1, pngData), imageFile(2, jpegData), imageFile(10, gifData)}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -123,7 +123,7 @@ func TestOpenFilesWithoutAViewer(t *testing.T) {
 			h, cache, calls := openHost(t, "linux", tools)
 			h.wsl = c.wsl
 			h.getenv = func(k string) string { return c.env[k] }
-			err := h.openFiles([]task.ImageFile{imageFile(1, pngData)})
+			err := h.openFiles([]task.FileContent{imageFile(1, pngData)})
 			if err == nil || !strings.Contains(err.Error(), "--save") {
 				t.Errorf("got %v, want an error that suggests --save", err)
 			}
@@ -139,7 +139,7 @@ func TestOpenFilesWithoutAViewer(t *testing.T) {
 func TestOpenFilesRefusesOtherContent(t *testing.T) {
 	t.Parallel()
 	h, cache, calls := openHost(t, "linux", []string{"xdg-open"})
-	err := h.openFiles([]task.ImageFile{imageFile(1, pngData), imageFile(2, "MZ...")})
+	err := h.openFiles([]task.FileContent{imageFile(1, pngData), imageFile(2, "MZ...")})
 	if err == nil || !strings.Contains(err.Error(), "image 2") {
 		t.Errorf("got %v, want an error that names image 2", err)
 	}
@@ -153,14 +153,14 @@ func TestOpenFilesReportsAFailedStart(t *testing.T) {
 	h, _, _ := openHost(t, "linux", []string{"xdg-open"})
 	broken := errors.New("broken")
 	h.start = func(...string) error { return broken }
-	if err := h.openFiles([]task.ImageFile{imageFile(1, pngData)}); !errors.Is(err, broken) {
+	if err := h.openFiles([]task.FileContent{imageFile(1, pngData)}); !errors.Is(err, broken) {
 		t.Errorf("got %v, want %v", err, broken)
 	}
 
 	h, _, _ = openHost(t, "linux", []string{"explorer.exe"})
 	h.wsl = true
 	h.run = func(context.Context, ...string) ([]byte, int, error) { return nil, 1, nil }
-	if err := h.openFiles([]task.ImageFile{imageFile(1, pngData)}); err == nil {
+	if err := h.openFiles([]task.FileContent{imageFile(1, pngData)}); err == nil {
 		t.Error("no error although wslpath failed")
 	}
 }
@@ -186,7 +186,7 @@ func TestOpenFilesRemovesOldFolders(t *testing.T) {
 	recent := folder(23*time.Hour, "tasker", "open", "recent")
 	other := folder(48*time.Hour, "other")
 
-	if err := h.openFiles([]task.ImageFile{imageFile(1, pngData)}); err != nil {
+	if err := h.openFiles([]task.FileContent{imageFile(1, pngData)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {

@@ -73,11 +73,11 @@ func (m *Model) createSpot(child bool) (row newRow, refuse func()) {
 // (or a story in cat), and creates it from what is saved. parentID and cat
 // were fixed when c or C was pressed, because the cursor may move while the
 // editor runs. The file is editor.TaskText: "# title", then the description.
-// images go on the new task; the bar says when they did not, as the row that
+// files go on the new task; the bar says when they did not, as the row that
 // held them has closed by then. It is nil when the editor could not start.
-func (m *Model) createInEditor(parentID, cat, title string, images []picture.Prepared) tea.Cmd {
+func (m *Model) createInEditor(parentID, cat, title string, files []picture.Prepared) tea.Cmd {
 	lost := func() {
-		if n := len(images); n > 0 {
+		if n := len(files); n > 0 {
 			m.appendMsg(notAttached(n))
 		}
 	}
@@ -88,7 +88,7 @@ func (m *Model) createInEditor(parentID, cat, title string, images []picture.Pre
 			lost()
 			return
 		}
-		r := m.writeCreate(parentID, cat, title, description, images)
+		r := m.writeCreate(parentID, cat, title, description, files)
 		m.showCreate(r)
 		if r.created == nil {
 			lost()
@@ -194,18 +194,18 @@ type createResult struct {
 	pulled             []*task.Task
 	err                error
 
-	// images is how many the task was to get and attached those it got. With
+	// files is how many the task was to get and attached those it got. With
 	// attachErr the task was made and only that failed; with err and no
 	// attached they were not tried.
-	images    int
-	attached  []task.Image
+	files     int
+	attached  []task.File
 	attachErr error
 }
 
-// writeCreate is one create command, images included. created is set when the
+// writeCreate is one create command, files included. created is set when the
 // task was made, even when err says the board could not be read back after.
-func (m *Model) writeCreate(parentRef, cat, title, description string, images []picture.Prepared) createResult {
-	r := createResult{images: len(images)}
+func (m *Model) writeCreate(parentRef, cat, title, description string, files []picture.Prepared) createResult {
+	r := createResult{files: len(files)}
 	err := m.command(func() (render.Summary, error) {
 		var target string
 		if p := m.src.Board().Tasks[parentRef]; p != nil {
@@ -220,8 +220,8 @@ func (m *Model) writeCreate(parentRef, cat, title, description string, images []
 		if len(r.pulled) > 0 {
 			summary.Also = []render.SummaryGroup{{Label: "pulled back", Tasks: r.pulled}}
 		}
-		if err == nil && r.created != nil && len(images) > 0 {
-			r.attached, r.attachErr = m.src.AttachImages(r.created.ID, images)
+		if err == nil && r.created != nil && len(files) > 0 {
+			r.attached, r.attachErr = m.src.AttachFiles(r.created.ID, files)
 			err = r.attachErr
 		}
 		return summary, err
@@ -232,19 +232,19 @@ func (m *Model) writeCreate(parentRef, cat, title, description string, images []
 	return r
 }
 
-// imagesText says what became of the images of a create that failed in part,
+// filesText says what became of the files of a create that failed in part,
 // "" when it had none.
-func (r *createResult) imagesText() string {
+func (r *createResult) filesText() string {
 	switch {
-	case r.images == 0:
+	case r.files == 0:
 		return ""
 	case len(r.attached) == 0:
-		return notAttached(r.images)
+		return notAttached(r.files)
 	}
 	return attachedText(r.attached, render.HeaderRef(r.created))
 }
 
-func notAttached(n int) string { return fmt.Sprintf("%d %s not attached", n, imageNoun(n)) }
+func notAttached(n int) string { return fmt.Sprintf("%d %s not attached", n, fileNoun(n)) }
 
 // showCreate puts the cursor on the task a create made. The board has
 // reloaded by then; a folded category is unfolded first so that the new task
@@ -259,7 +259,7 @@ func (m *Model) showCreate(r createResult) {
 		m.setError(err)
 		if created != nil {
 			m.reportLanded(err, []*task.Task{created})
-			if text := r.imagesText(); text != "" {
+			if text := r.filesText(); text != "" {
 				m.appendMsg(text)
 			}
 		}
@@ -281,7 +281,7 @@ func (m *Model) showCreate(r createResult) {
 	}
 	if r.attachErr != nil {
 		m.setError(r.attachErr)
-		m.appendMsg(r.imagesText())
+		m.appendMsg(r.filesText())
 	}
 	if created != nil && reclaimed != nil {
 		m.setNotice(reclaimedNotice(created, reclaimed))

@@ -30,7 +30,7 @@ type inlineEdit struct {
 	// discards it.
 	armed bool
 
-	// held is the images that go on the new task.
+	// held is the files that go on the new task.
 	held []picture.Prepared
 	// then is enter or ctrl+e, pressed while something for this row was still
 	// being read: it acts once that is done, "" for none.
@@ -43,7 +43,7 @@ type inlineEdit struct {
 }
 
 // editStep is a key press or a paste on the edited line. A paste has no key; it
-// is open while it may still be the path of an image.
+// is open while it may still be the path of a file.
 type editStep struct {
 	key, text string
 	open      bool
@@ -208,7 +208,7 @@ func (m *Model) editKey(msg tea.KeyPressMsg) tea.Cmd {
 		e.then = k
 		return m.finishEdit(e)
 	case "ctrl+v", "alt+v":
-		return m.holdImage(e)
+		return m.holdFile(e)
 	default:
 		e.do(&editStep{key: k, text: msg.Text})
 	}
@@ -250,7 +250,7 @@ func (m *Model) editInEditor(e *inlineEdit) tea.Cmd {
 // saveEdit writes the edit box: nothing when the text is unchanged, a
 // refusal for an empty title (the box stays open), else the edit or the
 // rename. A create row makes its task; a blank title makes nothing, and is
-// refused when images are held, so as not to lose them. The box closes once
+// refused when files are held, so as not to lose them. The box closes once
 // the write has landed; a write that failed keeps it open with its text and
 // shows the error, so enter can try again.
 func (m *Model) saveEdit() tea.Cmd {

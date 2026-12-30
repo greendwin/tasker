@@ -45,7 +45,7 @@ func New(a *app.App, version string) *Server {
 		srv:    mcp.NewServer(&mcp.Implementation{Name: "tasker", Version: version}, nil),
 	}
 	s.registerRead()
-	s.registerImages()
+	s.registerFiles()
 	s.registerWrite()
 	s.registerOrganize()
 	return s
@@ -79,7 +79,7 @@ func NewWithoutBoard(err error, version string) *Server {
 		srv:     mcp.NewServer(&mcp.Implementation{Name: "tasker", Version: version}, nil),
 	}
 	s.registerRead()
-	s.registerImages()
+	s.registerFiles()
 	s.registerWrite()
 	s.registerOrganize()
 	return s

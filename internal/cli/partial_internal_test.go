@@ -761,8 +761,8 @@ func TestCommentHeadlinesOnFailedReadBack(t *testing.T) {
 	wantHeadlineOnly(t, err, out, "Task "+render.Ref(tk)+" commented")
 }
 
-// An image that landed is told although the board was not read back.
-func TestImageCommandsHeadlineOnFailedReadBack(t *testing.T) {
+// A file that landed is told although the board was not read back.
+func TestFileCommandsHeadlineOnFailedReadBack(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
@@ -781,8 +781,8 @@ func TestImageCommandsHeadlineOnFailedReadBack(t *testing.T) {
 	}{
 		{[]string{"attach", tk.ID, shot}, "image 1 attached"},
 		{[]string{"attach", tk.ID, shot, "--replace", "1"}, "image 1 replaced"},
-		{[]string{"images", tk.ID, "1", "--rename", "x"}, "image 1 renamed"},
-		{[]string{"images", tk.ID, "1", "--remove"}, "image 1 removed"},
+		{[]string{"files", tk.ID, "1", "--rename", "x"}, "file 1 renamed"},
+		{[]string{"files", tk.ID, "1", "--remove"}, "file 1 removed"},
 	} {
 		e, out := testEnv(dir, failReload)
 		wantHeadlineOnly(t, runRoot(e, c.args...), out, "Task "+render.Ref(tk)+" "+c.done)

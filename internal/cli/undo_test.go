@@ -294,14 +294,14 @@ func TestUndoEveryAction(t *testing.T) {
 		{"todo", func(b *undoBoard) { b.at(6); b.press("t") }},
 		{"labels", func(b *undoBoard) { b.at(6); b.press("L"); b.answer("one two") }},
 		{"attach", func(b *undoBoard) { b.at(6); b.press("p"); b.m.Update(b.cmd()) }},
-		{"new with an image", func(b *undoBoard) {
+		{"new with a file", func(b *undoBoard) {
 			b.at(2)
 			b.press("Chi")
 			b.send(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
 			b.m.Update(b.cmd())
 			b.enter()
-			if n := len(b.s.Board().Tasks[b.id("hi")].Images); n != 1 {
-				b.t.Errorf("the new task has %d images", n)
+			if n := len(b.s.Board().Tasks[b.id("hi")].Files); n != 1 {
+				b.t.Errorf("the new task has %d files", n)
 			}
 		}},
 	} {

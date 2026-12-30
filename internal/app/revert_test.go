@@ -347,39 +347,39 @@ func TestRevertLeavesWhatChangedSince(t *testing.T) {
 	})
 }
 
-func replaceImage(t *testing.T, a *app.App, id string, number int, img picture.Prepared) {
+func replaceFile(t *testing.T, a *app.App, id string, number int, img picture.Prepared) {
 	t.Helper()
-	if _, err := a.ReplaceImage(id, number, img); err != nil {
-		t.Fatalf("ReplaceImage: %v", err)
+	if _, err := a.ReplaceFile(id, number, img); err != nil {
+		t.Fatalf("ReplaceFile: %v", err)
 	}
 }
 
-func renameImage(t *testing.T, a *app.App, id string, number int, name string) {
+func renameFile(t *testing.T, a *app.App, id string, number int, name string) {
 	t.Helper()
-	if _, err := a.RenameImage(id, number, name); err != nil {
-		t.Fatalf("RenameImage: %v", err)
+	if _, err := a.RenameFile(id, number, name); err != nil {
+		t.Fatalf("RenameFile: %v", err)
 	}
 }
 
-func removeImages(t *testing.T, a *app.App, id string, numbers ...int) {
+func removeFiles(t *testing.T, a *app.App, id string, numbers ...int) {
 	t.Helper()
-	if _, err := a.RemoveImages(id, numbers); err != nil {
-		t.Fatalf("RemoveImages: %v", err)
+	if _, err := a.RemoveFiles(id, numbers); err != nil {
+		t.Fatalf("RemoveFiles: %v", err)
 	}
 }
 
-func TestRevertImages(t *testing.T) {
+func TestRevertFiles(t *testing.T) {
 	t.Parallel()
 
 	for name, row := range map[string]struct {
-		had bool // the task has image 1 before the step
+		had bool // the task has file 1 before the step
 		act func(t *testing.T, a *app.App, x string)
 	}{
 		"attach":  {false, func(t *testing.T, a *app.App, x string) { attach(t, a, x, testPicture(t, "a.png", 1)) }},
 		"another": {true, func(t *testing.T, a *app.App, x string) { attach(t, a, x, testPicture(t, "b.png", 2)) }},
-		"replace": {true, func(t *testing.T, a *app.App, x string) { replaceImage(t, a, x, 1, testPicture(t, "", 2)) }},
-		"rename":  {true, func(t *testing.T, a *app.App, x string) { renameImage(t, a, x, 1, "b") }},
-		"remove":  {true, func(t *testing.T, a *app.App, x string) { removeImages(t, a, x, 1) }},
+		"replace": {true, func(t *testing.T, a *app.App, x string) { replaceFile(t, a, x, 1, testPicture(t, "", 2)) }},
+		"rename":  {true, func(t *testing.T, a *app.App, x string) { renameFile(t, a, x, 1, "b") }},
+		"remove":  {true, func(t *testing.T, a *app.App, x string) { removeFiles(t, a, x, 1) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -389,23 +389,23 @@ func TestRevertImages(t *testing.T) {
 				if row.had {
 					attach(t, a, x, testPicture(t, "a.png", 1))
 				}
-				before, had := stateOf(a.Board()), imageLabels(t, dir, x)
+				before, had := stateOf(a.Board()), fileLabels(t, dir, x)
 				step := act(t, a, func() error { row.act(t, a, x); return nil })
-				after, has := stateOf(a.Board()), imageLabels(t, dir, x)
+				after, has := stateOf(a.Board()), fileLabels(t, dir, x)
 				if slices.Equal(had, has) {
-					t.Fatal("test setup: the action changed no image")
+					t.Fatal("test setup: the action changed no file")
 				}
 
 				undone, undo := revert(t, a, step)
 				wantReverted(t, undone, []string{x})
 				wantState(t, "undone", a, before)
-				if got := imageLabels(t, dir, x); !slices.Equal(got, had) {
+				if got := fileLabels(t, dir, x); !slices.Equal(got, had) {
 					t.Errorf("undone: labels = %q, want %q", got, had)
 				}
 				redone, _ := revert(t, a, undo)
 				wantReverted(t, redone, []string{x})
 				wantState(t, "redone", a, after)
-				if got := imageLabels(t, dir, x); !slices.Equal(got, has) {
+				if got := fileLabels(t, dir, x); !slices.Equal(got, has) {
 					t.Errorf("redone: labels = %q, want %q", got, has)
 				}
 			})
@@ -413,47 +413,47 @@ func TestRevertImages(t *testing.T) {
 	}
 }
 
-// imageLabels is the image records of a task as they are stored.
-func imageLabels(t *testing.T, dir, id string) []string {
+// fileLabels is the file records of a task as they are stored.
+func fileLabels(t *testing.T, dir, id string) []string {
 	t.Helper()
-	labels := slices.DeleteFunc(rawLabels(t, dir, id), func(l string) bool { return !strings.HasPrefix(l, task.ImagePrefix) })
+	labels := slices.DeleteFunc(rawLabels(t, dir, id), func(l string) bool { return !strings.HasPrefix(l, task.FilePrefix) })
 	slices.Sort(labels)
 	return labels
 }
 
-func TestRevertImageChangedSince(t *testing.T) {
+func TestRevertFileChangedSince(t *testing.T) {
 	t.Parallel()
 
 	for name, row := range map[string]struct {
-		act, since func(t *testing.T, a *app.App, x string) // on a task with image 1
+		act, since func(t *testing.T, a *app.App, x string) // on a task with file 1
 		want       []string
 		silent     bool // it reads as before the step, which is nothing to report
 	}{
 		"attached, then renamed": {
 			act:   func(t *testing.T, a *app.App, x string) { attach(t, a, x, testPicture(t, "b.png", 2)) },
-			since: func(t *testing.T, a *app.App, x string) { renameImage(t, a, x, 2, "c") },
+			since: func(t *testing.T, a *app.App, x string) { renameFile(t, a, x, 2, "c") },
 			want:  []string{"1 a.png", "2 c.png"},
 		},
 		"two attached, one removed": {
 			act: func(t *testing.T, a *app.App, x string) {
 				attach(t, a, x, testPicture(t, "b.png", 2), testPicture(t, "c.png", 3))
 			},
-			since: func(t *testing.T, a *app.App, x string) { removeImages(t, a, x, 2) },
+			since: func(t *testing.T, a *app.App, x string) { removeFiles(t, a, x, 2) },
 			want:  []string{"1 a.png", "3 c.png"},
 		},
 		"attached, then removed": {
 			act:    func(t *testing.T, a *app.App, x string) { attach(t, a, x, testPicture(t, "b.png", 2)) },
-			since:  func(t *testing.T, a *app.App, x string) { removeImages(t, a, x, 2) },
+			since:  func(t *testing.T, a *app.App, x string) { removeFiles(t, a, x, 2) },
 			want:   []string{"1 a.png"},
 			silent: true,
 		},
 		"replaced, then removed": {
-			act:   func(t *testing.T, a *app.App, x string) { replaceImage(t, a, x, 1, testPicture(t, "", 2)) },
-			since: func(t *testing.T, a *app.App, x string) { removeImages(t, a, x, 1) },
+			act:   func(t *testing.T, a *app.App, x string) { replaceFile(t, a, x, 1, testPicture(t, "", 2)) },
+			since: func(t *testing.T, a *app.App, x string) { removeFiles(t, a, x, 1) },
 		},
 		"renamed, then back": {
-			act:    func(t *testing.T, a *app.App, x string) { renameImage(t, a, x, 1, "b") },
-			since:  func(t *testing.T, a *app.App, x string) { renameImage(t, a, x, 1, "a") },
+			act:    func(t *testing.T, a *app.App, x string) { renameFile(t, a, x, 1, "b") },
+			since:  func(t *testing.T, a *app.App, x string) { renameFile(t, a, x, 1, "a") },
 			want:   []string{"1 a.png"},
 			silent: true,
 		},
@@ -472,14 +472,14 @@ func TestRevertImageChangedSince(t *testing.T) {
 					left = append(left, task.Left{ID: x, Reason: task.LeftChanged})
 				}
 				wantReverted(t, got, nil, left...)
-				wantImages(t, a, x, row.want...)
+				wantFiles(t, a, x, row.want...)
 			})
 		})
 	}
 }
 
-// Another image, attached since, is no reason to leave the step's alone.
-func TestRevertImageBesideAnother(t *testing.T) {
+// Another file, attached since, is no reason to leave the step's alone.
+func TestRevertFileBesideAnother(t *testing.T) {
 	t.Parallel()
 
 	withApp(t, testrepo.New(t), func(a *app.App) {
@@ -488,18 +488,18 @@ func TestRevertImageBesideAnother(t *testing.T) {
 		attach(t, a, x, testPicture(t, "b.png", 2))
 		got, _ := revert(t, a, step)
 		wantReverted(t, got, []string{x})
-		wantImages(t, a, x, "2 b.png")
+		wantFiles(t, a, x, "2 b.png")
 	})
 }
 
-func TestRevertBrokenImageRecord(t *testing.T) {
+func TestRevertBrokenFileRecord(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
 	var x string
 	withApp(t, dir, func(a *app.App) { x = mustCreate(t, a, "X", "") })
-	const broken = task.ImagePrefix + "1:broken"
-	setRawLabels(t, dir, x, []string{broken, strangeImage(1, strings.Repeat("a", 40), "a.png").Label()}, nil)
+	const broken = task.FilePrefix + "1:broken"
+	setRawLabels(t, dir, x, []string{broken, strangeFile(1, strings.Repeat("a", 40), "a.png").Label()}, nil)
 	withApp(t, dir, func(a *app.App) {
 		tip, err := a.BoardTip()
 		if err != nil {
@@ -507,13 +507,13 @@ func TestRevertBrokenImageRecord(t *testing.T) {
 		}
 		got, _ := revert(t, a, task.Step{Commits: []string{tip}})
 		wantReverted(t, got, []string{x})
-		if got := imageLabels(t, dir, x); !slices.Equal(got, []string{broken}) {
+		if got := fileLabels(t, dir, x); !slices.Equal(got, []string{broken}) {
 			t.Errorf("labels = %q, want only the broken one, which nothing reads", got)
 		}
 	})
 }
 
-func TestRevertCreateWithImage(t *testing.T) {
+func TestRevertCreateWithFile(t *testing.T) {
 	t.Parallel()
 
 	create := func(t *testing.T, a *app.App) (x string, step task.Step) {
@@ -539,17 +539,17 @@ func TestRevertCreateWithImage(t *testing.T) {
 			redone, _ := revert(t, a, undo)
 			wantReverted(t, redone, []string{x})
 			wantState(t, "redone", a, after)
-			files, missing, err := a.ImageFiles(x, nil)
+			files, missing, err := a.Files(x, nil)
 			if err != nil || len(files) != 2 || len(missing) != 0 {
-				t.Errorf("ImageFiles = %d files, %v, %v, want both images", len(files), missing, err)
+				t.Errorf("Files = %d files, %v, %v, want both files", len(files), missing, err)
 			}
 		})
 	})
 
 	for name, since := range map[string]func(t *testing.T, a *app.App, x string){
 		"another attached": func(t *testing.T, a *app.App, x string) { attach(t, a, x, testPicture(t, "c.png", 3)) },
-		"one renamed":      func(t *testing.T, a *app.App, x string) { renameImage(t, a, x, 1, "c") },
-		"one removed":      func(t *testing.T, a *app.App, x string) { removeImages(t, a, x, 1) },
+		"one renamed":      func(t *testing.T, a *app.App, x string) { renameFile(t, a, x, 1, "c") },
+		"one removed":      func(t *testing.T, a *app.App, x string) { removeFiles(t, a, x, 1) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

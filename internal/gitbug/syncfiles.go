@@ -1,4 +1,4 @@
-// This file is the image steps of tasker sync. The images that tickets of the
+// This file is the file steps of tasker sync. The files that tickets of the
 // board name and the remote lacks go before the board; once the board is in
 // line, those missing here are fetched, and those no longer in use are deleted
 // on the remote and here. A step that fails is a warning, and the next sync
@@ -26,14 +26,14 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
-// maxImageRefspecs is how many images one git command names. Windows bounds
+// maxFileRefspecs is how many files one git command names. Windows bounds
 // the length of a command line.
-const maxImageRefspecs = 100
+const maxFileRefspecs = 100
 
-// imageStep runs one image step. A failure becomes a warning; the only error
-// is ErrSyncInterrupted, when the context cut the images short.
-func (s *syncer) imageStep(ctx context.Context, step func(context.Context) error) error {
-	if s.imageLives == nil {
+// fileStep runs one file step. A failure becomes a warning; the only error
+// is ErrSyncInterrupted, when the context cut the files short.
+func (s *syncer) fileStep(ctx context.Context, step func(context.Context) error) error {
+	if s.fileLives == nil {
 		return nil
 	}
 	if ctx.Err() != nil {
@@ -46,90 +46,90 @@ func (s *syncer) imageStep(ctx context.Context, step func(context.Context) error
 	if ctx.Err() != nil {
 		return ErrSyncInterrupted
 	}
-	s.warnImages(strings.TrimPrefix(err.Error(), "tasker: "))
+	s.warnFiles(strings.TrimPrefix(err.Error(), "tasker: "))
 	return nil
 }
 
-// warnImages adds a warning about images, once: the steps before and after the
+// warnFiles adds a warning about files, once: the steps before and after the
 // board can fail alike. The text may quote the remote.
-func (s *syncer) warnImages(text string) {
-	w := "images: " + render.StripControl(strings.ReplaceAll(text, "\n", " "))
+func (s *syncer) warnFiles(text string) {
+	w := "files: " + render.StripControl(strings.ReplaceAll(text, "\n", " "))
 	if !slices.Contains(s.res.Warnings, w) {
 		s.add(SyncResult{Warnings: []string{w}})
 	}
 }
 
-// sendImages sends the images the board names before the board goes.
-func (s *syncer) sendImages(ctx context.Context) error {
-	held, err := imageRefs(s.objs.gitDir)
+// sendFiles sends the files the board names before the board goes.
+func (s *syncer) sendFiles(ctx context.Context) error {
+	held, err := fileRefs(s.objs.gitDir)
 	if err != nil || len(held) == 0 {
 		return err
 	}
-	if s.remoteImages == nil {
-		if _, err := s.listRemoteImages(ctx); err != nil {
+	if s.remoteFiles == nil {
+		if _, err := s.listRemoteFiles(ctx); err != nil {
 			return err
 		}
 	}
-	lacking := slices.DeleteFunc(slices.Sorted(maps.Keys(held)), func(h string) bool { return s.remoteImages[h] })
+	lacking := slices.DeleteFunc(slices.Sorted(maps.Keys(held)), func(h string) bool { return s.remoteFiles[h] })
 	if len(lacking) == 0 {
 		return nil
 	}
-	lives, err := s.imageLives(lacking)
+	lives, err := s.fileLives(lacking)
 	if err != nil {
 		return err
 	}
-	return s.pushImages(ctx, held, lives)
+	return s.pushFiles(ctx, held, lives)
 }
 
-// finishImages runs the image steps that follow the board's last round.
-func (s *syncer) finishImages(ctx context.Context) error {
+// finishFiles runs the file steps that follow the board's last round.
+func (s *syncer) finishFiles(ctx context.Context) error {
 	var held map[string]bool
-	var lives map[string]task.ImageLife // nil, so that nothing moves, until it is known
+	var lives map[string]task.FileLife // nil, so that nothing moves, until it is known
 	var current bool
 	for _, step := range []func(context.Context) error{
 		func(context.Context) (err error) {
-			held, err = imageRefs(s.objs.gitDir)
+			held, err = fileRefs(s.objs.gitDir)
 			return err
 		},
 		func(ctx context.Context) (err error) {
-			if current, err = s.listRemoteImages(ctx); err != nil {
+			if current, err = s.listRemoteFiles(ctx); err != nil {
 				return err
 			}
-			all := maps.Clone(s.remoteImages)
+			all := maps.Clone(s.remoteFiles)
 			maps.Copy(all, held)
 			if len(all) > 0 {
-				lives, err = s.imageLives(slices.Sorted(maps.Keys(all)))
+				lives, err = s.fileLives(slices.Sorted(maps.Keys(all)))
 			}
 			return err
 		},
 		// Again: another clone may have deleted some while the board went.
-		func(ctx context.Context) error { return s.pushImages(ctx, held, lives) },
-		func(ctx context.Context) error { return s.fetchImages(ctx, lives) },
+		func(ctx context.Context) error { return s.pushFiles(ctx, held, lives) },
+		func(ctx context.Context) error { return s.fetchFiles(ctx, lives) },
 		func(ctx context.Context) error {
 			if !current {
 				return nil
 			}
-			return s.deleteImages(ctx, held, lives)
+			return s.deleteFiles(ctx, held, lives)
 		},
 	} {
-		if err := s.imageStep(ctx, step); err != nil {
+		if err := s.fileStep(ctx, step); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// listRemoteImages reads which images the remote holds into s.remoteImages.
+// listRemoteFiles reads which files the remote holds into s.remoteFiles.
 // current is whether its board is still the one this sync left there: when it
-// moved on, someone may use an old image again, and nothing may be deleted.
-func (s *syncer) listRemoteImages(ctx context.Context) (current bool, err error) {
-	s.remoteImages = nil
+// moved on, someone may use an old file again, and nothing may be deleted.
+func (s *syncer) listRemoteFiles(ctx context.Context) (current bool, err error) {
+	s.remoteFiles = nil
 	out, err := gitNet(ctx, s.objs.gitDir, s.io, "ls-remote", "--quiet", "--end-of-options", s.remote,
-		boardRefName, imageRefPrefix+"*")
+		boardRefName, fileRefPrefix+"*")
 	if err != nil {
 		return false, netFailed(s.remote, err)
 	}
-	s.remoteImages = map[string]bool{}
+	s.remoteFiles = map[string]bool{}
 	board := ""
 	for line := range strings.Lines(out) {
 		f := strings.Fields(line)
@@ -137,46 +137,46 @@ func (s *syncer) listRemoteImages(ctx context.Context) (current bool, err error)
 		case len(f) != 2:
 		case f[1] == boardRefName:
 			board = f[0]
-		case isFullHash(f[0]) && f[1] == imageRefPrefix+f[0]:
-			s.remoteImages[f[0]] = true
+		case isFullHash(f[0]) && f[1] == fileRefPrefix+f[0]:
+			s.remoteFiles[f[0]] = true
 		}
 	}
 	return board != "" && board == s.remoteBoard.String(), nil
 }
 
 // withLife is those of hashes that lives gives one of life, sorted.
-func withLife(hashes map[string]bool, lives map[string]task.ImageLife, life ...task.ImageLife) []string {
+func withLife(hashes map[string]bool, lives map[string]task.FileLife, life ...task.FileLife) []string {
 	return slices.DeleteFunc(slices.Sorted(maps.Keys(hashes)), func(h string) bool { return !slices.Contains(life, lives[h]) })
 }
 
 // stillDead asks again which of hashes are dead. It comes right before their
-// deletion: a task may start to use an image again at any time.
+// deletion: a task may start to use a file again at any time.
 func (s *syncer) stillDead(hashes []string) ([]string, error) {
 	if len(hashes) == 0 {
 		return nil, nil
 	}
-	lives, err := s.imageLives(hashes)
+	lives, err := s.fileLives(hashes)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return lives[h] != task.ImageDead }), nil
+	return slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return lives[h] != task.FileDead }), nil
 }
 
-// pushImages sends the live ones of held that the remote lacks. A spare one is
+// pushFiles sends the live ones of held that the remote lacks. A spare one is
 // not sent: whoever took it off its ticket before a sync did not publish it. One
 // that did not land is not offered again in this sync.
-func (s *syncer) pushImages(ctx context.Context, held map[string]bool, lives map[string]task.ImageLife) error {
-	if s.remoteImages == nil {
+func (s *syncer) pushFiles(ctx context.Context, held map[string]bool, lives map[string]task.FileLife) error {
+	if s.remoteFiles == nil {
 		return nil // not known: the failure to list them is said already
 	}
-	send := slices.DeleteFunc(withLife(held, lives, task.ImageLive), func(h string) bool { return s.remoteImages[h] || s.unsentImages[h] })
+	send := slices.DeleteFunc(withLife(held, lives, task.FileLive), func(h string) bool { return s.remoteFiles[h] || s.unsentFiles[h] })
 	var refused refusals
-	for hashes := range slices.Chunk(send, maxImageRefspecs) {
+	for hashes := range slices.Chunk(send, maxFileRefspecs) {
 		var refspecs []string
 		for _, h := range hashes {
 			// Without force git leaves a ref there that is something else.
-			refspecs = append(refspecs, h+":"+imageRefPrefix+h)
-			s.unsentImages[h] = true // until it is known to be there
+			refspecs = append(refspecs, h+":"+fileRefPrefix+h)
+			s.unsentFiles[h] = true // until it is known to be there
 		}
 		out, err := s.pushRefs(ctx, nil, refspecs)
 		refused.add(slices.Collect(strings.Lines(pushRefusals(out))))
@@ -185,14 +185,14 @@ func (s *syncer) pushImages(ctx context.Context, held map[string]bool, lives map
 			if isNew := strings.HasPrefix(line, "*"); isNew || strings.HasPrefix(line, "=") {
 				hash, _, _ := strings.Cut(line[1:], ":")
 				hash = strings.TrimSpace(hash)
-				s.remoteImages[hash] = true
-				delete(s.unsentImages, hash)
+				s.remoteFiles[hash] = true
+				delete(s.unsentFiles, hash)
 				if isNew {
 					sent++
 				}
 			}
 		}
-		s.add(SyncResult{ImagesSent: sent})
+		s.add(SyncResult{FilesSent: sent})
 		if err != nil {
 			return err
 		}
@@ -200,18 +200,18 @@ func (s *syncer) pushImages(ctx context.Context, held map[string]bool, lives map
 	return refused.err(s.remote + " refused ")
 }
 
-// deleteImages deletes the images that are still dead, on the remote and then
+// deleteFiles deletes the files that are still dead, on the remote and then
 // here. Another clone may start to use one at any time, and only the remote's
 // board tells: each deletion follows a look at it, and none does once it has
 // moved on. The next sync decides then.
-func (s *syncer) deleteImages(ctx context.Context, held map[string]bool, lives map[string]task.ImageLife) error {
-	onRemote, err := s.withoutOthers(withLife(s.remoteImages, lives, task.ImageDead))
+func (s *syncer) deleteFiles(ctx context.Context, held map[string]bool, lives map[string]task.FileLife) error {
+	onRemote, err := s.withoutOthers(withLife(s.remoteFiles, lives, task.FileDead))
 	if err != nil {
 		return err
 	}
-	onlyHere := slices.DeleteFunc(withLife(held, lives, task.ImageDead), func(h string) bool { return s.remoteImages[h] })
+	onlyHere := slices.DeleteFunc(withLife(held, lives, task.FileDead), func(h string) bool { return s.remoteFiles[h] })
 	var refused refusals
-	for chunk := range slices.Chunk(onRemote, maxImageRefspecs) {
+	for chunk := range slices.Chunk(onRemote, maxFileRefspecs) {
 		dead, err := s.stillDead(chunk)
 		if err != nil {
 			return err
@@ -231,7 +231,7 @@ func (s *syncer) deleteImages(ctx context.Context, held map[string]bool, lives m
 		}
 	}
 	if len(onlyHere) > 0 {
-		current, err := s.listRemoteImages(ctx)
+		current, err := s.listRemoteFiles(ctx)
 		if err != nil {
 			return err
 		}
@@ -244,7 +244,7 @@ func (s *syncer) deleteImages(ctx context.Context, held map[string]bool, lives m
 	return refused.err(s.remote + " refused to delete ")
 }
 
-// deleteOnRemote deletes the images on the remote in one atomic push that also
+// deleteOnRemote deletes the files on the remote in one atomic push that also
 // expects the remote's board where this sync left it; moved is whether it is
 // elsewhere, and then nothing was deleted. The board itself cannot move by it:
 // the push names the very commit it expects there.
@@ -253,23 +253,23 @@ func (s *syncer) deleteOnRemote(ctx context.Context, hashes []string, refused *r
 	options := []string{"--atomic", "--force-with-lease=" + boardRefName + ":" + board}
 	refspecs := []string{board + ":" + boardRefName}
 	for _, h := range hashes {
-		// The lease keeps a ref that no longer points at the image.
-		options = append(options, "--force-with-lease="+imageRefPrefix+h+":"+h)
-		refspecs = append(refspecs, ":"+imageRefPrefix+h)
+		// The lease keeps a ref that no longer points at the file.
+		options = append(options, "--force-with-lease="+fileRefPrefix+h+":"+h)
+		refspecs = append(refspecs, ":"+fileRefPrefix+h)
 	}
 	out, err := s.pushRefs(ctx, options, refspecs)
 	if err != nil {
 		return false, err
 	}
-	var images []string
+	var files []string
 	for line := range strings.Lines(pushRefusals(out)) {
 		if !strings.Contains(line, ":"+boardRefName+"\t") {
-			images = append(images, line)
+			files = append(files, line)
 		} else if strings.Contains(line, "stale info") {
 			return true, nil
 		}
 	}
-	refused.add(images)
+	refused.add(files)
 	return false, nil
 }
 
@@ -282,10 +282,10 @@ func (s *syncer) deleteHere(ctx context.Context, hashes []string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return dropImageRefs(s.objs.gitDir, dead)
+	return dropFileRefs(s.objs.gitDir, dead)
 }
 
-// pushRefs pushes image refspecs and returns git's porcelain output. Refs the
+// pushRefs pushes file refspecs and returns git's porcelain output. Refs the
 // remote refused are no error, pushRefusals names them: the others landed.
 func (s *syncer) pushRefs(ctx context.Context, options, refspecs []string) (string, error) {
 	args := []string{"push", "--porcelain", "--no-verify"}
@@ -322,19 +322,19 @@ func (r *refusals) err(what string) error {
 	if r.n == 0 {
 		return nil
 	}
-	return fmt.Errorf("tasker: %s%s: %s", what, counted(r.n, "image", "images"), strings.Join(r.reasons, "; "))
+	return fmt.Errorf("tasker: %s%s: %s", what, counted(r.n, "file", "files"), strings.Join(r.reasons, "; "))
 }
 
-// fetchImages fetches the images of the remote that are missing here and live,
+// fetchFiles fetches the files of the remote that are missing here and live,
 // or spare: an undo here may want one.
-func (s *syncer) fetchImages(ctx context.Context, lives map[string]task.ImageLife) error {
-	kept := withLife(s.remoteImages, lives, task.ImageLive, task.ImageSpare)
+func (s *syncer) fetchFiles(ctx context.Context, lives map[string]task.FileLife) error {
+	kept := withLife(s.remoteFiles, lives, task.FileLive, task.FileSpare)
 	if len(kept) == 0 {
 		return nil
 	}
 	// git fetch overwrites a ref at a blob even without force, so any ref of
-	// that name, an image or not, is left out.
-	taken, err := imageRefNames(s.objs.gitDir)
+	// that name, a file or not, is left out.
+	taken, err := fileRefNames(s.objs.gitDir)
 	if err != nil {
 		return err
 	}
@@ -342,16 +342,16 @@ func (s *syncer) fetchImages(ctx context.Context, lives map[string]task.ImageLif
 	if err != nil {
 		return err
 	}
-	for hashes := range slices.Chunk(missing, maxImageRefspecs) {
+	for hashes := range slices.Chunk(missing, maxFileRefspecs) {
 		args := []string{"fetch", "--quiet", "--no-write-fetch-head", "--no-tags",
 			"--no-recurse-submodules", "--refmap=", "--end-of-options", s.remote}
 		for _, h := range hashes {
-			args = append(args, imageRefPrefix+h+":"+imageRefPrefix+h)
+			args = append(args, fileRefPrefix+h+":"+fileRefPrefix+h)
 		}
 		_, fetchErr := gitNet(ctx, s.objs.gitDir, s.io, args...)
 		// A fetch that failed may have landed some.
 		received, err := s.keepFetched(hashes)
-		s.add(SyncResult{ImagesReceived: received})
+		s.add(SyncResult{FilesReceived: received})
 		if fetchErr != nil {
 			return netFailed(s.remote, fetchErr)
 		}
@@ -362,10 +362,10 @@ func (s *syncer) fetchImages(ctx context.Context, lives map[string]task.ImageLif
 	return nil
 }
 
-// keepFetched counts the images among hashes just fetched, and drops the refs
+// keepFetched counts the files among hashes just fetched, and drops the refs
 // that turned out not to be at a blob.
-func (s *syncer) keepFetched(hashes []string) (images int, err error) {
-	names, err := imageRefNames(s.objs.gitDir)
+func (s *syncer) keepFetched(hashes []string) (files int, err error) {
+	names, err := fileRefNames(s.objs.gitDir)
 	if err != nil {
 		return 0, err
 	}
@@ -378,21 +378,21 @@ func (s *syncer) keepFetched(hashes []string) (images int, err error) {
 		switch {
 		case !names[h]:
 		case kinds[h] == "blob":
-			images++
+			files++
 		default:
-			drop.WriteString("option no-deref\ndelete " + imageRefPrefix + h + " " + h + "\n")
+			drop.WriteString("option no-deref\ndelete " + fileRefPrefix + h + " " + h + "\n")
 		}
 	}
 	if drop.Len() > 0 {
 		if err := updateRefs(s.objs.gitDir, drop.String()); err != nil {
-			return images, fmt.Errorf("tasker: deleting refs that are no images: %w", err)
+			return files, fmt.Errorf("tasker: deleting refs that are no files: %w", err)
 		}
 	}
-	return images, nil
+	return files, nil
 }
 
 // withoutOthers is hashes without those known here as another kind of object:
-// a ref at one is no image, whatever a ticket says of it.
+// a ref at one is no file, whatever a ticket says of it.
 func (s *syncer) withoutOthers(hashes []string) ([]string, error) {
 	kinds, err := objectKinds(s.objs.gitDir, hashes)
 	if err != nil {
@@ -422,26 +422,26 @@ func objectKinds(gitDir string, hashes []string) (map[string]string, error) {
 	return kinds, nil
 }
 
-// mendImages deletes the image refs whose object is gone, as git fetches
+// mendFiles deletes the file refs whose object is gone, as git fetches
 // nothing while one exists; mended is whether there were any. Such a ref holds
-// nothing, and an image still in use is fetched again later in the sync.
+// nothing, and a file still in use is fetched again later in the sync.
 //
 // A damaged object is set aside first, and is gone then. One that git cannot
-// reach may be the only copy of an image, so its ref stays, and outOfReach is
+// reach may be the only copy of a file, so its ref stays, and outOfReach is
 // set. git says missing of both: an object counts as gone only when every
 // place it could be in can be read.
-func (s *syncer) mendImages() (mended, outOfReach bool, err error) {
+func (s *syncer) mendFiles() (mended, outOfReach bool, err error) {
 	gitDir := s.objs.gitDir
-	code, out, stderr, err := gitExit(gitDir, "for-each-ref", "--format=%(objectname) %(refname)", imageRefPrefix)
+	code, out, stderr, err := gitExit(gitDir, "for-each-ref", "--format=%(objectname) %(refname)", fileRefPrefix)
 	if err != nil {
 		return false, false, fmt.Errorf("tasker: %w", err)
 	}
 	if code != 0 {
-		return false, false, gitFailed("for-each-ref "+imageRefPrefix, code, stderr)
+		return false, false, gitFailed("for-each-ref "+fileRefPrefix, code, stderr)
 	}
 	var named []string
 	for line := range strings.Lines(out) {
-		if f := strings.Fields(line); len(f) == 2 && isFullHash(f[0]) && f[1] == imageRefPrefix+f[0] {
+		if f := strings.Fields(line); len(f) == 2 && isFullHash(f[0]) && f[1] == fileRefPrefix+f[0] {
 			named = append(named, f[0])
 		}
 	}
@@ -489,25 +489,25 @@ func (s *syncer) mendImages() (mended, outOfReach bool, err error) {
 			if !aside {
 				lost++
 			}
-			drop.WriteString("option no-deref\ndelete " + imageRefPrefix + h + " " + h + "\n")
+			drop.WriteString("option no-deref\ndelete " + fileRefPrefix + h + " " + h + "\n")
 		}
 	}
 	if drop.Len() > 0 {
 		if err := updateRefs(gitDir, drop.String()); err != nil {
-			return false, false, fmt.Errorf("tasker: deleting refs of lost images: %w", err)
+			return false, false, fmt.Errorf("tasker: deleting refs of lost files: %w", err)
 		}
 	}
 	said := len(s.res.Warnings)
 	defer func() { s.mended = append(s.mended, s.res.Warnings[said:]...) }()
 	again := "; sync fetches what is still in use and on " + s.remote
 	if lost > 0 {
-		s.warnImages("the data of " + counted(lost, "image was", "images were") + " missing here" + again)
+		s.warnFiles("the data of " + counted(lost, "file was", "files were") + " missing here" + again)
 	}
 	if len(damaged) > 0 {
-		s.warnImages("the data of " + namedHashes(damaged) + " damaged here" + again)
+		s.warnFiles("the data of " + namedHashes(damaged) + " damaged here" + again)
 	}
 	if len(unread) > 0 {
-		s.warnImages("the data of " + namedHashes(unread) + " out of reach: " + strings.TrimSpace(why))
+		s.warnFiles("the data of " + namedHashes(unread) + " out of reach: " + strings.TrimSpace(why))
 	}
 	return lost+len(damaged) > 0, len(unread) > 0, nil
 }
@@ -660,31 +660,31 @@ func setDamagedAside(gitDir, hash string) bool {
 	return os.Rename(file, filepath.Join(dir, "tmp_obj_damaged_"+hash[2:])) == nil
 }
 
-// namedHashes names up to three images by their hashes, with the verb.
+// namedHashes names up to three files by their hashes, with the verb.
 func namedHashes(hashes []string) string {
 	const most = 3
 	if len(hashes) == 1 {
-		return "image " + hashes[0] + " is"
+		return "file " + hashes[0] + " is"
 	}
 	if n := len(hashes) - most; n > 0 {
-		return fmt.Sprintf("images %s and %d more are", strings.Join(hashes[:most], ", "), n)
+		return fmt.Sprintf("files %s and %d more are", strings.Join(hashes[:most], ", "), n)
 	}
-	return "images " + strings.Join(hashes, ", ") + " are"
+	return "files " + strings.Join(hashes, ", ") + " are"
 }
 
-// imageRefNames is what follows imageRefPrefix in the refs of gitDir, images
+// fileRefNames is what follows fileRefPrefix in the refs of gitDir, files
 // or not.
-func imageRefNames(gitDir string) (map[string]bool, error) {
-	code, out, stderr, err := gitExit(gitDir, "for-each-ref", "--format=%(refname)", imageRefPrefix)
+func fileRefNames(gitDir string) (map[string]bool, error) {
+	code, out, stderr, err := gitExit(gitDir, "for-each-ref", "--format=%(refname)", fileRefPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("tasker: %w", err)
 	}
 	if code != 0 {
-		return nil, gitFailed("for-each-ref "+imageRefPrefix, code, stderr)
+		return nil, gitFailed("for-each-ref "+fileRefPrefix, code, stderr)
 	}
 	names := map[string]bool{}
 	for _, ref := range strings.Fields(out) {
-		names[strings.TrimPrefix(ref, imageRefPrefix)] = true
+		names[strings.TrimPrefix(ref, fileRefPrefix)] = true
 	}
 	return names, nil
 }

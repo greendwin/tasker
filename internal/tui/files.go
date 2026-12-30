@@ -1,4 +1,4 @@
-// This file is the images of a task: p attaches the one in the clipboard, a
+// This file is the files of a task: p attaches the one in the clipboard, a
 // paste of paths those files, o opens them. On the row of a new task they are
 // held until it is made. Reading and opening take seconds under WSL, so both run
 // in the background; the source is only asked in the update loop.
@@ -20,18 +20,18 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
-// imageWork is what runs in the background for images.
-type imageWork struct {
+// fileWork is what runs in the background for files.
+type fileWork struct {
 	// clipboard and pastes are what was asked for and is not read yet, in
 	// order. One read of each runs at a time, for the first; a slow clipboard
 	// does not hold up a paste, which may be text.
-	clipboard, pastes []imageRead
-	// opening is how many images are being opened.
+	clipboard, pastes []fileRead
+	// opening is how many files are being opened.
 	opening int
 }
 
-// imageRead is images to read, for a task or for the row of a title.
-type imageRead struct {
+// fileRead is files to read, for a task or for the row of a title.
+type fileRead struct {
 	to  attachTarget
 	row *inlineEdit // nil for a task
 	// text is the paste to read, "" for the clipboard; step is its place in
@@ -53,14 +53,14 @@ type clipboardMsg struct {
 	err error
 }
 
-// pastedMsg says a paste was looked at; with no images and no error it is not
+// pastedMsg says a paste was looked at; with no files and no error it is not
 // image files.
 type pastedMsg struct {
 	imgs []picture.Prepared
 	err  error
 }
 
-// openedMsg says the viewer was started for the images, or was not.
+// openedMsg says the viewer was started for the files, or was not.
 type openedMsg struct{ err error }
 
 // pasteDelay is how long a paste is looked at before the bar says so: most turn
@@ -72,10 +72,10 @@ const (
 	readingPaste = "reading the pasted files…"
 )
 
-// imageText is the bar's text while something runs or images are held, "" while
+// fileText is the bar's text while something runs or files are held, "" while
 // there is neither.
-func (m *Model) imageText() string {
-	w := &m.images
+func (m *Model) fileText() string {
+	w := &m.files
 	for _, r := range w.clipboard {
 		if m.awaited(r) {
 			return "reading the clipboard…"
@@ -89,16 +89,16 @@ func (m *Model) imageText() string {
 			return readingPaste
 		}
 		if n := len(e.held); n > 0 {
-			return fmt.Sprintf("%d %s, added on enter", n, imageNoun(n))
+			return fmt.Sprintf("%d %s, added on enter", n, fileNoun(n))
 		}
 	}
 	if w.opening > 0 {
-		return fmt.Sprintf("opening %d %s…", w.opening, imageNoun(w.opening))
+		return fmt.Sprintf("opening %d %s…", w.opening, fileNoun(w.opening))
 	}
 	return ""
 }
 
-func imageNoun(n int) string {
+func fileNoun(n int) string {
 	if n == 1 {
 		return "image"
 	}
@@ -106,23 +106,23 @@ func imageNoun(n int) string {
 }
 
 // awaited reports whether r still has a place to go: its row may be closed.
-func (m *Model) awaited(r imageRead) bool { return r.row == nil || r.row == m.edit }
+func (m *Model) awaited(r fileRead) bool { return r.row == nil || r.row == m.edit }
 
 // isSlow reports whether the paste r has been looked at for so long that the bar
 // says so.
-func (m *Model) isSlow(r imageRead) bool {
+func (m *Model) isSlow(r fileRead) bool {
 	return m.awaited(r) && m.now().Sub(r.asked) >= pasteDelay
 }
 
 // overMsg reports whether a slow paste takes the place of the bar's message,
 // which was there before it: a paste is no key press, so it does not clear it.
 func (m *Model) overMsg() bool {
-	return slices.ContainsFunc(m.images.pastes, func(r imageRead) bool { return r.said == m.msg && m.isSlow(r) })
+	return slices.ContainsFunc(m.files.pastes, func(r fileRead) bool { return r.said == m.msg && m.isSlow(r) })
 }
 
 // reading reports whether something for e is not read yet.
 func (m *Model) reading(e *inlineEdit) bool {
-	for _, reads := range [][]imageRead{m.images.clipboard, m.images.pastes} {
+	for _, reads := range [][]fileRead{m.files.clipboard, m.files.pastes} {
 		for _, r := range reads {
 			if r.row == e {
 				return true
@@ -132,17 +132,17 @@ func (m *Model) reading(e *inlineEdit) bool {
 	return false
 }
 
-// attachImage attaches the clipboard's image to the cursor's task.
-func (m *Model) attachImage() tea.Cmd {
+// attachFile attaches the clipboard's image to the cursor's task.
+func (m *Model) attachFile() tea.Cmd {
 	t := m.src.Board().Tasks[m.cursorLine().TaskID]
 	if m.opts.ReadClipboard == nil || t == nil || m.refuseStubs(t) {
 		return nil
 	}
-	return m.askClipboard(imageRead{to: attachTarget{t.ID, render.HeaderRef(t)}})
+	return m.askClipboard(fileRead{to: attachTarget{t.ID, render.HeaderRef(t)}})
 }
 
-// holdImage holds the clipboard's image for the task whose title is typed on e.
-func (m *Model) holdImage(e *inlineEdit) tea.Cmd {
+// holdFile holds the clipboard's image for the task whose title is typed on e.
+func (m *Model) holdFile(e *inlineEdit) tea.Cmd {
 	if m.opts.ReadClipboard == nil {
 		return nil
 	}
@@ -150,12 +150,12 @@ func (m *Model) holdImage(e *inlineEdit) tea.Cmd {
 		m.setStatus(finishTitle, true)
 		return nil
 	}
-	return m.askClipboard(imageRead{row: e})
+	return m.askClipboard(fileRead{row: e})
 }
 
-func (m *Model) askClipboard(r imageRead) tea.Cmd {
-	m.images.clipboard = append(m.images.clipboard, r)
-	if len(m.images.clipboard) > 1 {
+func (m *Model) askClipboard(r fileRead) tea.Cmd {
+	m.files.clipboard = append(m.files.clipboard, r)
+	if len(m.files.clipboard) > 1 {
 		return nil // clipboardRead goes on with it
 	}
 	return m.readClipboard()
@@ -163,7 +163,7 @@ func (m *Model) askClipboard(r imageRead) tea.Cmd {
 
 // readClipboard starts the first read that is still awaited.
 func (m *Model) readClipboard() tea.Cmd {
-	reads := &m.images.clipboard
+	reads := &m.files.clipboard
 	for len(*reads) > 0 && !m.awaited((*reads)[0]) {
 		*reads = (*reads)[1:]
 	}
@@ -179,9 +179,9 @@ func (m *Model) readClipboard() tea.Cmd {
 
 // clipboardRead passes on the image just read and starts the next read.
 func (m *Model) clipboardRead(msg clipboardMsg) tea.Cmd {
-	r := m.images.clipboard[0]
-	m.images.clipboard = m.images.clipboard[1:]
-	return tea.Batch(m.imagesRead(r, []picture.Prepared{msg.img}, msg.err), m.readClipboard())
+	r := m.files.clipboard[0]
+	m.files.clipboard = m.files.clipboard[1:]
+	return tea.Batch(m.filesRead(r, []picture.Prepared{msg.img}, msg.err), m.readClipboard())
 }
 
 // pasteOnTask attaches the image files a paste names to the cursor's task. Any
@@ -191,7 +191,7 @@ func (m *Model) pasteOnTask(text string) tea.Cmd {
 	if t == nil || !m.mayBeFiles(text) {
 		return nil
 	}
-	return m.askPaste(imageRead{to: attachTarget{t.ID, render.HeaderRef(t)}, text: text, said: m.msg})
+	return m.askPaste(fileRead{to: attachTarget{t.ID, render.HeaderRef(t)}, text: text, said: m.msg})
 }
 
 // pasteInEdit types a paste on the edited row, or holds the image files it
@@ -208,18 +208,18 @@ func (m *Model) pasteInEdit(text string) tea.Cmd {
 	if !step.open {
 		return nil
 	}
-	return m.askPaste(imageRead{row: e, text: text, step: step})
+	return m.askPaste(fileRead{row: e, text: text, step: step})
 }
 
 func (m *Model) mayBeFiles(text string) bool {
 	return m.opts.ReadPasted != nil && desktop.MayBeFiles(text)
 }
 
-func (m *Model) askPaste(r imageRead) tea.Cmd {
+func (m *Model) askPaste(r fileRead) tea.Cmd {
 	r.asked = m.now()
-	m.images.pastes = append(m.images.pastes, r)
+	m.files.pastes = append(m.files.pastes, r)
 	var read tea.Cmd
-	if len(m.images.pastes) == 1 { // else pasteRead goes on with it
+	if len(m.files.pastes) == 1 { // else pasteRead goes on with it
 		read = m.readPaste()
 	}
 	return tea.Batch(read, m.tick(pasteDelay, func(time.Time) tea.Msg { return wakeMsg{} }))
@@ -227,7 +227,7 @@ func (m *Model) askPaste(r imageRead) tea.Cmd {
 
 // readPaste starts the first look at a paste that is still awaited.
 func (m *Model) readPaste() tea.Cmd {
-	reads := &m.images.pastes
+	reads := &m.files.pastes
 	for len(*reads) > 0 && !m.awaited((*reads)[0]) {
 		*reads = (*reads)[1:]
 	}
@@ -243,8 +243,8 @@ func (m *Model) readPaste() tea.Cmd {
 
 // pasteRead passes on what a paste turned out to be and looks at the next.
 func (m *Model) pasteRead(msg pastedMsg) tea.Cmd {
-	r := m.images.pastes[0]
-	m.images.pastes = m.images.pastes[1:]
+	r := m.files.pastes[0]
+	m.files.pastes = m.files.pastes[1:]
 	files := len(msg.imgs) > 0 || msg.err != nil
 	var cmd tea.Cmd
 	if r.row != nil {
@@ -253,20 +253,20 @@ func (m *Model) pasteRead(msg pastedMsg) tea.Cmd {
 		m.clearMsg() // as the key that attaches does
 	}
 	if files {
-		cmd = m.imagesRead(r, msg.imgs, msg.err)
+		cmd = m.filesRead(r, msg.imgs, msg.err)
 	} else if r.row != nil {
 		cmd = m.finishEdit(r.row)
 	}
 	return tea.Batch(cmd, m.readPaste())
 }
 
-// imagesRead attaches the images just read, or holds them on their row. An
+// filesRead attaches the files just read, or holds them on their row. An
 // error leaves the row open, whatever was to happen next.
-func (m *Model) imagesRead(r imageRead, imgs []picture.Prepared, err error) tea.Cmd {
+func (m *Model) filesRead(r fileRead, imgs []picture.Prepared, err error) tea.Cmd {
 	e := r.row
 	switch {
 	case e == nil && err != nil:
-		m.reportImageError(err)
+		m.reportFileError(err)
 	case e == nil:
 		m.attach(r.to, imgs)
 	case e != m.edit || e.gone:
@@ -283,85 +283,85 @@ func (m *Model) imagesRead(r imageRead, imgs []picture.Prepared, err error) tea.
 	return nil
 }
 
-// attach puts images on a task, wherever the cursor is by now, and reports
+// attach puts files on a task, wherever the cursor is by now, and reports
 // how that went.
 func (m *Model) attach(to attachTarget, imgs []picture.Prepared) {
-	var added []task.Image
+	var added []task.File
 	ref := to.ref
 	warning, err := m.commandQuietly(func() (render.Summary, error) {
 		named := m.tasksByID([]string{to.id})
 		if len(named) == 0 {
-			return render.Summary{}, fmt.Errorf("%s not attached: %s left the board", imageNoun(len(imgs)), ref)
+			return render.Summary{}, fmt.Errorf("%s not attached: %s left the board", fileNoun(len(imgs)), ref)
 		}
 		ref = render.HeaderRef(named[0])
 		var err error
-		added, err = m.src.AttachImages(to.id, imgs)
+		added, err = m.src.AttachFiles(to.id, imgs)
 		return render.Summary{Verb: "attach", Named: named}, err
 	})
 	m.rebuild()
-	if len(added) > 0 { // with an error too: the images are on the task
-		m.reportImages(attachedText(added, ref), false)
+	if len(added) > 0 { // with an error too: the files are on the task
+		m.reportFiles(attachedText(added, ref), false)
 	}
 	if err != nil {
-		m.reportImageError(err)
+		m.reportFileError(err)
 	} else if warning != "" {
-		m.reportImages(warning, true)
+		m.reportFiles(warning, true)
 	}
 }
 
-// attachedText says which images are now on the task ref.
-func attachedText(added []task.Image, ref string) string {
+// attachedText says which files are now on the task ref.
+func attachedText(added []task.File, ref string) string {
 	numbers := make([]string, len(added))
 	for i, im := range added {
 		numbers[i] = strconv.Itoa(im.Number)
 	}
-	return fmt.Sprintf("%s %s attached to %s", imageNoun(len(added)), strings.Join(numbers, ", "), ref)
+	return fmt.Sprintf("%s %s attached to %s", fileNoun(len(added)), strings.Join(numbers, ", "), ref)
 }
 
-// openImages opens the images of the cursor's task that are here, and names
+// openFiles opens the files of the cursor's task that are here, and names
 // the others.
-func (m *Model) openImages() tea.Cmd {
+func (m *Model) openFiles() tea.Cmd {
 	open := m.opts.OpenImages
 	t := m.src.Board().Tasks[m.cursorLine().TaskID]
 	if open == nil || t == nil || m.refuseStubs(t) {
 		return nil
 	}
-	if len(t.Images) == 0 {
+	if len(t.Files) == 0 {
 		m.setStatus(render.HeaderRef(t)+" has no images", false)
 		return nil
 	}
-	if m.images.opening > 0 {
+	if m.files.opening > 0 {
 		m.setStatus("already opening images", false)
 		return nil
 	}
-	files, missing, err := m.src.ImageFiles(t.ID, nil)
+	files, missing, err := m.src.Files(t.ID, nil)
 	if err != nil {
 		m.setError(err)
 		return nil
 	}
 	if len(missing) > 0 {
-		m.setStatus(missingImages(missing, m.width), true)
+		m.setStatus(missingFiles(missing, m.width), true)
 	}
 	if len(files) == 0 {
 		return nil
 	}
-	m.images.opening = len(files)
+	m.files.opening = len(files)
 	return func() tea.Msg { return openedMsg{open(files)} }
 }
 
-func (m *Model) imagesOpened(msg openedMsg) {
-	m.images.opening = 0
+func (m *Model) filesOpened(msg openedMsg) {
+	m.files.opening = 0
 	if msg.err != nil {
-		m.reportImageError(msg.err)
+		m.reportFileError(msg.err)
 	}
 }
 
-// missingImages names each image that is not here, with the reason, in width
+// missingFiles names each file that is not here, with the reason, in width
 // cells if it can: a long name is cut, or left out, before a reason is.
-func missingImages(missing []task.MissingImage, width int) string {
+func missingFiles(missing []task.MissingFile, width int) string {
 	longest := 0
 	for _, im := range missing {
-		longest = max(longest, ansi.StringWidth(render.StripControl(im.Image.Name)))
+		longest = max(longest, ansi.StringWidth(render.StripControl(im.File.Name)))
 	}
 	const shortest = 4 // less of a name says nothing
 	for most := min(longest, width); ; most-- {
@@ -370,8 +370,8 @@ func missingImages(missing []task.MissingImage, width int) string {
 		}
 		said := make([]string, len(missing))
 		for i, im := range missing {
-			name := ansi.Truncate(render.StripControl(im.Image.Name), most, "…")
-			which := strings.TrimSpace(fmt.Sprintf("image %d %s", im.Image.Number, name))
+			name := ansi.Truncate(render.StripControl(im.File.Name), most, "…")
+			which := strings.TrimSpace(fmt.Sprintf("image %d %s", im.File.Number, name))
 			said[i] = which + ": " + render.MissingReason(im.State)
 		}
 		if s := strings.Join(said, msgSep); most == 0 || ansi.StringWidth(s) <= width {

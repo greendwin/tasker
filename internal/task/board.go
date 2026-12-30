@@ -105,12 +105,12 @@ func NewBoardWith(snaps []Snapshot, unreadable []Unreadable) *Board {
 			Ord:         m.Ord,
 			Cat:         m.Cat,
 			Labels:      m.Labels,
-			Images:      slices.Clone(m.Images),
+			Files:       slices.Clone(m.Files),
 			From:        m.From,
 			Comments:    s.Comments,
 			CreatedAt:   s.CreatedAt,
 		}
-		sortImages(b.Tasks[s.ID].Images)
+		sortFiles(b.Tasks[s.ID].Files)
 		rawLabels[s.ID] = s.Labels
 		ids = append(ids, s.ID)
 	}
@@ -125,7 +125,7 @@ func NewBoardWith(snaps []Snapshot, unreadable []Unreadable) *Board {
 
 	resolveAliasDuplicates(b, ids)
 	for _, id := range ids {
-		resolveImageDuplicates(b, id, rawLabels[id])
+		resolveFileDuplicates(b, id, rawLabels[id])
 	}
 	assignMissingAliases(b, ids)
 	dropUnknownParents(b, ids)

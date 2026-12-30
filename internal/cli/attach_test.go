@@ -21,7 +21,7 @@ import (
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// pngBytes is a small image, 3x2; another shade is another image.
+// pngBytes is a small file, 3x2; another shade is another file.
 func pngBytes(t *testing.T, shade uint8) []byte {
 	t.Helper()
 	m := image.NewNRGBA(image.Rect(0, 0, 3, 2))
@@ -43,16 +43,16 @@ func writeFile(t *testing.T, data []byte, parts ...string) string {
 	return path
 }
 
-func imagesOf(t *testing.T, dir, ref string) []task.Image {
+func filesOf(t *testing.T, dir, ref string) []task.File {
 	t.Helper()
-	return resolveTask(t, boardOf(t, dir), ref).Images
+	return resolveTask(t, boardOf(t, dir), ref).Files
 }
 
-// wantImages checks the images of a task, written "<number> <name>".
-func wantImages(t *testing.T, dir, ref string, want ...string) {
+// wantFiles checks the files of a task, written "<number> <name>".
+func wantFiles(t *testing.T, dir, ref string, want ...string) {
 	t.Helper()
 	var got []string
-	for _, im := range imagesOf(t, dir, ref) {
+	for _, im := range filesOf(t, dir, ref) {
 		got = append(got, strings.TrimSpace(strconv.Itoa(im.Number)+" "+im.Name))
 	}
 	if !slices.Equal(got, want) {
@@ -104,9 +104,9 @@ func TestAttachFile(t *testing.T) {
 	// A path is relative to the working directory; the name follows the format.
 	writeFile(t, pngBytes(t, 2), dir, "other.jpg")
 	wantHeadline(t, mustRun(t, dir, "attach", a, "other.jpg"), "Task "+a+" image 2 attached")
-	wantImages(t, dir, a, "1 shot.png", "2 other.png")
+	wantFiles(t, dir, a, "1 shot.png", "2 other.png")
 
-	if view := mustRun(t, dir, "view", a); !strings.Contains(view, "\nImages:\n  1  shot.png   3x2  1 KB  ") {
+	if view := mustRun(t, dir, "view", a); !strings.Contains(view, "\nFiles:\n  1  shot.png   3x2  1 KB  ") {
 		t.Errorf("view:\n%s", view)
 	}
 }
@@ -120,21 +120,21 @@ func TestAttachFlags(t *testing.T) {
 	fresh := writeFile(t, pngBytes(t, 2), files, "new.png")
 
 	mustRun(t, dir, "attach", a, shot)
-	first := imagesOf(t, dir, a)[0]
+	first := filesOf(t, dir, a)[0]
 
 	before := boardSubjects(t, dir)
 	out := mustRun(t, dir, "attach", a, fresh, "--replace", "1")
 	wantHeadline(t, out, "Task "+a+" image 1 replaced")
 	requireOneCommit(t, dir, before, "tasker: attach "+headerRef(t, dir, a))
-	wantImages(t, dir, a, "1 shot.png")
-	if imagesOf(t, dir, a)[0].Hash == first.Hash {
+	wantFiles(t, dir, a, "1 shot.png")
+	if filesOf(t, dir, a)[0].Hash == first.Hash {
 		t.Error("the picture is still the old one")
 	}
 
 	mustRun(t, dir, "attach", a, shot, "--replace", "1", "--name", "x.png")
-	wantImages(t, dir, a, "1 x.png")
+	wantFiles(t, dir, a, "1 x.png")
 	mustRun(t, dir, "attach", a, shot, "--name", "login page")
-	wantImages(t, dir, a, "1 x.png", "2 login page.png")
+	wantFiles(t, dir, a, "1 x.png", "2 login page.png")
 }
 
 func TestAttachOriginal(t *testing.T) {
@@ -155,9 +155,9 @@ func TestAttachOriginal(t *testing.T) {
 	shot := writeFile(t, buf.Bytes(), files, "shot.png")
 	mustRun(t, dir, "attach", a, shot)
 	mustRun(t, dir, "attach", a, shot, "--original")
-	images := imagesOf(t, dir, a)
-	if images[0].Bytes >= buf.Len() || images[1].Bytes != buf.Len() {
-		t.Errorf("stored %d and %d bytes of %d; want fewer, then all", images[0].Bytes, images[1].Bytes, buf.Len())
+	stored := filesOf(t, dir, a)
+	if stored[0].Bytes >= buf.Len() || stored[1].Bytes != buf.Len() {
+		t.Errorf("stored %d and %d bytes of %d; want fewer, then all", stored[0].Bytes, stored[1].Bytes, buf.Len())
 	}
 }
 
@@ -182,8 +182,8 @@ func TestAttachRefuses(t *testing.T) {
 	wantRefused(t, dir, []string{"attach", a, text}, "PNG, JPEG or GIF")
 	wantRefused(t, dir, []string{"attach", a, huge}, "50.1 MB", "50 MB")
 	wantRefused(t, dir, []string{"attach", a, shot, "--name", ".."}, `".."`)
-	wantRefused(t, dir, []string{"attach", a, shot, "--replace", "1"}, "has no image 1")
-	wantRefused(t, dir, []string{"attach", a, shot, "--replace", "0"}, "has no image 0")
+	wantRefused(t, dir, []string{"attach", a, shot, "--replace", "1"}, "has no file 1")
+	wantRefused(t, dir, []string{"attach", a, shot, "--replace", "0"}, "has no file 0")
 }
 
 // Serial: it swaps the clipboard.
@@ -194,14 +194,14 @@ func TestAttachClipboard(t *testing.T) {
 	cli.StubClipboard(t, func() ([]byte, error) { return pngBytes(t, 1), nil })
 	wantHeadline(t, mustRun(t, dir, "attach", a), "Task "+a+" image 1 attached")
 	mustRun(t, dir, "attach", a, "--name", "shot")
-	wantImages(t, dir, a, "1", "2 shot.png")
+	wantFiles(t, dir, a, "1", "2 shot.png")
 
 	cli.StubClipboard(t, func() ([]byte, error) { return nil, desktop.ErrNoImage })
 	wantRefused(t, dir, []string{"attach", a}, "tasker: the clipboard holds no image")
 
 	cli.StubClipboard(t, func() ([]byte, error) { return nil, errors.New("must not be read") })
 	wantRefused(t, dir, []string{"attach", "zz"}, "zz")
-	wantRefused(t, dir, []string{"attach", a, "--replace", "7"}, "has no image 7")
+	wantRefused(t, dir, []string{"attach", a, "--replace", "7"}, "has no file 7")
 }
 
 func TestAttachHelp(t *testing.T) {

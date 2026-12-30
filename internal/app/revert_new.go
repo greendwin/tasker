@@ -248,7 +248,7 @@ func (p *revertPlan) look(c task.TaskChange) (n newNow, err error) {
 	n.changed = s.Title != c.After.Title || s.Description != c.After.Description ||
 		m.Parent != c.After.ParentID || m.Cat != c.After.Cat ||
 		!slices.Equal(m.Labels, c.LabelsAdded) || len(s.Comments) != c.Comments ||
-		!slices.Equal(storedImages(s, func(task.Image) bool { return true }), c.ImagesAdded)
+		!slices.Equal(storedFiles(s, func(task.File) bool { return true }), c.FilesAdded)
 	return n, nil
 }
 

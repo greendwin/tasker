@@ -16,7 +16,7 @@ const commentTimeLayout = "2006-01-02 15:04"
 const commentBodyIndent = "    "
 
 // View renders one task in full: its row, then the description, labels,
-// images, subtasks and comments it has. A section with nothing in it is left
+// files, subtasks and comments it has. A section with nothing in it is left
 // out entirely, so a bare task renders as a single line and nothing else.
 //
 // Unlike List this is not a tree: there is no category header, no leading
@@ -60,9 +60,9 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 		}
 		fmt.Fprintf(&out, "\n%s %s\n", st.Section("Labels:"), strings.Join(labels, ", "))
 	}
-	if len(t.Images) > 0 {
-		fmt.Fprintf(&out, "\n%s\n", st.Section("Images:"))
-		for _, line := range ImageLines(t.Images, o.ImageState) {
+	if len(t.Files) > 0 {
+		fmt.Fprintf(&out, "\n%s\n", st.Section("Files:"))
+		for _, line := range FileLines(t.Files, o.FileState) {
 			fmt.Fprintf(&out, "  %s\n", line)
 		}
 	}

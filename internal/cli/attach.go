@@ -62,7 +62,7 @@ func newAttachCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&f.original, "original", false, "do not shrink the image")
 	cmd.Flags().IntVar(&replace, "replace", 0,
 		"put the image in place of the one with this `number`; it keeps the name unless --name is given")
-	completeFlag(cmd, "replace", e.completeImageNumbers)
+	completeFlag(cmd, "replace", e.completeFileNumbers)
 	return cmd
 }
 
@@ -83,8 +83,8 @@ func runAttach(ctx context.Context, e *env, ref, file string, fromFile bool, f a
 		return err
 	}
 	if f.replace != nil {
-		if _, ok := t.ImageNumbered(*f.replace); !ok {
-			return &app.NoImageError{Ref: render.HeaderRef(t), Number: *f.replace}
+		if _, ok := t.FileNumbered(*f.replace); !ok {
+			return &app.NoFileError{Ref: render.HeaderRef(t), Number: *f.replace}
 		}
 	}
 	var data []byte
@@ -114,27 +114,27 @@ func attachRun(e *env, a *app.App, id string, img picture.Prepared, replace *int
 	if err != nil {
 		return render.Summary{}, err
 	}
-	var added []task.Image
+	var added []task.File
 	did := "attached"
 	if replace == nil {
-		added, err = a.AttachImages(id, []picture.Prepared{img})
+		added, err = a.AttachFiles(id, []picture.Prepared{img})
 	} else {
 		did = "replaced"
-		var im task.Image
-		if im, err = a.ReplaceImage(id, *replace, img); im.Number != 0 {
-			added = []task.Image{im}
+		var im task.File
+		if im, err = a.ReplaceFile(id, *replace, img); im.Number != 0 {
+			added = []task.File{im}
 		}
 	}
 	if len(added) == 0 {
 		return render.Summary{}, err
 	}
-	return printImagesChanged(e, a, named, "attach", fmt.Sprintf("image %d %s", added[0].Number, did), err)
+	return printFilesChanged(e, a, named, "attach", fmt.Sprintf("image %d %s", added[0].Number, did), err)
 }
 
-// printImagesChanged is what a command that changed the images of named
+// printFilesChanged is what a command that changed the files of named
 // reports, and its summary. An err came after the change: then there is a
 // headline and no tree, as the board may be stale.
-func printImagesChanged(e *env, a *app.App, named *task.Task, verb, did string, err error) (render.Summary, error) {
+func printFilesChanged(e *env, a *app.App, named *task.Task, verb, did string, err error) (render.Summary, error) {
 	summary := render.Summary{Verb: verb, Named: []*task.Task{named}}
 	if err != nil {
 		fmt.Fprint(e.stdout, render.Headline(a.Board(), named, did, render.Options{Color: e.color()}))

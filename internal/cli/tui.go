@@ -25,7 +25,7 @@ import (
 var stdin io.Reader = os.Stdin
 
 // clipboardWait is how long the TUI waits for the clipboard. The program that
-// holds it may hang, and the next image is read only after this one.
+// holds it may hang, and the next file is read only after this one.
 const clipboardWait = 30 * time.Second
 
 var errClipboardSlow = errors.New("tasker: the clipboard did not answer")
@@ -48,7 +48,7 @@ func readTUIClipboard() (picture.Prepared, error) {
 // pastes as a file.
 var herdrPaste = regexp.MustCompile(`^herdr-paste-[0-9]+\.[A-Za-z0-9]+$`)
 
-// readPasted is the images a paste names as tasker attach stores them: all of
+// readPasted is the files a paste names as tasker attach stores them: all of
 // them, or the first error.
 func readPasted(text string) ([]picture.Prepared, error) {
 	var imgs []picture.Prepared
@@ -110,7 +110,7 @@ func runTUI(e *env) (err error) {
 	s := newTUISync(e)
 	o.Sync = s.run
 	o.Unsynced = func() (string, int) { return tuiUnsynced(e.dir) }
-	o.ReadClipboard, o.ReadPasted, o.OpenImages = readTUIClipboard, readPasted, openImages
+	o.ReadClipboard, o.ReadPasted, o.OpenImages = readTUIClipboard, readPasted, openFiles
 	o.NewVersion = func() string { return newUpdateChecker(e.dir).Known() }
 	// bubbletea quits on SIGINT and SIGTERM after the running update and
 	// restores the terminal; a hold must not exit before it.

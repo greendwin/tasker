@@ -113,22 +113,22 @@ func (e *env) completeAttach(cmd *cobra.Command, args []string, toComplete strin
 	return e.completeRefs(1)(cmd, args, toComplete)
 }
 
-// completeImages offers the open tasks, then the numbers of the task's images.
+// completeFiles offers the open tasks, then the numbers of the task's files.
 // The shell offers file names when none fits and --save may take a path.
-func (e *env) completeImages(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+func (e *env) completeFiles(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
 	if len(args) == 0 {
 		return e.completeRefs(1)(cmd, args, toComplete)
 	}
-	rows, directive := e.completeImageNumbers(cmd, args, toComplete)
+	rows, directive := e.completeFileNumbers(cmd, args, toComplete)
 	if cmd.Flags().Changed("save") {
 		directive = cobra.ShellCompDirectiveDefault
 	}
 	return rows, directive
 }
 
-// completeImageNumbers offers the images of the task the first argument names,
+// completeFileNumbers offers the files of the task the first argument names,
 // but for those the others name.
-func (e *env) completeImageNumbers(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+func (e *env) completeFileNumbers(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
 	b := e.boardForCompletion()
 	if b == nil || len(args) == 0 {
 		return nil, noFileNames
@@ -138,7 +138,7 @@ func (e *env) completeImageNumbers(cmd *cobra.Command, args []string, toComplete
 		return nil, noFileNames
 	}
 	var out []cobra.Completion
-	for _, im := range t.Images {
+	for _, im := range t.Files {
 		n := strconv.Itoa(im.Number)
 		if !strings.HasPrefix(n, toComplete) || slices.Contains(args[1:], n) {
 			continue

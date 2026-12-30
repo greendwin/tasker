@@ -243,38 +243,38 @@ func (p *revertPlan) planFields(c task.TaskChange, s task.Snapshot) {
 			f.remove = append(f.remove, l)
 		}
 	}
-	p.planImages(f, c)
+	p.planFiles(f, c)
 
 	p.planPlace(f, c)
 	p.fields = append(p.fields, f)
 }
 
-// planImages plans the way back to the images c found. They are judged
-// together, on the numbers c changed: an image attached since has another one.
-func (p *revertPlan) planImages(f *fieldWrite, c task.TaskChange) {
+// planFiles plans the way back to the files c found. They are judged
+// together, on the numbers c changed: a file attached since has another one.
+func (p *revertPlan) planFiles(f *fieldWrite, c task.TaskChange) {
 	numbers := map[int]bool{}
-	for _, l := range slices.Concat(c.ImagesAdded, c.ImagesRemoved) {
-		if im, ok := task.ParseImage(l); ok {
+	for _, l := range slices.Concat(c.FilesAdded, c.FilesRemoved) {
+		if im, ok := task.ParseFile(l); ok {
 			numbers[im.Number] = true
 		}
 	}
-	now := storedImages(f.now, func(im task.Image) bool { return numbers[im.Number] })
+	now := storedFiles(f.now, func(im task.File) bool { return numbers[im.Number] })
 	switch {
-	case slices.Equal(now, c.ImagesRemoved): // as before, or c changed none
-	case slices.Equal(now, c.ImagesAdded):
-		f.add = append(f.add, c.ImagesRemoved...)
-		f.remove = append(f.remove, c.ImagesAdded...)
+	case slices.Equal(now, c.FilesRemoved): // as before, or c changed none
+	case slices.Equal(now, c.FilesAdded):
+		f.add = append(f.add, c.FilesRemoved...)
+		f.remove = append(f.remove, c.FilesAdded...)
 	default:
 		p.left.leave(c.ID, task.LeftChanged)
 	}
 }
 
-// storedImages is the image records in s that keep wants, as TaskChange has
+// storedFiles is the file records in s that keep wants, as TaskChange has
 // them: raw and sorted, without those that cannot be read.
-func storedImages(s task.Snapshot, keep func(task.Image) bool) []string {
+func storedFiles(s task.Snapshot, keep func(task.File) bool) []string {
 	var labels []string
 	for _, l := range s.Labels {
-		if im, ok := task.ParseImage(l); ok && keep(im) {
+		if im, ok := task.ParseFile(l); ok && keep(im) {
 			labels = append(labels, l)
 		}
 	}

@@ -60,18 +60,18 @@ type Source interface {
 	CheckLabels(add, remove []string) error
 	// AddComment appends a comment to a task.
 	AddComment(ref, body string) error
-	// AttachImages puts images on a task, in one write, and returns their
-	// records. Records with an error mean that the images are on the task and
+	// AttachFiles puts files on a task, in one write, and returns their
+	// records. Records with an error mean that the files are on the task and
 	// something after that failed.
-	AttachImages(ref string, imgs []picture.Prepared) ([]task.Image, error)
-	// ImageFiles is the images of a task, all without numbers, and those that
+	AttachFiles(ref string, imgs []picture.Prepared) ([]task.File, error)
+	// Files is the files of a task, all without numbers, and those that
 	// are not here.
-	ImageFiles(ref string, numbers []int) ([]task.ImageFile, []task.MissingImage, error)
-	// ImageState is where an image stands, remembered until Reload or
-	// RefreshImages.
-	ImageState(img task.Image) task.ImageState
-	// RefreshImages forgets what ImageState remembers.
-	RefreshImages()
+	Files(ref string, numbers []int) ([]task.FileContent, []task.MissingFile, error)
+	// FileState is where a file stands, remembered until Reload or
+	// RefreshFiles.
+	FileState(img task.File) task.FileState
+	// RefreshFiles forgets what FileState remembers.
+	RefreshFiles()
 	// NewCategory creates a category and returns it.
 	NewCategory(name string) (*task.Category, error)
 	// RenameCategory renames the category ref names.
@@ -131,7 +131,7 @@ type Options struct {
 	ReadPasted func(text string) ([]picture.Prepared, error)
 	// OpenImages shows images in the system's viewer; nil switches that off. It
 	// is called as ReadClipboard is.
-	OpenImages func(files []task.ImageFile) error
+	OpenImages func(files []task.FileContent) error
 }
 
 // emptyBoard is the line an empty tree shows: the wording tasker list uses.
@@ -218,8 +218,8 @@ type Model struct {
 
 	// sync is the sync in the background and what the bar says about it.
 	sync syncState
-	// images is the reading and opening of images in the background.
-	images imageWork
+	// files is the reading and opening of files in the background.
+	files fileWork
 	// late is the finished work held while a question is open (see handle).
 	late []tea.Msg
 	// newVersion is the last answer of Options.NewVersion.
@@ -279,7 +279,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // nothing to redo, so the answer would act on another step than the question
 // named. It is done once the question has closed, or before the program ends by
 // a quit. A signal (SIGTERM, SIGINT) ends it at once: what waits here is lost,
-// like the images held on a row and the text in an open editor.
+// like the files held on a row and the text in an open editor.
 func (m *Model) handle(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	if m.mode == modeConfirm && writesLate(msg) {
@@ -322,7 +322,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case pastedMsg:
 		return m.pasteRead(msg)
 	case openedMsg:
-		m.imagesOpened(msg)
+		m.filesOpened(msg)
 	case newVersionMsg:
 		m.newVersion = string(msg)
 	case tea.KeyboardEnhancementsMsg:

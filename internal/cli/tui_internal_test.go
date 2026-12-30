@@ -144,7 +144,7 @@ func TestTUIReadsTheClipboard(t *testing.T) {
 	read := tuiOptions(t).ReadClipboard
 
 	if img, err := read(); err != nil || img.Width != 3 || img.Height != 2 || len(img.Data) == 0 || img.Name != "" {
-		t.Errorf("read %+v, %v; want the image, without a name", img, err)
+		t.Errorf("read %+v, %v; want the file, without a name", img, err)
 	}
 	data = []byte("text")
 	if _, err := read(); !errors.Is(err, picture.ErrUnknownFormat) {
@@ -185,7 +185,7 @@ func TestTUIReadsPastedFiles(t *testing.T) {
 	} {
 		imgs, err := read(file(name, buf.Bytes()) + " ")
 		if err != nil || len(imgs) != 1 || imgs[0].Width != 3 || imgs[0].Name != want {
-			t.Errorf("%s: %+v, %v; want one image named %q", name, imgs, err, want)
+			t.Errorf("%s: %+v, %v; want one file named %q", name, imgs, err, want)
 		}
 	}
 
@@ -208,10 +208,10 @@ func TestTUIReadsPastedFiles(t *testing.T) {
 	}
 }
 
-func TestTUIOpensImages(t *testing.T) {
-	var opened []task.ImageFile
-	StubViewer(t, func(files []task.ImageFile) error { opened = files; return nil })
-	if err := tuiOptions(t).OpenImages([]task.ImageFile{{Name: "a.png"}}); err != nil || len(opened) != 1 {
+func TestTUIOpensFiles(t *testing.T) {
+	var opened []task.FileContent
+	StubViewer(t, func(files []task.FileContent) error { opened = files; return nil })
+	if err := tuiOptions(t).OpenImages([]task.FileContent{{Name: "a.png"}}); err != nil || len(opened) != 1 {
 		t.Errorf("opened %v, %v", opened, err)
 	}
 }

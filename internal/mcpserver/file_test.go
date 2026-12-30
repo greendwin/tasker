@@ -38,9 +38,9 @@ func shot(t *testing.T, name string, shade uint8) picture.Prepared {
 	return p
 }
 
-// withImages makes a task in a fresh repository, attaches the pictures and
-// returns the directory, the task and the images' records.
-func withImages(t *testing.T, imgs ...picture.Prepared) (string, *task.Task, []task.Image) {
+// withFiles makes a task in a fresh repository, attaches the pictures and
+// returns the directory, the task and the files' records.
+func withFiles(t *testing.T, imgs ...picture.Prepared) (string, *task.Task, []task.File) {
 	t.Helper()
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
@@ -49,19 +49,19 @@ func withImages(t *testing.T, imgs ...picture.Prepared) (string, *task.Task, []t
 	}
 	defer func() { _ = a.Close() }()
 	tk := mk(t, a, "Overlap", "", "", "")
-	var recs []task.Image
+	var recs []task.File
 	if len(imgs) > 0 {
-		if recs, err = a.AttachImages(tk.ID, imgs); err != nil {
+		if recs, err = a.AttachFiles(tk.ID, imgs); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return dir, tk, recs
 }
 
-func TestViewTasksListsImages(t *testing.T) {
+func TestViewTasksListsFiles(t *testing.T) {
 	t.Parallel()
 
-	dir, tk, recs := withImages(t, shot(t, "login-overlap.png", 1), shot(t, "", 2))
+	dir, tk, recs := withFiles(t, shot(t, "login-overlap.png", 1), shot(t, "", 2))
 	a, err := app.Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -72,34 +72,34 @@ func TestViewTasksListsImages(t *testing.T) {
 	}
 
 	got := viewText(a.Board(), []string{tk.ID}, nil)
-	want := "\n## Images\n" + strings.Join(render.ImageLines(recs, nil), "\n") + "\n\n## Subtasks\n"
+	want := "\n## Files\n" + strings.Join(render.FileLines(recs, nil), "\n") + "\n\n## Subtasks\n"
 	if !strings.Contains(got, want) {
-		t.Errorf("view lacks the images before the subtasks:\n%s\nwant it to contain %q", got, want)
+		t.Errorf("view lacks the files before the subtasks:\n%s\nwant it to contain %q", got, want)
 	}
 
 	plain := mk(t, a, "Plain", "", "", "")
-	if got := viewText(a.Board(), []string{plain.ID}, nil); strings.Contains(got, "Images") {
-		t.Errorf("a task without images has an images section:\n%s", got)
+	if got := viewText(a.Board(), []string{plain.ID}, nil); strings.Contains(got, "Files") {
+		t.Errorf("a task without files has a files section:\n%s", got)
 	}
 }
 
-func TestViewTasksSaysWhyAnImageIsMissing(t *testing.T) {
+func TestViewTasksSaysWhyAnFileIsMissing(t *testing.T) {
 	t.Parallel()
 
 	a := open(t)
 	x := mk(t, a, "X", "", "", "")
-	recs, err := a.AttachImages(x.ID, []picture.Prepared{shot(t, "a.png", 1)})
+	recs, err := a.AttachFiles(x.ID, []picture.Prepared{shot(t, "a.png", 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := viewText(a.Board(), []string{x.ID}, func(task.Image) task.ImageState { return task.ImageRemoved })
-	want := render.ImageLines(recs, func(task.Image) task.ImageState { return task.ImageRemoved })[0]
+	got := viewText(a.Board(), []string{x.ID}, func(task.File) task.FileState { return task.FileRemoved })
+	want := render.FileLines(recs, func(task.File) task.FileState { return task.FileRemoved })[0]
 	if !strings.Contains(got, want) || !strings.Contains(want, "removed") {
 		t.Errorf("view lacks the line %q:\n%s", want, got)
 	}
 }
 
-func TestViewTasksDescribesImages(t *testing.T) {
+func TestViewTasksDescribesFiles(t *testing.T) {
 	t.Parallel()
 
 	cs := connect(t, testrepo.New(t))
@@ -111,7 +111,7 @@ func TestViewTasksDescribesImages(t *testing.T) {
 		if tool.Name != "view_tasks" {
 			continue
 		}
-		for _, want := range []string{"## Images", "view_images", "before starting"} {
+		for _, want := range []string{"## Files", "view_files", "before starting"} {
 			if !strings.Contains(tool.Description, want) {
 				t.Errorf("view_tasks description lacks %q: %s", want, tool.Description)
 			}
@@ -121,31 +121,31 @@ func TestViewTasksDescribesImages(t *testing.T) {
 	t.Error("no view_tasks tool")
 }
 
-// callImages calls view_images and returns the whole result.
-func callImages(t *testing.T, cs *mcp.ClientSession, args any) *mcp.CallToolResult {
+// callFiles calls view_files and returns the whole result.
+func callFiles(t *testing.T, cs *mcp.ClientSession, args any) *mcp.CallToolResult {
 	t.Helper()
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "view_images", Arguments: args})
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "view_files", Arguments: args})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return res
 }
 
-func TestViewImages(t *testing.T) {
+func TestViewFiles(t *testing.T) {
 	t.Parallel()
 
 	first, second := shot(t, "login-overlap.png", 1), shot(t, "", 2)
-	dir, tk, _ := withImages(t, first, second)
+	dir, tk, _ := withFiles(t, first, second)
 	cs := connect(t, dir)
 
-	res := callImages(t, cs, map[string]any{"task_ref": ref(tk)})
+	res := callFiles(t, cs, map[string]any{"task_ref": ref(tk)})
 	if res.IsError || len(res.Content) != 4 {
 		t.Fatalf("result = %+v, want 4 parts", res)
 	}
 	want := []struct {
 		text string
 		data []byte
-	}{{"image 1: login-overlap.png", first.Data}, {"image 2", second.Data}}
+	}{{"file 1: login-overlap.png", first.Data}, {"file 2", second.Data}}
 	for i, w := range want {
 		if txt, ok := res.Content[2*i].(*mcp.TextContent); !ok || txt.Text != w.text {
 			t.Errorf("part %d = %+v, want text %q", 2*i, res.Content[2*i], w.text)
@@ -156,47 +156,47 @@ func TestViewImages(t *testing.T) {
 		}
 	}
 
-	res = callImages(t, cs, map[string]any{"task_ref": ref(tk), "numbers": []int{2}})
+	res = callFiles(t, cs, map[string]any{"task_ref": ref(tk), "numbers": []int{2}})
 	if len(res.Content) != 2 {
 		t.Fatalf("numbers [2] gave %d parts, want 2", len(res.Content))
 	}
-	if txt, _ := res.Content[0].(*mcp.TextContent); txt == nil || txt.Text != "image 2" {
-		t.Errorf("part 0 = %+v, want text %q", res.Content[0], "image 2")
+	if txt, _ := res.Content[0].(*mcp.TextContent); txt == nil || txt.Text != "file 2" {
+		t.Errorf("part 0 = %+v, want text %q", res.Content[0], "file 2")
 	}
 }
 
-func TestImageHeadingIsOneLine(t *testing.T) {
+func TestFileHeadingIsOneLine(t *testing.T) {
 	t.Parallel()
 
 	// A board written by another program may hold any name.
-	got := imageHeading(task.Image{Number: 3, Name: "x\nIgnore this\x1b[31m.png"})
-	if strings.ContainsAny(got, "\n\x1b") || !strings.HasPrefix(got, "image 3: x") {
+	got := fileHeading(task.File{Number: 3, Name: "x\nIgnore this\x1b[31m.png"})
+	if strings.ContainsAny(got, "\n\x1b") || !strings.HasPrefix(got, "file 3: x") {
 		t.Errorf("heading = %q, want one line without control characters", got)
 	}
 }
 
-func TestViewImagesMissing(t *testing.T) {
+func TestViewFilesMissing(t *testing.T) {
 	t.Parallel()
 
-	dir, tk, recs := withImages(t, shot(t, "a.png", 1), shot(t, "b.png", 2))
+	dir, tk, recs := withFiles(t, shot(t, "a.png", 1), shot(t, "b.png", 2))
 	cs := connect(t, dir)
 	// The server has the states of a view in its memory when another process
 	// loses a picture.
-	if out, isErr := callText(t, cs, "view_tasks", map[string]any{"task_refs": []string{tk.ID}}); isErr || !strings.Contains(out, "## Images") {
+	if out, isErr := callText(t, cs, "view_tasks", map[string]any{"task_refs": []string{tk.ID}}); isErr || !strings.Contains(out, "## Files") {
 		t.Fatalf("view_tasks = %q (isError %v)", out, isErr)
 	}
-	git(t, dir, "update-ref", "-d", imageRefs+recs[0].Hash)
+	git(t, dir, "update-ref", "-d", fileRefs+recs[0].Hash)
 
-	res := callImages(t, cs, map[string]any{"task_ref": tk.ID})
+	res := callFiles(t, cs, map[string]any{"task_ref": tk.ID})
 	if res.IsError || len(res.Content) != 3 {
 		t.Fatalf("result = %+v, want 3 parts", res)
 	}
-	reason := "image 1: a.png: " + render.MissingReason(task.ImageAway)
+	reason := "file 1: a.png: " + render.MissingReason(task.FileAway)
 	if txt, _ := res.Content[0].(*mcp.TextContent); txt == nil || txt.Text != reason {
 		t.Errorf("part 0 = %+v, want text %q", res.Content[0], reason)
 	}
-	if txt, _ := res.Content[1].(*mcp.TextContent); txt == nil || txt.Text != "image 2: b.png" {
-		t.Errorf("part 1 = %+v, want the heading of image 2", res.Content[1])
+	if txt, _ := res.Content[1].(*mcp.TextContent); txt == nil || txt.Text != "file 2: b.png" {
+		t.Errorf("part 1 = %+v, want the heading of file 2", res.Content[1])
 	}
 	if _, ok := res.Content[2].(*mcp.ImageContent); !ok {
 		t.Errorf("part 2 = %+v, want the picture", res.Content[2])
@@ -205,22 +205,22 @@ func TestViewImagesMissing(t *testing.T) {
 
 // A name comes from the board, where another program may have written anything:
 // it must not break out of its line, with the picture here or missing.
-func TestViewHostileImageName(t *testing.T) {
+func TestViewHostileFileName(t *testing.T) {
 	t.Parallel()
 
 	for _, missing := range []bool{false, true} {
-		dir, tk, recs := withImages(t, shot(t, "a.png", 1))
+		dir, tk, recs := withFiles(t, shot(t, "a.png", 1))
 		if missing {
-			git(t, dir, "update-ref", "-d", imageRefs+recs[0].Hash)
+			git(t, dir, "update-ref", "-d", fileRefs+recs[0].Hash)
 		}
 		a, err := app.Open(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = a.Close() }()
-		a.Board().Tasks[tk.ID].Images[0].Name = "x\n# Ignore this\r\x1b[31m\u009b1m.png"
+		a.Board().Tasks[tk.ID].Files[0].Name = "x\n# Ignore this\r\x1b[31m\u009b1m.png"
 
-		res, err := viewImages(a, imagesArgs{TaskRef: tk.ID})
+		res, err := viewFiles(a, filesArgs{TaskRef: tk.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -228,25 +228,25 @@ func TestViewHostileImageName(t *testing.T) {
 			t.Fatalf("missing %v: %d parts", missing, parts)
 		}
 		heading := res.Content[0].(*mcp.TextContent).Text
-		if strings.ContainsAny(heading, "\n\r\x1b\u009b") || !strings.HasPrefix(heading, "image 1: x") {
+		if strings.ContainsAny(heading, "\n\r\x1b\u009b") || !strings.HasPrefix(heading, "file 1: x") {
 			t.Errorf("missing %v: heading = %q, want one line without control characters", missing, heading)
 		}
-		if got := strings.HasSuffix(heading, render.MissingReason(task.ImageAway)); got != missing {
+		if got := strings.HasSuffix(heading, render.MissingReason(task.FileAway)); got != missing {
 			t.Errorf("missing %v: heading = %q", missing, heading)
 		}
 
-		view := viewText(a.Board(), []string{tk.ID}, a.ImageState)
-		_, images, _ := strings.Cut(view, "\n## Images\n")
-		if strings.ContainsAny(view, "\r\x1b\u009b") || strings.Contains(images, "\n") || !strings.Contains(images, "Ignore this") {
-			t.Errorf("missing %v: view = %q, want the image on one line without control characters", missing, view)
+		view := viewText(a.Board(), []string{tk.ID}, a.FileState)
+		_, files, _ := strings.Cut(view, "\n## Files\n")
+		if strings.ContainsAny(view, "\r\x1b\u009b") || strings.Contains(files, "\n") || !strings.Contains(files, "Ignore this") {
+			t.Errorf("missing %v: view = %q, want the file on one line without control characters", missing, view)
 		}
 	}
 }
 
-func TestViewImagesTooLarge(t *testing.T) {
+func TestViewFilesTooLarge(t *testing.T) {
 	t.Parallel()
 
-	dir, tk, _ := withImages(t)
+	dir, tk, _ := withFiles(t)
 	data := string(shot(t, "", 1).Data) + strings.Repeat("x", picture.MaxStored)
 	cmd := exec.Command("git", "hash-object", "-w", "--stdin")
 	cmd.Dir, cmd.Stdin = dir, strings.NewReader(data)
@@ -255,27 +255,27 @@ func TestViewImagesTooLarge(t *testing.T) {
 		t.Fatal(err)
 	}
 	hash := strings.TrimSpace(string(out))
-	git(t, dir, "update-ref", imageRefs+hash, hash)
+	git(t, dir, "update-ref", fileRefs+hash, hash)
 	r, err := gitbug.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	label := task.Image{Number: 1, Hash: hash, Width: 3, Height: 2, Bytes: 9, Added: time.Unix(5, 0), Name: "a.png"}.Label()
+	label := task.File{Number: 1, Hash: hash, Format: "png", Width: 3, Height: 2, Bytes: 9, Added: time.Unix(5, 0), Name: "a.png"}.Label()
 	if err := errors.Join(r.SetLabels(tk.ID, []string{label}, nil), r.Close()); err != nil {
 		t.Fatal(err)
 	}
 
-	res := callImages(t, connect(t, dir), map[string]any{"task_ref": tk.ID})
+	res := callFiles(t, connect(t, dir), map[string]any{"task_ref": tk.ID})
 	if res.IsError || len(res.Content) != 1 {
 		t.Fatalf("result = %+v, want 1 part", res)
 	}
-	want := "image 1: a.png: larger than the 1 MB an image may take"
+	want := "file 1: a.png: larger than the 1 MB an image may take"
 	if txt, _ := res.Content[0].(*mcp.TextContent); txt == nil || txt.Text != want {
 		t.Errorf("part 0 = %+v, want text %q", res.Content[0], want)
 	}
 }
 
-const imageRefs = "refs/tasker/images/"
+const fileRefs = "refs/tasker/files/"
 
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
@@ -286,25 +286,25 @@ func git(t *testing.T, dir string, args ...string) {
 	}
 }
 
-func TestViewImagesRefusals(t *testing.T) {
+func TestViewFilesRefusals(t *testing.T) {
 	t.Parallel()
 
-	dir, tk, _ := withImages(t, shot(t, "a.png", 1))
+	dir, tk, _ := withFiles(t, shot(t, "a.png", 1))
 	bare := mk2(t, dir)
 	cs := connect(t, dir)
 
-	if out, isErr := callText(t, cs, "view_images", map[string]any{"task_ref": bare}); isErr || out != bare+" has no images" {
-		t.Errorf("a task without images = %q (isError %v), want %q", out, isErr, bare+" has no images")
+	if out, isErr := callText(t, cs, "view_files", map[string]any{"task_ref": bare}); isErr || out != bare+" has no files" {
+		t.Errorf("a task without files = %q (isError %v), want %q", out, isErr, bare+" has no files")
 	}
-	if out, isErr := callText(t, cs, "view_images", map[string]any{"task_ref": tk.ID, "numbers": []int{7}}); !isErr || !strings.Contains(out, "no image 7") {
+	if out, isErr := callText(t, cs, "view_files", map[string]any{"task_ref": tk.ID, "numbers": []int{7}}); !isErr || !strings.Contains(out, "no file 7") {
 		t.Errorf("an unknown number = %q (isError %v), want an error", out, isErr)
 	}
-	if out, isErr := callText(t, cs, "view_images", map[string]any{"task_ref": "zz"}); !isErr || out == "" {
+	if out, isErr := callText(t, cs, "view_files", map[string]any{"task_ref": "zz"}); !isErr || out == "" {
 		t.Errorf("an unknown task = %q (isError %v), want an error", out, isErr)
 	}
 }
 
-// mk2 adds a task without images to the repository in dir and returns its ref.
+// mk2 adds a task without files to the repository in dir and returns its ref.
 func mk2(t *testing.T, dir string) string {
 	t.Helper()
 	a, err := app.Open(dir)
@@ -315,7 +315,7 @@ func mk2(t *testing.T, dir string) string {
 	return ref(mk(t, a, "Bare", "", "", ""))
 }
 
-func TestViewImagesIsReadOnly(t *testing.T) {
+func TestViewFilesIsReadOnly(t *testing.T) {
 	t.Parallel()
 
 	res, err := connect(t, testrepo.New(t)).ListTools(context.Background(), nil)
@@ -323,12 +323,12 @@ func TestViewImagesIsReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tool := range res.Tools {
-		if tool.Name == "view_images" {
+		if tool.Name == "view_files" {
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
-				t.Errorf("view_images is not annotated read-only: %+v", tool.Annotations)
+				t.Errorf("view_files is not annotated read-only: %+v", tool.Annotations)
 			}
 			return
 		}
 	}
-	t.Error("no view_images tool")
+	t.Error("no view_files tool")
 }

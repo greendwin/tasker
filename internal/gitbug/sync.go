@@ -46,11 +46,11 @@ type SyncOptions struct {
 	// merge. An error from it becomes a warning. It is not called for a merge
 	// that failed, a fast-forward or a plain push.
 	AfterMerge func() error
-	// ImageLives, when set, makes the sync carry images too, and says of each
+	// FileLives, when set, makes the sync carry files too, and says of each
 	// where it stands on the board as it is when called: live ones are sent,
 	// live and spare ones fetched, dead ones deleted. It is never called
-	// with an empty list. nil skips the image steps.
-	ImageLives func(hashes []string) (map[string]task.ImageLife, error)
+	// with an empty list. nil skips the file steps.
+	FileLives func(hashes []string) (map[string]task.FileLife, error)
 
 	hooks syncHooks
 }
@@ -84,8 +84,8 @@ type SyncResult struct {
 	Received []string
 	Sent     []string
 	Merged   []string
-	// ImagesSent and ImagesReceived count the images that moved.
-	ImagesSent, ImagesReceived int
+	// FilesSent and FilesReceived count the files that moved.
+	FilesSent, FilesReceived int
 	// Landed is whether a push, a fast-forward or a merge moved a board, even
 	// one that changed no task.
 	Landed bool
@@ -94,8 +94,8 @@ type SyncResult struct {
 	Warnings []string
 }
 
-// Moved reports whether the sync changed a board or carried an image.
-func (r SyncResult) Moved() bool { return r.Landed || r.ImagesSent+r.ImagesReceived > 0 }
+// Moved reports whether the sync changed a board or carried a file.
+func (r SyncResult) Moved() bool { return r.Landed || r.FilesSent+r.FilesReceived > 0 }
 
 var (
 	ErrRemoteNeedsNewer = errors.New("tasker: the remote's board needs a newer tasker")
@@ -234,8 +234,8 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if o.NoPrompt {
 		io.SSHCommand = noPromptSSH(os.Getenv, func(key string) string { return gitConfigValue(objs.gitDir, key) })
 	}
-	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, imageLives: o.ImageLives, io: io, progress: o.Progress, hooks: o.hooks,
-		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}, unsentImages: map[string]bool{}}
+	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, fileLives: o.FileLives, io: io, progress: o.Progress, hooks: o.hooks,
+		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}, unsentFiles: map[string]bool{}}
 	ctx := o.Context
 	if ctx == nil {
 		ctx = context.Background()
@@ -268,7 +268,7 @@ func (s *syncer) rounds(ctx context.Context) (SyncResult, error) {
 			return res, s.withMended(err)
 		}
 		if done {
-			if err := s.finishImages(ctx); err != nil {
+			if err := s.finishFiles(ctx); err != nil {
 				return SyncResult{}, err
 			}
 			return s.res, nil
@@ -277,7 +277,7 @@ func (s *syncer) rounds(ctx context.Context) (SyncResult, error) {
 	return SyncResult{}, &syncKeptChangingError{remote: s.remote}
 }
 
-// withMended is err with what became of image refs before it: only a sync that
+// withMended is err with what became of file refs before it: only a sync that
 // ends well shows its warnings, and one whose merge failed.
 func (s *syncer) withMended(err error) error {
 	if _, ok := errors.AsType[*MergeFailedError](err); ok || len(s.mended) == 0 {
@@ -299,20 +299,20 @@ type syncer struct {
 	progress bool
 	// scratch is this sync's own scratch namespace, without the refs/ prefix.
 	scratch string
-	// mended is the warnings of mendImages.
+	// mended is the warnings of mendFiles.
 	mended []string
 	// res is what the sync's rounds have done so far.
 	res SyncResult
 	// afterMerge is SyncOptions.AfterMerge.
 	afterMerge func() error
-	// imageLives is SyncOptions.ImageLives.
-	imageLives func(hashes []string) (map[string]task.ImageLife, error)
+	// fileLives is SyncOptions.FileLives.
+	fileLives func(hashes []string) (map[string]task.FileLife, error)
 	// remoteBoard is the remote's board as last fetched or pushed.
 	remoteBoard repository.Hash
-	// remoteImages is the images the remote holds, nil when not known.
-	remoteImages map[string]bool
-	// unsentImages is the images offered to the remote that did not land.
-	unsentImages map[string]bool
+	// remoteFiles is the files the remote holds, nil when not known.
+	remoteFiles map[string]bool
+	// unsentFiles is the files offered to the remote that did not land.
+	unsentFiles map[string]bool
 	// hooks is SyncOptions.hooks.
 	hooks syncHooks
 }
@@ -322,8 +322,8 @@ type syncer struct {
 func (s *syncer) add(r SyncResult) {
 	s.res.Landed = s.res.Landed || r.Landed
 	s.res.Warnings = append(s.res.Warnings, r.Warnings...)
-	s.res.ImagesSent += r.ImagesSent
-	s.res.ImagesReceived += r.ImagesReceived
+	s.res.FilesSent += r.FilesSent
+	s.res.FilesReceived += r.FilesReceived
 	for _, id := range r.Merged {
 		s.res.Received = slices.DeleteFunc(s.res.Received, func(x string) bool { return x == id })
 		s.res.Sent = slices.DeleteFunc(s.res.Sent, func(x string) bool { return x == id })
@@ -420,9 +420,9 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 	return s.merge(ctx, local, remoteTip)
 }
 
-// fetchBoard fetches the remote's board into the scratch namespace. An image
+// fetchBoard fetches the remote's board into the scratch namespace. A file
 // ref whose object git cannot read makes it refuse, so after a failure of no
-// known kind the image refs are mended and the fetch tried once more.
+// known kind the file refs are mended and the fetch tried once more.
 func (s *syncer) fetchBoard(ctx context.Context) error {
 	fetch := func(io netIO, options ...string) error {
 		args := append([]string{"fetch", "--quiet", "--no-write-fetch-head", "--no-tags",
@@ -433,10 +433,10 @@ func (s *syncer) fetchBoard(ctx context.Context) error {
 	}
 	err := fetch(s.io)
 	var ne *netError
-	if !errors.As(err, &ne) || ne.failure.kind != failNone || ctx.Err() != nil || s.imageLives == nil {
+	if !errors.As(err, &ne) || ne.failure.kind != failNone || ctx.Err() != nil || s.fileLives == nil {
 		return err
 	}
-	mended, outOfReach, mendErr := s.mendImages()
+	mended, outOfReach, mendErr := s.mendFiles()
 	switch {
 	case mendErr != nil || !mended && !outOfReach:
 		return err // git's own reason tells more
@@ -483,11 +483,11 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 	return s.send(ctx, local, tracking, SyncResult{Sent: changed, Landed: true})
 }
 
-// send pushes the images the board names and then local to the remote, records sent in
+// send pushes the files the board names and then local to the remote, records sent in
 // the sync's result once git accepts it, and then sets the tracking ref from
 // tracking to local.
 func (s *syncer) send(ctx context.Context, local, tracking repository.Hash, sent SyncResult) (SyncResult, bool, error) {
-	if err := s.imageStep(ctx, s.sendImages); err != nil {
+	if err := s.fileStep(ctx, s.sendFiles); err != nil {
 		return SyncResult{}, false, err
 	}
 	args := []string{"push", "--porcelain", "--no-verify"}

@@ -89,9 +89,9 @@ type fakeSource struct {
 	reverts  []fakeRevert
 	reverted []string
 
-	// away is where images that are not here stand, by hash; every other one is
-	// here. stateAsks counts the calls of ImageState.
-	away      map[string]task.ImageState
+	// away is where files that are not here stand, by hash; every other one is
+	// here. stateAsks counts the calls of FileState.
+	away      map[string]task.FileState
 	stateAsks int
 	refreshes int
 }
@@ -304,9 +304,9 @@ func (s *fakeSource) AddComment(ref, body string) error {
 	return err
 }
 
-// AttachImages gives the images the next free numbers and puts them on the
+// AttachFiles gives the files the next free numbers and puts them on the
 // current board's task, as a write does.
-func (s *fakeSource) AttachImages(ref string, imgs []picture.Prepared) ([]task.Image, error) {
+func (s *fakeSource) AttachFiles(ref string, imgs []picture.Prepared) ([]task.File, error) {
 	if err := s.refuseStub(ref); err != nil {
 		return nil, err
 	}
@@ -314,44 +314,44 @@ func (s *fakeSource) AttachImages(ref string, imgs []picture.Prepared) ([]task.I
 	for i, img := range imgs {
 		names[i] = img.Name
 	}
-	err := s.write(fmt.Sprintf("AttachImages %s %v", ref, names))
+	err := s.write(fmt.Sprintf("AttachFiles %s %v", ref, names))
 	if err != nil && !errors.Is(err, task.ErrReadBack) {
 		return nil, err
 	}
 	t := s.Board().Tasks[ref]
-	var records []task.Image
+	var records []task.File
 	for _, name := range names {
-		im := task.Image{Number: len(t.Images) + 1, Name: name}
-		records, t.Images = append(records, im), append(t.Images, im)
+		im := task.File{Number: len(t.Files) + 1, Name: name}
+		records, t.Files = append(records, im), append(t.Files, im)
 	}
 	return records, err
 }
 
-func (s *fakeSource) ImageFiles(ref string, numbers []int) ([]task.ImageFile, []task.MissingImage, error) {
+func (s *fakeSource) Files(ref string, numbers []int) ([]task.FileContent, []task.MissingFile, error) {
 	if len(numbers) > 0 {
 		panic("the TUI asks for all images")
 	}
 	if s.err != nil {
 		return nil, nil, s.err
 	}
-	var files []task.ImageFile
-	var missing []task.MissingImage
-	for _, im := range s.Board().Tasks[ref].Images {
+	var files []task.FileContent
+	var missing []task.MissingFile
+	for _, im := range s.Board().Tasks[ref].Files {
 		if state, ok := s.away[im.Hash]; ok {
-			missing = append(missing, task.MissingImage{Image: im, State: state})
+			missing = append(missing, task.MissingFile{File: im, State: state})
 		} else {
-			files = append(files, task.ImageFile{Image: im, Name: im.Name})
+			files = append(files, task.FileContent{File: im, Name: im.Name})
 		}
 	}
 	return files, missing, nil
 }
 
-func (s *fakeSource) ImageState(img task.Image) task.ImageState {
+func (s *fakeSource) FileState(img task.File) task.FileState {
 	s.stateAsks++
 	return s.away[img.Hash]
 }
 
-func (s *fakeSource) RefreshImages() { s.refreshes++ }
+func (s *fakeSource) RefreshFiles() { s.refreshes++ }
 
 func (s *fakeSource) MoveToCategory(ref, catRef string) (bool, error) {
 	if err := s.refuseStub(ref); err != nil {

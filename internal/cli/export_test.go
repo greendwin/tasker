@@ -40,9 +40,9 @@ func StubClipboard(t testing.TB, read func() ([]byte, error)) {
 }
 
 // StubViewer replaces the system's viewer.
-func StubViewer(t testing.TB, open func([]task.ImageFile) error) {
+func StubViewer(t testing.TB, open func([]task.FileContent) error) {
 	t.Helper()
-	old := openImages
-	t.Cleanup(func() { openImages = old })
-	openImages = open
+	old := openFiles
+	t.Cleanup(func() { openFiles = old })
+	openFiles = open
 }

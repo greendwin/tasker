@@ -20,12 +20,12 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
-// imageRig is a model with a clipboard and a viewer of the test's.
-type imageRig struct {
+// fileRig is a model with a clipboard and a viewer of the test's.
+type fileRig struct {
 	*syncRig
 	reads   int
 	readErr error
-	opened  [][]task.ImageFile
+	opened  [][]task.FileContent
 	openErr error
 	// pasted is what the paths in a paste hold; checks are the pastes looked at.
 	pasted   map[string][]string
@@ -33,10 +33,10 @@ type imageRig struct {
 	checks   []string
 }
 
-// newImageRig is a rig whose n-th read of the clipboard gives the image <n>.png.
-func newImageRig(t *testing.T) *imageRig {
+// newFileRig is a rig whose n-th read of the clipboard gives the file <n>.png.
+func newFileRig(t *testing.T) *fileRig {
 	t.Helper()
-	r := &imageRig{syncRig: newSyncRig(t)}
+	r := &fileRig{syncRig: newSyncRig(t)}
 	sized(r.Model, 240, 24)
 	r.tick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
 	r.opts.ReadClipboard = func() (picture.Prepared, error) {
@@ -54,18 +54,18 @@ func newImageRig(t *testing.T) *imageRig {
 		}
 		return imgs, nil
 	}
-	r.opts.OpenImages = func(files []task.ImageFile) error {
+	r.opts.OpenImages = func(files []task.FileContent) error {
 		r.opened = append(r.opened, files)
 		return r.openErr
 	}
 	return r
 }
 
-// withImages puts images on the task ad7 and the cursor on it.
-func (r *imageRig) withImages(t *testing.T, images ...task.Image) {
+// withFiles puts files on the task ad7 and the cursor on it.
+func (r *fileRig) withFiles(t *testing.T, files ...task.File) {
 	t.Helper()
 	specs := standardSpecs()
-	for _, im := range images {
+	for _, im := range files {
 		specs[2].labels = append(specs[2].labels, im.Label())
 	}
 	r.src.boards = []*task.Board{board(t, specs...)}
@@ -73,12 +73,12 @@ func (r *imageRig) withImages(t *testing.T, images ...task.Image) {
 	cursorTo(t, r.Model, idAD7, "")
 }
 
-func testImage(number int, name string) task.Image {
-	return task.Image{Number: number, Hash: strings.Repeat(fmt.Sprint(number), 40), Width: 30, Height: 20,
+func testFile(number int, name string) task.File {
+	return task.File{Number: number, Hash: strings.Repeat(fmt.Sprint(number), 40), Format: "png", Width: 30, Height: 20,
 		Bytes: 2048, Added: time.Unix(5, 0), Name: name}
 }
 
-func (r *imageRig) wantCalls(t *testing.T, want ...string) {
+func (r *fileRig) wantCalls(t *testing.T, want ...string) {
 	t.Helper()
 	if !slices.Equal(r.src.calls, want) {
 		t.Errorf("calls = %q, want %q", r.src.calls, want)
@@ -89,7 +89,7 @@ func (r *imageRig) wantCalls(t *testing.T, want ...string) {
 }
 
 // warned reports whether the bar's result is a warning.
-func (r *imageRig) warned() bool { return r.sync.result != nil && r.sync.result.Warn }
+func (r *fileRig) warned() bool { return r.sync.result != nil && r.sync.result.Warn }
 
 const readingClipboard = "reading the clipboard…"
 
@@ -98,7 +98,7 @@ func TestAttachKey(t *testing.T) {
 	for _, key := range []string{"ctrl+v", "alt+v", "p"} {
 		t.Run(key, func(t *testing.T) {
 			t.Parallel()
-			r := newImageRig(t)
+			r := newFileRig(t)
 			cursorTo(t, r.Model, idCJ5, "")
 			send(r.Model, "space")
 			cursorTo(t, r.Model, idAB1, "")
@@ -109,7 +109,7 @@ func TestAttachKey(t *testing.T) {
 			}
 			r.wantCalls(t)
 			r.drain(cmd)
-			r.wantCalls(t, "AttachImages "+idAB1+" [1.png]")
+			r.wantCalls(t, "AttachFiles "+idAB1+" [1.png]")
 			r.wantRight(t, "image 1 attached to ab1/1ab1000")
 			if got := r.src.summary.Message(); !strings.Contains(got, "attach ab1/1ab1000") {
 				t.Errorf("commit message %q", got)
@@ -123,13 +123,13 @@ func TestAttachKey(t *testing.T) {
 
 func TestAttachKeepsItsTask(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	cursorTo(t, r.Model, idAB1, "")
 	cmd := send(r.Model, "p")
 	send(r.Model, "j")
 	r.wantRight(t, readingClipboard)
 	r.drain(cmd)
-	r.wantCalls(t, "AttachImages "+idAB1+" [1.png]")
+	r.wantCalls(t, "AttachFiles "+idAB1+" [1.png]")
 	if got := r.cursorLine().TaskID; got == idAB1 {
 		t.Error("the attach moved the cursor back")
 	}
@@ -137,7 +137,7 @@ func TestAttachKeepsItsTask(t *testing.T) {
 
 func TestAttachTaskGone(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	cursorTo(t, r.Model, idCJ5, "")
 	cmd := send(r.Model, "p")
 	var left []taskSpec
@@ -158,7 +158,7 @@ func TestAttachTaskGone(t *testing.T) {
 
 func TestAttachWhileReading(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	cursorTo(t, r.Model, idAB1, "")
 	cmd := send(r.Model, "p")
 	if cmd == nil {
@@ -170,14 +170,14 @@ func TestAttachWhileReading(t *testing.T) {
 	_, second := r.Update(cmd())
 	r.wantRight(t, readingClipboard)
 	r.drain(second)
-	r.wantCalls(t, "AttachImages "+idAB1+" [1.png]", "AttachImages "+idAB1+" [2.png]")
+	r.wantCalls(t, "AttachFiles "+idAB1+" [1.png]", "AttachFiles "+idAB1+" [2.png]")
 	r.wantRight(t, "image 1 attached to ab1/1ab1000 · image 2 attached to ab1/1ab1000")
 }
 
 func TestAttachErrors(t *testing.T) {
 	t.Parallel()
 	for _, err := range []error{desktop.ErrNoImage, &desktop.NoClipboardError{Hint: "install xclip"}} {
-		r := newImageRig(t)
+		r := newFileRig(t)
 		r.readErr = err
 		cursorTo(t, r.Model, idAB1, "")
 		cmd := send(r.Model, "p")
@@ -192,10 +192,10 @@ func TestAttachErrors(t *testing.T) {
 	}
 }
 
-func TestImageKeysRefuse(t *testing.T) {
+func TestFileKeysRefuse(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"p", "o"} {
-		r := newImageRig(t)
+		r := newFileRig(t)
 		cursorTo(t, r.Model, "", r.lines[0].Cat)
 		if cmd := send(r.Model, key); cmd != nil || r.msg != "" {
 			t.Errorf("%s on a header: command %v, bar %q", key, cmd != nil, r.msg)
@@ -217,10 +217,10 @@ func TestImageKeysRefuse(t *testing.T) {
 	}
 }
 
-// An image can be on the task although something failed after that.
+// A file can be on the task although something failed after that.
 func TestAttachedWithAnError(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	r.src.writeErr = fmt.Errorf("%w: disk full", task.ErrReadBack)
 	cursorTo(t, r.Model, idAB1, "")
 	r.drain(send(r.Model, "p"))
@@ -230,23 +230,23 @@ func TestAttachedWithAnError(t *testing.T) {
 		t.Errorf("warn %v, %d steps to undo", r.warned(), len(r.undos))
 	}
 
-	r = newImageRig(t)
+	r = newFileRig(t)
 	r.src.writeErr = errors.New("tasker: disk full")
 	cursorTo(t, r.Model, idAB1, "")
 	r.drain(send(r.Model, "p"))
 	r.wantRight(t, "disk full")
 
-	r = newImageRig(t)
+	r = newFileRig(t)
 	r.src.commandWarning = "a repair failed"
 	cursorTo(t, r.Model, idAB1, "")
 	r.drain(send(r.Model, "p"))
 	r.wantRight(t, "image 1 attached to ab1/1ab1000 · a repair failed")
 }
 
-// What became of an image does not cover what the user is typing or answering.
+// What became of a file does not cover what the user is typing or answering.
 func TestAttachResultWaits(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	cursorTo(t, r.Model, idAB1, "")
 	cmd := send(r.Model, "p")
 	send(r.Model, "L")
@@ -254,18 +254,18 @@ func TestAttachResultWaits(t *testing.T) {
 		t.Fatal("no prompt")
 	}
 	r.drain(cmd)
-	r.wantCalls(t, "AttachImages "+idAB1+" [1.png]")
+	r.wantCalls(t, "AttachFiles "+idAB1+" [1.png]")
 	r.wantNoResult(t, "attached")
 	r.at = r.at.Add(time.Minute)
 	send(r.Model, "esc")
 	r.wantRight(t, "image 1 attached to ab1/1ab1000")
 }
 
-// A sync that ends right after an image failed does not hide that, and the
+// A sync that ends right after a file failed does not hide that, and the
 // other way round.
-func TestImageAndSyncResultsBothShow(t *testing.T) {
+func TestFileAndSyncResultsBothShow(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	r.readErr = desktop.ErrNoImage
 	cursorTo(t, r.Model, idAB1, "")
 	send(r.Model, "f5")
@@ -280,10 +280,10 @@ func TestImageAndSyncResultsBothShow(t *testing.T) {
 	r.wantRight(t, "the clipboard holds no image")
 }
 
-// F5 does not throw away what became of an image before it was read.
-func TestF5KeepsAnUnreadImageResult(t *testing.T) {
+// F5 does not throw away what became of a file before it was read.
+func TestF5KeepsAnUnreadFileResult(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	cursorTo(t, r.Model, idAB1, "")
 	r.src.writeErr = fmt.Errorf("%w: disk full", task.ErrReadBack)
 	first := send(r.Model, "p")
@@ -295,7 +295,7 @@ func TestF5KeepsAnUnreadImageResult(t *testing.T) {
 	failed := strings.TrimPrefix(r.src.writeErr.Error(), "tasker: ")
 	r.wantRight(t, "image 1 attached to ab1/1ab1000 · "+failed+" · image 2 attached to ab1/1ab1000 · synced")
 
-	r = newImageRig(t)
+	r = newFileRig(t)
 	r.readErr = desktop.ErrNoImage
 	cursorTo(t, r.Model, idAB1, "")
 	r.drain(send(r.Model, "p"))
@@ -313,7 +313,7 @@ func TestF5KeepsAnUnreadImageResult(t *testing.T) {
 // A second F5 answers for the first one's result, read or not.
 func TestF5DropsAnUnreadSyncResult(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	send(r.Model, "f5")
 	r.finish(SyncResult{Text: "synced"})
 	r.wantRight(t, "synced")
@@ -322,8 +322,8 @@ func TestF5DropsAnUnreadSyncResult(t *testing.T) {
 	r.finish(SyncResult{Text: "synced"})
 	r.wantRight(t, "synced")
 
-	// What an image says beside it stays, and nothing of the sync before.
-	r = newImageRig(t)
+	// What a file says beside it stays, and nothing of the sync before.
+	r = newFileRig(t)
 	r.readErr = desktop.ErrNoImage
 	cursorTo(t, r.Model, idAB1, "")
 	send(r.Model, "f5")
@@ -338,43 +338,43 @@ func TestF5DropsAnUnreadSyncResult(t *testing.T) {
 
 // The reason matters more than the name: at 80 columns there is hardly room for
 // both.
-func TestMissingImageKeepsItsReason(t *testing.T) {
+func TestMissingFileKeepsItsReason(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("a long name ", 12) + ".png"
-	away := task.MissingImage{Image: testImage(1, long), State: task.ImageAway}
-	removed := task.MissingImage{Image: testImage(2, long), State: task.ImageRemoved}
-	short := task.MissingImage{Image: testImage(3, "b.png"), State: task.ImageRemoved}
+	away := task.MissingFile{File: testFile(1, long), State: task.FileAway}
+	removed := task.MissingFile{File: testFile(2, long), State: task.FileRemoved}
+	short := task.MissingFile{File: testFile(3, "b.png"), State: task.FileRemoved}
 	for _, c := range []struct {
 		width   int
-		missing []task.MissingImage
+		missing []task.MissingFile
 		want    string
 	}{
-		{80, []task.MissingImage{away}, "image 1: not on this machine; tasker sync gets it if the remote still has it"},
-		{100, []task.MissingImage{away}, "image 1 a long name a long nam…: not on this machine; tasker sync gets it if the remote still has it"},
-		{80, []task.MissingImage{removed}, "image 2 a long name a long name a long name a long name a long name a …: removed"},
-		{80, []task.MissingImage{removed, short}, "image 2 a long name a long name a long name a…: removed · image 3 b.png: removed"},
+		{80, []task.MissingFile{away}, "image 1: not on this machine; tasker sync gets it if the remote still has it"},
+		{100, []task.MissingFile{away}, "image 1 a long name a long nam…: not on this machine; tasker sync gets it if the remote still has it"},
+		{80, []task.MissingFile{removed}, "image 2 a long name a long name a long name a long name a long name a …: removed"},
+		{80, []task.MissingFile{removed, short}, "image 2 a long name a long name a long name a…: removed · image 3 b.png: removed"},
 	} {
-		got := missingImages(c.missing, c.width)
+		got := missingFiles(c.missing, c.width)
 		if got != c.want || ansi.StringWidth(got) > c.width {
 			t.Errorf("at %d: %q (%d wide), want %q", c.width, got, ansi.StringWidth(got), c.want)
 		}
 	}
 
-	r := newImageRig(t)
-	r.withImages(t, testImage(1, long))
-	r.src.away = map[string]task.ImageState{testImage(1, long).Hash: task.ImageAway}
+	r := newFileRig(t)
+	r.withFiles(t, testFile(1, long))
+	r.src.away = map[string]task.FileState{testFile(1, long).Hash: task.FileAway}
 	sized(r.Model, 80, 12)
 	send(r.Model, "o")
-	if s := statusLine(r.Model); !strings.Contains(s, "image 1: "+render.MissingReason(task.ImageAway)) {
+	if s := statusLine(r.Model); !strings.Contains(s, "image 1: "+render.MissingReason(task.FileAway)) {
 		t.Errorf("bar = %q, want the whole reason", s)
 	}
 }
 
-// lateRig is an imageRig with a step c1, for a revert that asks about one
+// lateRig is a fileRig with a step c1, for a revert that asks about one
 // subtask the first time.
-func lateRig(t *testing.T) *imageRig {
+func lateRig(t *testing.T) *fileRig {
 	t.Helper()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	r.pasted = map[string][]string{onePath: {"a.png"}}
 	cursorTo(t, r.Model, idAB1, "")
 	send(r.Model, "s")
@@ -382,23 +382,23 @@ func lateRig(t *testing.T) *imageRig {
 	return r
 }
 
-func (r *imageRig) askOnRevert() {
+func (r *fileRig) askOnRevert() {
 	r.src.reverts = []fakeRevert{{err: fmt.Errorf("%w: %w", &task.OpenSubtasksError{Open: 1, New: []string{idAE2}}, app.ErrNeedsForce)}}
 }
 
-func (r *imageRig) wantQuestion(t *testing.T, badge string) {
+func (r *fileRig) wantQuestion(t *testing.T, badge string) {
 	t.Helper()
 	if got := statusRow(r.Model); r.mode != modeConfirm || !strings.HasPrefix(got, "["+badge+"]  close 1 unfinished subtask too?") {
 		t.Fatalf("bar = %q, want the %s question", got, badge)
 	}
 }
 
-// An image that lands while a question is open waits for the answer, which is
+// A file that lands while a question is open waits for the answer, which is
 // for the step that was asked about.
-func TestImageWaitsForTheUndoQuestion(t *testing.T) {
+func TestFileWaitsForTheUndoQuestion(t *testing.T) {
 	t.Parallel()
-	attached := "AttachImages " + idAB1 + " [1.png]"
-	ask := func(t *testing.T) *imageRig {
+	attached := "AttachFiles " + idAB1 + " [1.png]"
+	ask := func(t *testing.T) *fileRig {
 		t.Helper()
 		r := lateRig(t)
 		cmd := send(r.Model, "p")
@@ -460,7 +460,7 @@ func TestImageWaitsForTheUndoQuestion(t *testing.T) {
 	})
 }
 
-func TestPastedImageWaitsForTheRedoQuestion(t *testing.T) {
+func TestPastedFileWaitsForTheRedoQuestion(t *testing.T) {
 	t.Parallel()
 	r := lateRig(t)
 	send(r.Model, "u")
@@ -475,7 +475,7 @@ func TestPastedImageWaitsForTheRedoQuestion(t *testing.T) {
 	r.wantCalls(t)
 	_, cmd = r.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	r.drain(cmd)
-	attached := "AttachImages " + idAB1 + " [a.png]"
+	attached := "AttachFiles " + idAB1 + " [a.png]"
 	r.wantCalls(t, attached, attached)
 
 	r = lateRig(t)
@@ -493,10 +493,10 @@ func TestPastedImageWaitsForTheRedoQuestion(t *testing.T) {
 	}
 }
 
-// A status question is about tasks, not a step; the image waits all the same.
-func TestImageWaitsForAStatusQuestion(t *testing.T) {
+// A status question is about tasks, not a step; the file waits all the same.
+func TestFileWaitsForAStatusQuestion(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	cursorTo(t, r.Model, idAE2, "")
 	cmd := send(r.Model, "p")
 	send(r.Model, "d")
@@ -506,7 +506,7 @@ func TestImageWaitsForAStatusQuestion(t *testing.T) {
 	r.drain(cmd)
 	r.wantCalls(t)
 	again(r.Model, "d")
-	if n := len(r.src.calls); n != 2 || r.src.calls[1] != "AttachImages "+idAE2+" [1.png]" {
+	if n := len(r.src.calls); n != 2 || r.src.calls[1] != "AttachFiles "+idAE2+" [1.png]" {
 		t.Errorf("calls = %q, want the answer, then the image", r.src.calls)
 	}
 }
@@ -530,7 +530,7 @@ func TestEditorTextWaitsForTheUndoQuestion(t *testing.T) {
 
 func TestAttachUndo(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	cursorTo(t, r.Model, idAB1, "")
 	r.drain(send(r.Model, "p"))
 	send(r.Model, "u")
@@ -547,8 +547,8 @@ func TestAttachUndo(t *testing.T) {
 
 func TestOpenKey(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
-	r.withImages(t, testImage(1, "a.png"), testImage(2, ""))
+	r := newFileRig(t)
+	r.withFiles(t, testFile(1, "a.png"), testFile(2, ""))
 	cmd := send(r.Model, "o")
 	r.wantRight(t, "opening 2 images…")
 	if len(r.opened) != 0 {
@@ -559,7 +559,7 @@ func TestOpenKey(t *testing.T) {
 	}
 	r.wantRight(t, "already opening images")
 	r.drain(cmd)
-	if len(r.opened) != 1 || len(r.opened[0]) != 2 || r.opened[0][1].Image.Number != 2 {
+	if len(r.opened) != 1 || len(r.opened[0]) != 2 || r.opened[0][1].File.Number != 2 {
 		t.Errorf("opened %+v, want both images once", r.opened)
 	}
 	send(r.Model, "k")
@@ -569,28 +569,28 @@ func TestOpenKey(t *testing.T) {
 	r.wantCalls(t)
 }
 
-func TestOpenKeyNamesMissingImages(t *testing.T) {
+func TestOpenKeyNamesMissingFiles(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
-	one, two, three := testImage(1, "a\u202e.png"), testImage(2, ""), testImage(3, "c.png")
-	r.src.away = map[string]task.ImageState{one.Hash: task.ImageAway, two.Hash: task.ImageRemoved}
+	r := newFileRig(t)
+	one, two, three := testFile(1, "a\u202e.png"), testFile(2, ""), testFile(3, "c.png")
+	r.src.away = map[string]task.FileState{one.Hash: task.FileAway, two.Hash: task.FileRemoved}
 	r.openErr = errors.New("tasker: found nothing to open an image with here")
-	r.withImages(t, one, two, three)
+	r.withFiles(t, one, two, three)
 	r.drain(send(r.Model, "o"))
 	const missing = "image 1 a.png: not on this machine; tasker sync gets it if the remote still has it · image 2: removed"
 	r.wantRight(t, missing)
 	if !r.msgWarn {
 		t.Error("not shown as a warning")
 	}
-	if len(r.opened) != 1 || len(r.opened[0]) != 1 || r.opened[0][0].Image.Number != 3 {
+	if len(r.opened) != 1 || len(r.opened[0]) != 1 || r.opened[0][0].File.Number != 3 {
 		t.Errorf("opened %+v, want image 3", r.opened)
 	}
 	send(r.Model, "k")
 	r.wantRight(t, "found nothing to open an image with here")
 
-	r = newImageRig(t)
-	r.src.away = map[string]task.ImageState{two.Hash: task.ImageRemoved}
-	r.withImages(t, two)
+	r = newFileRig(t)
+	r.src.away = map[string]task.FileState{two.Hash: task.FileRemoved}
+	r.withFiles(t, two)
 	if send(r.Model, "o") != nil {
 		t.Error("the viewer was started for no image")
 	}
@@ -599,14 +599,14 @@ func TestOpenKeyNamesMissingImages(t *testing.T) {
 
 func TestOpenKeyWithoutFiles(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	cursorTo(t, r.Model, idAB1, "")
 	if send(r.Model, "o") != nil {
 		t.Error("the viewer was started for no image")
 	}
 	r.wantRight(t, "ab1/1ab1000 has no images")
 
-	r.withImages(t, testImage(1, "a.png"))
+	r.withFiles(t, testFile(1, "a.png"))
 	r.src.err = errors.New("tasker: disk full")
 	if send(r.Model, "o") != nil {
 		t.Error("the viewer was started after an error")
@@ -614,15 +614,15 @@ func TestOpenKeyWithoutFiles(t *testing.T) {
 	r.wantRight(t, "disk full")
 }
 
-func TestPanelImages(t *testing.T) {
+func TestPanelFiles(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
-	one, two := testImage(1, "a.png"), testImage(2, "b.png")
-	r.src.away = map[string]task.ImageState{two.Hash: task.ImageAway}
-	r.withImages(t, one, two)
+	r := newFileRig(t)
+	one, two := testFile(1, "a.png"), testFile(2, "b.png")
+	r.src.away = map[string]task.FileState{two.Hash: task.FileAway}
+	r.withFiles(t, one, two)
 	send(r.Model, "tab")
 	panel := func() string { return strings.Join(plainScreen(r.Model), "\n") }
-	for _, want := range []string{"Images:", "1  a.png  30x20  2 KB", "2  b.png  not on this machine"} {
+	for _, want := range []string{"Files:", "1  a.png  30x20  2 KB", "2  b.png  not on this machine"} {
 		if !strings.Contains(panel(), want) {
 			t.Errorf("panel lacks %q:\n%s", want, panel())
 		}
@@ -639,10 +639,10 @@ func TestPanelImages(t *testing.T) {
 	}
 }
 
-// newCreateRig is an imageRig with a create row open for a subtask of ab1.
-func newCreateRig(t *testing.T) *imageRig {
+// newCreateRig is a fileRig with a create row open for a subtask of ab1.
+func newCreateRig(t *testing.T) *fileRig {
 	t.Helper()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	r.src.boards = append(r.src.boards, board(t, append(standardSpecs(), newSpec(idAB1, ""))...))
 	r.src.createdID = idNW1
 	r.pasted = map[string][]string{onePath: {"a.png"}, twoPaths: {"a.png", "b.png"}}
@@ -654,18 +654,18 @@ func newCreateRig(t *testing.T) *imageRig {
 const (
 	onePath  = "/x/a.png "
 	twoPaths = "/x/a.png /x/b.png"
-	noImage  = "/x/readme"
+	noFile   = "/x/readme"
 
 	createdFix = `Create "Fix" parent="` + idAB1 + `" cat="" desc=""`
-	attachedTo = "AttachImages " + idNW1 + " "
+	attachedTo = "AttachFiles " + idNW1 + " "
 )
 
-func (r *imageRig) paste(text string) tea.Cmd {
+func (r *fileRig) paste(text string) tea.Cmd {
 	_, cmd := r.Update(tea.PasteMsg{Content: text})
 	return cmd
 }
 
-func (r *imageRig) wantTitle(t *testing.T, want string) {
+func (r *fileRig) wantTitle(t *testing.T, want string) {
 	t.Helper()
 	if r.edit == nil || r.edit.line.String() != want {
 		t.Errorf("edit = %+v, want the row open with %q", r.edit, want)
@@ -673,14 +673,14 @@ func (r *imageRig) wantTitle(t *testing.T, want string) {
 }
 
 // wantCreated checks that the row closed over a new task under the cursor.
-func (r *imageRig) wantCreated(t *testing.T) {
+func (r *fileRig) wantCreated(t *testing.T) {
 	t.Helper()
 	if r.mode != modeNormal || r.edit != nil || r.cursorLine().TaskID != idNW1 {
 		t.Errorf("mode %v, cursor on %q, want the new task", r.mode, r.cursorLine().TaskID)
 	}
 }
 
-func TestCreateWithImage(t *testing.T) {
+func TestCreateWithFile(t *testing.T) {
 	t.Parallel()
 	r := newCreateRig(t)
 	typeText(r.Model, "Fi")
@@ -709,7 +709,7 @@ func TestCreateWithImage(t *testing.T) {
 	}
 }
 
-func TestCreateDropsImagesOnEsc(t *testing.T) {
+func TestCreateDropsFilesOnEsc(t *testing.T) {
 	t.Parallel()
 	r := newCreateRig(t)
 	r.drain(send(r.Model, "ctrl+v"))
@@ -733,8 +733,8 @@ func TestCreateDropsImagesOnEsc(t *testing.T) {
 	r.wantCalls(t, createdFix)
 }
 
-// The image is all there is to lose, and esc says so by dropping it.
-func TestCreateEscWithOnlyAnImage(t *testing.T) {
+// The file is all there is to lose, and esc says so by dropping it.
+func TestCreateEscWithOnlyAnFile(t *testing.T) {
 	t.Parallel()
 	r := newCreateRig(t)
 	r.drain(send(r.Model, "ctrl+v"))
@@ -744,7 +744,7 @@ func TestCreateEscWithOnlyAnImage(t *testing.T) {
 	}
 }
 
-func TestCreateWithoutATitleKeepsImages(t *testing.T) {
+func TestCreateWithoutATitleKeepsFiles(t *testing.T) {
 	t.Parallel()
 	r := newCreateRig(t)
 	r.drain(send(r.Model, "ctrl+v"))
@@ -833,7 +833,7 @@ func TestCreateAttachFails(t *testing.T) {
 	r.wantCreated(t)
 	r.wantRight(t, strings.TrimPrefix(errReadBack.Error(), "tasker: ")+" · images 1, 2 attached to nw1/8nw1000")
 
-	// Nothing was made: the row keeps its images.
+	// Nothing was made: the row keeps its files.
 	r = newCreateRig(t)
 	r.src.writeErr = errors.New("tasker: disk full")
 	r.drain(send(r.Model, "ctrl+v"))
@@ -857,7 +857,7 @@ func TestCreateAttachFails(t *testing.T) {
 	}
 }
 
-func TestCreateInEditorKeepsImages(t *testing.T) {
+func TestCreateInEditorKeepsFiles(t *testing.T) {
 	t.Parallel()
 	for _, waits := range []bool{false, true} {
 		r := newCreateRig(t)
@@ -884,9 +884,9 @@ func TestCreateInEditorKeepsImages(t *testing.T) {
 	}
 }
 
-// The row has closed by the time the editor returns, so images that did not get
+// The row has closed by the time the editor returns, so files that did not get
 // on a task are lost, and the bar says so.
-func TestCreateInEditorLosesImages(t *testing.T) {
+func TestCreateInEditorLosesFiles(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name             string
@@ -934,13 +934,13 @@ func TestCreateInEditorLosesItsFile(t *testing.T) {
 	}
 }
 
-func TestRenameRefusesImages(t *testing.T) {
+func TestRenameRefusesFiles(t *testing.T) {
 	t.Parallel()
 	const refused = "finish the title first, then ctrl+v"
 	for _, c := range []struct{ id, cat, title string }{
 		{id: idAF9, title: "Revoke tokens"}, {cat: "legacy:tooling", title: "tooling"},
 	} {
-		r := newImageRig(t)
+		r := newFileRig(t)
 		r.pasted = map[string][]string{onePath: {"a.png"}}
 		cursorTo(t, r.Model, c.id, c.cat)
 		send(r.Model, "e")
@@ -967,12 +967,12 @@ func TestRenameRefusesImages(t *testing.T) {
 
 func TestPasteAttaches(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	r.pasted = map[string][]string{onePath: {"a.png"}, twoPaths: {"a.png", "b.png"}}
 	cursorTo(t, r.Model, idAB1, "")
 	r.setStatus("undid: something", false)
 	bar := statusLine(r.Model)
-	r.drain(r.paste(noImage))
+	r.drain(r.paste(noFile))
 	if r.paste("some text") != nil || len(r.checks) != 1 {
 		t.Errorf("looked at %q, want the path alone", r.checks)
 	}
@@ -984,14 +984,14 @@ func TestPasteAttaches(t *testing.T) {
 	cmd := r.paste(onePath)
 	send(r.Model, "j")
 	r.drain(cmd)
-	r.wantCalls(t, "AttachImages "+idAB1+" [a.png]")
+	r.wantCalls(t, "AttachFiles "+idAB1+" [a.png]")
 	r.wantRight(t, "image 1 attached to ab1/1ab1000")
 	r.at = r.at.Add(resultStays)
 	send(r.Model, "k")
 
 	r.setStatus("undid: something", false)
 	r.drain(r.paste(twoPaths))
-	r.wantCalls(t, "AttachImages "+idAB1+" [a.png]", "AttachImages "+idAB1+" [a.png b.png]")
+	r.wantCalls(t, "AttachFiles "+idAB1+" [a.png]", "AttachFiles "+idAB1+" [a.png b.png]")
 	r.wantRight(t, "images 2, 3 attached to ab1/1ab1000")
 	if len(r.undos) != 2 {
 		t.Errorf("%d steps to undo, want one a paste", len(r.undos))
@@ -1005,7 +1005,7 @@ func TestPasteAttaches(t *testing.T) {
 
 // slowPaste pastes text and returns its read and its tick, each to be run when
 // the test says so.
-func (r *imageRig) slowPaste(t *testing.T, text string) (read, tick tea.Cmd) {
+func (r *fileRig) slowPaste(t *testing.T, text string) (read, tick tea.Cmd) {
 	t.Helper()
 	r.tick = func(d time.Duration, fn func(time.Time) tea.Msg) tea.Cmd {
 		if d != pasteDelay {
@@ -1028,18 +1028,18 @@ func TestSlowPasteShows(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name string
-		rig  func(t *testing.T) *imageRig
+		rig  func(t *testing.T) *fileRig
 		done string
 	}{
-		{"on a task", func(t *testing.T) *imageRig {
-			r := newImageRig(t)
+		{"on a task", func(t *testing.T) *fileRig {
+			r := newFileRig(t)
 			r.pasted = map[string][]string{onePath: {"a.png"}}
 			cursorTo(t, r.Model, idAB1, "")
 			return r
 		}, "image 1 attached to ab1/1ab1000"},
 		// The message there is cannot hide it, as no key was pressed.
-		{"under a message", func(t *testing.T) *imageRig {
-			r := newImageRig(t)
+		{"under a message", func(t *testing.T) *fileRig {
+			r := newFileRig(t)
 			r.pasted = map[string][]string{onePath: {"a.png"}}
 			cursorTo(t, r.Model, idAB1, "")
 			r.setStatus("undid: something", false)
@@ -1063,7 +1063,7 @@ func TestSlowPasteShows(t *testing.T) {
 
 			// Text leaves the bar as it was, whenever its tick comes.
 			r = c.rig(t)
-			read, tick = r.slowPaste(t, noImage)
+			read, tick = r.slowPaste(t, noFile)
 			r.at = r.at.Add(pasteDelay)
 			r.drain(tick)
 			r.wantRight(t, readingPaste)
@@ -1071,7 +1071,7 @@ func TestSlowPasteShows(t *testing.T) {
 			r.wantRight(t, before)
 
 			r = c.rig(t)
-			read, tick = r.slowPaste(t, noImage)
+			read, tick = r.slowPaste(t, noFile)
 			r.drain(read)
 			r.at = r.at.Add(pasteDelay)
 			r.drain(tick)
@@ -1084,7 +1084,7 @@ func TestSlowPasteShows(t *testing.T) {
 // has closed.
 func TestSlowPasteGivesWay(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	cursorTo(t, r.Model, idAB1, "")
 	r.setStatus("undid: something", false)
 	r.slowPaste(t, onePath)
@@ -1103,7 +1103,7 @@ func TestSlowPasteGivesWay(t *testing.T) {
 
 func TestPasteElsewhereIsIgnored(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	cursorTo(t, r.Model, "", "legacy:tooling")
 	if r.paste(onePath) != nil {
 		t.Error("looked at a paste on a header")
@@ -1123,7 +1123,7 @@ func TestPasteElsewhereIsIgnored(t *testing.T) {
 // Two pastes keep their order, and so their numbers.
 func TestPastesRunInTurn(t *testing.T) {
 	t.Parallel()
-	r := newImageRig(t)
+	r := newFileRig(t)
 	r.pasted = map[string][]string{onePath: {"a.png"}, twoPaths: {"b.png", "c.png"}}
 	cursorTo(t, r.Model, idAB1, "")
 	first := r.paste(onePath)
@@ -1131,7 +1131,7 @@ func TestPastesRunInTurn(t *testing.T) {
 		t.Error("the second paste is read beside the first")
 	}
 	r.drain(first)
-	r.wantCalls(t, "AttachImages "+idAB1+" [a.png]", "AttachImages "+idAB1+" [b.png c.png]")
+	r.wantCalls(t, "AttachFiles "+idAB1+" [a.png]", "AttachFiles "+idAB1+" [b.png c.png]")
 }
 
 func TestPasteWhileTyping(t *testing.T) {
@@ -1154,7 +1154,7 @@ func TestPasteWhileTyping(t *testing.T) {
 	r = newCreateRig(t)
 	typeText(r.Model, "ab")
 	send(r.Model, "left")
-	cmd = r.paste(noImage)
+	cmd = r.paste(noFile)
 	send(r.Model, "backspace", "1")
 	r.paste("2")
 	if r.paste("/y") != nil {
@@ -1173,8 +1173,8 @@ func TestPasteWhileTyping(t *testing.T) {
 
 	// Without a reader every paste is text.
 	r.opts.ReadPasted = nil
-	r.paste(noImage)
-	r.wantTitle(t, "Fix"+noImage)
+	r.paste(noFile)
+	r.wantTitle(t, "Fix"+noFile)
 }
 
 func TestEnterWaitsForAPaste(t *testing.T) {
@@ -1190,10 +1190,10 @@ func TestEnterWaitsForAPaste(t *testing.T) {
 	r.wantCreated(t)
 
 	r = newCreateRig(t)
-	cmd = r.paste(noImage)
+	cmd = r.paste(noFile)
 	send(r.Model, "enter")
 	r.drain(cmd)
-	r.wantCalls(t, `Create "`+noImage+`" parent="`+idAB1+`" cat="" desc=""`)
+	r.wantCalls(t, `Create "`+noFile+`" parent="`+idAB1+`" cat="" desc=""`)
 
 	r = newCreateRig(t)
 	r.pasteErr = errors.New("tasker: a\u202e.png takes 60.0 MB")
@@ -1210,9 +1210,9 @@ func TestEnterWaitsForAPaste(t *testing.T) {
 func TestEscOverAPasteArmsTheDiscard(t *testing.T) {
 	t.Parallel()
 	r := newCreateRig(t)
-	cmd := r.paste(noImage)
+	cmd := r.paste(noFile)
 	send(r.Model, "esc")
 	r.drain(cmd)
-	r.wantTitle(t, noImage)
+	r.wantTitle(t, noFile)
 	r.wantRight(t, discardHint)
 }

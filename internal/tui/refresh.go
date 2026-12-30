@@ -38,7 +38,7 @@ func (m *Model) reload() tea.Cmd {
 }
 
 // statusRight is the status bar's right-hand text, already styled: a transient
-// message, the work on images or a result from the background, a reload error,
+// message, the work on files or a result from the background, a reload error,
 // the running sync, the unreadable tasks, the unsynced count, the count of
 // repairs the board made for display, or else the newer version.
 func (m *Model) statusRight() (text string, width int) {
@@ -49,7 +49,7 @@ func (m *Model) statusRight() (text string, width int) {
 		}
 		return st.Count(m.msg), ansi.StringWidth(m.msg)
 	}
-	if s := m.imageText(); s != "" {
+	if s := m.fileText(); s != "" {
 		return st.Count(s), ansi.StringWidth(s)
 	}
 	if m.resultShown() {

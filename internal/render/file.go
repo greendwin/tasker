@@ -10,23 +10,23 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
-// MissingReason says why an image is not here, "" for one that is.
-func MissingReason(s task.ImageState) string {
+// MissingReason says why a file is not here, "" for one that is.
+func MissingReason(s task.FileState) string {
 	switch s {
-	case task.ImageAway:
+	case task.FileAway:
 		return "not on this machine; tasker sync gets it if the remote still has it"
-	case task.ImageRemoved:
+	case task.FileRemoved:
 		return "removed"
-	case task.ImageTooLarge:
+	case task.FileTooLarge:
 		return "larger than the 1 MB an image may take"
 	}
 	return ""
 }
 
-// ImageLines is a line for each image in aligned columns: its number, name,
+// FileLines is a line for each file in aligned columns: its number, name,
 // size in pixels and bytes, and when it was added, or why it is not here. A nil
 // state says that all are here. Without a single name there is no such column.
-func ImageLines(imgs []task.Image, state func(task.Image) task.ImageState) []string {
+func FileLines(imgs []task.File, state func(task.File) task.FileState) []string {
 	type row struct{ number, name, pixels, size, rest string }
 	rows := make([]row, len(imgs))
 	var number, name, pixels, size int // widths

@@ -7,7 +7,7 @@ import (
 )
 
 // An overwrite that fails leaves what was there and no file of its own.
-func TestWriteImageFailureLeavesNothing(t *testing.T) {
+func TestWriteFileFailureLeavesNothing(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -18,7 +18,7 @@ func TestWriteImageFailureLeavesNothing(t *testing.T) {
 	if err := os.WriteFile(kept, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeImage(filepath.Dir(kept), []byte("new"), true); err == nil {
+	if err := writeFile(filepath.Dir(kept), []byte("new"), true); err == nil {
 		t.Error("a folder was overwritten")
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {

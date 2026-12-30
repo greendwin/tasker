@@ -33,15 +33,15 @@ type App struct {
 	// reloadHook, when set, wraps every reload that follows a write
 	// (reloadAfterWrite): SetReloadForTest's seam.
 	reloadHook func(next func() error) error
-	// imageLabelsHook, when set, wraps the label write of an attach or a
-	// replace: SetImageLabelsForTest's seam.
-	imageLabelsHook func(next func() error) error
-	// heldImages is the images held here and imageStates the states told so
-	// far, both nil until asked for; RefreshImages forgets them. heldAt is when
-	// the images held were listed.
-	heldImages  map[string]bool
-	heldAt      time.Time
-	imageStates map[string]task.ImageState
+	// fileLabelsHook, when set, wraps the label write of an attach or a
+	// replace: SetFileLabelsForTest's seam.
+	fileLabelsHook func(next func() error) error
+	// heldFiles is the files held here and fileStates the states told so
+	// far, both nil until asked for; RefreshFiles forgets them. heldAt is when
+	// the files held were listed.
+	heldFiles  map[string]bool
+	heldAt     time.Time
+	fileStates map[string]task.FileState
 	// scope is which command scope Command has open, scopeNone outside one.
 	scope scopeKind
 	// lastStep is what LastStep returns.
@@ -178,7 +178,7 @@ func (c readBackCause) Unwrap() error { return c.err }
 // Reload rebuilds the board from the repository, replacing the one Board
 // returns. A command that writes calls it to see its own writes.
 func (a *App) Reload() error {
-	a.RefreshImages()
+	a.RefreshFiles()
 	tip, err := a.repo.BoardTip()
 	if err != nil {
 		return err

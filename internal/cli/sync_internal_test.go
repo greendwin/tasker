@@ -138,7 +138,7 @@ func TestSyncSummaryLines(t *testing.T) {
 	}
 }
 
-func TestSyncTextImages(t *testing.T) {
+func TestSyncTextFiles(t *testing.T) {
 	t.Parallel()
 
 	one := []string{"abcdef0123"}
@@ -146,10 +146,10 @@ func TestSyncTextImages(t *testing.T) {
 		res  gitbug.SyncResult
 		want string
 	}{
-		{gitbug.SyncResult{Remote: "origin", Sent: one, Landed: true, ImagesSent: 2, ImagesReceived: 1},
-			"Synced with origin: sent 1 task, sent 2 images, received 1 image."},
-		{gitbug.SyncResult{Remote: "origin", ImagesSent: 1}, "Synced with origin: sent 1 image."},
-		{gitbug.SyncResult{Remote: "origin", ImagesReceived: 2}, "Synced with origin: received 2 images."},
+		{gitbug.SyncResult{Remote: "origin", Sent: one, Landed: true, FilesSent: 2, FilesReceived: 1},
+			"Synced with origin: sent 1 task, sent 2 files, received 1 file."},
+		{gitbug.SyncResult{Remote: "origin", FilesSent: 1}, "Synced with origin: sent 1 file."},
+		{gitbug.SyncResult{Remote: "origin", FilesReceived: 2}, "Synced with origin: received 2 files."},
 		{gitbug.SyncResult{Remote: "origin", Sent: one, Landed: true}, "Synced with origin: sent 1 task."},
 		{gitbug.SyncResult{Remote: "origin", Landed: true}, "Synced with origin: board changes only."},
 		{gitbug.SyncResult{Remote: "origin"}, "Up to date with origin."},

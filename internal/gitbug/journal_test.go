@@ -318,19 +318,19 @@ func TestNetSkipsForeignOperations(t *testing.T) {
 	}
 }
 
-func TestJournalImageLabels(t *testing.T) {
+func TestJournalFileLabels(t *testing.T) {
 	t.Parallel()
 
 	img := func(number int, hash, name string) string {
-		return task.Image{Number: number, Hash: strings.Repeat(hash, 40), Width: 3, Height: 2, Bytes: 9, Added: time.Unix(5, 0), Name: name}.Label()
+		return task.File{Number: number, Hash: strings.Repeat(hash, 40), Format: "png", Width: 3, Height: 2, Bytes: 9, Added: time.Unix(5, 0), Name: name}.Label()
 	}
 	r := openJournal(t, testrepo.New(t))
 	id := create(t, r, "A", img(1, "a", ""))
-	scoped(t, r, "tasker: images", func() {
+	scoped(t, r, "tasker: files", func() {
 		ok(t, r.SetLabels(id, []string{img(3, "c", ""), img(2, "b", "x.png"), img(4, "d", ""), "x"}, nil))
 		ok(t, r.SetLabels(id, []string{img(2, "b", "y.png")}, []string{img(1, "a", ""), img(2, "b", "x.png"), img(4, "d", "")}))
 	})
-	ok(t, r.SetLabels(id, []string{"t:img:broken"}, nil))
+	ok(t, r.SetLabels(id, []string{"t:file:broken"}, nil))
 	ok(t, r.SetLabels(id, nil, []string{img(3, "c", "")}))
 
 	entries := journal(t, r, task.JournalQuery{})
@@ -347,9 +347,9 @@ func TestJournalImageLabels(t *testing.T) {
 		if len(entries[i].Changes) > 0 {
 			c = entries[i].Changes[0]
 		}
-		if !slices.Equal(c.ImagesAdded, want.added) || !slices.Equal(c.ImagesRemoved, want.removed) ||
+		if !slices.Equal(c.FilesAdded, want.added) || !slices.Equal(c.FilesRemoved, want.removed) ||
 			!slices.Equal(c.LabelsAdded, want.labels) || len(c.LabelsRemoved) != 0 {
-			t.Errorf("entry %d = %+v, want images +%v -%v and labels +%v", i, c, want.added, want.removed, want.labels)
+			t.Errorf("entry %d = %+v, want files +%v -%v and labels +%v", i, c, want.added, want.removed, want.labels)
 		}
 		if (len(entries[i].Changes) == 0) != (i == 1) {
 			t.Errorf("entry %d has %d changes", i, len(entries[i].Changes))

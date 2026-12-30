@@ -175,9 +175,9 @@ func unreadableBlock(t *task.Task) string {
 // single spaces.
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// viewBlock is one task in full; state tells where its images stand, nil for
+// viewBlock is one task in full; state tells where its files stand, nil for
 // all here.
-func viewBlock(b *task.Board, t *task.Task, state func(task.Image) task.ImageState) string {
+func viewBlock(b *task.Board, t *task.Task, state func(task.File) task.FileState) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "# %s: %s\nstatus: %s\n", taskRef(t), render.StripControl(t.Title), t.Status)
 	if p, ok := b.Tasks[t.ParentID]; ok {
@@ -195,9 +195,9 @@ func viewBlock(b *task.Board, t *task.Task, state func(task.Image) task.ImageSta
 	if desc := strings.TrimRight(render.StripControlMultiline(t.Description), " \t\n"); desc != "" {
 		fmt.Fprintf(&out, "\n%s\n", desc)
 	}
-	if len(t.Images) > 0 {
-		out.WriteString("\n## Images\n")
-		for _, line := range render.ImageLines(t.Images, state) {
+	if len(t.Files) > 0 {
+		out.WriteString("\n## Files\n")
+		for _, line := range render.FileLines(t.Files, state) {
 			out.WriteString(line + "\n")
 		}
 	}
@@ -224,7 +224,7 @@ func viewBlock(b *task.Board, t *task.Task, state func(task.Image) task.ImageSta
 // viewText is a block per ref, apart by a rule. A ref that names no task is a
 // one-line block with the reason, and so is a task that cannot be read: its
 // id and why, in the words tasker view uses.
-func viewText(b *task.Board, refs []string, state func(task.Image) task.ImageState) string {
+func viewText(b *task.Board, refs []string, state func(task.File) task.FileState) string {
 	blocks := make([]string, len(refs))
 	for i, ref := range refs {
 		t, err := b.Lookup(ref)

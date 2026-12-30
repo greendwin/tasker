@@ -28,8 +28,8 @@ func syncPair(t *testing.T) (remote, a, b string) {
 	return remote, a, b
 }
 
-// taskWithImage makes a task with p on it in dir.
-func taskWithImage(t *testing.T, dir string, p picture.Prepared) (id, hash string) {
+// taskWithFile makes a task with p on it in dir.
+func taskWithFile(t *testing.T, dir string, p picture.Prepared) (id, hash string) {
 	t.Helper()
 	withApp(t, dir, func(x *app.App) {
 		id = mustCreate(t, x, "Task", "")
@@ -48,12 +48,12 @@ func closeTask(t *testing.T, dir, id string) {
 	})
 }
 
-// syncMoves syncs dir and checks how many images that moved, without a warning.
+// syncMoves syncs dir and checks how many files that moved, without a warning.
 func syncMoves(t *testing.T, dir string, sent, received int) {
 	t.Helper()
 	res := syncApp(t, dir)
-	if res.ImagesSent != sent || res.ImagesReceived != received {
-		t.Errorf("%d images sent and %d received, want %d and %d", res.ImagesSent, res.ImagesReceived, sent, received)
+	if res.FilesSent != sent || res.FilesReceived != received {
+		t.Errorf("%d files sent and %d received, want %d and %d", res.FilesSent, res.FilesReceived, sent, received)
 	}
 	if len(res.Warnings) != 0 {
 		t.Errorf("warnings = %q, want none", res.Warnings)
@@ -62,8 +62,8 @@ func syncMoves(t *testing.T, dir string, sent, received int) {
 
 func wantHeld(t *testing.T, where, dir, hash string, want bool) {
 	t.Helper()
-	if got := imageHeld(t, dir, hash); got != want {
-		t.Errorf("%s holds the image: %v, want %v", where, got, want)
+	if got := fileHeld(t, dir, hash); got != want {
+		t.Errorf("%s holds the file: %v, want %v", where, got, want)
 	}
 }
 
@@ -79,18 +79,18 @@ func writeHook(t *testing.T, remote, name, body string) {
 	}
 }
 
-func TestSyncCarriesImages(t *testing.T) {
+func TestSyncCarriesFiles(t *testing.T) {
 	t.Parallel()
 
 	_, a, b := syncPair(t)
 	p := testPicture(t, "a.png", 1)
-	id, _ := taskWithImage(t, a, p)
+	id, _ := taskWithFile(t, a, p)
 	syncMoves(t, a, 1, 0)
 	syncMoves(t, b, 0, 1)
 	withApp(t, b, func(x *app.App) {
-		files, missing, err := x.ImageFiles(id, nil)
+		files, missing, err := x.Files(id, nil)
 		if err != nil || len(missing) != 0 || len(files) != 1 {
-			t.Fatalf("ImageFiles = %d files, %v missing, %v", len(files), missing, err)
+			t.Fatalf("Files = %d files, %v missing, %v", len(files), missing, err)
 		}
 		if !bytes.Equal(files[0].Data, p.Data) {
 			t.Error("B reads other bytes than A attached")
@@ -100,13 +100,13 @@ func TestSyncCarriesImages(t *testing.T) {
 	syncMoves(t, b, 0, 0)
 }
 
-// A received ticket must not name an image nobody has sent yet.
-func TestSyncSendsImagesBeforeTheBoard(t *testing.T) {
+// A received ticket must not name a file nobody has sent yet.
+func TestSyncSendsFilesBeforeTheBoard(t *testing.T) {
 	t.Parallel()
 
 	remote, a, _ := syncPair(t)
 	writeHook(t, remote, "pre-receive", "echo push >>pushes\ncat >>pushes\n")
-	_, hash := taskWithImage(t, a, testPicture(t, "a.png", 1))
+	_, hash := taskWithFile(t, a, testPicture(t, "a.png", 1))
 	syncMoves(t, a, 1, 0)
 	log, err := os.ReadFile(filepath.Join(remote, "pushes"))
 	if err != nil {
@@ -120,50 +120,50 @@ func TestSyncSendsImagesBeforeTheBoard(t *testing.T) {
 		}
 		refs = append(refs, f[2])
 	}
-	if want := []string{imageRef(hash), "refs/tasker/data"}; strings.Join(refs, " ") != strings.Join(want, " ") {
+	if want := []string{fileRef(hash), "refs/tasker/data"}; strings.Join(refs, " ") != strings.Join(want, " ") {
 		t.Errorf("pushed %q, want %q", refs, want)
 	}
 }
 
-func TestSyncImagesOnEqualBoards(t *testing.T) {
+func TestSyncFilesOnEqualBoards(t *testing.T) {
 	t.Parallel()
 
 	remote, a, b := syncPair(t)
-	_, hash := taskWithImage(t, a, testPicture(t, "a.png", 1))
+	_, hash := taskWithFile(t, a, testPicture(t, "a.png", 1))
 	syncApp(t, a)
 	syncApp(t, b)
 
-	gitIn(t, b, "update-ref", "-d", imageRef(hash))
+	gitIn(t, b, "update-ref", "-d", fileRef(hash))
 	syncMoves(t, b, 0, 1)
 	wantHeld(t, "B", b, hash, true)
 
 	// The other way too: what the remote lost comes from who has it.
-	gitIn(t, remote, "update-ref", "-d", imageRef(hash))
+	gitIn(t, remote, "update-ref", "-d", fileRef(hash))
 	syncMoves(t, b, 1, 0)
 	wantHeld(t, "the remote", remote, hash, true)
 }
 
-// Serial: it moves the time images age by.
-func TestSyncDeletesDeadImages(t *testing.T) {
+// Serial: it moves the time files age by.
+func TestSyncDeletesDeadFiles(t *testing.T) {
 	remote, a, b := syncPair(t)
-	id, hash := taskWithImage(t, a, testPicture(t, "a.png", 1))
-	_, kept := taskWithImage(t, a, testPicture(t, "b.png", 2))
+	id, hash := taskWithFile(t, a, testPicture(t, "a.png", 1))
+	_, kept := taskWithFile(t, a, testPicture(t, "b.png", 2))
 	syncApp(t, a)
 	syncApp(t, b)
 	closeTask(t, a, id)
 
-	app.SetImageNowForTest(t, time.Now().Add(13*imageDay))
+	app.SetFileNowForTest(t, time.Now().Add(13*fileDay))
 	syncMoves(t, a, 0, 0)
 	wantHeld(t, "the remote", remote, hash, true)
 	wantHeld(t, "A", a, hash, true)
 
-	app.SetImageNowForTest(t, time.Now().Add(15*imageDay))
+	app.SetFileNowForTest(t, time.Now().Add(15*fileDay))
 	syncMoves(t, a, 0, 0)
 	wantHeld(t, "the remote", remote, hash, false)
 	wantHeld(t, "A", a, hash, false)
 	wantHeld(t, "B before its sync", b, hash, true)
 
-	// B has something to send as well, so it goes through both image steps.
+	// B has something to send as well, so it goes through both file steps.
 	withApp(t, b, func(x *app.App) { mustCreate(t, x, "Another", "") })
 	syncMoves(t, b, 0, 0)
 	wantHeld(t, "the remote", remote, hash, false)
@@ -179,9 +179,9 @@ func TestSyncKeepsBackWhatNoTicketNames(t *testing.T) {
 	t.Parallel()
 
 	for name, takeOff := range map[string]func(t *testing.T, a *app.App, id string){
-		"removed": func(t *testing.T, a *app.App, id string) { removeImages(t, a, id, 1) },
+		"removed": func(t *testing.T, a *app.App, id string) { removeFiles(t, a, id, 1) },
 		"replaced": func(t *testing.T, a *app.App, id string) {
-			replaceImage(t, a, id, 1, testPicture(t, "other.png", 2))
+			replaceFile(t, a, id, 1, testPicture(t, "other.png", 2))
 		},
 		"deleted": func(t *testing.T, a *app.App, id string) {
 			if _, err := a.Delete(id, false); err != nil {
@@ -192,7 +192,7 @@ func TestSyncKeepsBackWhatNoTicketNames(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			remote, a, _ := syncPair(t)
-			id, hash := taskWithImage(t, a, testPicture(t, "a.png", 1))
+			id, hash := taskWithFile(t, a, testPicture(t, "a.png", 1))
 			withApp(t, a, func(x *app.App) { takeOff(t, x, id) })
 			sent := 0
 			if name == "replaced" {
@@ -230,9 +230,9 @@ func TestSyncAfterUndoingARemoval(t *testing.T) {
 	t.Parallel()
 
 	remote, a, _ := syncPair(t)
-	id, hash := taskWithImage(t, a, testPicture(t, "a.png", 1))
+	id, hash := taskWithFile(t, a, testPicture(t, "a.png", 1))
 	withApp(t, a, func(x *app.App) {
-		step := act(t, x, func() error { removeImages(t, x, id, 1); return nil })
+		step := act(t, x, func() error { removeFiles(t, x, id, 1); return nil })
 		syncMoves(t, a, 0, 0)
 		revert(t, x, step)
 	})
@@ -240,45 +240,45 @@ func TestSyncAfterUndoingARemoval(t *testing.T) {
 	wantHeld(t, "the remote", remote, hash, true)
 }
 
-// Serial: it moves the time images age by.
-func TestSyncSendsTheImagesOfAJustClosedTicket(t *testing.T) {
+// Serial: it moves the time files age by.
+func TestSyncSendsTheFilesOfAJustClosedTicket(t *testing.T) {
 	remote, a, _ := syncPair(t)
-	id, hash := taskWithImage(t, a, testPicture(t, "a.png", 1))
+	id, hash := taskWithFile(t, a, testPicture(t, "a.png", 1))
 	closeTask(t, a, id)
-	app.SetImageNowForTest(t, time.Now().Add(imageDay))
+	app.SetFileNowForTest(t, time.Now().Add(fileDay))
 	syncMoves(t, a, 1, 0)
 	wantHeld(t, "the remote", remote, hash, true)
 }
 
-// An image the remote has already stays there for its two weeks once it is off
+// A file the remote has already stays there for its two weeks once it is off
 // its ticket, and a clone without it still gets it, for an undo. Serial: it
-// moves the time images age by.
-func TestSyncKeepsASentImageForItsTwoWeeks(t *testing.T) {
+// moves the time files age by.
+func TestSyncKeepsASentFileForItsTwoWeeks(t *testing.T) {
 	remote, a, b := syncPair(t)
-	id, hash := taskWithImage(t, a, testPicture(t, "a.png", 1))
+	id, hash := taskWithFile(t, a, testPicture(t, "a.png", 1))
 	syncMoves(t, a, 1, 0)
-	withApp(t, a, func(x *app.App) { removeImages(t, x, id, 1) })
-	app.SetImageNowForTest(t, time.Now().Add(13*imageDay))
+	withApp(t, a, func(x *app.App) { removeFiles(t, x, id, 1) })
+	app.SetFileNowForTest(t, time.Now().Add(13*fileDay))
 	syncMoves(t, a, 0, 0)
 	syncMoves(t, b, 0, 1)
 	wantHeld(t, "the remote", remote, hash, true)
 	wantHeld(t, "A", a, hash, true)
-	app.SetImageNowForTest(t, time.Now().Add(15*imageDay))
+	app.SetFileNowForTest(t, time.Now().Add(15*fileDay))
 	syncMoves(t, a, 0, 0)
 	wantHeld(t, "the remote", remote, hash, false)
 	wantHeld(t, "A", a, hash, false)
 }
 
-// Another clone may be about to send the board that names the image.
-func TestSyncLeavesUnknownImages(t *testing.T) {
+// Another clone may be about to send the board that names the file.
+func TestSyncLeavesUnknownFiles(t *testing.T) {
 	t.Parallel()
 
 	remote, a, _ := syncPair(t)
-	taskWithImage(t, a, testPicture(t, "a.png", 1))
+	taskWithFile(t, a, testPicture(t, "a.png", 1))
 	unknown := writeBlob(t, remote, "someone's picture")
-	gitIn(t, remote, "update-ref", imageRef(unknown), unknown)
+	gitIn(t, remote, "update-ref", fileRef(unknown), unknown)
 	mine := writeBlob(t, a, "a picture attached meanwhile")
-	gitIn(t, a, "update-ref", imageRef(mine), mine)
+	gitIn(t, a, "update-ref", fileRef(mine), mine)
 	syncMoves(t, a, 1, 0)
 	syncMoves(t, a, 0, 0)
 	wantHeld(t, "the remote", remote, unknown, true)
@@ -287,18 +287,18 @@ func TestSyncLeavesUnknownImages(t *testing.T) {
 	wantHeld(t, "the remote", remote, mine, false)
 }
 
-func TestSyncImageFailureIsAWarning(t *testing.T) {
+func TestSyncFileFailureIsAWarning(t *testing.T) {
 	t.Parallel()
 
 	remote, a, _ := syncPair(t)
-	writeHook(t, remote, "update", "case \"$1\" in refs/tasker/images/*) exit 1;; esac\n")
-	id, _ := taskWithImage(t, a, testPicture(t, "a.png", 1))
+	writeHook(t, remote, "update", "case \"$1\" in refs/tasker/files/*) exit 1;; esac\n")
+	id, _ := taskWithFile(t, a, testPicture(t, "a.png", 1))
 	res := syncApp(t, a)
-	if len(res.Sent) != 1 || res.Sent[0] != id || res.ImagesSent != 0 {
-		t.Errorf("sent %v and %d images, want the task alone", res.Sent, res.ImagesSent)
+	if len(res.Sent) != 1 || res.Sent[0] != id || res.FilesSent != 0 {
+		t.Errorf("sent %v and %d files, want the task alone", res.Sent, res.FilesSent)
 	}
-	if len(res.Warnings) != 1 || !strings.HasPrefix(res.Warnings[0], "images: ") || !strings.Contains(res.Warnings[0], "hook declined") {
-		t.Errorf("warnings = %q, want one of images with git's reason", res.Warnings)
+	if len(res.Warnings) != 1 || !strings.HasPrefix(res.Warnings[0], "files: ") || !strings.Contains(res.Warnings[0], "hook declined") {
+		t.Errorf("warnings = %q, want one of files with git's reason", res.Warnings)
 	}
 	if got, want := boardTip(t, remote), boardTip(t, a); got != want {
 		t.Errorf("remote board %s, want %s", got, want)
@@ -316,15 +316,15 @@ func TestSyncOldTaskerBoard(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.ImagesSent != 0 || res.ImagesReceived != 0 || len(res.Warnings) != 0 || stderr.Len() != 0 {
-			t.Errorf("result %+v, stderr %q: want no word of images", res, stderr.String())
+		if res.FilesSent != 0 || res.FilesReceived != 0 || len(res.Warnings) != 0 || stderr.Len() != 0 {
+			t.Errorf("result %+v, stderr %q: want no word of files", res, stderr.String())
 		}
 	}
 }
 
-// Without images a sync asks the remote once and does not read the board for
+// Without files a sync asks the remote once and does not read the board for
 // them. Serial: it sets the environment.
-func TestSyncWithoutImagesCostsOneQuestion(t *testing.T) {
+func TestSyncWithoutFilesCostsOneQuestion(t *testing.T) {
 	_, a, _ := syncPair(t)
 	withApp(t, a, func(x *app.App) { mustCreate(t, x, "Task", "") })
 	syncApp(t, a) // the first one asks the remote for old tickets too
@@ -332,7 +332,7 @@ func TestSyncWithoutImagesCostsOneQuestion(t *testing.T) {
 	trace := filepath.Join(t.TempDir(), "trace")
 	t.Setenv("GIT_TRACE", trace)
 	_, err := app.Sync(a, gitbug.SyncOptions{Stderr: io.Discard,
-		ImageLives: func(hashes []string) (map[string]task.ImageLife, error) {
+		FileLives: func(hashes []string) (map[string]task.FileLife, error) {
 			t.Errorf("asked about %q", hashes)
 			return nil, nil
 		}})
@@ -356,7 +356,7 @@ func TestSyncDoesNotSendWhatATicketNames(t *testing.T) {
 	secret := writeBlob(t, a, "a private file")
 	var id string
 	withApp(t, a, func(x *app.App) { id = mustCreate(t, x, "Task", "") })
-	setRawLabels(t, a, id, []string{strangeImage(1, secret, "x.png").Label()}, nil)
+	setRawLabels(t, a, id, []string{strangeFile(1, secret, "x.png").Label()}, nil)
 	syncMoves(t, a, 0, 0)
 	wantHeld(t, "A", a, secret, false)
 	wantHeld(t, "the remote", remote, secret, false)

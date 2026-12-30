@@ -27,13 +27,13 @@ const resultStays = 2 * time.Second
 type syncState struct {
 	running bool
 
-	// result is how the last sync ended, and any work on images around it,
+	// result is how the last sync ended, and any work on files around it,
 	// until a key clears it. resultAt is when it appeared, zero while it waits
 	// for its place on the bar.
 	result   *SyncResult
 	resultAt time.Time
-	// imageResult is the part of result that came from work on images.
-	imageResult *SyncResult
+	// fileResult is the part of result that came from work on files.
+	fileResult *SyncResult
 
 	// remote and unsynced are the last count's; remote is "" while it is not
 	// known.
@@ -65,12 +65,12 @@ func (m *Model) startSync() tea.Cmd {
 		return nil
 	}
 	m.sync.running = true
-	// The new sync answers for the one before; what became of an image was asked
+	// The new sync answers for the one before; what became of a file was asked
 	// for apart.
 	if !m.resultUnread() {
-		m.sync.imageResult = nil
+		m.sync.fileResult = nil
 	}
-	m.sync.result = m.sync.imageResult
+	m.sync.result = m.sync.fileResult
 	return func() tea.Msg { return syncedMsg{run()} }
 }
 
@@ -78,7 +78,7 @@ func (m *Model) startSync() tea.Cmd {
 func (m *Model) synced(r SyncResult) tea.Cmd {
 	m.sync.running = false
 	m.report(r.Text, r.Warn)
-	m.src.RefreshImages() // the sync may have fetched or deleted some
+	m.src.RefreshFiles() // the sync may have fetched or deleted some
 	return tea.Batch(m.requestCount(), m.askNewVersion())
 }
 
@@ -86,17 +86,17 @@ func (m *Model) synced(r SyncResult) tea.Cmd {
 // that was not up long enough to be read.
 func (m *Model) report(text string, warn bool) {
 	if !m.resultUnread() {
-		m.sync.result, m.sync.imageResult = nil, nil
+		m.sync.result, m.sync.fileResult = nil, nil
 	}
 	m.sync.result = m.sync.result.and(SyncResult{Text: render.StripControl(oneLine(text)), Warn: warn})
 	m.sync.resultAt = time.Time{}
 }
 
-// reportImages is report for work on images, which a new sync leaves on the bar
+// reportFiles is report for work on files, which a new sync leaves on the bar
 // until it was up long enough.
-func (m *Model) reportImages(text string, warn bool) {
+func (m *Model) reportFiles(text string, warn bool) {
 	m.report(text, warn)
-	m.sync.imageResult = m.sync.imageResult.and(SyncResult{Text: render.StripControl(oneLine(text)), Warn: warn})
+	m.sync.fileResult = m.sync.fileResult.and(SyncResult{Text: render.StripControl(oneLine(text)), Warn: warn})
 }
 
 // and is r followed by next; r may be nil.
@@ -113,9 +113,9 @@ func (m *Model) resultUnread() bool {
 	return m.sync.result != nil && (m.sync.resultAt.IsZero() || m.now().Sub(m.sync.resultAt) < resultStays)
 }
 
-// reportImageError is reportImages for an error, worded as setError does.
-func (m *Model) reportImageError(err error) {
-	m.reportImages(strings.TrimPrefix(err.Error(), "tasker: "), true)
+// reportFileError is reportFiles for an error, worded as setError does.
+func (m *Model) reportFileError(err error) {
+	m.reportFiles(strings.TrimPrefix(err.Error(), "tasker: "), true)
 }
 
 // newVersionMsg carries the answer of Options.NewVersion.
@@ -158,9 +158,9 @@ func (m *Model) counted(msg unsyncedMsg) tea.Cmd {
 }
 
 // settleResult lets a waiting result appear, once no message and no work on
-// images is in its place and nothing the user is answering or editing is open.
+// files is in its place and nothing the user is answering or editing is open.
 func (m *Model) settleResult() {
-	if m.sync.result == nil || !m.sync.resultAt.IsZero() || m.msg != "" || m.imageText() != "" {
+	if m.sync.result == nil || !m.sync.resultAt.IsZero() || m.msg != "" || m.fileText() != "" {
 		return
 	}
 	if m.mode == modeNormal || m.mode == modeKeys {
@@ -170,7 +170,7 @@ func (m *Model) settleResult() {
 
 // resultShown reports whether the bar draws the result.
 func (m *Model) resultShown() bool {
-	return m.sync.result != nil && !m.sync.resultAt.IsZero() && m.msg == "" && m.imageText() == "" &&
+	return m.sync.result != nil && !m.sync.resultAt.IsZero() && m.msg == "" && m.fileText() == "" &&
 		m.mode != modePrompt && m.mode != modeConfirm
 }
 

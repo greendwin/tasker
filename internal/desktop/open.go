@@ -24,21 +24,21 @@ const openedKept = 24 * time.Hour
 const wslExplorer = "/mnt/c/Windows/explorer.exe"
 
 var errNoViewer = errors.New("tasker: found nothing to open an image with here; " +
-	"save it with tasker images <ref> --save instead")
+	"save it with tasker files <ref> --save instead")
 
 // OpenFiles opens images in the system's viewer, one after another, and does
 // not wait for it. The images may be someone else's: only data that is an image
 // is opened, from a file tasker names itself, with the ending of its format.
-func OpenFiles(files []task.ImageFile) error { return system().openFiles(files) }
+func OpenFiles(files []task.FileContent) error { return system().openFiles(files) }
 
-func (h host) openFiles(files []task.ImageFile) error {
+func (h host) openFiles(files []task.FileContent) error {
 	names := make([]string, len(files))
 	for i, f := range files {
 		format, ok := picture.Sniff(f.Data)
 		if !ok {
-			return fmt.Errorf("tasker: image %d is not a PNG, JPEG or GIF; it was not opened", f.Image.Number)
+			return fmt.Errorf("tasker: image %d is not a PNG, JPEG or GIF; it was not opened", f.File.Number)
 		}
-		names[i] = strconv.Itoa(f.Image.Number) + format.Ending()
+		names[i] = strconv.Itoa(f.File.Number) + format.Ending()
 	}
 	view, err := h.viewer()
 	if err != nil {
@@ -63,7 +63,7 @@ func (h host) openFiles(files []task.ImageFile) error {
 			return fmt.Errorf("tasker: opening an image: %w", err)
 		}
 		if err := view(path); err != nil {
-			return fmt.Errorf("tasker: opening image %d: %w", f.Image.Number, err)
+			return fmt.Errorf("tasker: opening image %d: %w", f.File.Number, err)
 		}
 	}
 	return nil

@@ -10,78 +10,78 @@ import (
 	"github.com/greendwin/tasker/internal/task"
 )
 
-// specImages is the example of the images' spec.
-func specImages() []task.Image {
+// specFiles is the example of the files' spec.
+func specFiles() []task.File {
 	at := func(minute int) time.Time { return time.Date(2026, 12, 30, 14, minute, 0, 0, time.Local) }
-	return []task.Image{
-		{Number: 1, Name: "login-overlap.png", Width: 1760, Height: 1067, Bytes: 83 << 10, Added: at(2)},
-		{Number: 2, Width: 1338, Height: 467, Bytes: 31 << 10, Added: at(5)},
-		{Number: 3, Name: "old.png", Width: 9000, Height: 9000, Bytes: 999 << 10, Added: at(0)},
+	return []task.File{
+		{Number: 1, Name: "login-overlap.png", Format: "png", Width: 1760, Height: 1067, Bytes: 83 << 10, Added: at(2)},
+		{Number: 2, Format: "png", Width: 1338, Height: 467, Bytes: 31 << 10, Added: at(5)},
+		{Number: 3, Name: "old.png", Format: "png", Width: 9000, Height: 9000, Bytes: 999 << 10, Added: at(0)},
 	}
 }
 
-func thirdRemoved(im task.Image) task.ImageState {
+func thirdRemoved(im task.File) task.FileState {
 	if im.Number == 3 {
-		return task.ImageRemoved
+		return task.FileRemoved
 	}
-	return task.ImageHere
+	return task.FileHere
 }
 
-func TestDetailImages(t *testing.T) {
+func TestDetailFiles(t *testing.T) {
 	t.Parallel()
 
 	b := board(t, viewSpecs()...)
 	ad7 := mustResolve(t, b, "ad7")
-	if got := render.Detail(b, ad7, render.Options{}); strings.Contains(got, "Images:") {
-		t.Errorf("a section without images:\n%s", got)
+	if got := render.Detail(b, ad7, render.Options{}); strings.Contains(got, "Files:") {
+		t.Errorf("a section without files:\n%s", got)
 	}
 
-	ad7.Images = specImages()
+	ad7.Files = specFiles()
 	want := `
 Labels: crypto, security
 
-Images:
+Files:
   1  login-overlap.png  1760x1067  83 KB  2026-12-30 14:02
   2                     1338x467   31 KB  2026-12-30 14:05
   3  old.png            removed
 
 Subtasks:
 `
-	if got := render.Detail(b, ad7, render.Options{ImageState: thirdRemoved}); !strings.Contains(got, want) {
+	if got := render.Detail(b, ad7, render.Options{FileState: thirdRemoved}); !strings.Contains(got, want) {
 		t.Errorf("got:\n%s\nwant in it:\n%s", got, want)
 	}
 
-	ad7.Images = specImages()[:1]
-	ad7.Images[0].Name = "a\x1b[31m\nb.png"
+	ad7.Files = specFiles()[:1]
+	ad7.Files[0].Name = "a\x1b[31m\nb.png"
 	got := render.Detail(b, ad7, render.Options{}) // no state: all are here
 	if !strings.Contains(got, "\n  1  a[31mb.png  1760x1067  83 KB  2026-12-30 14:02\n") {
 		t.Errorf("a name with control characters:\n%q", got)
 	}
 }
 
-func TestImageLines(t *testing.T) {
+func TestFileLines(t *testing.T) {
 	t.Parallel()
 
-	images := specImages()
-	images[0].Number, images[0].Name = 10, "画面.png" // two cells a character
-	images[1].Name, images[1].Bytes = "b.png", 5<<10
-	away := func(im task.Image) task.ImageState {
+	files := specFiles()
+	files[0].Number, files[0].Name = 10, "画面.png" // two cells a character
+	files[1].Name, files[1].Bytes = "b.png", 5<<10
+	away := func(im task.File) task.FileState {
 		if im.Number == 3 {
-			return task.ImageAway
+			return task.FileAway
 		}
-		return task.ImageHere
+		return task.FileHere
 	}
 	want := []string{
 		"10  画面.png  1760x1067  83 KB  2026-12-30 14:02",
 		" 2  b.png     1338x467    5 KB  2026-12-30 14:05",
 		" 3  old.png   not on this machine; tasker sync gets it if the remote still has it",
 	}
-	if got := render.ImageLines(images, away); !slices.Equal(got, want) {
+	if got := render.FileLines(files, away); !slices.Equal(got, want) {
 		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
 	want = []string{"2  1338x467  31 KB  2026-12-30 14:05"}
-	if got := render.ImageLines(specImages()[1:2], nil); !slices.Equal(got, want) {
+	if got := render.FileLines(specFiles()[1:2], nil); !slices.Equal(got, want) {
 		t.Errorf("without a name: %q, want %q", got, want)
 	}
 }

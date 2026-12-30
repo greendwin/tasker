@@ -71,10 +71,10 @@ func (s *Server) registerRead() {
 		Name: "view_tasks",
 		Description: "Show tasks in full, one block per ref, apart by a `---` line. A block is " +
 			"`# <alias>/<id>: <title>`, then `status:`, `parent:` (a subtask), `category:` (a categorised story) " +
-			"and `labels:` lines, the description, an `## Images` section with a line for each image of the task, " +
+			"and `labels:` lines, the description, an `## Files` section with a line for each file of the task, " +
 			"a `## Subtasks` section of compact lines and a `## Comments` section of `<author>, <date>:` and the body; empty sections are left out. " +
 			"A ref that names no task gives a block `# <ref>: <reason>`, and a task that cannot be read " +
-			"`# <id>: <why>`. When a task has images, look at them with view_images before starting on it. " +
+			"`# <id>: <why>`. When a task has files, look at them with view_files before starting on it. " +
 			"task_refs must name at least one task. " + lineFormat + " The result is text.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in viewArgs) (*mcp.CallToolResult, any, error) {
 		var text string
@@ -82,8 +82,8 @@ func (s *Server) registerRead() {
 			if len(in.TaskRefs) == 0 {
 				return errNoRefs
 			}
-			a.RefreshImages() // a sync in another process may have moved the refs
-			text = viewText(a.Board(), in.TaskRefs, a.ImageState)
+			a.RefreshFiles() // a sync in another process may have moved the refs
+			text = viewText(a.Board(), in.TaskRefs, a.FileState)
 			return nil
 		})
 		if err != nil {
