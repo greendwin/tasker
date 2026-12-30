@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 
-	"github.com/greendwin/tasker/internal/tui"
 	"github.com/greendwin/tasker/internal/update"
 )
 
@@ -47,13 +46,4 @@ func howToUpdate() string {
 		return update.Latest
 	}
 	return goInstall
-}
-
-// tuiNewVersion is the newer version known without asking the network.
-func tuiNewVersion(dir string) tui.NewVersion {
-	v := newUpdateChecker(dir).Known()
-	if v == "" {
-		return tui.NewVersion{}
-	}
-	return tui.NewVersion{Version: v, Get: howToUpdate()}
 }

@@ -69,7 +69,7 @@ func (m *Model) synced(r SyncResult) tea.Cmd {
 }
 
 // newVersionMsg carries the answer of Options.NewVersion.
-type newVersionMsg NewVersion
+type newVersionMsg string
 
 // askNewVersion asks in the background for the newer version known.
 func (m *Model) askNewVersion() tea.Cmd {

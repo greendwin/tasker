@@ -104,17 +104,10 @@ type Options struct {
 	// Unsynced counts what has not been sent and names the remote; "", 0 when
 	// there is nothing to say. nil shows no count. It is called as Sync is.
 	Unsynced func() (remote string, n int)
-	// NewVersion is the newer tasker known to be released, the zero value
-	// when none is; nil shows none. It is asked at the start and after each
-	// sync, and called as Sync is.
-	NewVersion func() NewVersion
-}
-
-// NewVersion is a newer release of tasker.
-type NewVersion struct {
-	Version string
-	// Get is how to get it: a command, or an address.
-	Get string
+	// NewVersion is the newer version of tasker known to be released, "" when
+	// none is; nil shows none. It is asked at the start and after each sync,
+	// and called as Sync is.
+	NewVersion func() string
 }
 
 // emptyBoard is the line an empty tree shows: the wording tasker list uses.
@@ -202,7 +195,7 @@ type Model struct {
 	// sync is the sync in the background and what the bar says about it.
 	sync syncState
 	// newVersion is the last answer of Options.NewVersion.
-	newVersion NewVersion
+	newVersion string
 
 	// now is time.Now unless a test replaces it.
 	now func() time.Time
@@ -264,7 +257,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case unsyncedMsg:
 		return m.counted(msg)
 	case newVersionMsg:
-		m.newVersion = NewVersion(msg)
+		m.newVersion = string(msg)
 	case tea.KeyboardEnhancementsMsg:
 		// The terminal answers for the mode it was asked in, so what it lacks
 		// in normal mode is kept.

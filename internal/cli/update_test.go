@@ -107,12 +107,12 @@ func TestTUINewVersion(t *testing.T) {
 	requests := stubUpdates(t, released080)
 	synced := syncReturns(gitbug.SyncResult{Remote: "origin"}, nil)
 	program := func(_ tui.Source, o tui.Options, _ io.Reader, _ io.Writer) error {
-		if got := o.NewVersion(); got != (tui.NewVersion{}) || requests.Load() != 0 {
-			t.Errorf("before a sync: %+v after %d requests", got, requests.Load())
+		if got := o.NewVersion(); got != "" || requests.Load() != 0 {
+			t.Errorf("before a sync: %q after %d requests", got, requests.Load())
 		}
 		o.Sync()
-		if got := o.NewVersion(); got != (tui.NewVersion{Version: "0.8.0", Get: goInstall}) || requests.Load() != 1 {
-			t.Errorf("after a sync: %+v after %d requests", got, requests.Load())
+		if got := o.NewVersion(); got != "0.8.0" || requests.Load() != 1 {
+			t.Errorf("after a sync: %q after %d requests", got, requests.Load())
 		}
 		return nil
 	}
