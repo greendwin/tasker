@@ -60,7 +60,7 @@ func (r *Repo) ImageLives(hashes []string, now time.Time) (map[string]task.Image
 		if life == task.ImageLive || !isFullHash(h) {
 			continue
 		}
-		used, known, err := r.lastImageUse(j, tip, h, closedOn[h])
+		used, known, err := r.lastImageUse(j, tip, h, closedOn[h], now)
 		switch {
 		case err != nil:
 			return nil, err
@@ -101,12 +101,9 @@ func namesImage(labels []string, hash string) bool {
 // later of the last board commit that added or removed its name, a deleted
 // task's included, and the last closing or reopening of each task of closedOn,
 // which name it. known is false when no commit named it or a closing cannot be
-// told.
-func (r *Repo) lastImageUse(j *journalReader, tip repository.Hash, hash string, closedOn []string) (used time.Time, known bool, err error) {
-	used, known, err = r.imageNamedAt(tip, hash)
-	if err != nil || !known {
-		return time.Time{}, false, err
-	}
+// told. A closing recent enough to keep the image is the answer by itself: the
+// search of the board's history takes long, and sync asks about every image.
+func (r *Repo) lastImageUse(j *journalReader, tip repository.Hash, hash string, closedOn []string, now time.Time) (used time.Time, known bool, err error) {
 	for _, id := range closedOn {
 		at, ok := j.task(id).lastStatusChange()
 		if !ok {
@@ -115,6 +112,16 @@ func (r *Repo) lastImageUse(j *journalReader, tip repository.Hash, hash string, 
 		if at.After(used) {
 			used = at
 		}
+	}
+	if len(closedOn) > 0 && now.Sub(used) <= task.ImageKept {
+		return used, true, nil
+	}
+	named, known, err := r.imageNamedAt(tip, hash)
+	if err != nil || !known {
+		return time.Time{}, false, err
+	}
+	if named.After(used) {
+		used = named
 	}
 	return used, true, nil
 }

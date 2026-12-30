@@ -1,14 +1,21 @@
 package app
 
-import "github.com/greendwin/tasker/internal/gitbug"
+import (
+	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/task"
+)
 
 // Sync brings the board of the repository containing dir and a remote's into
 // line. Like Import it opens the repository itself rather than through Open:
 // the sync moves the board ref under any open app. A merge of diverged boards
-// is healed before it is pushed, unless o sets its own AfterMerge.
+// is healed before it is pushed, unless o sets its own AfterMerge. Images go
+// with the board, unless o sets its own ImageLives.
 func Sync(dir string, o gitbug.SyncOptions) (gitbug.SyncResult, error) {
 	if o.AfterMerge == nil {
 		o.AfterMerge = func() error { return healBoard(dir) }
+	}
+	if o.ImageLives == nil {
+		o.ImageLives = func(hashes []string) (map[string]task.ImageLife, error) { return imageLives(dir, hashes) }
 	}
 	return gitbug.Sync(dir, o)
 }
@@ -26,6 +33,21 @@ func healBoard(dir string) (err error) {
 	}()
 	_, err = a.Heal()
 	return err
+}
+
+// imageLives opens the board on dir and says which of the images are in use. It
+// needs no App: the answer comes from the repository alone.
+func imageLives(dir string, hashes []string) (lives map[string]task.ImageLife, err error) {
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if cerr := r.Close(); cerr != nil && err == nil {
+			lives, err = nil, cerr
+		}
+	}()
+	return r.ImageLives(hashes, imageNow())
 }
 
 // Unsynced says what the board of the repository containing dir has that the

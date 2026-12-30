@@ -242,7 +242,7 @@ func (e *env) reportSync(res gitbug.SyncResult, verbose bool, open func() (*app.
 func (e *env) reportMergeFailed(m *gitbug.MergeFailedError, verbose bool, open func() (*app.App, error)) error {
 	var msg error
 	_ = e.withBoard(open, func(board *task.Board) {
-		if m.Merged.Landed {
+		if m.Merged.Moved() {
 			for _, line := range syncLines(m.Merged, board, verbose, e.color()) {
 				fmt.Fprintln(e.stdout, line)
 			}
@@ -280,13 +280,26 @@ type syncList struct {
 	ids  []string
 }
 
-// syncMoved says what a sync moved: "received 3 tasks, sent 1 task", or
-// "board changes only" when no task or category was among it.
+// syncMoved says what a sync moved: "received 3 tasks, sent 1 task, sent 2
+// images", or "board changes only" when no task, category or image was among
+// it.
 func syncMoved(res gitbug.SyncResult, board *task.Board) string {
 	var parts []string
 	for _, l := range syncLists(res) {
 		if len(l.ids) > 0 {
 			parts = append(parts, l.verb+" "+nameChanged(board, l.ids).summary())
+		}
+	}
+	for _, l := range []struct {
+		verb string
+		n    int
+	}{{"sent", res.ImagesSent}, {"received", res.ImagesReceived}} {
+		switch l.n {
+		case 0:
+		case 1:
+			parts = append(parts, l.verb+" 1 image")
+		default:
+			parts = append(parts, fmt.Sprintf("%s %d images", l.verb, l.n))
 		}
 	}
 	if len(parts) == 0 {
@@ -304,7 +317,7 @@ func syncSummary(res gitbug.SyncResult, moved string) string {
 // syncStatusText is syncSummary as the TUI's status bar words it: in lower
 // case and without the period, like its other messages.
 func syncStatusText(res gitbug.SyncResult, moved string) string {
-	if len(res.Received)+len(res.Merged)+len(res.Sent) == 0 && !res.Landed {
+	if len(res.Received)+len(res.Merged)+len(res.Sent) == 0 && !res.Moved() {
 		return "up to date with " + res.Remote
 	}
 	return fmt.Sprintf("synced with %s: %s", res.Remote, moved)

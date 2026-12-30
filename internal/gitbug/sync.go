@@ -16,6 +16,7 @@ import (
 	"github.com/git-bug/git-bug/repository"
 
 	"github.com/greendwin/tasker/internal/interrupt"
+	"github.com/greendwin/tasker/internal/task"
 )
 
 // maxSyncRounds bounds the rounds a sync takes while the boards keep moving.
@@ -45,6 +46,10 @@ type SyncOptions struct {
 	// merge. An error from it becomes a warning. It is not called for a merge
 	// that failed, a fast-forward or a plain push.
 	AfterMerge func() error
+	// ImageLives, when set, makes the sync carry images too, and says which of
+	// them are in use on the board as it is when called. It is never called
+	// with an empty list. nil skips the image steps.
+	ImageLives func(hashes []string) (map[string]task.ImageLife, error)
 }
 
 // SyncResult is what a sync did with which remote. The lists hold task ids,
@@ -56,6 +61,8 @@ type SyncResult struct {
 	Received []string
 	Sent     []string
 	Merged   []string
+	// ImagesSent and ImagesReceived count the images that moved.
+	ImagesSent, ImagesReceived int
 	// Landed is whether a push, a fast-forward or a merge moved a board, even
 	// one that changed no task.
 	Landed bool
@@ -63,6 +70,9 @@ type SyncResult struct {
 	// prefix.
 	Warnings []string
 }
+
+// Moved reports whether the sync changed a board or carried an image.
+func (r SyncResult) Moved() bool { return r.Landed || r.ImagesSent+r.ImagesReceived > 0 }
 
 var (
 	ErrRemoteNeedsNewer = errors.New("tasker: the remote's board needs a newer tasker")
@@ -135,7 +145,7 @@ func counted(n int, one, many string) string {
 
 func (e *MergeFailedError) Is(target error) bool { return target == ErrMergeFailed }
 
-// PartialSyncError is a sync that failed after it moved a board: Result says
+// PartialSyncError is a sync that failed after it moved something: Result says
 // what landed, and Err why the sync stopped.
 type PartialSyncError struct {
 	Result SyncResult
@@ -186,7 +196,7 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 		}
 		var p *PartialSyncError
 		var m *MergeFailedError
-		if err != nil && s != nil && s.res.Landed && !errors.As(err, &p) && !errors.As(err, &m) {
+		if err != nil && s != nil && s.res.Moved() && !errors.As(err, &p) && !errors.As(err, &m) {
 			// Whatever stopped the sync, something it did had landed. A
 			// failed merge says what landed itself.
 			err = &PartialSyncError{Result: s.res, Err: err}
@@ -208,7 +218,7 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if o.NoPrompt {
 		io.SSHCommand = noPromptSSH(os.Getenv, func(key string) string { return gitConfigValue(objs.gitDir, key) })
 	}
-	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, io: io, progress: o.Progress,
+	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, imageLives: o.ImageLives, io: io, progress: o.Progress,
 		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}}
 	ctx := o.Context
 	if ctx == nil {
@@ -238,8 +248,14 @@ func (s *syncer) rounds(ctx context.Context) (SyncResult, error) {
 		if err != nil && ctx.Err() != nil {
 			return SyncResult{}, interrupted(err)
 		}
-		if err != nil || done {
+		if err != nil {
 			return res, err
+		}
+		if done {
+			if err := s.finishImages(ctx); err != nil {
+				return SyncResult{}, err
+			}
+			return s.res, nil
 		}
 	}
 	return SyncResult{}, &syncKeptChangingError{remote: s.remote}
@@ -258,6 +274,14 @@ type syncer struct {
 	res SyncResult
 	// afterMerge is SyncOptions.AfterMerge.
 	afterMerge func() error
+	// imageLives is SyncOptions.ImageLives.
+	imageLives func(hashes []string) (map[string]task.ImageLife, error)
+	// remoteBoard is the remote's board as last fetched or pushed.
+	remoteBoard repository.Hash
+	// remoteImages is the images the remote holds, nil when not known.
+	remoteImages map[string]bool
+	// triedImages is whether a send has already tried to send the images.
+	triedImages bool
 }
 
 // add records what one step of the sync did in s.res. An id already in
@@ -265,6 +289,8 @@ type syncer struct {
 func (s *syncer) add(r SyncResult) {
 	s.res.Landed = s.res.Landed || r.Landed
 	s.res.Warnings = append(s.res.Warnings, r.Warnings...)
+	s.res.ImagesSent += r.ImagesSent
+	s.res.ImagesReceived += r.ImagesReceived
 	for _, id := range r.Merged {
 		s.res.Received = slices.DeleteFunc(s.res.Received, func(x string) bool { return x == id })
 		s.res.Sent = slices.DeleteFunc(s.res.Sent, func(x string) bool { return x == id })
@@ -328,6 +354,7 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 	if err != nil {
 		return SyncResult{}, false, err
 	}
+	s.remoteBoard = remoteTip
 	if remoteTip != "" {
 		ok, err := s.setTracking(remoteTip, tracking)
 		if err != nil || !ok {
@@ -397,9 +424,13 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 	return s.send(ctx, local, tracking, SyncResult{Sent: changed, Landed: true})
 }
 
-// send pushes local to the remote, records sent in the sync's result once
-// git accepts it, and then sets the tracking ref from tracking to local.
+// send pushes the images in use and then local to the remote, records sent in
+// the sync's result once git accepts it, and then sets the tracking ref from
+// tracking to local.
 func (s *syncer) send(ctx context.Context, local, tracking repository.Hash, sent SyncResult) (SyncResult, bool, error) {
+	if err := s.imageStep(ctx, s.sendImages); err != nil {
+		return SyncResult{}, false, err
+	}
 	args := []string{"push", "--porcelain", "--no-verify"}
 	if s.progress {
 		args = append(args, "--progress")
@@ -415,6 +446,7 @@ func (s *syncer) send(ctx context.Context, local, tracking repository.Hash, sent
 		}
 		return SyncResult{}, false, netFailed(s.remote, err)
 	}
+	s.remoteBoard = local
 	s.add(sent)
 	if afterSyncPush != nil {
 		afterSyncPush()

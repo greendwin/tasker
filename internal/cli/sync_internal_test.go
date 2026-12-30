@@ -136,6 +136,28 @@ func TestSyncSummaryLines(t *testing.T) {
 	}
 }
 
+func TestSyncTextImages(t *testing.T) {
+	t.Parallel()
+
+	one := []string{"abcdef0123"}
+	for _, c := range []struct {
+		res  gitbug.SyncResult
+		want string
+	}{
+		{gitbug.SyncResult{Remote: "origin", Sent: one, Landed: true, ImagesSent: 2, ImagesReceived: 1},
+			"Synced with origin: sent 1 task, sent 2 images, received 1 image."},
+		{gitbug.SyncResult{Remote: "origin", ImagesSent: 1}, "Synced with origin: sent 1 image."},
+		{gitbug.SyncResult{Remote: "origin", ImagesReceived: 2}, "Synced with origin: received 2 images."},
+		{gitbug.SyncResult{Remote: "origin", Sent: one, Landed: true}, "Synced with origin: sent 1 task."},
+		{gitbug.SyncResult{Remote: "origin", Landed: true}, "Synced with origin: board changes only."},
+		{gitbug.SyncResult{Remote: "origin"}, "Up to date with origin."},
+	} {
+		if got := syncLines(c.res, nil, false, false)[0]; got != c.want {
+			t.Errorf("%+v: %q, want %q", c.res, got, c.want)
+		}
+	}
+}
+
 func TestSyncMergeFailedMessage(t *testing.T) {
 	dir, ids, refs := summaryBoard(t)
 	stubSync(t, gitbug.SyncResult{}, &gitbug.MergeFailedError{

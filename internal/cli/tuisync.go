@@ -122,13 +122,13 @@ func tuiSyncEnd(dir string, res gitbug.SyncResult, err error) syncEnd {
 		res = partial.Result
 	}
 	moved := ""
-	if res.Landed || err == nil {
+	if res.Moved() || err == nil {
 		_ = readBoard(func() (*app.App, error) { return app.Open(dir) }, func(b *task.Board) {
 			moved = syncMoved(res, b)
 		})
 	}
 	end := syncEnd{failed: err != nil, interrupted: errors.Is(err, gitbug.ErrSyncInterrupted)}
-	if res.Landed {
+	if res.Moved() {
 		end.summary = syncSummary(res, moved)
 	}
 	if err == nil {
@@ -137,7 +137,7 @@ func tuiSyncEnd(dir string, res gitbug.SyncResult, err error) syncEnd {
 		return end
 	}
 	text := tuiSyncError(err)
-	if res.Landed {
+	if res.Moved() {
 		text = moved + ", then: " + text
 	}
 	end.line = tui.SyncResult{Text: text, Warn: true}
