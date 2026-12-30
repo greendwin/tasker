@@ -43,7 +43,7 @@ func (m *Model) reload() tea.Cmd {
 // repairs the board made for display, or else the newer version.
 func (m *Model) statusRight() (text string, width int) {
 	st := m.styles()
-	if m.msg != "" {
+	if m.msg != "" && !m.overMsg() {
 		if m.msgWarn {
 			return st.Warn(m.msg), ansi.StringWidth(m.msg)
 		}

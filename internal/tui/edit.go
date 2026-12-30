@@ -16,12 +16,14 @@ type editedMsg struct {
 	file *editor.File
 	err  error
 	done func(text string)
+	// failed runs instead of done, once the error is on the bar; it may be nil.
+	failed func()
 }
 
 // editExternally writes text to a temporary file and hands the terminal to the
 // editor. The result comes back as an editedMsg. When the editor cannot start
 // it shows why and returns nil, so the caller can leave everything as it was.
-func (m *Model) editExternally(text string, done func(text string)) tea.Cmd {
+func (m *Model) editExternally(text string, done func(text string), failed func()) tea.Cmd {
 	if m.opts.Editor == nil {
 		err := m.opts.EditorErr
 		if err == nil {
@@ -37,7 +39,7 @@ func (m *Model) editExternally(text string, done func(text string)) tea.Cmd {
 	}
 	m.shift = false // the editor takes the keyboard, and the release with it
 	return m.exec(f.Cmd(m.opts.Editor), func(err error) tea.Msg {
-		return editedMsg{file: f, err: err, done: done}
+		return editedMsg{file: f, err: err, done: done, failed: failed}
 	})
 }
 
@@ -58,16 +60,21 @@ func editorFailed(err error) error {
 // once, such as code without --wait.
 func (m *Model) edited(msg editedMsg) {
 	defer msg.file.Remove()
-	if msg.err != nil {
-		m.setError(editorFailed(msg.err))
-		return
-	}
-	text, err := msg.file.Read()
+	var text string
+	err := msg.err
 	if err != nil {
-		m.setError(err)
+		err = editorFailed(err)
+	} else {
+		text, err = msg.file.Read()
+	}
+	if err == nil {
+		msg.done(text)
 		return
 	}
-	msg.done(text)
+	m.setError(err)
+	if msg.failed != nil {
+		msg.failed()
+	}
 }
 
 // editTask opens the cursor task in the editor as editor.TaskText and writes
@@ -81,7 +88,7 @@ func (m *Model) editTask() tea.Cmd {
 	id := t.ID
 	return m.editExternally(editor.TaskText(t.Title, t.Description), func(text string) {
 		m.saveTaskText(id, text)
-	})
+	}, nil)
 }
 
 // saveTaskText writes back whichever of title and description the editor

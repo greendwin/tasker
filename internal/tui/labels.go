@@ -156,5 +156,5 @@ func (m *Model) addComment() tea.Cmd {
 		if err != nil {
 			m.setError(err)
 		}
-	})
+	}, nil)
 }

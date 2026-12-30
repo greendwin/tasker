@@ -6,8 +6,10 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -32,10 +34,12 @@ type imageRead struct {
 	to  attachTarget
 	row *inlineEdit // nil for a task
 	// text is the paste to read, "" for the clipboard; step is its place in
-	// what was typed on row, and said the bar's message when it came.
-	text string
-	step *editStep
-	said string
+	// what was typed on row, said the bar's message when it came, and asked
+	// when that was.
+	text  string
+	step  *editStep
+	said  string
+	asked time.Time
 }
 
 // attachTarget is the task that was under the cursor. ref names it once it is
@@ -58,7 +62,14 @@ type pastedMsg struct {
 // openedMsg says the viewer was started for the images, or was not.
 type openedMsg struct{ err error }
 
-const finishTitle = "finish the title first, then ctrl+v"
+// pasteDelay is how long a paste is looked at before the bar says so: most turn
+// out to be text at once, and the bar would flicker.
+const pasteDelay = 150 * time.Millisecond
+
+const (
+	finishTitle  = "finish the title first, then ctrl+v"
+	readingPaste = "reading the pasted files…"
+)
 
 // imageText is the bar's text while something runs or images are held, "" while
 // there is neither.
@@ -69,9 +80,12 @@ func (m *Model) imageText() string {
 			return "reading the clipboard…"
 		}
 	}
+	if slices.ContainsFunc(w.pastes, m.isSlow) {
+		return readingPaste
+	}
 	if e := m.edit; e != nil && !e.gone {
 		if e.then != "" {
-			return "reading the pasted files…"
+			return readingPaste
 		}
 		if n := len(e.held); n > 0 {
 			return fmt.Sprintf("%d %s, added on enter", n, imageNoun(n))
@@ -92,6 +106,18 @@ func imageNoun(n int) string {
 
 // awaited reports whether r still has a place to go: its row may be closed.
 func (m *Model) awaited(r imageRead) bool { return r.row == nil || r.row == m.edit }
+
+// isSlow reports whether the paste r has been looked at for so long that the bar
+// says so.
+func (m *Model) isSlow(r imageRead) bool {
+	return m.awaited(r) && m.now().Sub(r.asked) >= pasteDelay
+}
+
+// overMsg reports whether a slow paste takes the place of the bar's message,
+// which was there before it: a paste is no key press, so it does not clear it.
+func (m *Model) overMsg() bool {
+	return slices.ContainsFunc(m.images.pastes, func(r imageRead) bool { return r.said == m.msg && m.isSlow(r) })
+}
 
 // reading reports whether something for e is not read yet.
 func (m *Model) reading(e *inlineEdit) bool {
@@ -189,11 +215,13 @@ func (m *Model) mayBeFiles(text string) bool {
 }
 
 func (m *Model) askPaste(r imageRead) tea.Cmd {
+	r.asked = m.now()
 	m.images.pastes = append(m.images.pastes, r)
-	if len(m.images.pastes) > 1 {
-		return nil // pasteRead goes on with it
+	var read tea.Cmd
+	if len(m.images.pastes) == 1 { // else pasteRead goes on with it
+		read = m.readPaste()
 	}
-	return m.readPaste()
+	return tea.Batch(read, m.tick(pasteDelay, func(time.Time) tea.Msg { return wakeMsg{} }))
 }
 
 // readPaste starts the first look at a paste that is still awaited.

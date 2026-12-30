@@ -235,6 +235,9 @@ type Model struct {
 	// now is time.Now unless a test replaces it.
 	now func() time.Time
 
+	// tick is tea.Tick unless a test replaces it.
+	tick func(d time.Duration, fn func(time.Time) tea.Msg) tea.Cmd
+
 	// exec runs a command with the terminal handed over to it. It is
 	// tea.ExecProcess unless a test replaces it.
 	exec func(c *exec.Cmd, fn tea.ExecCallback) tea.Cmd
@@ -242,7 +245,7 @@ type Model struct {
 
 // New builds the model over src, with the cursor on the first task row.
 func New(src Source, o Options) *Model {
-	m := &Model{src: src, opts: o, folded: map[string]bool{}, shown: map[string]bool{}, kept: map[string]bool{}, marked: map[string]bool{}, exec: tea.ExecProcess, now: time.Now}
+	m := &Model{src: src, opts: o, folded: map[string]bool{}, shown: map[string]bool{}, kept: map[string]bool{}, marked: map[string]bool{}, exec: tea.ExecProcess, now: time.Now, tick: tea.Tick}
 	m.rebuild()
 	if o.Warning != "" {
 		m.setStatus(o.Warning, true)

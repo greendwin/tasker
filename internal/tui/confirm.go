@@ -83,7 +83,7 @@ func (m *Model) wake() tea.Cmd {
 		return nil
 	}
 	m.question.waking = false
-	return tea.Tick(confirmDelay, func(time.Time) tea.Msg { return wakeMsg{} })
+	return m.tick(confirmDelay, func(time.Time) tea.Msg { return wakeMsg{} })
 }
 
 // confirmKey applies one key press to the open question. A key that is not its

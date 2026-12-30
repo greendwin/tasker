@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -35,6 +36,7 @@ func newImageRig(t *testing.T) *imageRig {
 	t.Helper()
 	r := &imageRig{syncRig: newSyncRig(t)}
 	sized(r.Model, 240, 24)
+	r.tick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
 	r.opts.ReadClipboard = func() (picture.Prepared, error) {
 		r.reads++
 		return picture.Prepared{Name: fmt.Sprintf("%d.png", r.reads)}, r.readErr
@@ -754,7 +756,7 @@ func TestCreateAttachFails(t *testing.T) {
 	send(r.Model, "enter")
 	r.wantCalls(t, createdFix, attachedTo+"[1.png]")
 	r.wantCreated(t)
-	r.wantRight(t, "disk full · image not attached")
+	r.wantRight(t, "disk full · 1 image not attached")
 	if len(r.undos) != 1 {
 		t.Errorf("%d steps to undo", len(r.undos))
 	}
@@ -788,7 +790,7 @@ func TestCreateAttachFails(t *testing.T) {
 	typeText(r.Model, "Fix")
 	send(r.Model, "enter")
 	r.wantCalls(t, createdFix)
-	if s := r.right(); !strings.HasSuffix(s, " · image not attached") {
+	if s := r.right(); !strings.HasSuffix(s, " · 1 image not attached") {
 		t.Errorf("bar = %q", s)
 	}
 }
@@ -817,6 +819,56 @@ func TestCreateInEditorKeepsImages(t *testing.T) {
 		r.drain(edit)
 		r.wantCalls(t, createdFix, attachedTo+"[1.png]")
 		r.wantCreated(t)
+	}
+}
+
+// The row has closed by the time the editor returns, so images that did not get
+// on a task are lost, and the bar says so.
+func TestCreateInEditorLosesImages(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name             string
+		saved            string
+		editErr, saveErr error
+		want             string
+	}{
+		{"create fails", "# Fix\n", nil, errors.New("tasker: disk full"), "disk full"},
+		{"empty title", "\n", nil, nil, createEmpty},
+		{"editor fails", "# Fix\n", errors.New("exit status 1"), nil, "editor failed: exit status 1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			for i, lost := range []string{"", " · 1 image not attached", " · 2 images not attached"} {
+				r := newCreateRig(t)
+				f := &fakeEditor{saved: c.saved, err: c.editErr}
+				r.opts.Editor, r.exec = []string{"ed"}, f.exec
+				r.src.writeErr = c.saveErr
+				typeText(r.Model, "Draft")
+				for range i {
+					r.drain(send(r.Model, "ctrl+v"))
+				}
+				r.drain(send(r.Model, "ctrl+e"))
+				r.wantRight(t, c.want+lost)
+			}
+		})
+	}
+}
+
+// The temporary file can be gone when the editor returns.
+func TestCreateInEditorLosesItsFile(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	f := &fakeEditor{saved: "# Fix\n"}
+	r.opts.Editor, r.exec = []string{"ed"}, f.exec
+	r.drain(send(r.Model, "ctrl+v"))
+	cmd := send(r.Model, "ctrl+e")
+	if err := os.Remove(f.path); err != nil {
+		t.Fatal(err)
+	}
+	r.drain(cmd)
+	r.wantCalls(t)
+	if s := r.msg; !strings.HasSuffix(s, " · 1 image not attached") {
+		t.Errorf("bar = %q", s)
 	}
 }
 
@@ -887,6 +939,104 @@ func TestPasteAttaches(t *testing.T) {
 	r.pasteErr = errors.New("tasker: a.png takes 60.0 MB")
 	r.drain(r.paste(onePath))
 	r.wantRight(t, "a.png takes 60.0 MB")
+}
+
+// slowPaste pastes text and returns its read and its tick, each to be run when
+// the test says so.
+func (r *imageRig) slowPaste(t *testing.T, text string) (read, tick tea.Cmd) {
+	t.Helper()
+	r.tick = func(d time.Duration, fn func(time.Time) tea.Msg) tea.Cmd {
+		if d != pasteDelay {
+			t.Errorf("tick after %v", d)
+		}
+		return func() tea.Msg { return fn(r.at) }
+	}
+	cmd := r.paste(text)
+	if cmd == nil {
+		t.Fatal("the paste started nothing")
+	}
+	batch, ok := cmd().(tea.BatchMsg)
+	if !ok || len(batch) != 2 {
+		t.Fatalf("the paste started %T, want a read and a tick", batch)
+	}
+	return batch[0], batch[1]
+}
+
+func TestSlowPasteShows(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		rig  func(t *testing.T) *imageRig
+		done string
+	}{
+		{"on a task", func(t *testing.T) *imageRig {
+			r := newImageRig(t)
+			r.pasted = map[string][]string{onePath: {"a.png"}}
+			cursorTo(t, r.Model, idAB1, "")
+			return r
+		}, "image 1 attached to ab1/1ab1000"},
+		// The message there is cannot hide it, as no key was pressed.
+		{"under a message", func(t *testing.T) *imageRig {
+			r := newImageRig(t)
+			r.pasted = map[string][]string{onePath: {"a.png"}}
+			cursorTo(t, r.Model, idAB1, "")
+			r.setStatus("undid: something", false)
+			return r
+		}, "image 1 attached to ab1/1ab1000"},
+		{"on a new task", newCreateRig, "1 image, added on enter"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := c.rig(t)
+			before := r.right()
+			read, tick := r.slowPaste(t, onePath)
+			r.wantRight(t, before)
+			r.at = r.at.Add(pasteDelay - 1)
+			r.wantRight(t, before)
+			r.at = r.at.Add(1)
+			r.drain(tick)
+			r.wantRight(t, readingPaste)
+			r.drain(read)
+			r.wantRight(t, c.done)
+
+			// Text leaves the bar as it was, whenever its tick comes.
+			r = c.rig(t)
+			read, tick = r.slowPaste(t, noImage)
+			r.at = r.at.Add(pasteDelay)
+			r.drain(tick)
+			r.wantRight(t, readingPaste)
+			r.drain(read)
+			r.wantRight(t, before)
+
+			r = c.rig(t)
+			read, tick = r.slowPaste(t, noImage)
+			r.drain(read)
+			r.at = r.at.Add(pasteDelay)
+			r.drain(tick)
+			r.wantRight(t, before)
+		})
+	}
+}
+
+// A message newer than the paste is not hidden, nor is one shown for a row that
+// has closed.
+func TestSlowPasteGivesWay(t *testing.T) {
+	t.Parallel()
+	r := newImageRig(t)
+	cursorTo(t, r.Model, idAB1, "")
+	r.setStatus("undid: something", false)
+	r.slowPaste(t, onePath)
+	r.setStatus("undid: more", false)
+	r.at = r.at.Add(pasteDelay)
+	r.wantRight(t, "undid: more")
+
+	r = newCreateRig(t)
+	r.slowPaste(t, onePath)
+	send(r.Model, "esc", "esc")
+	r.at = r.at.Add(pasteDelay)
+	if s := statusLine(r.Model); strings.Contains(s, "reading") {
+		t.Errorf("bar = %q", s)
+	}
 }
 
 func TestPasteElsewhereIsIgnored(t *testing.T) {
@@ -972,7 +1122,7 @@ func TestEnterWaitsForAPaste(t *testing.T) {
 	cmd := r.paste(onePath)
 	send(r.Model, "enter")
 	r.wantCalls(t)
-	r.wantRight(t, "reading the pasted files…")
+	r.wantRight(t, readingPaste)
 	r.drain(cmd)
 	r.wantCalls(t, createdFix, attachedTo+"[a.png]")
 	r.wantCreated(t)

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -72,16 +73,27 @@ func (m *Model) createSpot(child bool) (row newRow, refuse func()) {
 // (or a story in cat), and creates it from what is saved. parentID and cat
 // were fixed when c or C was pressed, because the cursor may move while the
 // editor runs. The file is editor.TaskText: "# title", then the description.
-// images go on the new task. It is nil when the editor could not start.
+// images go on the new task; the bar says when they did not, as the row that
+// held them has closed by then. It is nil when the editor could not start.
 func (m *Model) createInEditor(parentID, cat, title string, images []picture.Prepared) tea.Cmd {
+	lost := func() {
+		if n := len(images); n > 0 {
+			m.appendMsg(notAttached(n))
+		}
+	}
 	return m.editExternally(editor.TaskText(title, ""), func(text string) {
 		title, _, description := editor.ParseTaskText(text)
 		if title == "" {
 			m.setStatus(createEmpty, false)
+			lost()
 			return
 		}
-		m.showCreate(m.writeCreate(parentID, cat, title, description, images))
-	})
+		r := m.writeCreate(parentID, cat, title, description, images)
+		m.showCreate(r)
+		if r.created == nil {
+			lost()
+		}
+	}, lost)
 }
 
 // createAfter is the line the create row is drawn after: the last line of
@@ -227,10 +239,12 @@ func (r *createResult) imagesText() string {
 	case r.images == 0:
 		return ""
 	case len(r.attached) == 0:
-		return imageNoun(r.images) + " not attached"
+		return notAttached(r.images)
 	}
 	return attachedText(r.attached, render.HeaderRef(r.created))
 }
+
+func notAttached(n int) string { return fmt.Sprintf("%d %s not attached", n, imageNoun(n)) }
 
 // showCreate puts the cursor on the task a create made. The board has
 // reloaded by then; a folded category is unfolded first so that the new task

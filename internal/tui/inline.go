@@ -239,7 +239,7 @@ func (m *Model) editInEditor(e *inlineEdit) tea.Cmd {
 		id := e.id
 		cmd = m.editExternally(editor.TaskText(e.line.String(), t.Description), func(text string) {
 			m.saveTaskText(id, text)
-		})
+		}, nil)
 	}
 	if cmd != nil {
 		m.closeEdit()
