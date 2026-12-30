@@ -1,14 +1,17 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/interrupt"
+	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/tui"
 )
@@ -18,6 +21,26 @@ var runTUIProgram = tui.Run
 
 // stdin is where the TUI reads keys from; a variable so tests can replace it.
 var stdin io.Reader = os.Stdin
+
+// clipboardWait is how long the TUI waits for the clipboard. The program that
+// holds it may hang, and the next image is read only after this one.
+const clipboardWait = 30 * time.Second
+
+var errClipboardSlow = errors.New("tasker: the clipboard did not answer")
+
+// readTUIClipboard is the clipboard's image as tasker attach stores it.
+func readTUIClipboard() (picture.Prepared, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), clipboardWait)
+	defer cancel()
+	data, err := readClipboard(ctx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return picture.Prepared{}, errClipboardSlow
+	}
+	if err != nil {
+		return picture.Prepared{}, err
+	}
+	return picture.Prepare(data, "", false)
+}
 
 func newTUICmd(e *env) *cobra.Command {
 	return &cobra.Command{
@@ -58,6 +81,7 @@ func runTUI(e *env) (err error) {
 	s := newTUISync(e.dir)
 	o.Sync = s.run
 	o.Unsynced = func() (string, int) { return tuiUnsynced(e.dir) }
+	o.ReadClipboard, o.OpenImages = readTUIClipboard, openImages
 	o.NewVersion = func() tui.NewVersion { return tuiNewVersion(e.dir) }
 	// bubbletea quits on SIGINT and SIGTERM after the running update and
 	// restores the terminal; a hold must not exit before it.

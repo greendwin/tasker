@@ -2,9 +2,12 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/greendwin/tasker/internal/render"
 )
 
 // SyncResult is how a sync ended, as the status bar says it.
@@ -14,8 +17,9 @@ type SyncResult struct {
 	Warn bool
 }
 
-// resultStays is how long a sync's result ignores key presses. It answers no
-// key, so the one pressed right after it appeared was not a reaction to it.
+// resultStays is how long the result of work in the background ignores key
+// presses. It answers no key, so the one pressed right after it appeared was
+// not a reaction to it.
 const resultStays = 2 * time.Second
 
 // syncState is the model's side of syncing: what runs in the background, and
@@ -23,8 +27,9 @@ const resultStays = 2 * time.Second
 type syncState struct {
 	running bool
 
-	// result is how the last sync ended, until a key clears it. resultAt is
-	// when it appeared, zero while it waits for its place on the bar.
+	// result is how the last sync ended, and any work on images around it,
+	// until a key clears it. resultAt is when it appeared, zero while it waits
+	// for its place on the bar.
 	result   *SyncResult
 	resultAt time.Time
 
@@ -63,9 +68,26 @@ func (m *Model) startSync() tea.Cmd {
 
 // synced takes the result of the sync that ran.
 func (m *Model) synced(r SyncResult) tea.Cmd {
-	r.Text = oneLine(r.Text)
-	m.sync.running, m.sync.result, m.sync.resultAt = false, &r, time.Time{}
+	m.sync.running = false
+	m.report(r.Text, r.Warn)
+	m.src.RefreshImages() // the sync may have fetched or deleted some
 	return tea.Batch(m.requestCount(), m.askNewVersion())
+}
+
+// report puts on the bar how work in the background ended. It follows a result
+// that was not up long enough to be read.
+func (m *Model) report(text string, warn bool) {
+	r := &SyncResult{Text: render.StripControl(oneLine(text)), Warn: warn}
+	old := m.sync.result
+	if old != nil && (m.sync.resultAt.IsZero() || m.now().Sub(m.sync.resultAt) < resultStays) {
+		r.Text, r.Warn = old.Text+msgSep+r.Text, old.Warn || warn
+	}
+	m.sync.result, m.sync.resultAt = r, time.Time{}
+}
+
+// reportError is report for an error, worded as setError does.
+func (m *Model) reportError(err error) {
+	m.report(strings.TrimPrefix(err.Error(), "tasker: "), true)
 }
 
 // newVersionMsg carries the answer of Options.NewVersion.
@@ -107,10 +129,10 @@ func (m *Model) counted(msg unsyncedMsg) tea.Cmd {
 	return m.requestCount()
 }
 
-// settleResult lets a waiting result appear, once no message is in its place
-// and nothing the user is answering or editing is open.
+// settleResult lets a waiting result appear, once no message and no work on
+// images is in its place and nothing the user is answering or editing is open.
 func (m *Model) settleResult() {
-	if m.sync.result == nil || !m.sync.resultAt.IsZero() || m.msg != "" {
+	if m.sync.result == nil || !m.sync.resultAt.IsZero() || m.msg != "" || m.images.text() != "" {
 		return
 	}
 	if m.mode == modeNormal || m.mode == modeKeys {
@@ -120,7 +142,7 @@ func (m *Model) settleResult() {
 
 // resultShown reports whether the bar draws the result.
 func (m *Model) resultShown() bool {
-	return m.sync.result != nil && !m.sync.resultAt.IsZero() && m.msg == "" &&
+	return m.sync.result != nil && !m.sync.resultAt.IsZero() && m.msg == "" && m.images.text() == "" &&
 		m.mode != modePrompt && m.mode != modeConfirm
 }
 

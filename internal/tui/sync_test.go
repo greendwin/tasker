@@ -71,6 +71,7 @@ func TestF5SyncsAndShowsTheResult(t *testing.T) {
 	r.Update(cmd())
 	r.wantRight(t, "ran")
 
+	send(r.Model, "f5")
 	r.finish(SyncResult{Text: "a\nb\x1b[31m", Warn: true})
 	r.wantRight(t, "a; b[31m")
 	r.opts.Color = true

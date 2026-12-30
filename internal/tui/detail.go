@@ -43,7 +43,7 @@ func (m *Model) detailText(width int) []string {
 	if t == nil {
 		return nil
 	}
-	text := strings.TrimRight(render.Detail(b, t, render.Options{Color: m.opts.Color}), "\n")
+	text := strings.TrimRight(render.Detail(b, t, render.Options{Color: m.opts.Color, ImageState: m.src.ImageState}), "\n")
 	// The terminal renderer drops a tab, and width counts it as nothing.
 	text = strings.ReplaceAll(text, "\t", tabSpaces)
 	return wrapStyled(text, width)

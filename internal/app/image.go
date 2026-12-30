@@ -162,25 +162,51 @@ func (a *App) ImageFiles(ref string, numbers []int) ([]task.ImageFile, []task.Mi
 }
 
 // ImageState is where an image stands. The answer is remembered until Reload or
-// RefreshImages, as a view asks for it at every redraw.
+// RefreshImages, as a view asks for it at every redraw. Looking for an image
+// that is not here reads the whole board, so the task's others are looked for
+// along with it.
 func (a *App) ImageState(img task.Image) task.ImageState {
 	if state, ok := a.imageStates[img.Hash]; ok {
 		return state
 	}
-	state := task.ImageAway // also when it cannot be told: this one promises nothing
-	if held, err := a.imagesHeld(); err == nil && held[img.Hash] {
-		state = task.ImageHere
-	} else if err == nil {
-		lives, err := a.repo.ImageLives([]string{img.Hash}, imageNow())
-		if err == nil && lives[img.Hash] == task.ImageDead {
-			state = task.ImageRemoved
-		}
-	}
 	if a.imageStates == nil {
 		a.imageStates = map[string]task.ImageState{}
 	}
-	a.imageStates[img.Hash] = state
-	return state
+	held, err := a.imagesHeld()
+	if err == nil && held[img.Hash] {
+		a.imageStates[img.Hash] = task.ImageHere
+		return task.ImageHere
+	}
+	// Away also when it cannot be told: this state promises nothing.
+	hashes := []string{img.Hash}
+	a.imageStates[img.Hash] = task.ImageAway
+	if err != nil {
+		return task.ImageAway
+	}
+	for _, im := range a.imagesBeside(img) {
+		if _, told := a.imageStates[im.Hash]; !told && !held[im.Hash] {
+			hashes = append(hashes, im.Hash)
+			a.imageStates[im.Hash] = task.ImageAway
+		}
+	}
+	if lives, err := a.repo.ImageLives(hashes, imageNow()); err == nil {
+		for _, h := range hashes {
+			if lives[h] == task.ImageDead {
+				a.imageStates[h] = task.ImageRemoved
+			}
+		}
+	}
+	return a.imageStates[img.Hash]
+}
+
+// imagesBeside is the images of the task that has img, none when no task does.
+func (a *App) imagesBeside(img task.Image) []task.Image {
+	for _, t := range a.board.Tasks {
+		if slices.Contains(t.Images, img) {
+			return t.Images
+		}
+	}
+	return nil
 }
 
 // RefreshImages forgets what ImageState remembers.

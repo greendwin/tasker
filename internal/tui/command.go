@@ -10,12 +10,21 @@ import (
 // wrote is the next step to undo, a failure's writes too, so fn gives its
 // summary on failure as well.
 func (m *Model) command(fn func() (render.Summary, error)) error {
-	err := m.run(fn)
+	warning, err := m.commandQuietly(fn)
+	m.showWarning(warning, err)
+	return err
+}
+
+// commandQuietly is command that hands the warning back instead of showing it,
+// for work that ends without a key press (see report).
+func (m *Model) commandQuietly(fn func() (render.Summary, error)) (warning string, err error) {
+	warning, err = m.src.Command(fn)
+	m.sync.wrote = true
 	if step := m.src.LastStep(); len(step.Commits) > 0 {
 		m.undos, m.redos = append(m.undos, undoStep{Step: step}), nil
 		m.commented = false
 	}
-	return err
+	return warning, err
 }
 
 // run is command without the step to undo. A warning with no error shows in
@@ -24,10 +33,14 @@ func (m *Model) command(fn func() (render.Summary, error)) error {
 func (m *Model) run(fn func() (render.Summary, error)) error {
 	warning, err := m.src.Command(fn)
 	m.sync.wrote = true
+	m.showWarning(warning, err)
+	return err
+}
+
+func (m *Model) showWarning(warning string, err error) {
 	if err == nil && warning != "" {
 		m.setStatus(oneLine(warning), true)
 	}
-	return err
 }
 
 // statusWords are a status command's CLI name and the word its summary

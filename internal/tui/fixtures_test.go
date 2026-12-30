@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -87,6 +88,12 @@ type fakeSource struct {
 	// each writes zz1. reverted logs the calls.
 	reverts  []fakeRevert
 	reverted []string
+
+	// away is where images that are not here stand, by hash; every other one is
+	// here. stateAsks counts the calls of ImageState.
+	away      map[string]task.ImageState
+	stateAsks int
+	refreshes int
 }
 
 // fakeRevert is one answer of Revert: what it returns and how many commits it
@@ -296,6 +303,55 @@ func (s *fakeSource) AddComment(ref, body string) error {
 	s.step.Commits = nil // a comment is not a step to undo
 	return err
 }
+
+// AttachImages gives the images the next free numbers and puts them on the
+// current board's task, as a write does.
+func (s *fakeSource) AttachImages(ref string, imgs []picture.Prepared) ([]task.Image, error) {
+	if err := s.refuseStub(ref); err != nil {
+		return nil, err
+	}
+	names := make([]string, len(imgs))
+	for i, img := range imgs {
+		names[i] = img.Name
+	}
+	err := s.write(fmt.Sprintf("AttachImages %s %v", ref, names))
+	if err != nil && !errors.Is(err, task.ErrReadBack) {
+		return nil, err
+	}
+	t := s.Board().Tasks[ref]
+	var records []task.Image
+	for _, name := range names {
+		im := task.Image{Number: len(t.Images) + 1, Name: name}
+		records, t.Images = append(records, im), append(t.Images, im)
+	}
+	return records, err
+}
+
+func (s *fakeSource) ImageFiles(ref string, numbers []int) ([]task.ImageFile, []task.MissingImage, error) {
+	if len(numbers) > 0 {
+		panic("the TUI asks for all images")
+	}
+	if s.err != nil {
+		return nil, nil, s.err
+	}
+	var files []task.ImageFile
+	var missing []task.MissingImage
+	for _, im := range s.Board().Tasks[ref].Images {
+		if state, ok := s.away[im.Hash]; ok {
+			missing = append(missing, task.MissingImage{Image: im, State: state})
+		} else {
+			files = append(files, task.ImageFile{Image: im, Name: im.Name})
+		}
+	}
+	return files, missing, nil
+}
+
+func (s *fakeSource) ImageState(img task.Image) task.ImageState {
+	s.stateAsks++
+	return s.away[img.Hash]
+}
+
+func (s *fakeSource) RefreshImages() { s.refreshes++ }
 
 func (s *fakeSource) MoveToCategory(ref, catRef string) (bool, error) {
 	if err := s.refuseStub(ref); err != nil {

@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -59,6 +60,18 @@ type Source interface {
 	CheckLabels(add, remove []string) error
 	// AddComment appends a comment to a task.
 	AddComment(ref, body string) error
+	// AttachImages puts images on a task, in one write, and returns their
+	// records. Records with an error mean that the images are on the task and
+	// something after that failed.
+	AttachImages(ref string, imgs []picture.Prepared) ([]task.Image, error)
+	// ImageFiles is the images of a task, all without numbers, and those that
+	// are not here.
+	ImageFiles(ref string, numbers []int) ([]task.ImageFile, []task.MissingImage, error)
+	// ImageState is where an image stands, remembered until Reload or
+	// RefreshImages.
+	ImageState(img task.Image) task.ImageState
+	// RefreshImages forgets what ImageState remembers.
+	RefreshImages()
 	// NewCategory creates a category and returns it.
 	NewCategory(name string) (*task.Category, error)
 	// RenameCategory renames the category ref names.
@@ -108,6 +121,13 @@ type Options struct {
 	// when none is; nil shows none. It is asked at the start and after each
 	// sync, and called as Sync is.
 	NewVersion func() NewVersion
+	// ReadClipboard is the clipboard's image, ready to attach; nil switches
+	// attaching off. It is called outside the update loop, one call at a time,
+	// and may still be running after the program has ended.
+	ReadClipboard func() (picture.Prepared, error)
+	// OpenImages shows images in the system's viewer; nil switches that off. It
+	// is called as ReadClipboard is.
+	OpenImages func(files []task.ImageFile) error
 }
 
 // NewVersion is a newer release of tasker.
@@ -201,6 +221,8 @@ type Model struct {
 
 	// sync is the sync in the background and what the bar says about it.
 	sync syncState
+	// images is the reading and opening of images in the background.
+	images imageWork
 	// newVersion is the last answer of Options.NewVersion.
 	newVersion NewVersion
 
@@ -263,6 +285,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.synced(msg.result)
 	case unsyncedMsg:
 		return m.counted(msg)
+	case clipboardMsg:
+		return m.clipboardRead(msg)
+	case openedMsg:
+		m.imagesOpened(msg)
 	case newVersionMsg:
 		m.newVersion = NewVersion(msg)
 	case tea.KeyboardEnhancementsMsg:

@@ -513,6 +513,40 @@ func TestImageState(t *testing.T) {
 	})
 }
 
+// Looking for the images of a task that are not here reads the board, so the
+// first ask answers for all of them. Serial: it sets the time images age by.
+func TestImageStateAsksOnceForATask(t *testing.T) {
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id, other := mustCreate(t, a, "Task", ""), mustCreate(t, a, "Other", "")
+		images := attach(t, a, id, testPicture(t, "a.png", 1), testPicture(t, "b.png", 2), testPicture(t, "c.png", 3))
+		images = append(images, attach(t, a, other, testPicture(t, "d.png", 4))...)
+		if _, err := a.SetStatuses([]string{id, other}, task.StatusDone, false); err != nil {
+			t.Fatal(err)
+		}
+		for _, im := range images[1:] {
+			gitIn(t, dir, "update-ref", "-d", imageRef(im.Hash))
+		}
+		want := func(states ...task.ImageState) {
+			t.Helper()
+			for i, im := range images {
+				if got := a.ImageState(im); got != states[i] {
+					t.Errorf("%s: state %v, want %v", im.Name, got, states[i])
+				}
+			}
+		}
+		a.RefreshImages()
+		if got := a.ImageState(images[1]); got != task.ImageAway {
+			t.Errorf("closed today: state %v, want away", got)
+		}
+		// Asked on its own by now, an image would be told to be removed.
+		app.SetImageNowForTest(t, time.Now().Add(15*imageDay))
+		want(task.ImageHere, task.ImageAway, task.ImageAway, task.ImageRemoved)
+		a.RefreshImages()
+		want(task.ImageHere, task.ImageRemoved, task.ImageRemoved, task.ImageRemoved)
+	})
+}
+
 // Serial: it sets the time images age by.
 func TestAttachAgainKeepsTheImage(t *testing.T) {
 	for _, dropped := range []bool{false, true} {

@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"maps"
 	"reflect"
@@ -13,6 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
@@ -80,7 +84,14 @@ func newUndoBoardOver(t *testing.T, open func(dir string) (*app.App, error)) *un
 
 	// An editor every system with git has: it writes a line to the file.
 	editor := []string{"git", "-C", dir, "log", "-1", "--format=tformat:hi", "refs/tasker/data", "--output"}
-	b := &undoBoard{t: t, dir: dir, s: s, m: tui.New(s, tui.Options{Editor: editor})}
+	clipboard := func() (picture.Prepared, error) {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 3, 2))); err != nil {
+			return picture.Prepared{}, err
+		}
+		return picture.Prepare(buf.Bytes(), "", false)
+	}
+	b := &undoBoard{t: t, dir: dir, s: s, m: tui.New(s, tui.Options{Editor: editor, ReadClipboard: clipboard})}
 	b.m.Update(tea.WindowSizeMsg{Width: 200, Height: 30})
 	return b
 }
@@ -277,6 +288,7 @@ func TestUndoEveryAction(t *testing.T) {
 		{"cat order", func(b *undoBoard) { b.at(5); b.press("K") }},
 		{"todo", func(b *undoBoard) { b.at(6); b.press("t") }},
 		{"labels", func(b *undoBoard) { b.at(6); b.press("L"); b.answer("one two") }},
+		{"attach", func(b *undoBoard) { b.at(6); b.press("p"); b.m.Update(b.cmd()) }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

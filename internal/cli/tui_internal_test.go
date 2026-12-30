@@ -2,14 +2,20 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"image"
+	"image/png"
 	"io"
 	"os"
 	"strings"
 	"syscall"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/desktop"
 	"github.com/greendwin/tasker/internal/interrupt"
+	"github.com/greendwin/tasker/internal/picture"
+	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 	"github.com/greendwin/tasker/internal/tui"
 )
@@ -114,5 +120,58 @@ func TestTUIGetsTheVersion(t *testing.T) {
 	}
 	if got != "1.2.3" {
 		t.Errorf("Options.Version = %q, want 1.2.3", got)
+	}
+}
+
+// tuiOptions is what tasker tui gives the TUI.
+func tuiOptions(t *testing.T) tui.Options {
+	t.Helper()
+	prev := runTUIProgram
+	t.Cleanup(func() { runTUIProgram = prev })
+	var got tui.Options
+	runTUIProgram = func(_ tui.Source, o tui.Options, _ io.Reader, _ io.Writer) error {
+		got = o
+		return nil
+	}
+	var out, errOut bytes.Buffer
+	asTerminal(t, &out)
+	if code := Run([]string{"tui"}, &out, &errOut, testrepo.New(t)); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	return got
+}
+
+func TestTUIReadsTheClipboard(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 3, 2))); err != nil {
+		t.Fatal(err)
+	}
+	data, readErr := buf.Bytes(), error(nil)
+	StubClipboard(t, func() ([]byte, error) { return data, readErr })
+	read := tuiOptions(t).ReadClipboard
+
+	if img, err := read(); err != nil || img.Width != 3 || img.Height != 2 || len(img.Data) == 0 || img.Name != "" {
+		t.Errorf("read %+v, %v; want the image, without a name", img, err)
+	}
+	data = []byte("text")
+	if _, err := read(); !errors.Is(err, picture.ErrUnknownFormat) {
+		t.Errorf("text: %v", err)
+	}
+	for _, c := range []struct{ err, want error }{
+		{desktop.ErrNoImage, desktop.ErrNoImage},
+		{context.DeadlineExceeded, errClipboardSlow},
+	} {
+		readErr = c.err
+		if _, err := read(); !errors.Is(err, c.want) {
+			t.Errorf("%v: got %v, want %v", c.err, err, c.want)
+		}
+	}
+}
+
+func TestTUIOpensImages(t *testing.T) {
+	var opened []task.ImageFile
+	StubViewer(t, func(files []task.ImageFile) error { opened = files; return nil })
+	if err := tuiOptions(t).OpenImages([]task.ImageFile{{Name: "a.png"}}); err != nil || len(opened) != 1 {
+		t.Errorf("opened %v, %v", opened, err)
 	}
 }
