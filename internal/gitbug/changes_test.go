@@ -54,16 +54,14 @@ func TestBoardSourceNamesTheChangedTask(t *testing.T) {
 }
 
 func TestPeriodicBackstopSeesAMissedChange(t *testing.T) {
-	old := backstopPeriod
-	backstopPeriod = 50 * time.Millisecond
-	t.Cleanup(func() { backstopPeriod = old })
+	t.Parallel()
 
 	dir := testrepo.New(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	// Only the periodic source feeds this boardSource, so a Change can arrive
 	// through the backstop alone.
-	src := boardSource{inner: repository.Periodic(backstopPeriod), storage: openStorage(t, dir)}
+	src := boardSource{inner: repository.Periodic(50 * time.Millisecond), storage: openStorage(t, dir)}
 	ch, err := src.Subscribe(ctx, []string{"bugs"})
 	if err != nil {
 		t.Fatal(err)
@@ -111,15 +109,13 @@ func (s countingSource) Subscribe(ctx context.Context, namespaces []string) (<-c
 }
 
 func TestBoardWatcherHasABackstop(t *testing.T) {
-	old := backstopPeriod
-	backstopPeriod = 50 * time.Millisecond
-	t.Cleanup(func() { backstopPeriod = old })
+	t.Parallel()
 
 	dir := testrepo.New(t)
 	var subscribed atomic.Int32
 	r, err := openWatching(dir, func(string) repository.ChangeSource {
 		return countingSource{inner: silentSource{}, subscribed: &subscribed}
-	})
+	}, 50*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}

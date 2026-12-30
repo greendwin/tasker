@@ -16,8 +16,8 @@ import (
 )
 
 // stopNoticeAfter is how long the TUI's sync may take to stop before tasker
-// says what it waits for; a variable so tests can shorten it.
-var stopNoticeAfter = time.Second
+// says what it waits for.
+const stopNoticeAfter = time.Second
 
 // tuiSync runs the TUI's syncs. The TUI abandons what it runs in the
 // background when it quits, so this owns the sync's context, and stop waits
@@ -25,6 +25,7 @@ var stopNoticeAfter = time.Second
 // goroutine.
 type tuiSync struct {
 	dir    string
+	sync   func(o gitbug.SyncOptions) (gitbug.SyncResult, error)
 	ctx    context.Context
 	cancel context.CancelFunc
 
@@ -44,9 +45,9 @@ type syncEnd struct {
 	failed      bool // the line is an error, not a warning
 }
 
-func newTUISync(dir string) *tuiSync {
+func newTUISync(e *env) *tuiSync {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &tuiSync{dir: dir, ctx: ctx, cancel: cancel}
+	return &tuiSync{dir: e.dir, sync: e.sync, ctx: ctx, cancel: cancel}
 }
 
 // run syncs with the default remote, without ever prompting, and returns the
@@ -62,7 +63,7 @@ func (s *tuiSync) run() tui.SyncResult {
 	s.mu.Unlock()
 
 	check := startUpdateCheck(s.ctx, s.dir)
-	res, err := syncBoard(s.dir, gitbug.SyncOptions{NoPrompt: true, Context: s.ctx})
+	res, err := s.sync(gitbug.SyncOptions{NoPrompt: true, Context: s.ctx})
 	end := tuiSyncEnd(s.dir, res, err)
 	// What a check finds is kept; the TUI asks for it once the sync is over.
 	if err != nil {
@@ -94,9 +95,13 @@ func (s *tuiSync) stop(e *env) {
 	if done == nil {
 		return
 	}
+	notice := stopNoticeAfter
+	if e.stopNotice != 0 {
+		notice = e.stopNotice
+	}
 	select {
 	case <-done:
-	case <-time.After(stopNoticeAfter):
+	case <-time.After(notice):
 		fmt.Fprintln(e.stderr, "tasker: stopping the sync…")
 		<-done
 	}

@@ -35,6 +35,8 @@ type netIO struct {
 	// where it would refuse. The command must not clean up (--no-auto-gc):
 	// what only such a ref keeps would look unused.
 	SkipBrokenRefs bool
+	// ps is syncHooks.ps.
+	ps string
 }
 
 // locationVars are the variables that point git at a repository other than
@@ -157,7 +159,7 @@ func gitNet(ctx context.Context, gitDir string, io netIO, args ...string) (strin
 	cmd.Stderr = filter
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	err := runNet(cmd, io.NoPrompt)
+	err := runNet(cmd, io.NoPrompt, io.ps)
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil // git succeeded; only a child it left behind held its output
 	}

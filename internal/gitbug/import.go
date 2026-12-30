@@ -194,11 +194,11 @@ var ErrStagingOnly = errors.New("tasker: refs/tasker/upgrade holds an unfinished
 // checkStagingRef refuses, changing nothing, a refs/tasker/upgrade that is
 // the only place the tasks are.
 func checkStagingRef(ctx context.Context, src repoObjects) error {
-	staging, err := optionalRef(ctx, src.objects, boardRefNamespace, stagingRefKey)
+	staging, err := optionalRef(ctx, src.objects, src.gitDir, boardRefNamespace, stagingRefKey)
 	if err != nil || staging == "" {
 		return err
 	}
-	board, err := optionalRef(ctx, src.objects, boardRefNamespace, boardRefKey)
+	board, err := optionalRef(ctx, src.objects, src.gitDir, boardRefNamespace, boardRefKey)
 	if err != nil || board != "" {
 		return err
 	}
@@ -215,7 +215,7 @@ func checkStagingRef(ctx context.Context, src repoObjects) error {
 // removeStagingRef deletes the refs/tasker/upgrade a 0.5 upgrade left,
 // reporting whether there was one.
 func removeStagingRef(ctx context.Context, src repoObjects) (bool, error) {
-	staging, err := optionalRef(ctx, src.objects, boardRefNamespace, stagingRefKey)
+	staging, err := optionalRef(ctx, src.objects, src.gitDir, boardRefNamespace, stagingRefKey)
 	if err != nil || staging == "" {
 		return false, err
 	}
@@ -303,6 +303,7 @@ func importHeads(ctx context.Context, objects *repository.GoGitRepo, root reposi
 	res := base
 	next := root
 	for _, ns := range oldNamespaces {
+		added := map[string]repository.Hash{}
 		for _, key := range sortedKeys(heads[ns]) {
 			want := nodes[heads[ns][key]]
 			have, err := boardHead(ctx, objects, boardRefName, root, ns, key)
@@ -311,9 +312,7 @@ func importHeads(ctx context.Context, objects *repository.GoGitRepo, root reposi
 			}
 			switch {
 			case have == "":
-				if next, err = boardWithHead(ctx, objects, next, ns, key, want); err != nil {
-					return "", base, fmt.Errorf("tasker: importing %s/%s: %w", ns, key, err)
-				}
+				added[key] = want
 				if ns == bugsNamespace {
 					res.Tickets++
 				} else {
@@ -331,6 +330,10 @@ func importHeads(ctx context.Context, objects *repository.GoGitRepo, root reposi
 					res.Already++
 				}
 			}
+		}
+		var err error
+		if next, err = boardWithHeads(ctx, objects, next, ns, added); err != nil {
+			return "", base, fmt.Errorf("tasker: importing %w", err)
 		}
 	}
 	return next, res, nil

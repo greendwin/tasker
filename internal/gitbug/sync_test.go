@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/git-bug/git-bug/entities/bug"
@@ -25,18 +26,26 @@ const originTracking = "refs/tasker/remotes/origin/data"
 // syncOK syncs dir with its default remote and fails the test on an error.
 func syncOK(t *testing.T, dir string) SyncResult {
 	t.Helper()
-	res, err := Sync(dir, SyncOptions{Stderr: &bytes.Buffer{}})
+	return syncHooked(t, dir, syncHooks{})
+}
+
+// syncHooked is syncOK with hooks acting in the middle of the sync.
+func syncHooked(t *testing.T, dir string, hooks syncHooks) SyncResult {
+	t.Helper()
+	res, err := Sync(dir, SyncOptions{hooks: hooks, Stderr: &bytes.Buffer{}})
 	if err != nil {
 		t.Fatalf("Sync(%s): %v", dir, err)
 	}
 	return res
 }
 
-// onSyncRound sets duringSyncRound for the test.
-func onSyncRound(t *testing.T, f func(round int)) {
+// useSSH makes dir's git run script as its ssh. sh reads the script: Linux
+// refuses to run a file that a process another test just forked still has open
+// for writing.
+func useSSH(t *testing.T, dir, script string) {
 	t.Helper()
-	duringSyncRound = f
-	t.Cleanup(func() { duringSyncRound = nil })
+	runGit(t, dir, "config", "core.sshCommand", "sh '"+script+"'")
+	runGit(t, dir, "config", "ssh.variant", "ssh")
 }
 
 // refsUnder lists the refs under prefix in dir with their commits.
@@ -170,6 +179,8 @@ func TestSyncAheadPushes(t *testing.T) {
 }
 
 func TestSyncRetriesWhenTheRemoteMoves(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "A")
@@ -178,7 +189,7 @@ func TestSyncRetriesWhenTheRemoteMoves(t *testing.T) {
 	writeTask(t, b, "B")
 	var c string
 	rounds := 0
-	onSyncRound(t, func(round int) {
+	hooks := syncHooks{round: func(round int) {
 		rounds++
 		if round != 1 {
 			return
@@ -186,8 +197,8 @@ func TestSyncRetriesWhenTheRemoteMoves(t *testing.T) {
 		board := refOf(t, b, boardRefName)
 		c = commitOn(t, b, board, board)
 		runGit(t, b, "push", "origin", c+":"+boardRefName)
-	})
-	res := syncOK(t, b)
+	}}
+	res := syncHooked(t, b, hooks)
 	if rounds != 2 {
 		t.Errorf("%d rounds ran, want 2", rounds)
 	}
@@ -200,6 +211,8 @@ func TestSyncRetriesWhenTheRemoteMoves(t *testing.T) {
 }
 
 func TestSyncGivesUpAfterThreeRounds(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	id := writeTask(t, a, "A")
@@ -208,15 +221,15 @@ func TestSyncGivesUpAfterThreeRounds(t *testing.T) {
 	editTask(t, a, id, "A2")
 	syncOK(t, a)
 	rounds := 0
-	onSyncRound(t, func(int) {
+	hooks := syncHooks{round: func(int) {
 		rounds++
 		fetched := refOf(t, b, originTracking)
 		x := commitOn(t, b, fetched, fetched)
 		runGit(t, b, "update-ref", boardRefName, x)
 		y := commitOn(t, b, fetched, x)
 		runGit(t, b, "push", "origin", y+":"+boardRefName)
-	})
-	_, err := Sync(b, SyncOptions{Stderr: &bytes.Buffer{}})
+	}}
+	_, err := Sync(b, SyncOptions{hooks: hooks, Stderr: &bytes.Buffer{}})
 	if !errors.Is(err, ErrSyncKeptChanging) {
 		t.Fatalf("err = %v, want ErrSyncKeptChanging", err)
 	}
@@ -230,6 +243,8 @@ func TestSyncGivesUpAfterThreeRounds(t *testing.T) {
 }
 
 func TestSyncLocalWriteBeforeFastForward(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	id := writeTask(t, a, "A")
@@ -238,13 +253,13 @@ func TestSyncLocalWriteBeforeFastForward(t *testing.T) {
 	editTask(t, a, id, "A2")
 	syncOK(t, a)
 	var local string
-	onSyncRound(t, func(round int) {
+	hooks := syncHooks{round: func(round int) {
 		if round == 1 {
 			local = writeTask(t, b, "B")
 		}
-	})
+	}}
 	// The fast-forward loses to the write, and the next round merges.
-	wantResult(t, syncOK(t, b), []string{id}, []string{local}, nil)
+	wantResult(t, syncHooked(t, b, hooks), []string{id}, []string{local}, nil)
 	if got, want := refOf(t, remote, boardRefName), refOf(t, b, boardRefName); got != want {
 		t.Errorf("remote board = %q, want B's %q", got, want)
 	}
@@ -380,10 +395,12 @@ func TestSyncUnreachableRemoteChangesNothing(t *testing.T) {
 }
 
 func TestSyncRemoteChoice(t *testing.T) {
+	t.Parallel()
+
 	b := newClone(t, newRemote(t))
 	writeTask(t, b, "B")
-	onSyncRound(t, func(int) { t.Error("a round ran") })
-	_, err := Sync(b, SyncOptions{Remote: "nope", Stderr: &bytes.Buffer{}})
+	hooks := syncHooks{round: func(int) { t.Error("a round ran") }}
+	_, err := Sync(b, SyncOptions{hooks: hooks, Remote: "nope", Stderr: &bytes.Buffer{}})
 	if err == nil || !strings.Contains(err.Error(), `no remote named "nope"`) {
 		t.Fatalf("err = %v, want the unknown-remote error", err)
 	}
@@ -449,17 +466,19 @@ func TestWriteAfterSyncOrdersAfterReceivedEdits(t *testing.T) {
 }
 
 func TestSyncPushesTheCommitItRelated(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a := newClone(t, remote)
 	first := writeTask(t, a, "first")
 	related := refOf(t, a, boardRefName)
 	var second string
-	onSyncRound(t, func(round int) {
+	hooks := syncHooks{round: func(round int) {
 		if round == 1 {
 			second = writeTask(t, a, "second")
 		}
-	})
-	res := syncOK(t, a)
+	}}
+	res := syncHooked(t, a, hooks)
 	wantSent(t, res, first)
 	if got := refOf(t, remote, boardRefName); got != related {
 		t.Errorf("remote board = %q, want the related commit %q", got, related)
@@ -467,7 +486,6 @@ func TestSyncPushesTheCommitItRelated(t *testing.T) {
 	if got := refOf(t, a, originTracking); got != related {
 		t.Errorf("tracking = %q, want %q", got, related)
 	}
-	duringSyncRound = nil
 	wantSent(t, syncOK(t, a), second)
 	if got, want := refOf(t, remote, boardRefName), refOf(t, a, boardRefName); got != want {
 		t.Errorf("remote board = %q, want %q", got, want)
@@ -553,6 +571,8 @@ func TestSyncTrackingUpdateFailureNamesGitsReason(t *testing.T) {
 // A sync whose first push loses the tracking race and whose board then gains
 // a task pushes twice; the result names what both pushes sent.
 func TestSyncTwoPushesReportBoth(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a := newClone(t, remote)
 	writeTask(t, a, "X")
@@ -560,14 +580,14 @@ func TestSyncTwoPushesReportBoth(t *testing.T) {
 	y := writeTask(t, a, "Y")
 	board := refOf(t, a, boardRefName)
 	var z string
-	onSyncRound(t, func(round int) {
+	hooks := syncHooks{round: func(round int) {
 		// The hook runs after the round read the board, so Z waits for round 2.
 		if round == 1 {
 			runGit(t, a, "update-ref", originTracking, board)
 			z = writeTask(t, a, "Z")
 		}
-	})
-	res := syncOK(t, a)
+	}}
+	res := syncHooked(t, a, hooks)
 	wantSent(t, res, y, z)
 	if got := refOf(t, remote, boardRefName); got != refOf(t, a, boardRefName) {
 		t.Errorf("remote board = %q, want the local board", got)
@@ -577,19 +597,21 @@ func TestSyncTwoPushesReportBoth(t *testing.T) {
 // A push that landed and then could not be recorded is a PartialSyncError
 // that names what went out.
 func TestSyncLandedButUnrecorded(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a := newClone(t, remote)
 	writeTask(t, a, "X")
 	syncOK(t, a)
 	y := writeTask(t, a, "Y")
 	lock := filepath.Join(a, ".git", "refs", "tasker", "remotes", "origin", "data.lock")
-	onSyncRound(t, func(int) {
+	hooks := syncHooks{round: func(int) {
 		if err := os.WriteFile(lock, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
-	})
+	}}
 	t.Cleanup(func() { _ = os.Remove(lock) })
-	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}})
+	_, err := Sync(a, SyncOptions{hooks: hooks, Stderr: &bytes.Buffer{}})
 	var p *PartialSyncError
 	if !errors.As(err, &p) {
 		t.Fatalf("err = %v, want a *PartialSyncError", err)
@@ -608,11 +630,13 @@ func TestSyncLandedButUnrecorded(t *testing.T) {
 // A sync that landed stays a success when its scratch refs cannot be
 // removed; the leftover is a warning.
 func TestSyncCleanupFailureAfterLandingWarns(t *testing.T) {
+	t.Parallel()
+
 	a := newClone(t, newRemote(t))
 	writeTask(t, a, "X")
 	syncOK(t, a)
 	y := writeTask(t, a, "Y")
-	onSyncRound(t, func(int) {
+	hooks := syncHooks{round: func(int) {
 		for _, line := range strings.Split(refsUnder(t, a, "refs/tasker/sync/"), "\n") {
 			_, ref, _ := strings.Cut(line, " ")
 			lock := filepath.Join(a, ".git", filepath.FromSlash(ref)+".lock")
@@ -621,8 +645,8 @@ func TestSyncCleanupFailureAfterLandingWarns(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = os.Remove(lock) })
 		}
-	})
-	res := syncOK(t, a)
+	}}
+	res := syncHooked(t, a, hooks)
 	wantSent(t, res, y)
 	if len(res.Warnings) != 1 || !strings.HasPrefix(res.Warnings[0], "could not remove scratch refs: git update-ref -d refs/tasker/sync/") {
 		t.Errorf("warnings = %q, want one about the scratch refs", res.Warnings)
@@ -632,6 +656,8 @@ func TestSyncCleanupFailureAfterLandingWarns(t *testing.T) {
 // A sync whose context is cancelled before its push stops, sends nothing and
 // leaves no scratch refs.
 func TestSyncInterruptedCleansUp(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a := newClone(t, remote)
 	writeTask(t, a, "X")
@@ -640,8 +666,8 @@ func TestSyncInterruptedCleansUp(t *testing.T) {
 	writeTask(t, a, "Y")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	onSyncRound(t, func(int) { cancel() })
-	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}, Context: ctx})
+	hooks := syncHooks{round: func(int) { cancel() }}
+	_, err := Sync(a, SyncOptions{hooks: hooks, Stderr: &bytes.Buffer{}, Context: ctx})
 	if !errors.Is(err, ErrSyncInterrupted) || err.Error() != "tasker: interrupted" {
 		t.Fatalf("err = %v, want ErrSyncInterrupted", err)
 	}
@@ -659,6 +685,8 @@ func TestSyncInterruptedCleansUp(t *testing.T) {
 
 // A sync interrupted after an earlier round's push landed says what went out.
 func TestSyncInterruptedAfterPushIsPartial(t *testing.T) {
+	t.Parallel()
+
 	a := newClone(t, newRemote(t))
 	writeTask(t, a, "X")
 	syncOK(t, a)
@@ -668,7 +696,7 @@ func TestSyncInterruptedAfterPushIsPartial(t *testing.T) {
 	defer cancel()
 	// Round 1's push lands but its record loses a race, and Z leaves round 2
 	// a push of its own to make when the interrupt comes.
-	onSyncRound(t, func(round int) {
+	hooks := syncHooks{round: func(round int) {
 		switch round {
 		case 1:
 			runGit(t, a, "update-ref", originTracking, board)
@@ -676,8 +704,8 @@ func TestSyncInterruptedAfterPushIsPartial(t *testing.T) {
 		case 2:
 			cancel()
 		}
-	})
-	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}, Context: ctx})
+	}}
+	_, err := Sync(a, SyncOptions{hooks: hooks, Stderr: &bytes.Buffer{}, Context: ctx})
 	var p *PartialSyncError
 	if !errors.As(err, &p) || !errors.Is(err, ErrSyncInterrupted) {
 		t.Fatalf("err = %v, want a PartialSyncError for ErrSyncInterrupted", err)
@@ -687,19 +715,21 @@ func TestSyncInterruptedAfterPushIsPartial(t *testing.T) {
 
 // A sync that gives up after its pushes landed still says what they sent.
 func TestSyncKeptChangingAfterPushesIsPartial(t *testing.T) {
+	t.Parallel()
+
 	a := newClone(t, newRemote(t))
 	writeTask(t, a, "X")
 	syncOK(t, a)
 	sent := []string{writeTask(t, a, "Y")}
 	// Every round's record loses a race, and a new task leaves the next round
 	// a push to make.
-	onSyncRound(t, func(round int) {
+	hooks := syncHooks{round: func(round int) {
 		runGit(t, a, "update-ref", originTracking, refOf(t, a, boardRefName))
 		if round < maxSyncRounds {
 			sent = append(sent, writeTask(t, a, fmt.Sprintf("T%d", round)))
 		}
-	})
-	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}})
+	}}
+	_, err := Sync(a, SyncOptions{hooks: hooks, Stderr: &bytes.Buffer{}})
 	var p *PartialSyncError
 	if !errors.As(err, &p) {
 		t.Fatalf("err = %v, want a *PartialSyncError", err)
@@ -711,18 +741,20 @@ func TestSyncKeptChangingAfterPushesIsPartial(t *testing.T) {
 }
 
 func TestSyncSentThenTrackingRaceStillReportsSent(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a := newClone(t, remote)
 	writeTask(t, a, "X")
 	syncOK(t, a)
 	y := writeTask(t, a, "Y")
 	board := refOf(t, a, boardRefName)
-	onSyncRound(t, func(round int) {
+	hooks := syncHooks{round: func(round int) {
 		if round == 1 {
 			runGit(t, a, "update-ref", originTracking, board)
 		}
-	})
-	res := syncOK(t, a)
+	}}
+	res := syncHooked(t, a, hooks)
 	wantSent(t, res, y)
 	if got := refOf(t, remote, boardRefName); got != board {
 		t.Errorf("remote board = %q, want %q", got, board)
@@ -765,19 +797,11 @@ func TestSyncCleansScratchAfterRefusals(t *testing.T) {
 	})
 }
 
-// onSyncPush sets afterSyncPush for the test; f runs once.
-func onSyncPush(t *testing.T, f func()) {
-	t.Helper()
-	afterSyncPush = func() {
-		afterSyncPush = nil
-		f()
-	}
-	t.Cleanup(func() { afterSyncPush = nil })
-}
-
 // A push that lands, loses its record and then finds the remote moved on
 // fast-forwards in the next round; the result names both (g1/7caa9ae).
 func TestSyncPushThenFastForwardReportsBoth(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "X")
@@ -785,35 +809,33 @@ func TestSyncPushThenFastForwardReportsBoth(t *testing.T) {
 	syncOK(t, b)
 	y := writeTask(t, a, "Y")
 	var z string
-	onSyncPush(t, func() {
+	hooks := syncHooks{pushed: sync.OnceFunc(func() {
 		runGit(t, a, "update-ref", originTracking, refOf(t, a, boardRefName))
 		syncOK(t, b)
 		z = writeTask(t, b, "Z")
 		syncOK(t, b)
-	})
-	res := syncOK(t, a)
+	})}
+	res := syncHooked(t, a, hooks)
 	wantResult(t, res, []string{z}, []string{y}, nil)
 	if got, want := refOf(t, a, boardRefName), refOf(t, remote, boardRefName); got != want {
 		t.Errorf("A's board = %q, want the remote's %q", got, want)
 	}
 }
 
-// failCloseSyncRepo makes closing the sync's repository fail.
-func failCloseSyncRepo(t *testing.T) {
-	t.Helper()
-	closeSyncRepo = func(r repository.Repo) error {
-		_ = r.Close()
-		return errors.New("close failed")
-	}
-	t.Cleanup(func() { closeSyncRepo = func(r repository.Repo) error { return r.Close() } })
+// closeFails is a syncHooks.closeRepo that closes r and reports a failure.
+func closeFails(r repository.Repo) error {
+	_ = r.Close()
+	return errors.New("close failed")
 }
 
 // A close error after a push landed still says what went out (t9/f0d31a3).
 func TestSyncCloseErrorAfterPushIsPartial(t *testing.T) {
+	t.Parallel()
+
 	a := newClone(t, newRemote(t))
 	x := writeTask(t, a, "X")
-	failCloseSyncRepo(t)
-	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}})
+	hooks := syncHooks{closeRepo: closeFails}
+	_, err := Sync(a, SyncOptions{hooks: hooks, Stderr: &bytes.Buffer{}})
 	var p *PartialSyncError
 	if !errors.As(err, &p) {
 		t.Fatalf("err = %v, want a *PartialSyncError", err)
@@ -825,11 +847,13 @@ func TestSyncCloseErrorAfterPushIsPartial(t *testing.T) {
 }
 
 func TestSyncCloseErrorBeforeLandingIsPlain(t *testing.T) {
+	t.Parallel()
+
 	a := newClone(t, newRemote(t))
 	writeTask(t, a, "X")
 	syncOK(t, a)
-	failCloseSyncRepo(t)
-	_, err := Sync(a, SyncOptions{Stderr: &bytes.Buffer{}})
+	hooks := syncHooks{closeRepo: closeFails}
+	_, err := Sync(a, SyncOptions{hooks: hooks, Stderr: &bytes.Buffer{}})
 	var p *PartialSyncError
 	if err == nil || errors.As(err, &p) {
 		t.Fatalf("err = %v, want a plain close error", err)
@@ -854,19 +878,18 @@ func TestInterruptedKeepsAMergeFailure(t *testing.T) {
 // Serial: it sets the environment. An ssh ControlPersist master outlives git
 // and keeps its standard error open: the fetch still succeeded.
 func TestGitNetIgnoresAChildThatKeepsStderrOpen(t *testing.T) {
+	t.Parallel()
+
 	if runtime.GOOS == "windows" {
 		t.Skip("needs a shell script as ssh")
 	}
 	remote := newRemote(t)
 	script := filepath.Join(t.TempDir(), "ssh")
-	body := "#!/bin/sh\nsleep 30 </dev/null >/dev/null &\necho $! >> \"$PIDS\"\nfor last; do :; done\nexec sh -c \"$last\"\n"
+	pids := filepath.Join(t.TempDir(), "pids")
+	body := "#!/bin/sh\nsleep 30 </dev/null >/dev/null &\necho $! >> '" + pids + "'\nfor last; do :; done\nexec sh -c \"$last\"\n"
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pids := filepath.Join(t.TempDir(), "pids")
-	t.Setenv("PIDS", pids)
-	t.Setenv("GIT_SSH_COMMAND", script)
-	t.Setenv("GIT_SSH_VARIANT", "ssh")
 	t.Cleanup(func() {
 		b, _ := os.ReadFile(pids)
 		for _, pid := range strings.Fields(string(b)) {
@@ -874,6 +897,7 @@ func TestGitNetIgnoresAChildThatKeepsStderrOpen(t *testing.T) {
 		}
 	})
 	a := newClone(t, "ssh://h.invalid"+remote)
+	useSSH(t, a, script)
 	writeTask(t, a, "A")
 	if res := syncOK(t, a); len(res.Sent) != 1 {
 		t.Errorf("Sent = %v, want the task", res.Sent)

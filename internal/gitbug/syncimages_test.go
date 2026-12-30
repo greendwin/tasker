@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/task"
@@ -127,8 +128,10 @@ func TestSyncDeletesOnlyTheImageItListed(t *testing.T) {
 }
 
 // The remote's board gained commits this sync has not seen: one may use the
-// image again. Serial: it sets afterSyncPush.
+// image again.
 func TestSyncDeletesNothingWhenTheRemoteMovedOn(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "A")
@@ -136,12 +139,13 @@ func TestSyncDeletesNothingWhenTheRemoteMovedOn(t *testing.T) {
 	syncImagesOK(t, a, allImages(task.ImageLive))
 	syncOK(t, b)
 	writeTask(t, a, "A2")
-	onSyncPush(t, func() {
+	pushed := sync.OnceFunc(func() {
 		syncOK(t, b)
 		writeTask(t, b, "B")
 		syncOK(t, b)
 	})
-	res := syncImagesOK(t, a, allImages(task.ImageDead))
+	res, err := Sync(a, SyncOptions{Stderr: io.Discard, ImageLives: allImages(task.ImageDead), hooks: syncHooks{pushed: pushed}})
+	ok(t, err)
 	if countRefs(t, remote) != 1 || countRefs(t, a) != 1 || len(res.Warnings) != 0 {
 		t.Errorf("the remote has %d and A %d, want both to keep the image; warnings %q", countRefs(t, remote), countRefs(t, a), res.Warnings)
 	}
@@ -152,16 +156,19 @@ func TestSyncDeletesNothingWhenTheRemoteMovedOn(t *testing.T) {
 }
 
 // Another clone deletes an image, dead on the board it has, while this one sends
-// the board that names it again. Serial: it swaps a seam.
+// the board that names it again.
 func TestSyncSendsAgainWhatWasDeletedMeanwhile(t *testing.T) {
+	t.Parallel()
+
 	remote := newRemote(t)
 	a := newClone(t, remote)
 	writeTask(t, a, "A")
 	hashes := putImages(t, a, 2)
 	syncImagesOK(t, a, allImages(task.ImageLive))
 	writeTask(t, a, "A2")
-	onSyncPush(t, func() { runGit(t, remote, "update-ref", "-d", imageRefPrefix+hashes[0]) })
-	res := syncImagesOK(t, a, allImages(task.ImageLive))
+	pushed := sync.OnceFunc(func() { runGit(t, remote, "update-ref", "-d", imageRefPrefix+hashes[0]) })
+	res, err := Sync(a, SyncOptions{Stderr: io.Discard, ImageLives: allImages(task.ImageLive), hooks: syncHooks{pushed: pushed}})
+	ok(t, err)
 	if countRefs(t, remote) != 2 || res.ImagesSent != 1 || len(res.Warnings) != 0 {
 		t.Errorf("the remote has %d images and %d were sent, want 2 and 1; warnings %q", countRefs(t, remote), res.ImagesSent, res.Warnings)
 	}

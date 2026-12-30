@@ -77,7 +77,7 @@ func (m *Model) statusRight() (text string, width int) {
 		s := fmt.Sprintf("%d repaired for display", n)
 		return st.Count(s), len(s)
 	}
-	if v := m.newVersion.Version; v != "" {
+	if v := m.newVersion; v != "" {
 		s := v + " available"
 		return st.Count(s), ansi.StringWidth(s)
 	}

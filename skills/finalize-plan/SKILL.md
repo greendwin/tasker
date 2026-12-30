@@ -118,6 +118,11 @@ Nothing else moves.
 - Follow-ups filed (`alias/id` (under story `alias/id`), title), plus any parent story
   whose status changed (reopened, moved out of review) and any root story with why
   no story fit.
+- Related tasks outside the story: open ones, root stories included, whose title or
+  description names a problem, command, function or file that the commits changed (an old
+  bug the work fixed, say), each `alias/id` with what relates it and whether the work
+  seems to finish it, or `none`. Look in `list` and `view` the ones whose title comes
+  close. Only report them: the user decides whether to link, review or close them.
 - The command to run after merging: `tasker done <alias/id list>` - the tickets, plan
   tasks and stories in review from this plan, **minus stories with open follow-ups**:
   list those as "in progress until follow-ups <alias/id list> are finished or cancelled

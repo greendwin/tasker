@@ -87,3 +87,36 @@ func TestRepositoriesHaveNoSampleHooks(t *testing.T) {
 		}
 	}
 }
+
+// Starting git takes about 0.1 s on Windows, and nearly every test makes a
+// repository. Not parallel: it changes PATH.
+func TestNewStartsNoGit(t *testing.T) {
+	New(t) // the first one prepares what the others are copied from
+	t.Setenv("PATH", "")
+
+	for name, dir := range map[string]string{"New": New(t), "NewBare": NewBare(t)} {
+		if _, err := os.Stat(filepath.Join(dir, ".git", "HEAD")); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Only New's repository has an identity, and a change to one repository stays
+// out of the next.
+func TestReposAreSeparate(t *testing.T) {
+	t.Parallel()
+
+	first := New(t)
+	git(t, first, "config", "user.name", "Somebody Else")
+	git(t, first, "commit", "--allow-empty", "--quiet", "-m", "only here")
+	second := New(t)
+	if got := output(t, second, "config", "user.name"); got != "Test User" {
+		t.Errorf("user.name = %q, want Test User", got)
+	}
+	if got := output(t, second, "for-each-ref"); got != "" {
+		t.Errorf("a new repository has refs: %s", got)
+	}
+	if got := output(t, NewBare(t), "config", "--local", "--default", "", "user.name"); got != "" {
+		t.Errorf("NewBare has user.name %q", got)
+	}
+}

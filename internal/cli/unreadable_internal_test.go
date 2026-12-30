@@ -17,6 +17,8 @@ import (
 // unreadable tasks, so a TUI that started and then returned cleanly leaves no
 // warning behind. The error path is TestTUIStartedSilencesWarnings.
 func TestNoUnreadableWarningsAfterTheTUI(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := seedApp(t, dir, func(a *app.App) string { return mustCreate(t, a, "Story P", "").ID })
 	testrepo.MakeNewer(t, dir, id)
@@ -27,16 +29,13 @@ func TestNoUnreadableWarningsAfterTheTUI(t *testing.T) {
 		t.Fatalf("control: list exit %d, stderr %q, want a warning", code, ctlErr.String())
 	}
 
-	prev := runTUIProgram
-	t.Cleanup(func() { runTUIProgram = prev })
-	runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
+	program := func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
 		o.Started()
 		return nil
 	}
 
 	var out, errOut bytes.Buffer
-	asTerminal(t, &out)
-	if code := Run([]string{"--color", "never", "tui"}, &out, &errOut, dir); code != 0 {
+	if code := runAs(&env{terminal: terminals(&out), tuiProgram: program}, []string{"--color", "never", "tui"}, &out, &errOut, dir); code != 0 {
 		t.Fatalf("exit %d; stderr %q", code, errOut.String())
 	}
 	if errOut.Len() != 0 {
@@ -59,19 +58,18 @@ func TestTUINeedsATerminalError(t *testing.T) {
 // TestTUIStartFailureStillWarns: a TUI that fails before it starts never
 // showed its status bar, so Run still prints the unreadable warning, once.
 func TestTUIStartFailureStillWarns(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := seedApp(t, dir, func(a *app.App) string { return mustCreate(t, a, "Story P", "").ID })
 	testrepo.MakeNewer(t, dir, id)
 
-	prev := runTUIProgram
-	t.Cleanup(func() { runTUIProgram = prev })
-	runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
+	program := func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
 		return errors.New("tasker: could not open the terminal")
 	}
 
 	var out, errOut bytes.Buffer
-	asTerminal(t, &out)
-	if code := Run([]string{"--color", "never", "tui"}, &out, &errOut, dir); code != 1 {
+	if code := runAs(&env{terminal: terminals(&out), tuiProgram: program}, []string{"--color", "never", "tui"}, &out, &errOut, dir); code != 1 {
 		t.Fatalf("exit %d, want 1; stderr %q", code, errOut.String())
 	}
 	want := "tasker: warning: 1 task needs a newer tasker"
@@ -83,20 +81,19 @@ func TestTUIStartFailureStillWarns(t *testing.T) {
 // TestTUIStartedSilencesWarnings: once the TUI has started, its status bar
 // showed the unreadable tasks, so a later error prints no warning.
 func TestTUIStartedSilencesWarnings(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := seedApp(t, dir, func(a *app.App) string { return mustCreate(t, a, "Story P", "").ID })
 	testrepo.MakeNewer(t, dir, id)
 
-	prev := runTUIProgram
-	t.Cleanup(func() { runTUIProgram = prev })
-	runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
+	program := func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
 		o.Started()
 		return errors.New("tasker: lost the terminal")
 	}
 
 	var out, errOut bytes.Buffer
-	asTerminal(t, &out)
-	Run([]string{"--color", "never", "tui"}, &out, &errOut, dir)
+	runAs(&env{terminal: terminals(&out), tuiProgram: program}, []string{"--color", "never", "tui"}, &out, &errOut, dir)
 	if strings.Contains(errOut.String(), "warning") {
 		t.Errorf("warned after the TUI started:\n%s", errOut.String())
 	}
@@ -105,21 +102,20 @@ func TestTUIStartedSilencesWarnings(t *testing.T) {
 // TestTUIStartsWithTheHint: the hint at git-bug tickets not on the board goes
 // to the TUI as its start-up warning, and not to stderr after it.
 func TestTUIStartsWithTheHint(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "One", "")
 
 	var got string
-	prev := runTUIProgram
-	t.Cleanup(func() { runTUIProgram = prev })
-	runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
+	program := func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
 		got = o.Warning
 		o.Started()
 		return nil
 	}
 
 	var out, errOut bytes.Buffer
-	asTerminal(t, &out)
-	if code := Run([]string{"--color", "never", "tui"}, &out, &errOut, dir); code != 0 {
+	if code := runAs(&env{terminal: terminals(&out), tuiProgram: program}, []string{"--color", "never", "tui"}, &out, &errOut, dir); code != 0 {
 		t.Fatalf("exit %d; stderr %q", code, errOut.String())
 	}
 	if want := "tasker: 1 git-bug ticket is not on the board; tasker upgrade imports it."; got != want {

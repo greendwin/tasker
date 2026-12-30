@@ -3,6 +3,7 @@ package gitbug
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -148,6 +149,94 @@ func TestMoveWaitsForASlowWriter(t *testing.T) {
 	}
 	if err := <-released; err != nil {
 		t.Error(err)
+	}
+}
+
+// Writers that take the lock in turn can keep it from a move for longer than
+// lockWaitWindow; each one's lock holds another commit.
+func TestMoveWaitsWhileTheLockChangesHands(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	b, dir := newBoardRef(t)
+	tree := emptyTree(t, b)
+	c1, err := b.commit(ctx, tree, "", "one", testWho)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, err := b.commit(ctx, tree, c1, "two", testWho)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.move(ctx, "", c1); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(dir, ".git", "refs", "tasker", "data.lock")
+	hold := func(i int) error { return os.WriteFile(lock, fmt.Appendf(nil, "%040x\n", i), 0o666) }
+	if err := hold(0); err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan error, 1)
+	go func() {
+		var err error
+		for i, end := 1, time.Now().Add(lockWaitWindow+2*time.Second); err == nil && time.Now().Before(end); i++ {
+			time.Sleep(200 * time.Millisecond)
+			err = hold(i)
+		}
+		released <- errors.Join(err, os.Remove(lock))
+	}()
+	if err := b.move(ctx, c1, c2); err != nil {
+		t.Errorf("move = %v, want it to wait while others take the lock in turn", err)
+	}
+	if err := <-released; err != nil {
+		t.Error(err)
+	}
+}
+
+func TestLockWait(t *testing.T) {
+	t.Parallel()
+
+	type look struct {
+		from, to time.Duration // since the move began
+		held     string        // "-" when there was no lock to read
+		stale    bool
+	}
+	const w, most = lockWaitWindow, lockWaitMost
+	for name, looks := range map[string][]look{
+		"the same lock all along": {
+			{0, 0, "a", false}, {w - 1, w - 1, "a", false}, {w, w, "a", true},
+		},
+		"an empty lock is a lock": {
+			{0, 0, "", false}, {w, w, "", true},
+		},
+		"another's lock restarts the wait": {
+			{0, 0, "a", false}, {w, w, "b", false}, {2*w - 1, 2*w - 1, "b", false}, {2 * w, 2 * w, "b", true},
+		},
+		"a free moment restarts the wait": {
+			{0, 0, "a", false}, {1, 1, "-", false}, {w, w, "a", false}, {2 * w, 2 * w, "a", true},
+		},
+		"a slow look is no proof that the lock stayed": {
+			{0, w, "a", false}, {w, 2 * w, "a", false}, {2 * w, 2 * w, "a", true},
+		},
+		"it ends for changing locks too": {
+			{0, 0, "a", false}, {most - 1, most - 1, "b", false}, {most, most, "c", true},
+		},
+		"it ends without a lock to read": {
+			{0, 0, "-", false}, {most, most, "-", true},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			begin := time.Now()
+			wait := lockWait{began: begin}
+			for i, l := range looks {
+				got := wait.stale(begin.Add(l.from), begin.Add(l.to), l.held, l.held != "-")
+				if got != l.stale {
+					t.Errorf("look %d: stale = %v, want %v", i, got, l.stale)
+				}
+			}
+		})
 	}
 }
 

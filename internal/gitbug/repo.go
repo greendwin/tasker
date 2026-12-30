@@ -76,13 +76,15 @@ func Open(dir string) (*Repo, error) {
 func OpenWatching(dir string, poll time.Duration) (*Repo, error) {
 	return openWatching(dir, func(gitDir string) repository.ChangeSource {
 		return repository.NewAutoSource(gitDir, poll)
-	})
+	}, watchBackstop)
 }
 
 // openWatching is OpenWatching over any change source, so a test can stand in
-// for the filesystem watcher.
-func openWatching(dir string, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
-	r, err := open(dir, source)
+// for the filesystem watcher. The board is compared every backstop besides.
+func openWatching(dir string, source func(gitDir string) repository.ChangeSource, backstop time.Duration) (*Repo, error) {
+	r, err := open(dir, func(gitDir string) repository.ChangeSource {
+		return repository.Merge(source(gitDir), repository.Periodic(backstop))
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -28,15 +28,23 @@ Run the Go build from this checkout — `go run ./cmd/tasker <command>` — not 
 
 Run the suite: `go test ./...`.
 
-Tests run in parallel within each package (`t.Parallel()`); a test that swaps a
-package-level seam, calls a `*ForTest` hook or sets env stays serial. Every
-package whose tests make repositories has a `TestMain` calling `testrepo.Main`.
+Tests run in parallel within each package (`t.Parallel()`), unless they change what
+the whole process shares: a package-level variable, env, the working directory, the
+signals (`interrupt.*ForTest`). A hook held by an object of the test's own (`App`'s
+`Set*ForTest`, a field of `env` or `SyncOptions`) leaves the test parallel; give a new
+seam that shape. Every package whose tests make repositories has a `TestMain` calling `testrepo.Main`.
 
 ### Running the suite on Windows from WSL
 
 The Windows code (`*_windows.go`) needs the suite run by the Windows Go, from a clone on
 `C:`, since tests read files of the source tree. Commit first; run it in the background,
-it takes about 8 minutes:
+it takes 8 to 16 minutes.
+
+- One suite at a time: two at once slow each other until tests fail on their time limits.
+  First check that no other session runs one; this must print nothing:
+  `/mnt/c/Windows/System32/tasklist.exe | grep -i '\.test\.exe\|^go\.exe'`.
+- Never stop it with `timeout` or by killing the WSL side: the Windows processes run on.
+  Limit it with `-timeout` (`-test.timeout` for a test binary).
 
 ```sh
 W=/mnt/c/Users/<you>/AppData/Local/Temp/tasker-wintests

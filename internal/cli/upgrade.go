@@ -82,7 +82,7 @@ func runUpgrade(e *env, stdin io.Reader, copyRefs, moveRefs bool) error {
 	case moveRefs:
 		mode = gitbug.ImportMove
 	case copyRefs:
-	case !stdinIsTerminal(stdin):
+	case !e.stdinIsTerminal(stdin):
 		// An earlier run's import may still lack its heal.
 		healErr := saveAliases(e)
 		return errors.Join(errCannotAsk, healErr)

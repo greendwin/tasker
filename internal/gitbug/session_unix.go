@@ -3,6 +3,7 @@
 package gitbug
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -13,9 +14,6 @@ import (
 	"time"
 )
 
-// psCommand lists the processes for descendants. A variable for tests.
-var psCommand = "ps"
-
 // psTimeout bounds one listing of the processes: a cancel must stay quick.
 const psTimeout = 500 * time.Millisecond
 
@@ -23,8 +21,8 @@ const psTimeout = 500 * time.Millisecond
 // started too, such as ssh, which outlives a killed git. With alone it runs
 // in a session of its own, away from the terminal. Otherwise it keeps the
 // terminal, for git and ssh to ask on, and only a cancel looks for its
-// children.
-func runNet(cmd *exec.Cmd, alone bool) error {
+// children, with ps, or the ps on PATH when that is "".
+func runNet(cmd *exec.Cmd, alone bool, ps string) error {
 	if alone {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		cmd.Cancel = func() error {
@@ -37,7 +35,7 @@ func runNet(cmd *exec.Cmd, alone bool) error {
 		// Listed first: a dead git's children no longer name it. SIGTERM
 		// lets git and ssh turn the terminal's echo back on; git is killed
 		// after cmd.WaitDelay if it does not end.
-		children := descendants(cmd.Process.Pid)
+		children := descendants(cmp.Or(ps, "ps"), cmd.Process.Pid)
 		err := cmd.Process.Signal(syscall.SIGTERM)
 		for _, pid := range children {
 			_ = syscall.Kill(pid, syscall.SIGTERM)
@@ -56,15 +54,15 @@ func cancelled(err error) error {
 }
 
 // descendants is every process pid started, directly or not, that still has
-// a parent among them; nil when they cannot be listed.
-func descendants(pid int) []int {
+// a parent among them; nil when the program ps cannot list them.
+func descendants(ps string, pid int) []int {
 	ctx, cancel := context.WithTimeout(context.Background(), psTimeout)
 	defer cancel()
 	// Two -o: FreeBSD takes all after the first "=" as one header.
-	ps := exec.CommandContext(ctx, psCommand, "-A", "-o", "pid=", "-o", "ppid=")
-	ps.WaitDelay = 100 * time.Millisecond
-	ownGroup(ps)
-	out, err := ps.Output()
+	cmd := exec.CommandContext(ctx, ps, "-A", "-o", "pid=", "-o", "ppid=")
+	cmd.WaitDelay = 100 * time.Millisecond
+	ownGroup(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		return nil
 	}

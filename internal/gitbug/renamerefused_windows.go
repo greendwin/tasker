@@ -65,14 +65,14 @@ func readShared(path string) (string, error) {
 // lockSharedMoves keeps every other moveShared in gitDir waiting until release
 // is called. The lock is a file open to this process alone, which Windows
 // deletes when it is closed, so a crash leaves nothing behind. alone is false
-// if another had it for lockWaitWindow, or it cannot be made.
+// if another had it for longer than a move waits, or it cannot be made.
 func lockSharedMoves(ctx context.Context, gitDir string) (release func(), alone bool) {
 	none := func() {}
 	name, err := windows.UTF16PtrFromString(filepath.Join(gitDir, "tasker-move.lock"))
 	if err != nil {
 		return none, false
 	}
-	for giveUp := time.Now().Add(lockWaitWindow); ; {
+	for giveUp := time.Now().Add(lockWaitMost + lockWaitWindow); ; {
 		h, err := windows.CreateFile(name, windows.GENERIC_WRITE, 0, nil,
 			windows.CREATE_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_DELETE_ON_CLOSE, 0)
 		if err == nil {

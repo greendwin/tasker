@@ -34,7 +34,7 @@ func newRig(t *testing.T, current string, answer http.HandlerFunc) *rig {
 	}))
 	t.Cleanup(srv.Close)
 	// Starting git can take longer than the real limit on a busy machine.
-	r.Checker = Checker{limit: time.Minute, Current: current, Dir: testrepo.New(t), URL: srv.URL,
+	r.Checker = Checker{Limit: time.Minute, Current: current, Dir: testrepo.New(t), URL: srv.URL,
 		File: filepath.Join(t.TempDir(), "tasker", "update.json"), Now: func() time.Time { return r.at }}
 	return r
 }
@@ -53,7 +53,7 @@ func release(tag string) http.HandlerFunc {
 func (r *rig) want(t *testing.T, when, version string, requests int32) {
 	t.Helper()
 	if got := r.Check(context.Background()); got != version {
-		t.Errorf("%s: Check = %q, want %q", when, got, version)
+		t.Errorf("%s: Check = %q, want %q; kept: %+v", when, got, version, read(r.File))
 	}
 	if got := r.requests.Load(); got != requests {
 		t.Errorf("%s: %d requests, want %d", when, got, requests)
@@ -75,6 +75,26 @@ func TestCheckCompares(t *testing.T) {
 		if got := r.Known(); got != c.want {
 			t.Errorf("%s with %s: Known = %q, want %q", c.current, c.latest, got, c.want)
 		}
+	}
+}
+
+// httptest.Server.Close closes the idle connections of http.DefaultTransport,
+// which can break a request another test has in flight there: each check has a
+// connection of its own, where the shared transport would use one again.
+func TestCheckSharesNoConnection(t *testing.T) {
+	t.Parallel()
+	conns := make(chan string, 2)
+	r := newRig(t, "0.7.1", func(w http.ResponseWriter, req *http.Request) {
+		conns <- req.RemoteAddr
+		release("v0.8.0")(w, req)
+	})
+	for range 2 {
+		if v, err := r.latest(context.Background()); v != "v0.8.0" {
+			t.Fatalf("latest = %q, %v", v, err)
+		}
+	}
+	if a, b := <-conns, <-conns; a == b {
+		t.Errorf("both requests came over the connection from %s", a)
 	}
 }
 
@@ -181,7 +201,7 @@ func TestCheckKeepsThatItWasUnfinished(t *testing.T) {
 func TestCheckTakesTwoSecondsAtMost(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "0.7.1", func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() })
-	r.limit = 0
+	r.Limit = 0
 	start := time.Now()
 	if got := r.Check(context.Background()); got != "" {
 		t.Errorf("Check = %q, want none", got)
@@ -281,7 +301,7 @@ func TestAskStatus(t *testing.T) {
 func TestAskUnreachable(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "0.7.1", func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() })
-	r.limit = 50 * time.Millisecond
+	r.Limit = 50 * time.Millisecond
 	if err := write(r.File, record{Version: "v0.8.0"}); err != nil {
 		t.Fatal(err)
 	}

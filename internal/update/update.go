@@ -45,8 +45,8 @@ type Checker struct {
 	// time.Now.
 	File, URL string
 	Now       func() time.Time
-	// limit is for tests: how long Check may take, 0 being the constant.
-	limit time.Duration
+	// Limit is for tests: how long Check may take, 0 being the constant.
+	Limit time.Duration
 }
 
 // record is the kept file: when the last attempt was made, and the latest
@@ -67,7 +67,7 @@ func (c Checker) Known() string {
 // Check asks for the latest release unless an attempt was made within the
 // last hour, then answers as Known does. It takes 2 seconds at most.
 func (c Checker) Check(ctx context.Context) string {
-	ctx, cancel := context.WithTimeout(ctx, cmp.Or(c.limit, limit))
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(c.Limit, limit))
 	defer cancel()
 	return c.answer(ctx, true)
 }
@@ -106,7 +106,7 @@ func (c Checker) Ask(ctx context.Context) Answer {
 	if !c.enabled(ctx) {
 		return Answer{Status: Off}
 	}
-	ctx, cancel := context.WithTimeout(ctx, cmp.Or(c.limit, limit))
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(c.Limit, limit))
 	defer cancel()
 	at := c.now()
 	v, err := c.latest(ctx)
@@ -235,7 +235,11 @@ func (c Checker) latest(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+	// A connection of its own, closed after the one request: on the shared
+	// transport, whoever closes its idle connections can break this request.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DisableKeepAlives = true
+	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	resp, err := client.Do(req)

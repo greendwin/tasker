@@ -286,7 +286,7 @@ func TestStatusBarOrder(t *testing.T) {
 	b.Repairs = make([]task.Repair, 2)
 	r.src.boards = []*task.Board{b}
 	r.rebuild()
-	r.Update(newVersionMsg{Version: "0.8.0", Get: "x"})
+	r.Update(newVersionMsg("0.8.0"))
 	r.sync.unsynced, r.sync.running, r.status = 3, true, "reload failed: x"
 	r.setStatus("message", false)
 	for _, step := range []struct {
@@ -316,9 +316,9 @@ func TestStatusBarOrder(t *testing.T) {
 func TestNewVersionIsAskedFor(t *testing.T) {
 	t.Parallel()
 	asked := 0
-	m := sized(New(source(standardBoard(t)), Options{NewVersion: func() NewVersion {
+	m := sized(New(source(standardBoard(t)), Options{NewVersion: func() string {
 		asked++
-		return NewVersion{Version: "0.8.0"}
+		return "0.8.0"
 	}}), 120, 12)
 	for i, cmd := range []tea.Cmd{m.Init(), m.synced(SyncResult{})} {
 		msg := cmd()

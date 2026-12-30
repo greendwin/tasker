@@ -71,6 +71,13 @@ spec (no `§Task N` link) and tasks of other stories → stay pending.
 category CLAUDE.md would not choose, tasks of other stories, renames. Report them as
 suggestions with the exact command.
 
+Look for related tasks outside the story too: in `list`, the open root stories, and the open
+tasks under other stories, whose title or description names a problem, command, function
+or file that this spec or plan changes (an old bug the plan fixes, say). `view` the ones
+whose title comes close. Report each with what relates it and the command that would link
+it (`tasker move <alias/id> --parent <story>`), or say there are none. Never move, edit or
+start one.
+
 **7. Commit** plan heading edits only (board changes are not files):
 `git add <plan file>` then `docs: link <plan name> tasks to the board`. No heading
 edits → no commit.
@@ -80,7 +87,8 @@ edits → no commit.
 2. **Coverage** - one line per spec section: `§Section → alias/id(s)` (or `→ other story y2/527a4fb`,
    or `→ not work`). Gaps that were filled are marked `(new)` or `(desc extended)`.
 3. **Plan links** - plan task `alias/id`; `Task N → alias/id list` for each plan task.
-4. **Suggestions** - things step 6 left for the user, with commands.
+4. **Suggestions** - things step 6 left for the user, with commands; related tasks outside
+   the story, or `none`.
 
 ## Common mistakes
 

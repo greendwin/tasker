@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -64,6 +65,13 @@ func runMain(m *testing.M) int {
 			return 1
 		}
 	}
+	// These go before the core.sshCommand a test configures in its repository.
+	for _, k := range []string{"GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT"} {
+		if err := os.Unsetenv(k); err != nil {
+			fmt.Fprintln(os.Stderr, "testrepo:", err)
+			return 1
+		}
+	}
 	home = dir
 	return m.Run()
 }
@@ -109,10 +117,7 @@ func removeAll(dir string) {
 func New(t *testing.T) string {
 	t.Helper()
 
-	dir := NewBare(t)
-	git(t, dir, "config", "user.name", "Test User")
-	git(t, dir, "config", "user.email", "test@example.com")
-	return dir
+	return newFrom(t, withIdentity)
 }
 
 // NewBare is New without the identity configuration: the repository exists but
@@ -121,6 +126,52 @@ func New(t *testing.T) string {
 // Note that "bare" here means "without an identity", not a git bare repository:
 // the returned directory does have a working tree.
 func NewBare(t *testing.T) string {
+	t.Helper()
+
+	return newFrom(t, noIdentity)
+}
+
+// The prepared repositories that New and NewBare copy, by folder name in home.
+// Starting git costs 1 ms on Linux but about 0.1 s on Windows, and hundreds of
+// tests make a repository.
+const (
+	withIdentity = "repo-with-identity"
+	noIdentity   = "repo-no-identity"
+)
+
+var prepareOnce = sync.OnceValue(prepare)
+
+// prepare makes the repositories that tests get copies of.
+func prepare() error {
+	for name, config := range map[string][][2]string{
+		// Windows' 260-character limit: a deep temp path plus git's loose
+		// objects and the board's folders can go past it.
+		noIdentity: {{"core.longpaths", "true"}},
+		withIdentity: {
+			{"core.longpaths", "true"}, {"user.name", "Test User"}, {"user.email", "test@example.com"},
+		},
+	} {
+		dir := filepath.Join(home, name)
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			return err
+		}
+		runs := [][]string{{"init", "--quiet"}}
+		for _, kv := range config {
+			runs = append(runs, []string{"config", kv[0], kv[1]})
+		}
+		for _, args := range runs {
+			cmd := exec.Command("git", args...)
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				return fmt.Errorf("git %v in %s: %w\n%s", args, dir, err, out)
+			}
+		}
+	}
+	return nil
+}
+
+// newFrom is a copy of the prepared repository called name.
+func newFrom(t *testing.T, name string) string {
 	t.Helper()
 
 	if home == "" {
@@ -137,10 +188,12 @@ func NewBare(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	git(t, dir, "init", "--quiet")
-	// Windows' 260-character limit: a deep temp path plus git's loose objects
-	// and the board's folders can go past it.
-	git(t, dir, "config", "core.longpaths", "true")
+	if err := prepareOnce(); err != nil {
+		t.Fatal("testrepo:", err)
+	}
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join(home, name))); err != nil {
+		t.Fatal("testrepo:", err)
+	}
 	return dir
 }
 

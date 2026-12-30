@@ -386,10 +386,11 @@ To update:
 
 A tasker from a release archive names the releases page there instead of `go install`.
 
-The TUI says `0.8.0 available` at the bottom right, and how to get it on the
-bottom edge of the `?` window. The answer, or why there was none, is kept in
-`tasker/update.json` in your cache folder. A tasker built from a checkout never
-asks. `tasker version` asks at once, whenever the last check was. To turn the check off:
+The TUI says `0.8.0 available` at the bottom right and on the bottom edge of the
+`?` window. The answer, or why there was none, is kept in `tasker/update.json` in
+your cache folder. A tasker built from a checkout never asks. `tasker version`
+asks at once, whenever the last check was, and says how to update. To turn the
+check off:
 
 ```
 git config --global tasker.updateCheck false

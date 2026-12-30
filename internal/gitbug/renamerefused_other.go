@@ -4,6 +4,7 @@ package gitbug
 
 import (
 	"context"
+	"os"
 
 	"github.com/git-bug/git-bug/repository"
 )
@@ -13,6 +14,13 @@ func renameRefused(error) bool { return false }
 
 // dropOwnLock has nothing to do: elsewhere UpdateRef can always remove its lock.
 func dropOwnLock(string, repository.Hash) error { return nil }
+
+// readShared reads the file at path; elsewhere reading keeps nobody from
+// renaming or removing it.
+func readShared(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	return string(data), err
+}
 
 // lockSharedMoves has nothing to do, as there is no lock to drop.
 func lockSharedMoves(context.Context, string) (release func(), alone bool) { return func() {}, true }

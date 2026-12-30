@@ -44,9 +44,7 @@ func TestTUIHeldSignalLeavesQuittingToTheTUI(t *testing.T) {
 			var notices bytes.Buffer
 			defer interrupt.NoticesToForTest(&notices)()
 
-			prev := runTUIProgram
-			t.Cleanup(func() { runTUIProgram = prev })
-			runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
+			program := func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
 				release := interrupt.Hold()
 				send(os.Interrupt)
 				release()
@@ -54,8 +52,7 @@ func TestTUIHeldSignalLeavesQuittingToTheTUI(t *testing.T) {
 			}
 
 			var out, errOut bytes.Buffer
-			asTerminal(t, &out)
-			if code := Run([]string{"--color", "never", "tui"}, &out, &errOut, dir); !tc.wantCode(code) {
+			if code := runAs(&env{terminal: terminals(&out), tuiProgram: program}, []string{"--color", "never", "tui"}, &out, &errOut, dir); !tc.wantCode(code) {
 				t.Fatalf("exit %d, stderr %q", code, errOut.String())
 			}
 			if !strings.Contains(errOut.String(), tc.wantErr) {
@@ -84,18 +81,17 @@ func TestTUIHeldSignalLeavesQuittingToTheTUI(t *testing.T) {
 // A signal that ended the TUI ends tasker as it ends tasker mcp: with the
 // signal's status and tasker's own message.
 func TestTUIInterruptedExitStatus(t *testing.T) {
-	prev := runTUIProgram
-	t.Cleanup(func() { runTUIProgram = prev })
+	t.Parallel()
+
 	for _, c := range []struct {
 		sig  os.Signal
 		code int
 	}{{os.Interrupt, 130}, {syscall.SIGTERM, 143}} {
-		runTUIProgram = func(tui.Source, tui.Options, io.Reader, io.Writer) error {
+		program := func(tui.Source, tui.Options, io.Reader, io.Writer) error {
 			return &tui.SignalError{Signal: c.sig}
 		}
 		var out, errOut bytes.Buffer
-		asTerminal(t, &out)
-		code := Run([]string{"--color", "never", "tui"}, &out, &errOut, testrepo.New(t))
+		code := runAs(&env{terminal: terminals(&out), tuiProgram: program}, []string{"--color", "never", "tui"}, &out, &errOut, testrepo.New(t))
 		if code != c.code || errOut.String() != "tasker: interrupted\n" {
 			t.Errorf("%v: exit %d, stderr %q; want %d and the interrupt", c.sig, code, errOut.String(), c.code)
 		}
@@ -105,18 +101,17 @@ func TestTUIInterruptedExitStatus(t *testing.T) {
 // The key window shows the version `tasker --version` prints.
 func TestTUIGetsTheVersion(t *testing.T) {
 	dir := testrepo.New(t)
-	prev, prevVersion := runTUIProgram, version
-	t.Cleanup(func() { runTUIProgram, version = prev, prevVersion })
+	prev := version
+	t.Cleanup(func() { version = prev })
 	version = "v1.2.3"
 	var got string
-	runTUIProgram = func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
+	program := func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error {
 		got = o.Version
 		return nil
 	}
 
 	var out, errOut bytes.Buffer
-	asTerminal(t, &out)
-	if code := Run([]string{"tui"}, &out, &errOut, dir); code != 0 {
+	if code := runAs(&env{terminal: terminals(&out), tuiProgram: program}, []string{"tui"}, &out, &errOut, dir); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
 	if got != "1.2.3" {
@@ -127,16 +122,13 @@ func TestTUIGetsTheVersion(t *testing.T) {
 // tuiOptions is what tasker tui gives the TUI.
 func tuiOptions(t *testing.T) tui.Options {
 	t.Helper()
-	prev := runTUIProgram
-	t.Cleanup(func() { runTUIProgram = prev })
 	var got tui.Options
-	runTUIProgram = func(_ tui.Source, o tui.Options, _ io.Reader, _ io.Writer) error {
+	program := func(_ tui.Source, o tui.Options, _ io.Reader, _ io.Writer) error {
 		got = o
 		return nil
 	}
 	var out, errOut bytes.Buffer
-	asTerminal(t, &out)
-	if code := Run([]string{"tui"}, &out, &errOut, testrepo.New(t)); code != 0 {
+	if code := runAs(&env{terminal: terminals(&out), tuiProgram: program}, []string{"tui"}, &out, &errOut, testrepo.New(t)); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
 	return got

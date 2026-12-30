@@ -11,6 +11,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/git-bug/git-bug/repository"
@@ -99,44 +101,7 @@ func setEntry(entries []repository.TreeEntry, e repository.TreeEntry) []reposito
 
 // boardHeads lists the heads of one namespace; root "" (no board) gives an empty map.
 func boardHeads(ctx context.Context, s objectStore, ref string, root repository.Hash, ns string) (map[string]repository.Hash, error) {
-	heads := map[string]repository.Hash{}
-	if root == "" {
-		return heads, nil
-	}
-	rootEntries, err := s.ReadTree(ctx, root)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: %s: %w", ref, err)
-	}
-	i := indexOf(rootEntries, ns)
-	if i < 0 {
-		return heads, nil
-	}
-	shards, err := s.ReadTree(ctx, rootEntries[i].Hash)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: %s: namespace %s: %w", ref, ns, err)
-	}
-	for _, shard := range shards {
-		folders, err := s.ReadTree(ctx, shard.Hash)
-		if err != nil {
-			return nil, fmt.Errorf("tasker: %s: shard %s/%s: %w", ref, ns, shard.Name, err)
-		}
-		for _, folder := range folders {
-			files, err := s.ReadTree(ctx, folder.Hash)
-			if err != nil {
-				return nil, entityErr(ref, ns, folder.Name, err)
-			}
-			j := indexOf(files, boardHeadName)
-			if j < 0 {
-				return nil, entityErr(ref, ns, folder.Name, errors.New("no head"))
-			}
-			head, err := readHead(ctx, s, ref, files[j].Hash, ns, folder.Name)
-			if err != nil {
-				return nil, err
-			}
-			heads[folder.Name] = head
-		}
-	}
-	return heads, nil
+	return newHeadCache(s, ref).list(ctx, root, ns)
 }
 
 // boardHead is the head of ns/key in the board tree root, "" when absent
@@ -198,51 +163,159 @@ func entityErr(ref, ns, key string, err error) error {
 // boardWithHead sets ns/key's head and copies head and every ancestor node not yet in the
 // entity's nodes/ (walking parents until a node already present). root "" starts empty.
 func boardWithHead(ctx context.Context, s objectStore, root repository.Hash, ns, key string, head repository.Hash) (repository.Hash, error) {
-	p, err := entityPath(ns, key)
-	if err != nil {
-		return "", err
+	return boardWithHeads(ctx, s, root, ns, map[string]repository.Hash{key: head})
+}
+
+// boardWithHeads is boardWithHead for many keys of ns, writing each tree on
+// their paths once.
+func boardWithHeads(ctx context.Context, s objectStore, root repository.Hash, ns string, heads map[string]repository.Hash) (repository.Hash, error) {
+	return builtShards{}.withHeads(ctx, s, root, ns, heads)
+}
+
+// builtShards is, by name, the shards of one namespace that withHeads built
+// last. A write that builds its board again on top of another writer's needs to
+// build only the shards that the other writer changed.
+type builtShards map[string]builtShard
+
+type builtShard struct {
+	from, to repository.Hash // the shard's tree before and after
+	heads    string          // the keys set in it and their heads
+}
+
+// withHeads is boardWithHeads taking from b the shards that would come out the
+// same, and keeping there those it builds.
+func (b builtShards) withHeads(ctx context.Context, s objectStore, root repository.Hash, ns string, heads map[string]repository.Hash) (repository.Hash, error) {
+	shards := map[string][]string{}
+	for _, key := range slices.Sorted(maps.Keys(heads)) {
+		if _, err := entityPath(ns, key); err != nil {
+			return "", err
+		}
+		shards[key[:2]] = append(shards[key[:2]], key)
 	}
-	return editTree(ctx, s, root, strings.Split(p, "/"), func(entries []repository.TreeEntry) ([]repository.TreeEntry, error) {
-		var nodes []repository.TreeEntry
-		if i := indexOf(entries, boardNodesName); i >= 0 {
-			var err error
-			if nodes, err = s.ReadTree(ctx, entries[i].Hash); err != nil {
-				return nil, err
+	if len(shards) == 0 {
+		return root, nil
+	}
+	return editTree(ctx, s, root, []string{ns}, func(entries []repository.TreeEntry) ([]repository.TreeEntry, error) {
+		for _, shard := range slices.Sorted(maps.Keys(shards)) {
+			keys := shards[shard]
+			next := builtShard{from: childHash(entries, shard)}
+			for _, key := range keys {
+				next.heads += key + " " + heads[key].String() + "\n"
 			}
-		}
-		have := make(map[string]bool, len(nodes))
-		for _, e := range nodes {
-			have[e.Name] = true
-		}
-		stack := []repository.Hash{head}
-		for len(stack) > 0 {
-			h := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			if have[string(h)] {
-				continue
+			if last, ok := b[shard]; ok && last.from == next.from && last.heads == next.heads {
+				next = last
+			} else {
+				var err error
+				next.to, err = editTree(ctx, s, next.from, nil, func(folders []repository.TreeEntry) ([]repository.TreeEntry, error) {
+					return editChildren(ctx, s, folders, keys, func(key string, files []repository.TreeEntry) ([]repository.TreeEntry, error) {
+						files, err := entityWithHead(ctx, s, files, heads[key])
+						if err != nil {
+							return nil, fmt.Errorf("%s/%s: %w", ns, key, err)
+						}
+						return files, nil
+					})
+				})
+				if err != nil {
+					return nil, err
+				}
+				b[shard] = next
 			}
-			n, ok, err := readNode(ctx, s, h)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				return nil, fmt.Errorf("tasker: %s is not a node tree", h)
-			}
-			have[string(h)] = true
-			nodes = append(nodes, repository.TreeEntry{ObjectType: repository.Tree, Hash: h, Name: string(h)})
-			stack = append(stack, n.Parents...)
+			entries = setEntry(entries, repository.TreeEntry{ObjectType: repository.Tree, Hash: next.to, Name: shard})
 		}
-		nodesTree, err := s.StoreTree(ctx, nodes)
-		if err != nil {
-			return nil, err
-		}
-		headBlob, err := s.StoreData(ctx, []byte(string(head)+"\n"))
-		if err != nil {
-			return nil, err
-		}
-		entries = setEntry(entries, repository.TreeEntry{ObjectType: repository.Blob, Hash: headBlob, Name: boardHeadName})
-		return setEntry(entries, repository.TreeEntry{ObjectType: repository.Tree, Hash: nodesTree, Name: boardNodesName}), nil
+		return entries, nil
 	})
+}
+
+// shardTrees is the tree of every shard of ns in the board tree root, by the
+// shard's name; none when root is "" (no board).
+func shardTrees(ctx context.Context, s objectStore, root repository.Hash, ns string) (map[string]repository.Hash, error) {
+	trees := map[string]repository.Hash{}
+	if root == "" {
+		return trees, nil
+	}
+	entries, err := s.ReadTree(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	tree := childHash(entries, ns)
+	if tree == "" {
+		return trees, nil
+	}
+	if entries, err = s.ReadTree(ctx, tree); err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		trees[e.Name] = e.Hash
+	}
+	return trees, nil
+}
+
+// childHash is the hash of the entry called name, "" when there is none.
+func childHash(entries []repository.TreeEntry, name string) repository.Hash {
+	if i := indexOf(entries, name); i >= 0 {
+		return entries[i].Hash
+	}
+	return ""
+}
+
+// editChildren applies edit to the entries of each tree of entries that names
+// lists, one that is not there yet being empty.
+func editChildren(ctx context.Context, s objectStore, entries []repository.TreeEntry, names []string,
+	edit func(name string, entries []repository.TreeEntry) ([]repository.TreeEntry, error)) ([]repository.TreeEntry, error) {
+	for _, name := range names {
+		next, err := editTree(ctx, s, childHash(entries, name), nil, func(entries []repository.TreeEntry) ([]repository.TreeEntry, error) {
+			return edit(name, entries)
+		})
+		if err != nil {
+			return nil, err
+		}
+		entries = setEntry(entries, repository.TreeEntry{ObjectType: repository.Tree, Hash: next, Name: name})
+	}
+	return entries, nil
+}
+
+// entityWithHead is the entries of an entity's folder with its head at head
+// and the nodes it lacked.
+func entityWithHead(ctx context.Context, s objectStore, entries []repository.TreeEntry, head repository.Hash) ([]repository.TreeEntry, error) {
+	var nodes []repository.TreeEntry
+	if i := indexOf(entries, boardNodesName); i >= 0 {
+		var err error
+		if nodes, err = s.ReadTree(ctx, entries[i].Hash); err != nil {
+			return nil, err
+		}
+	}
+	have := make(map[string]bool, len(nodes))
+	for _, e := range nodes {
+		have[e.Name] = true
+	}
+	stack := []repository.Hash{head}
+	for len(stack) > 0 {
+		h := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if have[string(h)] {
+			continue
+		}
+		n, ok, err := readNode(ctx, s, h)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fmt.Errorf("tasker: %s is not a node tree", h)
+		}
+		have[string(h)] = true
+		nodes = append(nodes, repository.TreeEntry{ObjectType: repository.Tree, Hash: h, Name: string(h)})
+		stack = append(stack, n.Parents...)
+	}
+	nodesTree, err := s.StoreTree(ctx, nodes)
+	if err != nil {
+		return nil, err
+	}
+	headBlob, err := s.StoreData(ctx, []byte(string(head)+"\n"))
+	if err != nil {
+		return nil, err
+	}
+	entries = setEntry(entries, repository.TreeEntry{ObjectType: repository.Blob, Hash: headBlob, Name: boardHeadName})
+	return setEntry(entries, repository.TreeEntry{ObjectType: repository.Tree, Hash: nodesTree, Name: boardNodesName}), nil
 }
 
 // boardWithout drops ns/key's folder, and any shard or namespace tree left empty;

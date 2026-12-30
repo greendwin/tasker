@@ -84,9 +84,20 @@ needs-you.
 Look for each, and say what `tasker upgrade` does with it:
 
 - **git-bug tickets:** `git for-each-ref refs/bugs --count=1` prints a line. upgrade
-  turns each ticket into a story, with its history and authors. Ask: **copy** (keep
-  git-bug working, `--copy`) or **move** (delete `refs/bugs` after a backup bundle,
-  `--move`).
+  turns each ticket into a story, with its history and authors. Count the tickets that
+  still wait for an import:
+
+  ```sh
+  git for-each-ref --format='%(refname:lstrip=2)' refs/bugs |
+    sed -nE 's#^(..)(.{62})$#refs/tasker/data:bugs/\1/\1\2#p' |
+    git cat-file --batch-check | grep -c ' missing$'
+  ```
+
+  - **1 or more:** ask, even when the repository has a board already: **copy** (keep
+    git-bug working, `--copy`) or **move** (delete `refs/bugs` after a backup bundle,
+    `--move`).
+  - **0:** an earlier run imported them all. Don't ask again: use `--copy`, which skips
+    them, and mention `--move` as the way to retire git-bug.
 - **superpowers files:** `docs/superpowers/specs/` or `docs/superpowers/plans/` hold
   files outside `done/`. upgrade makes stories and plan tasks for the ones no task cites,
   and labels open tasks that cite one. It asks nothing and changes no file.
@@ -94,10 +105,8 @@ Look for each, and say what `tasker upgrade` does with it:
   `.tasker/` in place. Tell the user to keep the printed old-id table (old ids are not
   refs), and to delete `.tasker/` in a commit of their own after looking at the result.
 
-On a re-run (`git rev-parse -q --verify refs/tasker/data` prints a hash), don't ask
-again: use `--copy`, which skips tickets already on the board, and mention `--move` as the way to
-retire git-bug. upgrade may ask to file new stories in a category: list that under
-needs-you with its command, never pick a category yourself.
+upgrade may ask to file new stories in a category: list that under needs-you with its
+command, never pick a category yourself.
 
 If there are git-bug tickets, `.tasker/` or superpowers files, run `tasker upgrade --copy` or
 `tasker upgrade --move` (just `tasker upgrade` without git-bug tickets) and show its

@@ -14,8 +14,8 @@ import (
 // which outlive a killed git. What git leaves running after a command that was
 // not cancelled, such as a background gc, is left alone. A child git started
 // before it was put in the job would escape; that takes git longer than the
-// assignment. alone is for Unix only.
-func runNet(cmd *exec.Cmd, alone bool) error {
+// assignment. alone and ps are for Unix only.
+func runNet(cmd *exec.Cmd, alone bool, ps string) error {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return cmd.Run() // cancelling then ends git alone

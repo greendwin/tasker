@@ -18,7 +18,7 @@ func TestOpenWithAnUnlistableRefsBugsHasNoHint(t *testing.T) {
 	gitbugtest.Ticket(t, dir, "In git-bug", "")
 	prev := listUnimportedTickets
 	t.Cleanup(func() { listUnimportedTickets = prev })
-	listUnimportedTickets = func(context.Context, *repository.GoGitRepo) (int, error) {
+	listUnimportedTickets = func(context.Context, *repository.GoGitRepo, string) (int, error) {
 		return 0, errors.New("cannot list")
 	}
 

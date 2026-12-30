@@ -51,6 +51,28 @@ type SyncOptions struct {
 	// live and spare ones fetched, dead ones deleted. It is never called
 	// with an empty list. nil skips the image steps.
 	ImageLives func(hashes []string) (map[string]task.ImageLife, error)
+
+	hooks syncHooks
+}
+
+// syncHooks are the points where a test acts in the middle of one sync; nil
+// ones do nothing. Tests only.
+type syncHooks struct {
+	// round is called with the round's number after the fetch and the tracking
+	// update, before the move or push.
+	round func(round int)
+	// pushed is called after git accepts a push and before the tracking ref
+	// records it.
+	pushed func()
+	// merged is called after the entity merge and before the board moves.
+	merged func()
+	// partial is called once keepPartial's commit has landed, before it is
+	// classified.
+	partial func()
+	// closeRepo replaces closing the sync's repository.
+	closeRepo func(r repository.Repo) error
+	// ps replaces the ps that lists what an interactive git started. Unix only.
+	ps string
 }
 
 // SyncResult is what a sync did with which remote. The lists hold task ids,
@@ -172,17 +194,6 @@ func (e *syncKeptChangingError) Error() string {
 
 func (e *syncKeptChangingError) Is(target error) bool { return target == ErrSyncKeptChanging }
 
-// duringSyncRound, when set, is called with the round's number after the
-// fetch and the tracking update, before the move or push. Tests only.
-var duringSyncRound func(round int)
-
-// afterSyncPush, when set, is called after git accepts a push and before the
-// tracking ref records it. Tests only.
-var afterSyncPush func()
-
-// closeSyncRepo closes the sync's repository. Tests replace it.
-var closeSyncRepo = func(r repository.Repo) error { return r.Close() }
-
 // Sync brings the board and remote's into line: it pushes when the remote's
 // is behind, fast-forwards when this one is, and merges diverged boards.
 func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
@@ -190,9 +201,13 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if err != nil {
 		return SyncResult{}, err
 	}
+	closeRepo := repository.Repo.Close
+	if o.hooks.closeRepo != nil {
+		closeRepo = o.hooks.closeRepo
+	}
 	var s *syncer
 	defer func() {
-		if cerr := closeSyncRepo(objs.repo); cerr != nil && err == nil {
+		if cerr := closeRepo(objs.repo); cerr != nil && err == nil {
 			err = fmt.Errorf("tasker: closing %s: %w", objs.gitDir, cerr)
 		}
 		var p *PartialSyncError
@@ -215,11 +230,11 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return SyncResult{}, fmt.Errorf("tasker: choosing scratch refs: %w", err)
 	}
-	io := netIO{Stdin: o.Stdin, Stderr: o.Stderr, NoPrompt: o.NoPrompt}
+	io := netIO{Stdin: o.Stdin, Stderr: o.Stderr, NoPrompt: o.NoPrompt, ps: o.hooks.ps}
 	if o.NoPrompt {
 		io.SSHCommand = noPromptSSH(os.Getenv, func(key string) string { return gitConfigValue(objs.gitDir, key) })
 	}
-	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, imageLives: o.ImageLives, io: io, progress: o.Progress,
+	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, imageLives: o.ImageLives, io: io, progress: o.Progress, hooks: o.hooks,
 		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}, unsentImages: map[string]bool{}}
 	ctx := o.Context
 	if ctx == nil {
@@ -298,6 +313,8 @@ type syncer struct {
 	remoteImages map[string]bool
 	// unsentImages is the images offered to the remote that did not land.
 	unsentImages map[string]bool
+	// hooks is SyncOptions.hooks.
+	hooks syncHooks
 }
 
 // add records what one step of the sync did in s.res. An id already in
@@ -357,14 +374,14 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 			res, done, err = SyncResult{}, false, cerr
 		}
 	}()
-	tracking, err := optionalRef(ctx, s.objs.objects, s.trackingNS(), boardRefKey)
+	tracking, err := optionalRef(ctx, s.objs.objects, s.objs.gitDir, s.trackingNS(), boardRefKey)
 	if err != nil {
 		return SyncResult{}, false, err
 	}
 	if err := s.fetchBoard(ctx); err != nil {
 		return SyncResult{}, false, netFailed(s.remote, err)
 	}
-	remoteTip, err := optionalRef(ctx, s.objs.objects, s.scratch, boardRefKey)
+	remoteTip, err := optionalRef(ctx, s.objs.objects, s.objs.gitDir, s.scratch, boardRefKey)
 	if err != nil {
 		return SyncResult{}, false, err
 	}
@@ -376,7 +393,7 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 		}
 		tracking = remoteTip
 	}
-	local, err := optionalRef(ctx, s.objs.objects, boardRefNamespace, boardRefKey)
+	local, err := optionalRef(ctx, s.objs.objects, s.objs.gitDir, boardRefNamespace, boardRefKey)
 	if err != nil {
 		return SyncResult{}, false, err
 	}
@@ -385,8 +402,8 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 			return SyncResult{}, false, err
 		}
 	}
-	if duringSyncRound != nil {
-		duringSyncRound(round)
+	if s.hooks.round != nil {
+		s.hooks.round(round)
 	}
 	rel, err := relate(s.objs.gitDir, local, remoteTip)
 	if err != nil {
@@ -490,8 +507,8 @@ func (s *syncer) send(ctx context.Context, local, tracking repository.Hash, sent
 	}
 	s.remoteBoard = local
 	s.add(sent)
-	if afterSyncPush != nil {
-		afterSyncPush()
+	if s.hooks.pushed != nil {
+		s.hooks.pushed()
 	}
 	ok, err := s.setTracking(local, tracking)
 	if err != nil {
@@ -548,7 +565,7 @@ func (s *syncer) setTracking(next, old repository.Hash) (ok bool, err error) {
 	if code == 0 {
 		return true, nil
 	}
-	now, err := optionalRef(context.Background(), s.objs.objects, s.trackingNS(), boardRefKey)
+	now, err := optionalRef(context.Background(), s.objs.objects, s.objs.gitDir, s.trackingNS(), boardRefKey)
 	if err != nil {
 		return false, err
 	}

@@ -35,11 +35,11 @@ func Unsynced(dir, remote string) (res UnsyncedResult, err error) {
 		return UnsyncedResult{}, err
 	}
 	ctx := context.Background()
-	local, err := optionalRef(ctx, objs.objects, boardRefNamespace, boardRefKey)
+	local, err := optionalRef(ctx, objs.objects, objs.gitDir, boardRefNamespace, boardRefKey)
 	if err != nil {
 		return UnsyncedResult{}, err
 	}
-	tracking, err := optionalRef(ctx, objs.objects, trackingNS(remote), boardRefKey)
+	tracking, err := optionalRef(ctx, objs.objects, objs.gitDir, trackingNS(remote), boardRefKey)
 	if err != nil {
 		return UnsyncedResult{}, err
 	}

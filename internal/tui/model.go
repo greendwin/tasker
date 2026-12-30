@@ -117,10 +117,10 @@ type Options struct {
 	// Unsynced counts what has not been sent and names the remote; "", 0 when
 	// there is nothing to say. nil shows no count. It is called as Sync is.
 	Unsynced func() (remote string, n int)
-	// NewVersion is the newer tasker known to be released, the zero value
-	// when none is; nil shows none. It is asked at the start and after each
-	// sync, and called as Sync is.
-	NewVersion func() NewVersion
+	// NewVersion is the newer version of tasker known to be released, "" when
+	// none is; nil shows none. It is asked at the start and after each sync,
+	// and called as Sync is.
+	NewVersion func() string
 	// ReadClipboard is the clipboard's image, ready to attach; nil switches
 	// attaching off. It is called outside the update loop, one call at a time,
 	// and may still be running after the program has ended.
@@ -132,13 +132,6 @@ type Options struct {
 	// OpenImages shows images in the system's viewer; nil switches that off. It
 	// is called as ReadClipboard is.
 	OpenImages func(files []task.ImageFile) error
-}
-
-// NewVersion is a newer release of tasker.
-type NewVersion struct {
-	Version string
-	// Get is how to get it: a command, or an address.
-	Get string
 }
 
 // emptyBoard is the line an empty tree shows: the wording tasker list uses.
@@ -230,7 +223,7 @@ type Model struct {
 	// late is the finished work held while a question is open (see handle).
 	late []tea.Msg
 	// newVersion is the last answer of Options.NewVersion.
-	newVersion NewVersion
+	newVersion string
 
 	// now is time.Now unless a test replaces it.
 	now func() time.Time
@@ -331,7 +324,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case openedMsg:
 		m.imagesOpened(msg)
 	case newVersionMsg:
-		m.newVersion = NewVersion(msg)
+		m.newVersion = string(msg)
 	case tea.KeyboardEnhancementsMsg:
 		// The terminal answers for the mode it was asked in, so what it lacks
 		// in normal mode is kept.

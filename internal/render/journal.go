@@ -22,8 +22,9 @@ const journalTitleWidth = 52
 // journalIndent sets the lines of an entry under its headline's text.
 const journalIndent = "           "
 
-// genericSubject is the commit subject of a write no command named.
-var genericSubject = regexp.MustCompile(`^tasker: bugs [0-9a-f]+$`)
+// genericSubject is the commit subject of a write no command named: of one
+// task, or of many at once.
+var genericSubject = regexp.MustCompile(`^tasker: (bugs [0-9a-f]+|[0-9]+ bugs)$`)
 
 // Journal is entries, newest first, under a heading for each day: a headline
 // per entry and a line for each task it changed. b names the parents and

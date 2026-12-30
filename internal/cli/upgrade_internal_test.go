@@ -14,23 +14,20 @@ import (
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// These tests are in-package because whether stdin is a terminal is a seam:
-// under go test stdin may or may not be one, so each test says which.
-
-// stdinAsTerminal makes stdinIsTerminal answer terminal for the duration of
-// one test.
-func stdinAsTerminal(t *testing.T, terminal bool) {
-	t.Helper()
-	prev := stdinIsTerminal
-	t.Cleanup(func() { stdinIsTerminal = prev })
-	stdinIsTerminal = func(io.Reader) bool { return terminal }
-}
-
 // runWithStdin runs tasker with args and in as its stdin, returning its stdout,
 // stderr and exit status.
 func runWithStdin(dir, in string, args ...string) (string, string, int) {
 	var out, errOut bytes.Buffer
 	code := runWith(args, strings.NewReader(in), &out, &errOut, dir)
+	return out.String(), errOut.String(), code
+}
+
+// runAtTerminal is runWithStdin with a stdin that counts as a terminal: in is
+// what the user answers.
+func runAtTerminal(dir, in string, args ...string) (string, string, int) {
+	var out, errOut bytes.Buffer
+	e := &env{dir: dir, stdout: &out, stderr: &errOut, stdinTerminal: func(io.Reader) bool { return true }}
+	code := runEnv(e, args, strings.NewReader(in))
 	return out.String(), errOut.String(), code
 }
 
@@ -49,12 +46,14 @@ func gitIn(t *testing.T, dir, stdin string, args ...string) string {
 const upgradePrompt = "Copy 1 git-bug ticket and 1 identity onto the board and keep refs/bugs, or move them (delete refs/bugs afterwards)? [c/m/q] "
 
 func TestUpgradeAsksOnATerminal(t *testing.T) {
-	stdinAsTerminal(t, true)
+	t.Parallel()
 
 	t.Run("move", func(t *testing.T) {
+		t.Parallel()
+
 		dir := testrepo.New(t)
 		gitbugtest.Ticket(t, dir, "A", "")
-		out, errOut, code := runWithStdin(dir, " M \n", "upgrade")
+		out, errOut, code := runAtTerminal(dir, " M \n", "upgrade")
 		if code != 0 {
 			t.Fatalf("exit %d\n%s", code, errOut)
 		}
@@ -67,10 +66,12 @@ func TestUpgradeAsksOnATerminal(t *testing.T) {
 	})
 
 	t.Run("copy", func(t *testing.T) {
+		t.Parallel()
+
 		dir := testrepo.New(t)
 		gitbugtest.Ticket(t, dir, "A", "")
 		before := GitBugRefs(t, dir)
-		out, errOut, code := runWithStdin(dir, "c\n", "upgrade")
+		out, errOut, code := runAtTerminal(dir, "c\n", "upgrade")
 		if code != 0 {
 			t.Fatalf("exit %d\n%s", code, errOut)
 		}
@@ -84,10 +85,12 @@ func TestUpgradeAsksOnATerminal(t *testing.T) {
 
 	for name, in := range map[string]string{"quit": "q\n", "other": "yes\n", "eof": ""} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := testrepo.New(t)
 			gitbugtest.Ticket(t, dir, "A", "")
 			before := GitBugRefs(t, dir)
-			out, errOut, code := runWithStdin(dir, in, "upgrade")
+			out, errOut, code := runAtTerminal(dir, in, "upgrade")
 			if code != 0 || out != upgradePrompt+"Nothing imported.\nNo .tasker/ to import.\nNo superpowers specs or plans.\n" || errOut != "" {
 				t.Errorf("exit %d, out %q, stderr %q", code, out, errOut)
 			}
@@ -102,7 +105,8 @@ func TestUpgradeAsksOnATerminal(t *testing.T) {
 }
 
 func TestUpgradeRefusesWithoutAFlagOffATerminal(t *testing.T) {
-	stdinAsTerminal(t, false)
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
 	before := GitBugRefs(t, dir)
@@ -125,34 +129,39 @@ func TestUpgradeRefusesWithoutAFlagOffATerminal(t *testing.T) {
 
 // Declining the prompt prints no hint to run the command already running.
 func TestUpgradeDeclinedPrintsNoTicketHint(t *testing.T) {
-	stdinAsTerminal(t, true)
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
 
-	_, errOut, _ := runWithStdin(dir, "q\n", "upgrade")
+	_, errOut, _ := runAtTerminal(dir, "q\n", "upgrade")
 	if errOut != "" {
 		t.Errorf("stderr = %q, want none", errOut)
 	}
 }
 
 func TestUpgradePromptCountsIdentities(t *testing.T) {
-	stdinAsTerminal(t, true)
+	t.Parallel()
 
 	t.Run("identities only", func(t *testing.T) {
+		t.Parallel()
+
 		dir := testrepo.New(t)
 		id := gitbugtest.Ticket(t, dir, "A", "")
 		gitIn(t, dir, "", "update-ref", "-d", "refs/bugs/"+id)
-		out, _, _ := runWithStdin(dir, "q\n", "upgrade")
+		out, _, _ := runAtTerminal(dir, "q\n", "upgrade")
 		want := "Copy 1 identity onto the board and keep refs/bugs, or move it (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\nNo .tasker/ to import.\nNo superpowers specs or plans.\n"
 		if out != want {
 			t.Errorf("out = %q, want %q", out, want)
 		}
 	})
 	t.Run("tickets and identities", func(t *testing.T) {
+		t.Parallel()
+
 		dir := testrepo.New(t)
 		gitbugtest.Ticket(t, dir, "A", "")
 		gitbugtest.Ticket(t, dir, "B", "")
-		out, _, _ := runWithStdin(dir, "q\n", "upgrade")
+		out, _, _ := runAtTerminal(dir, "q\n", "upgrade")
 		want := "Copy 2 git-bug tickets and 1 identity onto the board and keep refs/bugs, or move them (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\nNo .tasker/ to import.\nNo superpowers specs or plans.\n"
 		if out != want {
 			t.Errorf("out = %q, want %q", out, want)
@@ -187,7 +196,8 @@ func TestUpgradeReportsStepsDoneBeforeAFailure(t *testing.T) {
 }
 
 func TestUpgradePromptForTicketsOnlyFetchedFromARemote(t *testing.T) {
-	stdinAsTerminal(t, true)
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "Fetched", "")
 	gitIn(t, dir, "", "update-ref", "refs/remotes/origin/bugs/"+id, "refs/bugs/"+id)
@@ -196,7 +206,7 @@ func TestUpgradePromptForTicketsOnlyFetchedFromARemote(t *testing.T) {
 		gitIn(t, dir, "", "update-ref", "-d", ref)
 	}
 
-	out, _, _ := runWithStdin(dir, "q\n", "upgrade")
+	out, _, _ := runAtTerminal(dir, "q\n", "upgrade")
 	want := "1 git-bug ticket only fetched from a remote: copy imports nothing; move merges it, imports it and deletes refs/bugs afterwards. Copy or move? [c/m/q] Nothing imported.\nNo .tasker/ to import.\nNo superpowers specs or plans.\n"
 	if out != want {
 		t.Errorf("out = %q, want %q", out, want)
@@ -236,13 +246,14 @@ func TestUpgradeReportsNoImportWhenTheBoardWriteFails(t *testing.T) {
 // With an identity to copy, the question is the usual one, but a line before
 // it names the tickets only a move imports.
 func TestUpgradePromptNamesFetchedTicketsBesideIdentities(t *testing.T) {
-	stdinAsTerminal(t, true)
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "Fetched", "")
 	gitIn(t, dir, "", "update-ref", "refs/remotes/origin/bugs/"+id, "refs/bugs/"+id)
 	gitIn(t, dir, "", "update-ref", "-d", "refs/bugs/"+id)
 
-	out, _, _ := runWithStdin(dir, "q\n", "upgrade")
+	out, _, _ := runAtTerminal(dir, "q\n", "upgrade")
 	want := "1 git-bug ticket only fetched from a remote: move merges and imports it; copy leaves it out.\n" +
 		"Copy 1 identity onto the board and keep refs/bugs, or move it (delete refs/bugs afterwards)? [c/m/q] Nothing imported.\nNo .tasker/ to import.\nNo superpowers specs or plans.\n"
 	if out != want {
@@ -313,7 +324,8 @@ func TestCopyOrMovePromptPluralForms(t *testing.T) {
 
 // Identities that exist only under a remote-tracking ref are still offered.
 func TestUpgradePromptForIdentitiesOnlyUnderATrackingRef(t *testing.T) {
-	stdinAsTerminal(t, true)
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	id := gitbugtest.Ticket(t, dir, "A", "")
 	ident := gitIn(t, dir, "", "for-each-ref", "--format=%(refname)", "refs/identities/")
@@ -321,7 +333,7 @@ func TestUpgradePromptForIdentitiesOnlyUnderATrackingRef(t *testing.T) {
 	gitIn(t, dir, "", "update-ref", "-d", ident)
 	gitIn(t, dir, "", "update-ref", "-d", "refs/bugs/"+id)
 
-	out, _, _ := runWithStdin(dir, "q\n", "upgrade")
+	out, _, _ := runAtTerminal(dir, "q\n", "upgrade")
 	for _, want := range []string{
 		"Copy 1 identity onto the board and keep refs/bugs, or move it (delete refs/bugs afterwards)? [c/m/q] ",
 		"Nothing imported.",
@@ -334,7 +346,8 @@ func TestUpgradePromptForIdentitiesOnlyUnderATrackingRef(t *testing.T) {
 
 // Declining the git-bug import still runs the superpowers step.
 func TestUpgradeSuperpowersRunsAfterADeclinedGitBugPrompt(t *testing.T) {
-	stdinAsTerminal(t, true)
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	gitbugtest.Ticket(t, dir, "A", "")
 	p := filepath.Join(dir, "docs", "superpowers", "specs", "s.md")
@@ -345,7 +358,7 @@ func TestUpgradeSuperpowersRunsAfterADeclinedGitBugPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, errOut, code := runWithStdin(dir, "n\n", "upgrade")
+	out, errOut, code := runAtTerminal(dir, "n\n", "upgrade")
 
 	if code != 0 {
 		t.Fatalf("exit %d\n%s", code, errOut)

@@ -493,19 +493,21 @@ func TestKeyWindowVersionThatDoesNotFit(t *testing.T) {
 
 func TestKeyWindowNamesTheNewerVersion(t *testing.T) {
 	t.Parallel()
-	const get = "go install github.com/greendwin/tasker/cmd/tasker@latest"
-	for _, c := range []struct {
-		w, h int
-		want string
-	}{
-		{80, 24, "─ 0.7.1 · 0.8.0: " + get + " ─┘"},
-		{60, 40, "─ 0.7.1 · 0.8.0 available ─┘"},
-	} {
-		m := sized(New(source(standardBoard(t)), Options{Version: "0.7.1"}), c.w, c.h)
-		m.Update(newVersionMsg{Version: "0.8.0", Get: get})
+	const want = "─ 0.7.1 · 0.8.0 available ─┘"
+	for _, w := range []int{60, 80, 160} {
+		m := sized(New(source(standardBoard(t)), Options{Version: "0.7.1"}), w, 40)
+		m.Update(newVersionMsg("0.8.0"))
 		send(m, "?")
-		if got := bottomEdges(plainScreen(m)); len(got) != 1 || !strings.Contains(got[0], c.want) {
-			t.Errorf("%dx%d: bottom edge = %q, want %q", c.w, c.h, got, c.want)
+		if got := bottomEdges(plainScreen(m)); len(got) != 1 || !strings.Contains(got[0], want) {
+			t.Errorf("width %d: bottom edge = %q, want %q", w, got, want)
 		}
+	}
+
+	m := sized(New(source(standardBoard(t)), Options{Color: true, Version: "0.7.1"}), 80, 40)
+	m.Update(newVersionMsg("0.8.0"))
+	send(m, "?")
+	st := m.styles()
+	if want := st.Count(" 0.7.1 · ") + st.Success("0.8.0 available") + " ─┘"; !strings.Contains(m.screen(), want) {
+		t.Errorf("the newer version is not green beside a dim one: %q not on screen", want)
 	}
 }

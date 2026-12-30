@@ -159,7 +159,7 @@ func (r *Repo) Head(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	head, err := boardHead(ctx, r.board.objects, r.board.ref.name(), root, bugsNamespace, id)
+	head, err := r.board.heads.head(ctx, root, bugsNamespace, id)
 	if err != nil {
 		return "", fmt.Errorf("tasker: reading task %s: %w", id, err)
 	}
