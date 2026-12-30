@@ -10,11 +10,13 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/desktop"
 	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/picture"
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -306,6 +308,66 @@ func TestF5KeepsAnUnreadImageResult(t *testing.T) {
 	r.at = r.at.Add(resultStays)
 	send(r.Model, "f5")
 	r.wantRight(t, "syncing…")
+}
+
+// A second F5 answers for the first one's result, read or not.
+func TestF5DropsAnUnreadSyncResult(t *testing.T) {
+	t.Parallel()
+	r := newImageRig(t)
+	send(r.Model, "f5")
+	r.finish(SyncResult{Text: "synced"})
+	r.wantRight(t, "synced")
+	send(r.Model, "f5")
+	r.wantRight(t, "syncing…")
+	r.finish(SyncResult{Text: "synced"})
+	r.wantRight(t, "synced")
+
+	// What an image says beside it stays, and nothing of the sync before.
+	r = newImageRig(t)
+	r.readErr = desktop.ErrNoImage
+	cursorTo(t, r.Model, idAB1, "")
+	send(r.Model, "f5")
+	r.drain(send(r.Model, "p"))
+	r.finish(SyncResult{Text: "sync failed"})
+	r.wantRight(t, "the clipboard holds no image · sync failed")
+	send(r.Model, "f5")
+	r.wantRight(t, "the clipboard holds no image")
+	r.finish(SyncResult{Text: "synced"})
+	r.wantRight(t, "the clipboard holds no image · synced")
+}
+
+// The reason matters more than the name: at 80 columns there is hardly room for
+// both.
+func TestMissingImageKeepsItsReason(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a long name ", 12) + ".png"
+	away := task.MissingImage{Image: testImage(1, long), State: task.ImageAway}
+	removed := task.MissingImage{Image: testImage(2, long), State: task.ImageRemoved}
+	short := task.MissingImage{Image: testImage(3, "b.png"), State: task.ImageRemoved}
+	for _, c := range []struct {
+		width   int
+		missing []task.MissingImage
+		want    string
+	}{
+		{80, []task.MissingImage{away}, "image 1: not on this machine; tasker sync gets it if the remote still has it"},
+		{100, []task.MissingImage{away}, "image 1 a long name a long nam…: not on this machine; tasker sync gets it if the remote still has it"},
+		{80, []task.MissingImage{removed}, "image 2 a long name a long name a long name a long name a long name a …: removed"},
+		{80, []task.MissingImage{removed, short}, "image 2 a long name a long name a long name a…: removed · image 3 b.png: removed"},
+	} {
+		got := missingImages(c.missing, c.width)
+		if got != c.want || ansi.StringWidth(got) > c.width {
+			t.Errorf("at %d: %q (%d wide), want %q", c.width, got, ansi.StringWidth(got), c.want)
+		}
+	}
+
+	r := newImageRig(t)
+	r.withImages(t, testImage(1, long))
+	r.src.away = map[string]task.ImageState{testImage(1, long).Hash: task.ImageAway}
+	sized(r.Model, 80, 12)
+	send(r.Model, "o")
+	if s := statusLine(r.Model); !strings.Contains(s, "image 1: "+render.MissingReason(task.ImageAway)) {
+		t.Errorf("bar = %q, want the whole reason", s)
+	}
 }
 
 // lateRig is an imageRig with a step c1, for a revert that asks about one

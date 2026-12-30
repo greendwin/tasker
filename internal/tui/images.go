@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/greendwin/tasker/internal/desktop"
 	"github.com/greendwin/tasker/internal/picture"
@@ -265,7 +266,7 @@ func (m *Model) imagesRead(r imageRead, imgs []picture.Prepared, err error) tea.
 	e := r.row
 	switch {
 	case e == nil && err != nil:
-		m.reportError(err)
+		m.reportImageError(err)
 	case e == nil:
 		m.attach(r.to, imgs)
 	case e != m.edit || e.gone:
@@ -299,12 +300,12 @@ func (m *Model) attach(to attachTarget, imgs []picture.Prepared) {
 	})
 	m.rebuild()
 	if len(added) > 0 { // with an error too: the images are on the task
-		m.report(attachedText(added, ref), false)
+		m.reportImages(attachedText(added, ref), false)
 	}
 	if err != nil {
-		m.reportError(err)
+		m.reportImageError(err)
 	} else if warning != "" {
-		m.report(warning, true)
+		m.reportImages(warning, true)
 	}
 }
 
@@ -339,7 +340,7 @@ func (m *Model) openImages() tea.Cmd {
 		return nil
 	}
 	if len(missing) > 0 {
-		m.setStatus(missingImages(missing), true)
+		m.setStatus(missingImages(missing, m.width), true)
 	}
 	if len(files) == 0 {
 		return nil
@@ -351,16 +352,30 @@ func (m *Model) openImages() tea.Cmd {
 func (m *Model) imagesOpened(msg openedMsg) {
 	m.images.opening = 0
 	if msg.err != nil {
-		m.reportError(msg.err)
+		m.reportImageError(msg.err)
 	}
 }
 
-// missingImages names each image that is not here, with the reason.
-func missingImages(missing []task.MissingImage) string {
-	said := make([]string, len(missing))
-	for i, im := range missing {
-		which := strings.TrimSpace(fmt.Sprintf("image %d %s", im.Image.Number, render.StripControl(im.Image.Name)))
-		said[i] = which + ": " + render.MissingReason(im.State)
+// missingImages names each image that is not here, with the reason, in width
+// cells if it can: a long name is cut, or left out, before a reason is.
+func missingImages(missing []task.MissingImage, width int) string {
+	longest := 0
+	for _, im := range missing {
+		longest = max(longest, ansi.StringWidth(render.StripControl(im.Image.Name)))
 	}
-	return strings.Join(said, msgSep)
+	const shortest = 4 // less of a name says nothing
+	for most := min(longest, width); ; most-- {
+		if most < shortest {
+			most = 0
+		}
+		said := make([]string, len(missing))
+		for i, im := range missing {
+			name := ansi.Truncate(render.StripControl(im.Image.Name), most, "…")
+			which := strings.TrimSpace(fmt.Sprintf("image %d %s", im.Image.Number, name))
+			said[i] = which + ": " + render.MissingReason(im.State)
+		}
+		if s := strings.Join(said, msgSep); most == 0 || ansi.StringWidth(s) <= width {
+			return s
+		}
+	}
 }

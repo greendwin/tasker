@@ -32,6 +32,8 @@ type syncState struct {
 	// for its place on the bar.
 	result   *SyncResult
 	resultAt time.Time
+	// imageResult is the part of result that came from work on images.
+	imageResult *SyncResult
 
 	// remote and unsynced are the last count's; remote is "" while it is not
 	// known.
@@ -63,9 +65,12 @@ func (m *Model) startSync() tea.Cmd {
 		return nil
 	}
 	m.sync.running = true
+	// The new sync answers for the one before; what became of an image was asked
+	// for apart.
 	if !m.resultUnread() {
-		m.sync.result = nil
+		m.sync.imageResult = nil
 	}
+	m.sync.result = m.sync.imageResult
 	return func() tea.Msg { return syncedMsg{run()} }
 }
 
@@ -80,11 +85,26 @@ func (m *Model) synced(r SyncResult) tea.Cmd {
 // report puts on the bar how work in the background ended. It follows a result
 // that was not up long enough to be read.
 func (m *Model) report(text string, warn bool) {
-	r := &SyncResult{Text: render.StripControl(oneLine(text)), Warn: warn}
-	if old := m.sync.result; m.resultUnread() {
-		r.Text, r.Warn = old.Text+msgSep+r.Text, old.Warn || warn
+	if !m.resultUnread() {
+		m.sync.result, m.sync.imageResult = nil, nil
 	}
-	m.sync.result, m.sync.resultAt = r, time.Time{}
+	m.sync.result = m.sync.result.and(SyncResult{Text: render.StripControl(oneLine(text)), Warn: warn})
+	m.sync.resultAt = time.Time{}
+}
+
+// reportImages is report for work on images, which a new sync leaves on the bar
+// until it was up long enough.
+func (m *Model) reportImages(text string, warn bool) {
+	m.report(text, warn)
+	m.sync.imageResult = m.sync.imageResult.and(SyncResult{Text: render.StripControl(oneLine(text)), Warn: warn})
+}
+
+// and is r followed by next; r may be nil.
+func (r *SyncResult) and(next SyncResult) *SyncResult {
+	if r != nil {
+		next.Text, next.Warn = r.Text+msgSep+next.Text, r.Warn || next.Warn
+	}
+	return &next
 }
 
 // resultUnread reports whether there is a result that waits for its place on the
@@ -93,9 +113,9 @@ func (m *Model) resultUnread() bool {
 	return m.sync.result != nil && (m.sync.resultAt.IsZero() || m.now().Sub(m.sync.resultAt) < resultStays)
 }
 
-// reportError is report for an error, worded as setError does.
-func (m *Model) reportError(err error) {
-	m.report(strings.TrimPrefix(err.Error(), "tasker: "), true)
+// reportImageError is reportImages for an error, worded as setError does.
+func (m *Model) reportImageError(err error) {
+	m.reportImages(strings.TrimPrefix(err.Error(), "tasker: "), true)
 }
 
 // newVersionMsg carries the answer of Options.NewVersion.
