@@ -149,16 +149,32 @@ func filesIn(hashes, set map[string]bool) []string {
 
 // stillCleaned reads the board again and gives those of hashes that may be
 // deleted. It comes right before their deletion: a task may start to use a
-// file again at any time.
-func (s *syncer) stillCleaned(hashes []string) ([]string, error) {
+// file again at any time. While the board here is not the one the remote has,
+// that is none: what changed since the push is not published, and the remote's
+// board may still want the file. The next sync decides then.
+func (s *syncer) stillCleaned(ctx context.Context, hashes []string) ([]string, error) {
 	if len(hashes) == 0 {
 		return nil, nil
+	}
+	// Looked at on both sides of the read, so that it is this board that was read.
+	if published, err := s.boardPublished(ctx); err != nil || !published {
+		return nil, err
 	}
 	uses, err := s.fileUses()
 	if err != nil || !uses.Settled {
 		return nil, err
 	}
+	if published, err := s.boardPublished(ctx); err != nil || !published {
+		return nil, err
+	}
 	return slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return !uses.Cleaned[h] }), nil
+}
+
+// boardPublished reports whether the board here is the one this sync left on the
+// remote.
+func (s *syncer) boardPublished(ctx context.Context) (bool, error) {
+	tip, err := optionalRef(ctx, s.objs.objects, s.objs.gitDir, boardRefNamespace, boardRefKey)
+	return tip != "" && tip == s.remoteBoard, err
 }
 
 // pushFiles sends the wanted ones of held that the remote lacks. One that no
@@ -211,7 +227,7 @@ func (s *syncer) deleteFiles(ctx context.Context, held map[string]bool, uses tas
 	onlyHere := slices.DeleteFunc(filesIn(held, uses.Cleaned), func(h string) bool { return s.remoteFiles[h] })
 	var refused refusals
 	for chunk := range slices.Chunk(onRemote, maxFileRefspecs) {
-		cleaned, err := s.stillCleaned(chunk)
+		cleaned, err := s.stillCleaned(ctx, chunk)
 		if err != nil {
 			return err
 		}
@@ -273,15 +289,25 @@ func (s *syncer) deleteOnRemote(ctx context.Context, hashes []string, refused *r
 }
 
 // deleteHere deletes the refs here of those of hashes that are still cleaned up.
+// They all stay when the board moves meanwhile: an attach may have landed.
 func (s *syncer) deleteHere(ctx context.Context, hashes []string) error {
-	cleaned, err := s.stillCleaned(hashes)
+	cleaned, err := s.stillCleaned(ctx, hashes)
 	if err != nil {
 		return err
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return dropFileRefs(s.objs.gitDir, cleaned)
+	if s.hooks.dropping != nil {
+		s.hooks.dropping()
+	}
+	err = dropFileRefs(s.objs.gitDir, cleaned, s.remoteBoard.String())
+	if err != nil {
+		if published, tipErr := s.boardPublished(ctx); tipErr == nil && !published {
+			return nil
+		}
+	}
+	return err
 }
 
 // pushRefs pushes file refspecs and returns git's porcelain output. Refs the

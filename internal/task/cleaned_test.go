@@ -46,6 +46,8 @@ func TestCleanedMark(t *testing.T) {
 		"t:cleaned:" + hashA + ":" + over + ":9",
 		"t:cleaned:" + hashA + ":5:" + over,
 		"t:cleaned:" + hashA + ":99999999999999999999:9",
+		"t:cleaned:" + hashA + ":05:9",
+		"t:cleaned:" + hashA + ":5:09",
 		"t:file:" + hashA + ":5:9",
 	}
 	for _, label := range refused {

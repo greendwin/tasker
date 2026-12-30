@@ -624,6 +624,7 @@ func TestReplaceCleanedWithItself(t *testing.T) {
 		old := attach(t, a, id, p, p)
 		syncMoves(t, dir, 1, 0)
 		markCleaned(t, dir, id, old[0])
+		markCleaned(t, dir, id, old[1])
 		syncMoves(t, dir, 0, 0)
 		wantHeld(t, "the remote", remote, old[0].Hash, false)
 		wantHeld(t, "A", dir, old[0].Hash, false)
@@ -652,6 +653,25 @@ func TestReplaceCleanedWithItself(t *testing.T) {
 		}
 		wantHeld(t, "the remote", remote, again.Hash, true)
 		wantHeld(t, "A", dir, again.Hash, true)
+	})
+}
+
+// A mark for one of them must not cover another.
+func TestAttachTheSameTwiceAtOnce(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		p, other := testPicture(t, "a.png", 1), testPicture(t, "b.png", 2)
+		now := time.Unix(1798639200, 0)
+		a.SetFileNowForTest(now)
+		files := attach(t, a, id, p, other, p, p)
+		for i, want := range []int64{0, 0, 1, 2} {
+			if got := files[i].Added.Unix() - now.Unix(); got != want {
+				t.Errorf("file %d was added %d s after the attach, want %d", files[i].Number, got, want)
+			}
+		}
 	})
 }
 

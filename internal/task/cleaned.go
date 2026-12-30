@@ -24,8 +24,7 @@ func (m CleanedMark) Label() string {
 	return CleanedPrefix + m.Hash + ":" + strconv.FormatInt(m.Added.Unix(), 10) + ":" + strconv.FormatInt(m.When.Unix(), 10)
 }
 
-// ParseCleaned reads a mark, and like ParseFile refuses all but what Label
-// writes.
+// ParseCleaned reads a mark, and refuses all but what Label writes.
 func ParseCleaned(label string) (CleanedMark, bool) {
 	rest, ok := strings.CutPrefix(label, CleanedPrefix)
 	if !ok {
@@ -40,7 +39,11 @@ func ParseCleaned(label string) (CleanedMark, bool) {
 	if !ok1 || !ok2 {
 		return CleanedMark{}, false
 	}
-	return CleanedMark{Hash: parts[0], Added: added, When: when}, true
+	m := CleanedMark{Hash: parts[0], Added: added, When: when}
+	if m.Label() != label { // leading zeros
+		return CleanedMark{}, false
+	}
+	return m, true
 }
 
 // Covers reports whether the mark says that f was cleaned up.

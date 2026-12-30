@@ -67,10 +67,10 @@ type Source interface {
 	// Files is the files of a task, all without numbers, and those that
 	// are not here.
 	Files(ref string, numbers []int) ([]task.FileContent, []task.MissingFile, error)
-	// FileState is where a file stands, remembered until Reload or
-	// RefreshFiles.
+	// FileState is where a file stands. Which files are held here is
+	// remembered until Reload or RefreshFiles.
 	FileState(img task.File) task.FileState
-	// RefreshFiles forgets what FileState remembers.
+	// RefreshFiles forgets which files are held here.
 	RefreshFiles()
 	// NewCategory creates a category and returns it.
 	NewCategory(name string) (*task.Category, error)

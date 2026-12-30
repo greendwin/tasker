@@ -69,6 +69,8 @@ type syncHooks struct {
 	// partial is called once keepPartial's commit has landed, before it is
 	// classified.
 	partial func()
+	// dropping is called right before the refs of cleaned up files here go.
+	dropping func()
 	// closeRepo replaces closing the sync's repository.
 	closeRepo func(r repository.Repo) error
 	// ps replaces the ps that lists what an interactive git started. Unix only.

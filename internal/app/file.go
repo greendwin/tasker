@@ -50,6 +50,7 @@ func (a *App) AttachFiles(ref string, imgs []picture.Prepared) ([]task.File, err
 		if records[i], err = a.storeFile(past, img, last+1+i, img.Name); err != nil {
 			return nil, err
 		}
+		past.Files = append(past.Files, records[i]) // the next may have the same content
 	}
 	return a.labelFiles(t.ID, records, nil)
 }

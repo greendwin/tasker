@@ -106,8 +106,11 @@ func (r *Repo) ReadFileData(hash string) ([]byte, error) {
 func (r *Repo) FileRefs() (map[string]bool, error) { return fileRefs(r.board.ref.gitDir) }
 
 // DropFiles deletes the refs of the files, those that are held here. git
-// frees the space itself, at a later gc.
-func (r *Repo) DropFiles(hashes []string) error { return dropFileRefs(r.board.ref.gitDir, hashes) }
+// frees the space itself, at a later gc. It does not look at the board: an
+// attach that lands since the caller did loses its file.
+func (r *Repo) DropFiles(hashes []string) error {
+	return dropFileRefs(r.board.ref.gitDir, hashes, "")
+}
 
 // FileUses is what the board makes of the files its tickets name. When the
 // board moved meanwhile it is not settled: a ticket may use a file again.
@@ -184,8 +187,10 @@ func fileRefs(gitDir string) (map[string]bool, error) {
 	return held, nil
 }
 
-// dropFileRefs deletes the refs of hashes that fileRefs lists, all or none.
-func dropFileRefs(gitDir string, hashes []string) error {
+// dropFileRefs deletes the refs of hashes that fileRefs lists, all or none. It
+// fails, and deletes none, when the board is not at the commit board by then;
+// "" is any.
+func dropFileRefs(gitDir string, hashes []string, board string) error {
 	if len(hashes) == 0 {
 		return nil
 	}
@@ -204,6 +209,9 @@ func dropFileRefs(gitDir string, hashes []string) error {
 	}
 	if cmds.Len() == 0 {
 		return nil
+	}
+	if board != "" {
+		cmds.WriteString("verify " + boardRefName + " " + board + "\n")
 	}
 	if err := updateRefs(gitDir, cmds.String()); err != nil {
 		return fmt.Errorf("tasker: deleting file refs: %w", err)

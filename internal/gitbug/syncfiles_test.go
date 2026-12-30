@@ -859,14 +859,20 @@ func markLabel(hash string, added int64) string {
 // syncBoard syncs dir as its board says, without a warning.
 func syncBoard(t *testing.T, dir string) SyncResult {
 	t.Helper()
-	res := syncFilesOK(t, dir, func() (task.FileUses, error) {
+	return syncBoardWith(t, dir, syncHooks{})
+}
+
+func syncBoardWith(t *testing.T, dir string, hooks syncHooks) SyncResult {
+	t.Helper()
+	res, err := Sync(dir, SyncOptions{Stderr: io.Discard, hooks: hooks, FileUses: func() (task.FileUses, error) {
 		r, err := Open(dir)
 		if err != nil {
 			return task.FileUses{}, err
 		}
 		defer func() { _ = r.Close() }()
 		return r.FileUses()
-	})
+	}})
+	ok(t, err)
 	if len(res.Warnings) != 0 {
 		t.Errorf("warnings = %q, want none", res.Warnings)
 	}
@@ -1067,6 +1073,106 @@ func TestSyncKeepsAFileCleanedOnOneTicket(t *testing.T) {
 		syncAll()
 		s.want(t, "on another ticket", true)
 	})
+}
+
+// What the board here says once it was pushed is not published yet: the
+// remote's board may still want the file.
+func TestSyncDeletesNothingByAnUnpublishedChange(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ before, add, remove func(s fileRepos) []string }{
+		"a record removed": {
+			before: func(s fileRepos) []string {
+				return []string{markLabel(s.hash, addedAt), fileLabel(2, s.hash, addedAt+9, "again.png")}
+			},
+			remove: func(s fileRepos) []string { return []string{fileLabel(2, s.hash, addedAt+9, "again.png")} },
+		},
+		"a mark written": {
+			add: func(s fileRepos) []string { return []string{markLabel(s.hash, addedAt)} },
+		},
+	} {
+		labels := func(s fileRepos, of func(s fileRepos) []string) []string {
+			if of == nil {
+				return nil
+			}
+			return of(s)
+		}
+		for _, undone := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, undone %v", name, undone), func(t *testing.T) {
+				t.Parallel()
+				s := sharedFile(t)
+				change(t, s.a, func(r *Repo) {
+					ok(t, r.SetLabels(s.id, labels(s, tc.before), nil))
+					create(t, r, "To push")
+				})
+				add, remove := labels(s, tc.add), labels(s, tc.remove)
+				syncBoardWith(t, s.a, syncHooks{pushed: sync.OnceFunc(func() {
+					change(t, s.a, func(r *Repo) { ok(t, r.SetLabels(s.id, add, remove)) })
+				})})
+				s.want(t, "changed after the push", true)
+				if undone {
+					change(t, s.a, func(r *Repo) { ok(t, r.SetLabels(s.id, remove, add)) })
+				}
+				for _, dir := range []string{s.a, s.b} {
+					syncBoard(t, dir)
+				}
+				s.want(t, "synced again", undone)
+			})
+		}
+	}
+}
+
+// The board read right before a deletion must be the published one, and not
+// one that comes or goes while it is read.
+func TestSyncDeletesOnlyByThePublishedBoard(t *testing.T) {
+	t.Parallel()
+
+	for name, movesAt := range map[string][]int{"moves on while read": {2}, "comes back while read": {1, 2}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			remote := newRemote(t)
+			a := newClone(t, remote)
+			writeTask(t, a, "A")
+			putFiles(t, a, 1)
+			syncFilesOK(t, a, allWanted)
+			published := refOf(t, a, boardRefName)
+			next := runGit(t, a, "commit-tree", published+"^{tree}", "-p", published, "-m", "next")
+			asked := 0
+			syncFilesOK(t, a, func() (task.FileUses, error) {
+				if asked++; slices.Contains(movesAt, asked) {
+					to := next
+					if refOf(t, a, boardRefName) == next {
+						to = published
+					}
+					runGit(t, a, "update-ref", boardRefName, to)
+				}
+				return allCleaned()
+			})
+			if asked < movesAt[0] || countRefs(t, remote) != 1 || countRefs(t, a) != 1 {
+				t.Errorf("asked %d times; the remote has %d and A %d, want both to keep the file", asked, countRefs(t, remote), countRefs(t, a))
+			}
+		})
+	}
+}
+
+// An attach can land whole between the last look at the board and the deletion.
+func TestSyncKeepsAFileAttachedRightBeforeItsRefGoes(t *testing.T) {
+	t.Parallel()
+
+	s := sharedFile(t)
+	s.mark(t, s.a)
+	syncBoardWith(t, s.a, syncHooks{dropping: sync.OnceFunc(func() {
+		change(t, s.a, func(r *Repo) {
+			ok(t, r.SetLabels(s.id, []string{fileLabel(2, s.hash, addedAt+9, "again.png")}, nil))
+			ok(t, r.HoldFile(s.hash))
+		})
+	})})
+	if refOf(t, s.a, fileRefPrefix+s.hash) == "" {
+		t.Error("the file attached meanwhile is gone")
+	}
+	syncBoard(t, s.a)
+	syncBoard(t, s.b)
+	s.want(t, "attached again", true)
 }
 
 func TestSyncLeavesUnnamedFiles(t *testing.T) {
