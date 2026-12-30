@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/greendwin/tasker/internal/render"
 )
 
 // osRelease is where Linux names its kernel.
@@ -23,11 +25,11 @@ func isWSL(osrelease string) bool {
 func (h host) linuxPath(ctx context.Context, path string) (string, error) {
 	out, exit, err := h.run(ctx, "wslpath", "-u", path)
 	if err != nil {
-		return "", fmt.Errorf("tasker: %s: %w", path, err)
+		return "", fmt.Errorf("tasker: %s: %w", render.StripControl(path), err)
 	}
 	linux := strings.TrimSuffix(string(out), "\n")
 	if exit != 0 || !strings.HasPrefix(linux, "/") {
-		return "", fmt.Errorf("tasker: WSL has no path to %s", path)
+		return "", fmt.Errorf("tasker: WSL has no path to %s", render.StripControl(path))
 	}
 	return linux, nil
 }

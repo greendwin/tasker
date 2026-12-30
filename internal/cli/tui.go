@@ -46,19 +46,14 @@ var herdrPaste = regexp.MustCompile(`^herdr-paste-[0-9]+\.[A-Za-z0-9]+$`)
 // readPasted is the files a paste names as tasker attach stores them: all of
 // them, or the first error.
 func readPasted(text string) ([]attachment.Prepared, error) {
-	var files []attachment.Prepared
-	for _, path := range desktop.PastedFiles(text) {
-		file := filepath.Base(path)
-		p, err := prepareFile(path, file, attachFlags{})
-		if err != nil {
-			return nil, err
+	paths := desktop.PastedFiles(text)
+	files, err := prepareFiles(paths, attachFlags{})
+	for i := range files {
+		if herdrPaste.MatchString(filepath.Base(paths[i])) {
+			files[i].Name = ""
 		}
-		if herdrPaste.MatchString(file) {
-			p.Name = ""
-		}
-		files = append(files, p)
 	}
-	return files, nil
+	return files, err
 }
 
 func newTUICmd(e *env) *cobra.Command {

@@ -146,8 +146,28 @@ func (e *env) prepareClipboard(ctx context.Context, f attachFlags) ([]attachment
 	if err := f.allow(len(held.Files)); err != nil {
 		return nil, err
 	}
+	return prepareFiles(held.Files, f)
+}
+
+// maxTogether is how many bytes the files of a clipboard or a paste may take
+// in all, as they are held in memory together.
+const maxTogether = 100 << 20
+
+// prepareFiles prepares the files of a clipboard or a paste: all of them, or
+// the first error.
+func prepareFiles(paths []string, f attachFlags) ([]attachment.Prepared, error) {
+	var total int64
+	for _, path := range paths {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			total += info.Size()
+		}
+	}
+	if len(paths) > 1 && total > maxTogether { // one alone has a limit of its own
+		return nil, fmt.Errorf("tasker: the files take %s together, more than the %d MB that can be attached at once",
+			picture.Size(int(total)), maxTogether>>20)
+	}
 	var prepared []attachment.Prepared
-	for _, path := range held.Files {
+	for _, path := range paths {
 		p, err := prepareFile(path, filepath.Base(path), f)
 		if err != nil {
 			return nil, err
@@ -158,8 +178,14 @@ func (e *env) prepareClipboard(ctx context.Context, f attachFlags) ([]attachment
 }
 
 // prepareFile reads the file to attach, which errors call file, and prepares
-// it. It keeps its name unless the flags say otherwise.
-func prepareFile(path, file string, f attachFlags) (attachment.Prepared, error) {
+// it. It keeps its name unless the flags say otherwise. The names in an error
+// are safe to print.
+func prepareFile(path, file string, f attachFlags) (_ attachment.Prepared, err error) {
+	defer func() {
+		if err != nil {
+			err = errors.New(render.StripControl(err.Error()))
+		}
+	}()
 	data, err := readGiven(path, file)
 	if err != nil {
 		return attachment.Prepared{}, err

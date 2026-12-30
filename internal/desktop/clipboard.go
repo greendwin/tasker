@@ -12,12 +12,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/greendwin/tasker/internal/render"
 )
 
 // Content is what the clipboard holds: the paths of files copied in a file
@@ -60,11 +63,12 @@ if ([System.Windows.Forms.Clipboard]::ContainsFileDropList()) {
 }
 if ([System.Windows.Forms.Clipboard]::ContainsImage()) {
   $img = [System.Windows.Forms.Clipboard]::GetImage()
-  if ($null -eq $img) { exit 3 }
-  $ms = New-Object System.IO.MemoryStream
-  $img.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-  [Console]::Out.Write([Convert]::ToBase64String($ms.ToArray()))
-  exit 0
+  if ($null -ne $img) {
+    $ms = New-Object System.IO.MemoryStream
+    $img.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+    [Console]::Out.Write([Convert]::ToBase64String($ms.ToArray()))
+    exit 0
+  }
 }
 if ([System.Windows.Forms.Clipboard]::ContainsText()) { exit 4 }
 exit 3`
@@ -104,6 +108,7 @@ type host struct {
 	run      func(ctx context.Context, argv ...string) (stdout []byte, exit int, err error)
 	start    func(argv ...string) error
 	cacheDir func() (string, error)
+	hostname func() (string, error)
 }
 
 // system is the host tasker runs on.
@@ -116,6 +121,7 @@ func system() host {
 		run:      runCommand,
 		start:    startCommand,
 		cacheDir: os.UserCacheDir,
+		hostname: os.Hostname,
 	}
 }
 
@@ -299,7 +305,7 @@ func (h host) readLinux(ctx context.Context) (Content, error) {
 		if exit != 0 {
 			return Content{}, exited(tool, exit)
 		}
-		if files, err := listedFiles(string(out)); err != nil || len(files) > 0 {
+		if files, err := h.listedFiles(string(out)); err != nil || len(files) > 0 {
 			return Content{Files: files}, err
 		}
 	}
@@ -315,20 +321,42 @@ func (h host) readLinux(ctx context.Context) (Content, error) {
 	return Content{}, nothing(slices.ContainsFunc(types, isText))
 }
 
-// listedFiles is the files of a list of addresses. Its other lines are left
-// out: web addresses, comments and GNOME's "copy" or "cut".
-func listedFiles(list string) ([]string, error) {
+// listedFiles is the files of a list of addresses. Web addresses, comments and
+// GNOME's "copy" or "cut" are left out; a file that is elsewhere is an error.
+func (h host) listedFiles(list string) ([]string, error) {
 	var files []string
 	for _, line := range strings.Split(list, "\n") {
-		path, ok, err := addressPath(strings.TrimSpace(line))
+		line = strings.TrimSpace(line)
+		scheme, _, _ := strings.Cut(strings.ToLower(line), ":")
+		if line == "" || line[0] == '#' || line == "copy" || line == "cut" || scheme == "http" || scheme == "https" {
+			continue
+		}
+		path, ok, err := h.addressPath(line)
 		if err != nil {
 			return nil, errAnswer
 		}
-		if ok {
-			files = append(files, path)
+		if !ok {
+			return nil, elsewhere(line)
 		}
+		files = append(files, path)
 	}
 	return files, nil
+}
+
+// elsewhere is the error for the address of a file that is not on this
+// machine. It tells the file's name alone: the rest may hold a password.
+func elsewhere(address string) error {
+	_, rest, ok := strings.Cut(address, "://")
+	if i := strings.IndexAny(rest, "?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	_, path, ok2 := strings.Cut(strings.TrimRight(rest, "/"), "/")
+	name, err := url.PathUnescape(path[strings.LastIndex(path, "/")+1:])
+	name = render.StripControl(name)
+	if !ok || !ok2 || err != nil || name == "" {
+		return errAnswer
+	}
+	return fmt.Errorf("tasker: %s is not on this machine", name)
 }
 
 // isText reports whether a type on a Linux clipboard is one of text; the names

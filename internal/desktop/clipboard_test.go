@@ -32,6 +32,7 @@ func fakeHost(goos string, env map[string]string, tools []string, reply func(arg
 			calls = append(calls, call{argv})
 			return reply(argv)
 		},
+		hostname: func() (string, error) { return "Desk", nil },
 	}, &calls
 }
 
@@ -74,8 +75,8 @@ func TestReadClipboardFiles(t *testing.T) {
 	wayland, x11 := map[string]string{"WAYLAND_DISPLAY": "w"}, map[string]string{"DISPLAY": ":0"}
 	tools := []string{"powershell.exe", "wl-paste", "xclip"}
 	list := "# copied\r\nfile:///x/a%20b.log\r\nfile://localhost/x/%E7%94%BB%E9%9D%A2.txt\r\n" +
-		"https://x.org/c.txt\r\nfile://server/x/d.txt\r\n"
-	linux := []string{"/x/a b.log", "/x/画面.txt"}
+		"https://x.org/c.txt\r\n\r\nHTTP://x.org/d.txt\r\nfile://desk/x/e.txt\r\nfile:/x/f.txt\r\n"
+	linux := []string{"/x/a b.log", "/x/画面.txt", "/x/e.txt", "/x/f.txt"}
 	for _, c := range []struct {
 		name, goos string
 		env        map[string]string
@@ -85,16 +86,49 @@ func TestReadClipboardFiles(t *testing.T) {
 		{"windows", "windows", nil, func([]string) ([]byte, int, error) {
 			return []byte(windowsFiles(`C:\x\a b.log`, `D:\画面.txt`, `\\server\share\c.txt`)), 0, nil
 		}, []string{`C:\x\a b.log`, `D:\画面.txt`, `\\server\share\c.txt`}},
-		{"mac", "darwin", nil, macReply(`["/x/a b.log","/x/画面.txt"]`, "", 1), linux},
+		{"mac", "darwin", nil, macReply(`["/x/a b.log","/x/画面.txt"]`, "", 1), linux[:2]},
 		{"wayland", "linux", wayland, linuxReply(map[string]string{"text/uri-list": list, "text/plain": "/x"}), linux},
 		{"x11", "linux", x11, linuxReply(map[string]string{"text/uri-list": list, "text/plain": "/x"}), linux},
 		{"gnome", "linux", wayland, linuxReply(map[string]string{
-			"x-special/gnome-copied-files": "copy\nfile:///x/a%20b.log\nfile:///x/%E7%94%BB%E9%9D%A2.txt"}), linux},
+			"x-special/gnome-copied-files": "cut\nfile:///x/a%20b.log\nfile:///x/%E7%94%BB%E9%9D%A2.txt"}), linux[:2]},
 	} {
 		h, _ := fakeHost(c.goos, c.env, tools, c.reply)
 		got, err := h.readClipboard(t.Context())
 		if err != nil || !slices.Equal(got.Files, c.want) || got.Image != nil {
 			t.Errorf("%s: got %q, %v; want the files %q", c.name, got, err, c.want)
+		}
+	}
+}
+
+// A copied file that is elsewhere is not left out in silence, nor is the image
+// beside it, which may be its icon, taken for it.
+func TestReadClipboardFilesElsewhere(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ list, name string }{
+		{"file:///x/a.log\r\nfile://server/x/d%20e.txt\r\n", "d e.txt"},
+		{"file://server/x/d.txt", "d.txt"},
+		{"smb://server/share/%E7%94%BB%E9%9D%A2.txt", "画面.txt"},
+		{"sftp://user:secret@server/x/folder/", "folder"},
+		{"smb://server/x/a%1b%5B31m%0Ab.txt?secret#secret", "a[31mb.txt"},
+	} {
+		for _, types := range []map[string]string{
+			{"text/uri-list": c.list, "text/plain": c.list},
+			{"text/uri-list": c.list, "image/png": "PNGDATA"},
+			{"x-special/gnome-copied-files": "copy\n" + c.list},
+		} {
+			h, _ := fakeHost("linux", map[string]string{"DISPLAY": ":0"}, []string{"xclip"}, linuxReply(types))
+			got, err := h.readClipboard(t.Context())
+			if want := "tasker: " + c.name + " is not on this machine"; err == nil || err.Error() != want || got.Files != nil || got.Image != nil {
+				t.Errorf("%q: got %q, %v; want %q", types, got, err, want)
+			}
+		}
+	}
+	// What has no name of a file is not quoted.
+	for _, list := range []string{"sftp://user:secret@server", "smb://server/", "mailto:secret@x.org", "secret", "smb://server/secret%zz"} {
+		h, _ := fakeHost("linux", map[string]string{"DISPLAY": ":0"}, []string{"xclip"}, linuxReply(map[string]string{"text/uri-list": list}))
+		got, err := h.readClipboard(t.Context())
+		if err == nil || errors.Is(err, ErrText) || errors.Is(err, ErrNothing) || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%q: got %q, %v; want an error that does not quote it", list, got, err)
 		}
 	}
 }
@@ -128,6 +162,11 @@ func TestReadClipboardFilesWSL(t *testing.T) {
 	}
 	if len(*calls) != 1+len(copied) {
 		t.Errorf("ran %q; want PowerShell once", *calls)
+	}
+
+	copied = []string{"\\\\wsl$\\Other\\a\x1b[31m.txt"}
+	if _, err := h.readClipboard(t.Context()); err == nil || strings.Contains(err.Error(), "\x1b") {
+		t.Errorf("got %q; want an error without control characters", err)
 	}
 
 	copied = []string{`C:\x\a b.log`, `\\server\share\c.txt`}
@@ -205,7 +244,10 @@ func TestReadClipboardPrefersFiles(t *testing.T) {
 	if got, err := h.readClipboard(t.Context()); err != nil || !slices.Equal(got.Files, []string{"/x/a.log"}) || got.Image != nil {
 		t.Errorf("mac: got %q, %v", got, err)
 	}
-	// On Windows the script decides.
+	// On Windows the script decides. An image it cannot get does not end it.
+	if strings.Contains(powershellScript, "{ exit 3 }") {
+		t.Error("the script ends before it has asked for text")
+	}
 	files, image := strings.Index(powershellScript, "ContainsFileDropList()"), strings.Index(powershellScript, "ContainsImage()")
 	if text := strings.Index(powershellScript, "ContainsText()"); files < 0 || image < files || text < image {
 		t.Errorf("the script asks for files at %d, an image at %d, text at %d", files, image, text)

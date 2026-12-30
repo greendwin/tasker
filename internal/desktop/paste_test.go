@@ -64,6 +64,8 @@ func TestPastedFiles(t *testing.T) {
 		{name: "address", text: uri(b), want: []string{b}},
 		{name: "address with a host", text: strings.Replace(uri(b), "file://", "file://localhost", 1), want: []string{b}},
 
+		{name: "address with this host", text: strings.Replace(uri(b), "file://", "file://desk", 1), want: []string{b}},
+
 		{name: "another host", text: strings.Replace(uri(b), "file://", "file://example.com", 1)},
 		{name: "broken address", text: "file:///%zz.png"},
 		{name: "missing file", text: a + "x"},

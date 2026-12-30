@@ -134,7 +134,7 @@ func (h host) pastedFile(ctx context.Context, p string) string {
 	if strings.HasPrefix(p, "file://") {
 		var ok bool
 		var err error
-		if p, ok, err = addressPath(p); !ok || err != nil {
+		if p, ok, err = h.addressPath(p); !ok || err != nil {
 			return ""
 		}
 		if windowsPath(p[1:]) {
@@ -157,14 +157,29 @@ func (h host) pastedFile(ctx context.Context, p string) string {
 	return p
 }
 
-// addressPath is the full path that a file:// address names, with its % codes
+// addressPath is the full path that a file: address names, with its % codes
 // taken out. ok is false for any other address and for one on another host.
-func addressPath(address string) (path string, ok bool, err error) {
-	rest, ok := strings.CutPrefix(address, "file://")
-	rest = strings.TrimPrefix(rest, "localhost")
+func (h host) addressPath(address string) (path string, ok bool, err error) {
+	rest, ok := strings.CutPrefix(address, "file:")
+	if on, found := strings.CutPrefix(rest, "//"); found {
+		slash := max(strings.Index(on, "/"), 0)
+		if !h.isHere(on[:slash]) {
+			return "", false, nil
+		}
+		rest = on[slash:]
+	}
 	if !ok || !strings.HasPrefix(rest, "/") {
 		return "", false, nil
 	}
 	path, err = url.PathUnescape(rest)
 	return path, err == nil, err
+}
+
+// isHere reports whether the host of an address is this machine.
+func (h host) isHere(name string) bool {
+	if name == "" || strings.EqualFold(name, "localhost") {
+		return true
+	}
+	own, err := h.hostname()
+	return err == nil && strings.EqualFold(name, own)
 }

@@ -210,6 +210,53 @@ func TestReadClipboardOneInTheWay(t *testing.T) {
 	}
 }
 
+// Files copied or pasted together are all held in memory, so there is a bound
+// on what they take, looked at before any is read.
+func TestFilesTogetherTooLarge(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	var paths []string
+	for _, name := range []string{"a.png", "b.png", "c.png"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// No picture: reading it would give another error.
+		if err := os.Truncate(path, 40<<20); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	const want = "tasker: the files take 120.0 MB together, more than the 100 MB that can be attached at once"
+	e := &env{clipboard: clipboardOf(desktop.Content{Files: paths}, nil)}
+	if got, err := e.readClipboard(t.Context()); got != nil || err == nil || err.Error() != want {
+		t.Errorf("clipboard: %d files, %v; want %q", len(got), err, want)
+	}
+	if got, err := readPasted(strings.Join(paths, "\n")); got != nil || err == nil || err.Error() != want {
+		t.Errorf("paste: %d files, %v; want %q", len(got), err, want)
+	}
+	e.clipboard = clipboardOf(desktop.Content{Files: paths[:2]}, nil)
+	if _, err := e.readClipboard(t.Context()); err == nil || !strings.Contains(err.Error(), "a.png takes 40.0 MB") {
+		t.Errorf("80 MB: %v; want the limit of one file", err)
+	}
+}
+
+// The name of a file may hold what a terminal acts on.
+func TestPrepareFileErrorsAreSafe(t *testing.T) {
+	t.Parallel()
+	const bad = "a\x1b[31m\u202e.txt"
+	folder := filepath.Join(t.TempDir(), "x")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{folder, filepath.Join(folder, bad)} { // refused, and not there
+		_, err := prepareFile(path, bad, attachFlags{})
+		if err == nil || strings.ContainsAny(err.Error(), "\x1b\u202e") || !strings.Contains(err.Error(), "a[31m.txt") && path == folder {
+			t.Errorf("%q: got %q", path, err)
+		}
+	}
+}
+
 func TestTUIReadsPastedFiles(t *testing.T) {
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 3, 2))); err != nil {
