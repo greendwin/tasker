@@ -1,0 +1,172 @@
+package render_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/render"
+	"github.com/greendwin/tasker/internal/task"
+)
+
+// mb is about tenths/10 MB, a little under so that it reads as that.
+func mb(tenths int64) int64 { return tenths * (1 << 20) / 10 }
+
+func ticket(alias, id string, status task.Status) *task.Task {
+	return &task.Task{Alias: alias, ID: id, Status: status}
+}
+
+// specCleanup is the report of the cleanup spec's example: 48 files in three
+// types, of which the two largest are the ones the example lists.
+func specCleanup() task.CleanupReport {
+	var files []task.CleanupFile
+	hex := func(n int) string { return fmt.Sprintf("%02x", n) + strings.Repeat("0", 38) }
+	add := func(typ string, n int, closed bool, totalKB int64) {
+		for i := 0; i < n; i++ {
+			kb := totalKB / int64(n)
+			if i == n-1 {
+				kb = totalKB - kb*int64(n-1)
+			}
+			st := task.StatusPending
+			if closed {
+				st = task.StatusDone
+			}
+			files = append(files, task.CleanupFile{
+				Hash: hex(len(files) + 0x10), Name: fmt.Sprintf("f%d.%s", len(files), typ), Type: typ,
+				Size: kb << 10, Here: true, Closed: closed, Tickets: []*task.Task{ticket("a1", "aaaaaaa1", st)},
+			})
+		}
+	}
+	add("png", 27, true, 4300)
+	add("png", 3, false, 300)
+	add("log", 2, true, 199)
+	add("md", 12, true, 307)
+	add("md", 2, false, 102)
+	files = append(files,
+		task.CleanupFile{Hash: "9523e52" + strings.Repeat("0", 33), Name: "crash.log", Type: "log", Size: 620 << 10, Here: true, Closed: true,
+			Tickets: []*task.Task{ticket("y1", "527a4fb0000", task.StatusDone)}},
+		task.CleanupFile{Hash: "0877c26" + strings.Repeat("0", 33), Name: "login-overlap.png", Type: "png", Size: 410 << 10, Here: true,
+			Tickets: []*task.Task{ticket("d9", "ee243580000", task.StatusInProgress)}},
+	)
+	// Largest first.
+	for i := 0; i < len(files); i++ {
+		for j := i + 1; j < len(files); j++ {
+			if files[j].Size > files[i].Size {
+				files[i], files[j] = files[j], files[i]
+			}
+		}
+	}
+	return task.CleanupReport{
+		History: mb(43),
+		Files:   files,
+		Unused: []task.CleanupFile{
+			{Hash: hex(1), Size: 100 << 10, Here: true}, {Hash: hex(2), Size: 100 << 10, Here: true}, {Hash: hex(3), Size: 100 << 10, Here: true},
+			{Hash: hex(4), Size: 50 << 10, Here: true}, {Hash: hex(5), Size: 50 << 10, Here: true},
+		},
+	}
+}
+
+func TestCleanupReport(t *testing.T) {
+	t.Parallel()
+
+	got := render.CleanupReport(specCleanup(), render.Options{})
+	head, rest, _ := strings.Cut(got, "Largest\n")
+	// The example lists two files; the report lists the ten largest.
+	wantHead := `Board history   4.3 MB   cannot be freed
+Files           6.1 MB   48 files
+
+  type  files     size   on closed tasks
+  png      31   4.9 MB   27 files, 4.2 MB
+  log       3   0.8 MB   3 files, 0.8 MB
+  md       14   0.4 MB   12 files, 0.3 MB
+
+On no task   5 files, 0.4 MB   tasker cleanup --unused
+
+`
+	if head != wantHead {
+		t.Errorf("report head:\n%s\nwant:\n%s", head, wantHead)
+	}
+	lines := strings.Split(strings.TrimRight(rest, "\n"), "\n")
+	if len(lines) != 10 {
+		t.Errorf("%d files listed, want the ten largest:\n%s", len(lines), rest)
+	}
+	for i, want := range []string{
+		"  9523e52  crash.log          620 KB  y1/527a4fb  done",
+		"  0877c26  login-overlap.png  410 KB  d9/ee24358  open",
+	} {
+		if i < len(lines) && lines[i] != want {
+			t.Errorf("largest line %d = %q, want %q", i, lines[i], want)
+		}
+	}
+}
+
+func cleanupFile(hash, name string, size int64, tickets ...*task.Task) task.CleanupFile {
+	f := task.CleanupFile{Hash: hash, Name: name, Type: "log", Size: size, Here: true, Tickets: tickets, Closed: true}
+	for _, t := range tickets {
+		f.Closed = f.Closed && t.Status.Closed()
+	}
+	return f
+}
+
+func TestCleanupReportDetails(t *testing.T) {
+	t.Parallel()
+
+	h := func(prefix string) string { return prefix + strings.Repeat("0", 40-len(prefix)) }
+	done, open := ticket("y1", "527a4fb0000", task.StatusDone), ticket("d9", "ee243580000", task.StatusPending)
+	r := task.CleanupReport{
+		History: mb(10),
+		Files: []task.CleanupFile{
+			cleanupFile(h("abcdef0123"), "tab\x1b[31m\tred.log", 300<<10, done, open, done),
+			cleanupFile(h("abcdef0124"), "b.log", 200<<10, done),
+			cleanupFile(h("1111111"), strings.Repeat("long", 40)+".log", 100<<10, open),
+			{Hash: h("2222222"), Name: "away.log", Type: "log", Size: -1, Tickets: []*task.Task{open}},
+			{Hash: h("3333333"), Name: "away2.log", Type: "log", Size: -1, Tickets: []*task.Task{open}},
+			{Hash: h("4444444"), Name: "away3.log", Type: "log", Size: -1, Tickets: []*task.Task{open}},
+		},
+	}
+	got := render.CleanupReport(r, render.Options{})
+	for _, want := range []string{
+		"  abcdef0123  tab[31mred.log ", // control characters stripped
+		"  abcdef0124  b.log ",          // the two alike get longer hashes; the others keep 7
+		"  1111111  ",
+		"  y1/527a4fb +2  open", // one ticket open; two more tickets
+		"Files           0.6 MB   3 files\n",
+		"\n3 files are not on this machine\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "On no task") || strings.Contains(got, "\x1b") || strings.Contains(got, "away.log") {
+		t.Errorf("report has what it should not:\n%s", got)
+	}
+	for line := range strings.Lines(got) {
+		if w := len([]rune(strings.TrimRight(line, "\n"))); w > 100 {
+			t.Errorf("a line of %d characters wrecks the table: %q", w, line)
+		}
+	}
+
+	r.Files, r.HasRemote = r.Files[:1], true
+	r.Unused = []task.CleanupFile{{Hash: h("5"), Size: 1 << 20, Here: true}}
+	r.Leftover, r.Unreadable = 2, 1
+	got = render.CleanupReport(r, render.Options{})
+	for _, want := range []string{
+		"On no task   1 file, 1.0 MB   tasker cleanup --unused (on this machine)\n",
+		"1 task this tasker cannot read might name them",
+		"2 files cleaned up are still here; the next cleanup or sync frees them",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestCleanupReportEmptyBoard(t *testing.T) {
+	t.Parallel()
+
+	got := render.CleanupReport(task.CleanupReport{History: mb(43)}, render.Options{})
+	want := "Board history   4.3 MB   cannot be freed\n\nNo files on the board.\n"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

@@ -267,3 +267,11 @@ func Size(bytes int) string {
 	tenths := (bytes*10 + mb - 1) / mb
 	return fmt.Sprintf("%d.%d MB", tenths/10, tenths%10)
 }
+
+// SizeMB writes a number of bytes in megabytes with one decimal, rounded up
+// as Size does, for sums that are read side by side.
+func SizeMB(bytes int64) string {
+	const mb = 1 << 20
+	tenths := (max(bytes, 0)*10 + mb - 1) / mb
+	return fmt.Sprintf("%d.%d MB", tenths/10, tenths%10)
+}

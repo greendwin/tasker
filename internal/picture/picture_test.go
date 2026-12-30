@@ -260,3 +260,19 @@ func TestSize(t *testing.T) {
 		}
 	}
 }
+
+func TestSizeMB(t *testing.T) {
+	t.Parallel()
+	for bytes, want := range map[int64]string{
+		0:         "0.0 MB",
+		1:         "0.1 MB",
+		819 << 10: "0.8 MB",
+		1 << 20:   "1.0 MB",
+		1<<20 + 1: "1.1 MB",
+		25 << 20:  "25.0 MB",
+	} {
+		if got := SizeMB(bytes); got != want {
+			t.Errorf("SizeMB(%d) = %q, want %q", bytes, got, want)
+		}
+	}
+}
