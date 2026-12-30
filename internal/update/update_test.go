@@ -53,7 +53,7 @@ func release(tag string) http.HandlerFunc {
 func (r *rig) want(t *testing.T, when, version string, requests int32) {
 	t.Helper()
 	if got := r.Check(context.Background()); got != version {
-		t.Errorf("%s: Check = %q, want %q", when, got, version)
+		t.Errorf("%s: Check = %q, want %q; kept: %+v", when, got, version, read(r.File))
 	}
 	if got := r.requests.Load(); got != requests {
 		t.Errorf("%s: %d requests, want %d", when, got, requests)
