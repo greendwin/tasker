@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -242,8 +243,16 @@ func saveImages(e *env, files []task.ImageFile, single bool, typed string, force
 		if err != nil {
 			continue // not there, or the write says what is wrong
 		}
-		if info.IsDir() {
+		linked, err := os.Stat(e.path(targets[i]))
+		if err == nil {
+			info = linked
+		}
+		dangling := err != nil && info.Mode()&os.ModeSymlink != 0
+		switch {
+		case info.IsDir():
 			return fmt.Errorf("tasker: %s is a folder; nothing was saved", targets[i])
+		case !info.Mode().IsRegular() && !dangling:
+			return fmt.Errorf("tasker: %s is not a regular file; nothing was saved", targets[i])
 		}
 		there = append(there, targets[i])
 	}
@@ -265,14 +274,17 @@ func saveImages(e *env, files []task.ImageFile, single bool, typed string, force
 	return nil
 }
 
-// writeImage writes a file, an existing one only with force. One it made and
-// could not finish is removed.
+// writeImage writes a file, an existing one only with force. The image is then
+// written beside it and put in its place: a link is replaced, never followed,
+// and a failure leaves the old file. A file that could not be finished is
+// removed.
 func writeImage(path string, data []byte, force bool) error {
-	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	made := path
 	if force {
-		flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+		made = filepath.Join(filepath.Dir(path), fmt.Sprintf(".tasker-%016x.tmp", rand.Uint64()))
 	}
-	f, err := os.OpenFile(path, flags, 0o644)
+	// Not os.CreateTemp, which makes files only their owner can read.
+	f, err := os.OpenFile(made, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}
@@ -280,8 +292,11 @@ func writeImage(path string, data []byte, force bool) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	if err != nil && !force {
-		_ = os.Remove(path)
+	if err == nil && force {
+		err = os.Rename(made, path)
+	}
+	if err != nil {
+		_ = os.Remove(made)
 	}
 	return err
 }

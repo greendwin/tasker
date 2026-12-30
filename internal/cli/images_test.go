@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -183,6 +184,95 @@ func TestImagesSaveRefusesToOverwrite(t *testing.T) {
 	}
 	wantRefused(t, dir, []string{"images", a, "--save", tmp, "--force"}, "b.png")
 	wantFiles(t, tmp, "b.png")
+}
+
+// symlink makes a link, or skips the test where the system does not let it.
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+}
+
+// wantRegular checks that path is a file of its own, not a link, with data.
+func wantRegular(t *testing.T, path string, data []byte) {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	if !info.Mode().IsRegular() {
+		t.Errorf("%s is %v, want a regular file", path, info.Mode())
+	}
+	if got, _ := os.ReadFile(path); string(got) != string(data) {
+		t.Errorf("%s does not hold the image", path)
+	}
+}
+
+// A repository may carry a link with the name of an image: --force replaces the
+// link and leaves alone what it points at.
+func TestImagesSaveReplacesALink(t *testing.T) {
+	t.Parallel()
+
+	dir, a := withImages(t, "a.png", "b.png", "c.png")
+	out, outside := t.TempDir(), t.TempDir()
+	victim := writeFile(t, []byte("mine"), outside, "victim")
+	symlink(t, victim, filepath.Join(out, "a.png"))
+	symlink(t, filepath.Join(outside, "none"), filepath.Join(out, "b.png")) // dangling
+
+	wantRefused(t, dir, []string{"images", a, "1", "--save", out}, "a.png", "--force")
+	wantRefused(t, dir, []string{"images", a, "2", "--save", out}, "b.png", "--force")
+	wantFiles(t, outside, "victim")
+
+	mustRun(t, dir, "images", a, "--save", out, "--force")
+	wantFiles(t, out, "a.png", "b.png", "c.png")
+	wantRegular(t, filepath.Join(out, "a.png"), pngBytes(t, 1))
+	wantRegular(t, filepath.Join(out, "b.png"), pngBytes(t, 2))
+	wantFiles(t, outside, "victim")
+	if got, _ := os.ReadFile(victim); string(got) != "mine" {
+		t.Errorf("the file outside now holds %q", got)
+	}
+
+	// The permissions are those of a file saved anew.
+	fresh := t.TempDir()
+	mustRun(t, dir, "images", a, "1", "--save", fresh)
+	want, err := os.Stat(filepath.Join(fresh, "a.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.Stat(filepath.Join(out, "a.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Mode() != want.Mode() {
+		t.Errorf("an overwritten file is %v, want %v", got.Mode(), want.Mode())
+	}
+
+	// The folder typed may be a link: that is the user's choice.
+	link := filepath.Join(t.TempDir(), "link")
+	symlink(t, fresh, link)
+	mustRun(t, dir, "images", a, "2", "--save", link)
+	mustRun(t, dir, "images", a, "1", "--save", link+"/", "--force")
+	wantFiles(t, fresh, "a.png", "b.png")
+}
+
+// What cannot be replaced is found before anything is written.
+func TestImagesSaveRefusesALinkToNoFile(t *testing.T) {
+	t.Parallel()
+
+	dir, a := withImages(t, "a.png", "b.png")
+	targets := map[string]string{t.TempDir(): "is a folder"}
+	if runtime.GOOS != "windows" {
+		targets[os.DevNull] = "is not a regular file"
+	}
+	for target, reason := range targets {
+		out := t.TempDir()
+		symlink(t, target, filepath.Join(out, "b.png"))
+		wantRefused(t, dir, []string{"images", a, "--save", out, "--force"}, "b.png "+reason, "nothing was saved")
+		wantRefused(t, dir, []string{"images", a, "--save", out}, "b.png")
+		wantFiles(t, out, "b.png")
+	}
 }
 
 func TestImagesSaveStaysInTheFolder(t *testing.T) {
