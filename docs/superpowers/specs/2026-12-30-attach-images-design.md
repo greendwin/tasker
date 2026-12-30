@@ -1,6 +1,6 @@
 # Images on a ticket
 
-Task: `d7/ee24358`.
+Task: `d7/ee24358`. Approved by the user on 2026-12-30.
 
 Marked **(call)**: decided by the writer, not by the user; open to change at review.
 
@@ -231,10 +231,8 @@ Images:
 ## Constraints and checks
 
 - Go only, `CGO_ENABLED=0`, Linux, macOS and Windows.
-- **First thing in the plan:** check that GitHub accepts a ref that points at a blob. An
-  earlier spec records that it accepts custom `refs/tasker/...` refs, but not this. The probe
-  pushes to a real remote, so ask the user first. If GitHub refuses, stop and come back to the
-  user: a ref at a commit would show in `git log --all`.
+- GitHub accepts a ref that points at a blob: tested on 2026-12-30 with a tiny ref on this
+  repository's remote, which was pushed, listed, fetched back as a blob and deleted.
 - **Early in the plan:** with a real screenshot in the clipboard, see that `ctrl+v` or `alt+v`
   reaches the TUI in the user's terminal (Ghostty by `TERM_PROGRAM`, on WSL), and that the
   image can be read. The user has to do the pressing.
