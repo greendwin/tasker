@@ -28,6 +28,9 @@ type fileWork struct {
 	clipboard, pastes []fileRead
 	// opening is how many images are being opened.
 	opening int
+	// said is the bar's text from the key that opened them, "" for none: a
+	// viewer that fails clears it, if it is still there, to be seen.
+	said string
 }
 
 // fileRead is files to read, for a task or for the row of a title.
@@ -368,8 +371,10 @@ func (m *Model) openFiles() tea.Cmd {
 			others++
 		}
 	}
+	m.files.said = ""
 	if text := notOpened(render.HeaderRef(t), others, lost, m.width); text != "" {
 		m.setStatus(text, true)
+		m.files.said = text
 	} else if len(images) == 0 {
 		m.setStatus(render.HeaderRef(t)+" has no images to open", false)
 	}
@@ -399,6 +404,9 @@ func notOpened(ref string, others int, lost []task.MissingFile, width int) strin
 func (m *Model) filesOpened(msg openedMsg) {
 	m.files.opening = 0
 	if msg.err != nil {
+		if m.files.said != "" && m.msg == m.files.said {
+			m.clearMsg()
+		}
 		m.reportFileError(msg.err)
 	}
 }

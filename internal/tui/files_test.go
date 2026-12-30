@@ -589,16 +589,16 @@ func TestOpenKeyNamesMissingFiles(t *testing.T) {
 	r.src.away = map[string]task.FileState{one.Hash: task.FileAway, two.Hash: task.FileCleaned}
 	r.openErr = errors.New("tasker: found nothing to open an image with here")
 	r.withFiles(t, one, two, three)
-	r.drain(send(r.Model, "o"))
+	cmd := send(r.Model, "o")
 	const missing = "image 1 a.png: not on this machine; tasker sync gets it if the remote still has it · image 2: cleaned up 2026-12-31"
 	r.wantRight(t, missing)
 	if !r.msgWarn {
 		t.Error("not shown as a warning")
 	}
+	r.drain(cmd)
 	if len(r.opened) != 1 || len(r.opened[0]) != 1 || r.opened[0][0].File.Number != 3 {
 		t.Errorf("opened %+v, want image 3", r.opened)
 	}
-	send(r.Model, "k")
 	r.wantRight(t, "found nothing to open an image with here")
 
 	r = newFileRig(t)
@@ -1359,11 +1359,21 @@ func TestOpenWithOtherFiles(t *testing.T) {
 	send(r.Model, "o")
 	r.wantRight(t, ref+" has no images to open")
 
-	// A viewer that fails is still reported.
+	// A viewer that fails is reported at once, over the count.
 	r = newFileRig(t)
 	r.openErr = errors.New("tasker: no viewer")
 	r.withFiles(t, image, log)
 	r.drain(send(r.Model, "o"))
+	r.wantRight(t, "no viewer")
+
+	// A message from a later key stays, and the error follows it.
+	r = newFileRig(t)
+	r.openErr = errors.New("tasker: no viewer")
+	r.withFiles(t, image, log)
+	cmd = send(r.Model, "o")
+	r.setStatus("newer", true)
+	r.drain(cmd)
+	r.wantRight(t, "newer")
 	send(r.Model, "k")
 	r.wantRight(t, "no viewer")
 }
@@ -1382,6 +1392,21 @@ func TestOpenOtherFilesFitTheBar(t *testing.T) {
 	prefix := "1 other file not opened; tasker files " + ref + " --save · image 5 "
 	if !strings.HasPrefix(got, prefix) || ansi.StringWidth(got) > 200 {
 		t.Errorf("bar = %q (%d wide)", got, ansi.StringWidth(got))
+	}
+
+	// At 80 columns the bar is one line within the window, with the count whole.
+	r = newFileRig(t)
+	r.src.away = map[string]task.FileState{away.Hash: task.FileAway}
+	r.withFiles(t, log, away)
+	sized(r.Model, 80, 12)
+	send(r.Model, "o")
+	bar := statusLine(r.Model)
+	count := "1 other file not opened; tasker files " + ref + " --save"
+	if ansi.StringWidth(bar) > 80 || !strings.Contains(bar, count) {
+		t.Errorf("bar = %q (%d wide), want the count whole in 80", bar, ansi.StringWidth(bar))
+	}
+	if n := len(plainScreen(r.Model)); n != 12 {
+		t.Errorf("%d lines, want 12", n)
 	}
 }
 
