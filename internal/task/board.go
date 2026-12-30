@@ -80,6 +80,7 @@ func NewBoardWith(snaps []Snapshot, unreadable []Unreadable) *Board {
 	snaps = b.splitCategories(snaps)
 
 	ids := make([]string, 0, len(snaps))
+	rawLabels := make(map[string][]string, len(snaps))
 	for _, s := range snaps {
 		m := ParseLabels(s.Labels)
 		// A reserved field set twice resolves to the label added last; the
@@ -104,10 +105,13 @@ func NewBoardWith(snaps []Snapshot, unreadable []Unreadable) *Board {
 			Ord:         m.Ord,
 			Cat:         m.Cat,
 			Labels:      m.Labels,
+			Images:      slices.Clone(m.Images),
 			From:        m.From,
 			Comments:    s.Comments,
 			CreatedAt:   s.CreatedAt,
 		}
+		sortImages(b.Tasks[s.ID].Images)
+		rawLabels[s.ID] = s.Labels
 		ids = append(ids, s.ID)
 	}
 	for _, u := range unreadable {
@@ -120,6 +124,9 @@ func NewBoardWith(snaps []Snapshot, unreadable []Unreadable) *Board {
 	sort.Strings(ids)
 
 	resolveAliasDuplicates(b, ids)
+	for _, id := range ids {
+		resolveImageDuplicates(b, id, rawLabels[id])
+	}
 	assignMissingAliases(b, ids)
 	dropUnknownParents(b, ids)
 	breakParentCycles(b, ids)

@@ -17,7 +17,8 @@ type Task struct {
 	Cat       string
 	CatID     string
 	Labels    []string
-	From      string // old .tasker/ id, from t:from:; "" for tasks not imported
+	From      string  // old .tasker/ id, from t:from:; "" for tasks not imported
+	Images    []Image // by number
 	Comments  []Comment
 	CreatedAt time.Time
 	// Unreadable is set on a stub: an entity this build cannot read. nil on

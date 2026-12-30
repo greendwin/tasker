@@ -39,6 +39,9 @@ type Meta struct {
 	Kind   string
 	From   string
 	Labels []string
+	// Images are the image records that parse, in label order. One that does
+	// not parse is hidden and kept, never an error.
+	Images []Image
 	// Dropped are the whole reserved labels that lost when a field was set
 	// more than once, in the order they appeared. They are whole labels, not
 	// bare values, so a caller can remove exactly the labels that lost.
@@ -121,6 +124,11 @@ func ParseLabels(raw []string) Meta {
 			set(&m.Kind, KindPrefix, strings.TrimPrefix(label, KindPrefix))
 		case strings.HasPrefix(label, FromPrefix):
 			set(&m.From, FromPrefix, strings.TrimPrefix(label, FromPrefix))
+		case strings.HasPrefix(label, ImagePrefix):
+			// Every record counts, so none is Dropped; a broken one is hidden.
+			if im, ok := ParseImage(label); ok {
+				m.Images = append(m.Images, im)
+			}
 		case IsReserved(label):
 			// Unknown reserved label: hidden, not surfaced as a plain label.
 		default:
