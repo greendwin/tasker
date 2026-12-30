@@ -63,7 +63,7 @@ type Source interface {
 	// AttachFiles puts files on a task, in one write, and returns their
 	// records. Records with an error mean that the files are on the task and
 	// something after that failed.
-	AttachFiles(ref string, imgs []attachment.Prepared) ([]task.File, error)
+	AttachFiles(ref string, files []attachment.Prepared) ([]task.File, error)
 	// Files is the files of a task, all without numbers, and those that
 	// are not here.
 	Files(ref string, numbers []int) ([]task.FileContent, []task.MissingFile, error)

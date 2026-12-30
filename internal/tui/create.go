@@ -77,8 +77,8 @@ func (m *Model) createSpot(child bool) (row newRow, refuse func()) {
 // held them has closed by then. It is nil when the editor could not start.
 func (m *Model) createInEditor(parentID, cat, title string, files []attachment.Prepared) tea.Cmd {
 	lost := func() {
-		if n := len(files); n > 0 {
-			m.appendMsg(notAttached(n))
+		if len(files) > 0 {
+			m.appendMsg(notAttached(files))
 		}
 	}
 	return m.editExternally(editor.TaskText(title, ""), func(text string) {
@@ -194,10 +194,10 @@ type createResult struct {
 	pulled             []*task.Task
 	err                error
 
-	// files is how many the task was to get and attached those it got. With
+	// files is what the task was to get and attached those it got. With
 	// attachErr the task was made and only that failed; with err and no
 	// attached they were not tried.
-	files     int
+	files     []attachment.Prepared
 	attached  []task.File
 	attachErr error
 }
@@ -205,7 +205,7 @@ type createResult struct {
 // writeCreate is one create command, files included. created is set when the
 // task was made, even when err says the board could not be read back after.
 func (m *Model) writeCreate(parentRef, cat, title, description string, files []attachment.Prepared) createResult {
-	r := createResult{files: len(files)}
+	r := createResult{files: files}
 	err := m.command(func() (render.Summary, error) {
 		var target string
 		if p := m.src.Board().Tasks[parentRef]; p != nil {
@@ -236,7 +236,7 @@ func (m *Model) writeCreate(parentRef, cat, title, description string, files []a
 // "" when it had none.
 func (r *createResult) filesText() string {
 	switch {
-	case r.files == 0:
+	case len(r.files) == 0:
 		return ""
 	case len(r.attached) == 0:
 		return notAttached(r.files)
@@ -244,7 +244,9 @@ func (r *createResult) filesText() string {
 	return attachedText(r.attached, render.HeaderRef(r.created))
 }
 
-func notAttached(n int) string { return fmt.Sprintf("%d %s not attached", n, fileNoun(n)) }
+func notAttached(files []attachment.Prepared) string {
+	return fmt.Sprintf("%d %s not attached", len(files), noun(len(files), allImages(files, attachment.Prepared.IsImage)))
+}
 
 // showCreate puts the cursor on the task a create made. The board has
 // reloaded by then; a folded category is unfolded first so that the new task

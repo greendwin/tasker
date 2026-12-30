@@ -345,7 +345,7 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"n"}, show: "n", joined: true, group: groupNotes, when: ctxAny,
 			run: func(m *Model, _ string) tea.Cmd { return m.addComment() }},
 		// Windows Terminal keeps ctrl+v for its own paste, hence alt+v.
-		{keys: []string{"ctrl+v", "alt+v"}, show: "ctrl+v", win: "ctrl+v p o", group: groupNotes, when: ctxAny, help: "attach / open images",
+		{keys: []string{"ctrl+v", "alt+v"}, show: "ctrl+v", win: "ctrl+v p o", group: groupNotes, when: ctxAny, help: "attach / open files",
 			run: func(m *Model, _ string) tea.Cmd { return m.attachFile() }},
 		{keys: []string{"p"}, show: "p", joined: true, group: groupNotes, when: ctxAny,
 			run: func(m *Model, _ string) tea.Cmd { return m.attachFile() }},

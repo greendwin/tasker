@@ -1,7 +1,7 @@
-// This file is the files of a task: p attaches the one in the clipboard, a
-// paste of paths those files, o opens them. On the row of a new task they are
-// held until it is made. Reading and opening take seconds under WSL, so both run
-// in the background; the source is only asked in the update loop.
+// This file is the files of a task: p attaches what the clipboard holds, a
+// paste of paths those files, o opens the images. On the row of a new task the
+// files are held until it is made. Reading and opening take seconds under WSL,
+// so both run in the background; the source is only asked in the update loop.
 package tui
 
 import (
@@ -26,7 +26,7 @@ type fileWork struct {
 	// order. One read of each runs at a time, for the first; a slow clipboard
 	// does not hold up a paste, which may be text.
 	clipboard, pastes []fileRead
-	// opening is how many files are being opened.
+	// opening is how many images are being opened.
 	opening int
 }
 
@@ -54,13 +54,13 @@ type clipboardMsg struct {
 }
 
 // pastedMsg says a paste was looked at; with no files and no error it is not
-// image files.
+// paths of files.
 type pastedMsg struct {
-	imgs []attachment.Prepared
-	err  error
+	files []attachment.Prepared
+	err   error
 }
 
-// openedMsg says the viewer was started for the files, or was not.
+// openedMsg says the viewer was started for the images, or was not.
 type openedMsg struct{ err error }
 
 // pasteDelay is how long a paste is looked at before the bar says so: most turn
@@ -89,20 +89,31 @@ func (m *Model) fileText() string {
 			return readingPaste
 		}
 		if n := len(e.held); n > 0 {
-			return fmt.Sprintf("%d %s, added on enter", n, fileNoun(n))
+			return fmt.Sprintf("%d %s, added on enter", n, noun(n, allImages(e.held, attachment.Prepared.IsImage)))
 		}
 	}
 	if w.opening > 0 {
-		return fmt.Sprintf("opening %d %s…", w.opening, fileNoun(w.opening))
+		return fmt.Sprintf("opening %d %s…", w.opening, noun(w.opening, true))
 	}
 	return ""
 }
 
-func fileNoun(n int) string {
-	if n == 1 {
-		return "image"
+// noun names n files: "image" when all of them are images, else "file", in the
+// plural unless n is 1.
+func noun(n int, images bool) string {
+	name := "file"
+	if images {
+		name = "image"
 	}
-	return "images"
+	if n == 1 {
+		return name
+	}
+	return name + "s"
+}
+
+// allImages reports whether every one of files is an image.
+func allImages[T any](files []T, isImage func(T) bool) bool {
+	return !slices.ContainsFunc(files, func(f T) bool { return !isImage(f) })
 }
 
 // awaited reports whether r still has a place to go: its row may be closed.
@@ -132,7 +143,7 @@ func (m *Model) reading(e *inlineEdit) bool {
 	return false
 }
 
-// attachFile attaches the clipboard's image to the cursor's task.
+// attachFile attaches what the clipboard holds to the cursor's task.
 func (m *Model) attachFile() tea.Cmd {
 	t := m.src.Board().Tasks[m.cursorLine().TaskID]
 	if m.opts.ReadClipboard == nil || t == nil || m.refuseStubs(t) {
@@ -141,7 +152,7 @@ func (m *Model) attachFile() tea.Cmd {
 	return m.askClipboard(fileRead{to: attachTarget{t.ID, render.HeaderRef(t)}})
 }
 
-// holdFile holds the clipboard's image for the task whose title is typed on e.
+// holdFile holds what the clipboard holds for the task whose title is typed on e.
 func (m *Model) holdFile(e *inlineEdit) tea.Cmd {
 	if m.opts.ReadClipboard == nil {
 		return nil
@@ -184,8 +195,8 @@ func (m *Model) clipboardRead(msg clipboardMsg) tea.Cmd {
 	return tea.Batch(m.filesRead(r, msg.files, msg.err), m.readClipboard())
 }
 
-// pasteOnTask attaches the image files a paste names to the cursor's task. Any
-// other paste does nothing.
+// pasteOnTask attaches the files a paste names to the cursor's task. Any other
+// paste does nothing.
 func (m *Model) pasteOnTask(text string) tea.Cmd {
 	t := m.src.Board().Tasks[m.cursorLine().TaskID]
 	if t == nil || !m.mayBeFiles(text) {
@@ -194,8 +205,7 @@ func (m *Model) pasteOnTask(text string) tea.Cmd {
 	return m.askPaste(fileRead{to: attachTarget{t.ID, render.HeaderRef(t)}, text: text, said: m.msg})
 }
 
-// pasteInEdit types a paste on the edited row, or holds the image files it
-// names.
+// pasteInEdit types a paste on the edited row, or holds the files it names.
 func (m *Model) pasteInEdit(text string) tea.Cmd {
 	e := m.edit
 	if e.gone || e.then != "" {
@@ -236,8 +246,8 @@ func (m *Model) readPaste() tea.Cmd {
 	}
 	read, text := m.opts.ReadPasted, (*reads)[0].text
 	return func() tea.Msg {
-		imgs, err := read(text)
-		return pastedMsg{imgs, err}
+		files, err := read(text)
+		return pastedMsg{files, err}
 	}
 }
 
@@ -245,15 +255,15 @@ func (m *Model) readPaste() tea.Cmd {
 func (m *Model) pasteRead(msg pastedMsg) tea.Cmd {
 	r := m.files.pastes[0]
 	m.files.pastes = m.files.pastes[1:]
-	files := len(msg.imgs) > 0 || msg.err != nil
+	isFiles := len(msg.files) > 0 || msg.err != nil
 	var cmd tea.Cmd
 	if r.row != nil {
-		r.row.settle(r.step, !files)
-	} else if files && m.msg == r.said {
+		r.row.settle(r.step, !isFiles)
+	} else if isFiles && m.msg == r.said {
 		m.clearMsg() // as the key that attaches does
 	}
-	if files {
-		cmd = m.filesRead(r, msg.imgs, msg.err)
+	if isFiles {
+		cmd = m.filesRead(r, msg.files, msg.err)
 	} else if r.row != nil {
 		cmd = m.finishEdit(r.row)
 	}
@@ -262,13 +272,13 @@ func (m *Model) pasteRead(msg pastedMsg) tea.Cmd {
 
 // filesRead attaches the files just read, or holds them on their row. An
 // error leaves the row open, whatever was to happen next.
-func (m *Model) filesRead(r fileRead, imgs []attachment.Prepared, err error) tea.Cmd {
+func (m *Model) filesRead(r fileRead, files []attachment.Prepared, err error) tea.Cmd {
 	e := r.row
 	switch {
 	case e == nil && err != nil:
 		m.reportFileError(err)
 	case e == nil:
-		m.attach(r.to, imgs)
+		m.attach(r.to, files)
 	case e != m.edit || e.gone:
 	case e.create == nil:
 		e.then = ""
@@ -277,7 +287,7 @@ func (m *Model) filesRead(r fileRead, imgs []attachment.Prepared, err error) tea
 		e.then = ""
 		m.setError(err)
 	default:
-		e.held = append(e.held, imgs...)
+		e.held = append(e.held, files...)
 		return m.finishEdit(e)
 	}
 	return nil
@@ -285,17 +295,17 @@ func (m *Model) filesRead(r fileRead, imgs []attachment.Prepared, err error) tea
 
 // attach puts files on a task, wherever the cursor is by now, and reports
 // how that went.
-func (m *Model) attach(to attachTarget, imgs []attachment.Prepared) {
+func (m *Model) attach(to attachTarget, files []attachment.Prepared) {
 	var added []task.File
 	ref := to.ref
 	warning, err := m.commandQuietly(func() (render.Summary, error) {
 		named := m.tasksByID([]string{to.id})
 		if len(named) == 0 {
-			return render.Summary{}, fmt.Errorf("%s not attached: %s left the board", fileNoun(len(imgs)), ref)
+			return render.Summary{}, fmt.Errorf("%s not attached: %s left the board", noun(len(files), allImages(files, attachment.Prepared.IsImage)), ref)
 		}
 		ref = render.HeaderRef(named[0])
 		var err error
-		added, err = m.src.AttachFiles(to.id, imgs)
+		added, err = m.src.AttachFiles(to.id, files)
 		return render.Summary{Verb: "attach", Named: named}, err
 	})
 	m.rebuild()
@@ -312,14 +322,15 @@ func (m *Model) attach(to attachTarget, imgs []attachment.Prepared) {
 // attachedText says which files are now on the task ref.
 func attachedText(added []task.File, ref string) string {
 	numbers := make([]string, len(added))
-	for i, im := range added {
-		numbers[i] = strconv.Itoa(im.Number)
+	for i, f := range added {
+		numbers[i] = strconv.Itoa(f.Number)
 	}
-	return fmt.Sprintf("%s %s attached to %s", fileNoun(len(added)), strings.Join(numbers, ", "), ref)
+	return fmt.Sprintf("%s %s attached to %s", noun(len(added), allImages(added, task.File.IsImage)), strings.Join(numbers, ", "), ref)
 }
 
-// openFiles opens the files of the cursor's task that are here, and names
-// the others.
+// openFiles opens the images of the cursor's task that are here. The bar names
+// the images that are not here, and counts the other files, which no viewer
+// takes.
 func (m *Model) openFiles() tea.Cmd {
 	open := m.opts.OpenImages
 	t := m.src.Board().Tasks[m.cursorLine().TaskID]
@@ -327,7 +338,7 @@ func (m *Model) openFiles() tea.Cmd {
 		return nil
 	}
 	if len(t.Files) == 0 {
-		m.setStatus(render.HeaderRef(t)+" has no images", false)
+		m.setStatus(render.HeaderRef(t)+" has no files", false)
 		return nil
 	}
 	if m.files.opening > 0 {
@@ -339,14 +350,50 @@ func (m *Model) openFiles() tea.Cmd {
 		m.setError(err)
 		return nil
 	}
-	if len(missing) > 0 {
-		m.setStatus(missingFiles(missing, m.width), true)
+	var images []task.FileContent
+	var lost []task.MissingFile
+	others := 0
+	for _, f := range files {
+		if f.IsImage() {
+			images = append(images, f)
+		} else {
+			others++
+		}
 	}
-	if len(files) == 0 {
+	for _, f := range missing {
+		switch {
+		case f.File.IsImage():
+			lost = append(lost, f)
+		case f.State != task.FileCleaned:
+			others++
+		}
+	}
+	if text := notOpened(render.HeaderRef(t), others, lost, m.width); text != "" {
+		m.setStatus(text, true)
+	} else if len(images) == 0 {
+		m.setStatus(render.HeaderRef(t)+" has no images to open", false)
+	}
+	if len(images) == 0 {
 		return nil
 	}
-	m.files.opening = len(files)
-	return func() tea.Msg { return openedMsg{open(files)} }
+	m.files.opening = len(images)
+	return func() tea.Msg { return openedMsg{open(images)} }
+}
+
+// notOpened is what the bar says of the files that are not opened: the count of
+// the other files, then the images that are not here, in width cells if it can.
+func notOpened(ref string, others int, lost []task.MissingFile, width int) string {
+	var said string
+	if others > 0 {
+		said = fmt.Sprintf("%d other %s not opened; tasker files %s --save", others, noun(others, false), ref)
+	}
+	if len(lost) == 0 {
+		return said
+	}
+	if said == "" {
+		return missingFiles(lost, width)
+	}
+	return said + msgSep + missingFiles(lost, width-ansi.StringWidth(said+msgSep))
 }
 
 func (m *Model) filesOpened(msg openedMsg) {
@@ -356,12 +403,12 @@ func (m *Model) filesOpened(msg openedMsg) {
 	}
 }
 
-// missingFiles names each file that is not here, with the reason, in width
+// missingFiles names each image that is not here, with the reason, in width
 // cells if it can: a long name is cut, or left out, before a reason is.
 func missingFiles(missing []task.MissingFile, width int) string {
 	longest := 0
-	for _, im := range missing {
-		longest = max(longest, ansi.StringWidth(render.StripControl(im.File.Name)))
+	for _, f := range missing {
+		longest = max(longest, ansi.StringWidth(render.StripControl(f.File.Name)))
 	}
 	const shortest = 4 // less of a name says nothing
 	for most := min(longest, width); ; most-- {
@@ -369,10 +416,10 @@ func missingFiles(missing []task.MissingFile, width int) string {
 			most = 0
 		}
 		said := make([]string, len(missing))
-		for i, im := range missing {
-			name := ansi.Truncate(render.StripControl(im.File.Name), most, "…")
-			which := strings.TrimSpace(fmt.Sprintf("image %d %s", im.File.Number, name))
-			said[i] = which + ": " + render.MissingReason(im)
+		for i, f := range missing {
+			name := ansi.Truncate(render.StripControl(f.File.Name), most, "…")
+			which := strings.TrimSpace(fmt.Sprintf("image %d %s", f.File.Number, name))
+			said[i] = which + ": " + render.MissingReason(f)
 		}
 		if s := strings.Join(said, msgSep); most == 0 || ansi.StringWidth(s) <= width {
 			return s

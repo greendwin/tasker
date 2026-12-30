@@ -29,8 +29,18 @@ type fileRig struct {
 	openErr error
 	// pasted is what the paths in a paste hold; checks are the pastes looked at.
 	pasted   map[string][]string
+	clip     []attachment.Prepared // what the clipboard holds, instead of <n>.png
 	pasteErr error
 	checks   []string
+}
+
+// prepared is a file of the given name; a .png is an image.
+func prepared(name string) attachment.Prepared {
+	p := attachment.Prepared{Name: name}
+	if strings.HasSuffix(name, ".png") {
+		p.Format = "png"
+	}
+	return p
 }
 
 // newFileRig is a rig whose n-th read of the clipboard gives the file <n>.png.
@@ -41,13 +51,16 @@ func newFileRig(t *testing.T) *fileRig {
 	r.tick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
 	r.opts.ReadClipboard = func() ([]attachment.Prepared, error) {
 		r.reads++
-		return []attachment.Prepared{{Name: fmt.Sprintf("%d.png", r.reads)}}, r.readErr
+		if r.clip != nil {
+			return r.clip, r.readErr
+		}
+		return []attachment.Prepared{prepared(fmt.Sprintf("%d.png", r.reads))}, r.readErr
 	}
 	r.opts.ReadPasted = func(text string) ([]attachment.Prepared, error) {
 		r.checks = append(r.checks, text)
 		var imgs []attachment.Prepared
 		for _, name := range r.pasted[text] {
-			imgs = append(imgs, attachment.Prepared{Name: name})
+			imgs = append(imgs, prepared(name))
 		}
 		if imgs != nil && r.pasteErr != nil {
 			return nil, r.pasteErr
@@ -604,7 +617,7 @@ func TestOpenKeyWithoutFiles(t *testing.T) {
 	if send(r.Model, "o") != nil {
 		t.Error("the viewer was started for no image")
 	}
-	r.wantRight(t, "ab1/1ab1000 has no images")
+	r.wantRight(t, "ab1/1ab1000 has no files")
 
 	r.withFiles(t, testFile(1, "a.png"))
 	r.src.err = errors.New("tasker: disk full")
@@ -1216,3 +1229,168 @@ func TestEscOverAPasteArmsTheDiscard(t *testing.T) {
 	r.wantTitle(t, noFile)
 	r.wantRight(t, discardHint)
 }
+
+func TestHoldFiles(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	r.clip = []attachment.Prepared{prepared("crash.log"), prepared("a.png")}
+	typeText(r.Model, "Fix")
+	r.drain(send(r.Model, "ctrl+v"))
+	r.wantRight(t, "2 files, added on enter")
+
+	send(r.Model, "enter")
+	r.wantCalls(t, createdFix, attachedTo+"[crash.log a.png]")
+	r.wantCreated(t)
+
+	r = newCreateRig(t)
+	r.clip = []attachment.Prepared{prepared("a.png")}
+	typeText(r.Model, "Fix")
+	r.drain(send(r.Model, "ctrl+v"))
+	r.wantRight(t, "1 image, added on enter")
+	r.clip = []attachment.Prepared{prepared("b.png"), prepared("c.png")}
+	r.drain(send(r.Model, "ctrl+v"))
+	r.wantRight(t, "3 images, added on enter")
+}
+
+func TestAttachText(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	r.readErr = desktop.ErrText
+	typeText(r.Model, "Fix")
+	r.drain(send(r.Model, "ctrl+v"))
+	r.wantRight(t, "the clipboard holds text, not a file or an image")
+	r.wantTitle(t, "Fix")
+	r.wantCalls(t)
+	send(r.Model, "enter")
+	r.wantCalls(t, createdFix)
+	r.wantCreated(t)
+}
+
+func TestPasteFileInTitle(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	r.pasted["/tmp/crash.log"] = []string{"crash.log"}
+	r.drain(r.paste("/tmp/crash.log"))
+	r.wantRight(t, "1 file, added on enter")
+	r.wantTitle(t, "")
+	r.drain(r.paste("see /tmp/crash.log"))
+	r.wantTitle(t, "see /tmp/crash.log")
+	r.wantRight(t, "1 file, added on enter")
+	typeText(r.Model, "!")
+	send(r.Model, "enter")
+	r.wantCalls(t, `Create "see /tmp/crash.log!" parent="`+idAB1+`" cat="" desc=""`, attachedTo+"[crash.log]")
+}
+
+func TestAttachNamesTheKind(t *testing.T) {
+	t.Parallel()
+	r := newFileRig(t)
+	r.clip = []attachment.Prepared{prepared("crash.log")}
+	cursorTo(t, r.Model, idAB1, "")
+	r.drain(send(r.Model, "p"))
+	r.wantRight(t, "file 1 attached to ab1/1ab1000")
+
+	r = newFileRig(t)
+	r.clip = []attachment.Prepared{prepared("crash.log"), prepared("a.png")}
+	cursorTo(t, r.Model, idCJ5, "")
+	cmd := send(r.Model, "p")
+	var left []taskSpec
+	for _, s := range standardSpecs() {
+		if s.id != idCJ5 {
+			left = append(left, s)
+		}
+	}
+	r.src.boards = []*task.Board{board(t, left...)}
+	r.Update(changedMsg{})
+	r.drain(cmd)
+	r.wantRight(t, "files not attached: cj5/6cj5000 left the board")
+
+	if got := notAttached([]attachment.Prepared{prepared("a.png"), prepared("b.log")}); got != "2 files not attached" {
+		t.Errorf("notAttached = %q", got)
+	}
+	if got := notAttached([]attachment.Prepared{prepared("a.png")}); got != "1 image not attached" {
+		t.Errorf("notAttached = %q", got)
+	}
+}
+
+func TestOpenWithOtherFiles(t *testing.T) {
+	t.Parallel()
+	image, log, cleaned := testFile(1, "a.png"), otherFile(2, "crash.log"), otherFile(3, "old.log")
+	r := newFileRig(t)
+	r.src.away = map[string]task.FileState{cleaned.Hash: task.FileCleaned}
+	r.withFiles(t, image, log, cleaned)
+	ref := adRef(r)
+	cmd := send(r.Model, "o")
+	r.wantRight(t, "1 other file not opened; tasker files "+ref+" --save")
+	r.drain(cmd)
+	if len(r.opened) != 1 || len(r.opened[0]) != 1 || r.opened[0][0].File.Number != 1 {
+		t.Errorf("opened %+v, want the image alone", r.opened)
+	}
+	r.wantRight(t, "1 other file not opened; tasker files "+ref+" --save")
+
+	// Without images nothing is opened.
+	r = newFileRig(t)
+	r.src.away = map[string]task.FileState{cleaned.Hash: task.FileCleaned}
+	r.withFiles(t, log, cleaned)
+	ref = adRef(r)
+	if send(r.Model, "o") != nil {
+		t.Error("the viewer was started for no image")
+	}
+	r.wantRight(t, "1 other file not opened; tasker files "+ref+" --save")
+	if !r.msgWarn {
+		t.Error("not shown as a warning")
+	}
+
+	// Plural, and a missing image named after the count.
+	log2 := otherFile(4, "b.log")
+	away := testFile(5, "gone.png")
+	r = newFileRig(t)
+	r.src.away = map[string]task.FileState{away.Hash: task.FileAway}
+	r.withFiles(t, log, log2, away)
+	ref = adRef(r)
+	send(r.Model, "o")
+	r.wantRight(t, "2 other files not opened; tasker files "+ref+" --save · image 5 gone.png: "+
+		render.MissingReason(task.MissingFile{State: task.FileAway}))
+
+	// The names of the others stay out; only cleaned files are not counted.
+	r = newFileRig(t)
+	r.src.away = map[string]task.FileState{log.Hash: task.FileCleaned}
+	r.withFiles(t, log)
+	ref = adRef(r)
+	send(r.Model, "o")
+	r.wantRight(t, ref+" has no images to open")
+
+	// A viewer that fails is still reported.
+	r = newFileRig(t)
+	r.openErr = errors.New("tasker: no viewer")
+	r.withFiles(t, image, log)
+	r.drain(send(r.Model, "o"))
+	send(r.Model, "k")
+	r.wantRight(t, "no viewer")
+}
+
+func TestOpenOtherFilesFitTheBar(t *testing.T) {
+	t.Parallel()
+	log := otherFile(2, "crash.log")
+	away := testFile(5, strings.Repeat("long ", 40)+".png")
+	r := newFileRig(t)
+	r.src.away = map[string]task.FileState{away.Hash: task.FileAway}
+	r.withFiles(t, log, away)
+	ref := adRef(r)
+	sized(r.Model, 200, 12)
+	send(r.Model, "o")
+	got := r.msg
+	prefix := "1 other file not opened; tasker files " + ref + " --save · image 5 "
+	if !strings.HasPrefix(got, prefix) || ansi.StringWidth(got) > 200 {
+		t.Errorf("bar = %q (%d wide)", got, ansi.StringWidth(got))
+	}
+}
+
+// otherFile is a file that is no image.
+func otherFile(number int, name string) task.File {
+	f := testFile(number, name)
+	f.Format, f.Width, f.Height = "", 0, 0
+	return f
+}
+
+// adRef is how the bar names the task ad7.
+func adRef(r *fileRig) string { return render.HeaderRef(r.src.Board().Tasks[idAD7]) }

@@ -326,6 +326,9 @@ func (s *fakeSource) AttachFiles(ref string, imgs []attachment.Prepared) ([]task
 	var records []task.File
 	for _, name := range names {
 		im := task.File{Number: len(t.Files) + 1, Name: name}
+		if strings.HasSuffix(name, ".png") {
+			im.Format = "png"
+		}
 		records, t.Files = append(records, im), append(t.Files, im)
 	}
 	return records, err
@@ -344,7 +347,7 @@ func (s *fakeSource) Files(ref string, numbers []int) ([]task.FileContent, []tas
 		if state, ok := s.away[im.Hash]; ok {
 			missing = append(missing, task.MissingFile{File: im, State: state, Cleaned: cleanedOn})
 		} else {
-			files = append(files, task.FileContent{File: im, Name: im.Name})
+			files = append(files, task.FileContent{File: im, Name: im.Name, Format: im.Format})
 		}
 	}
 	return files, missing, nil
