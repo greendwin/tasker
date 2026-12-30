@@ -42,6 +42,8 @@ type Meta struct {
 	// Files are the file records that parse, in label order. One that does
 	// not parse is hidden and kept, never an error.
 	Files []File
+	// Cleaned are the marks of cleaned up files that parse, as Files.
+	Cleaned []CleanedMark
 	// Dropped are the whole reserved labels that lost when a field was set
 	// more than once, in the order they appeared. They are whole labels, not
 	// bare values, so a caller can remove exactly the labels that lost.
@@ -128,6 +130,10 @@ func ParseLabels(raw []string) Meta {
 			// Every record counts, so none is Dropped; a broken one is hidden.
 			if im, ok := ParseFile(label); ok {
 				m.Files = append(m.Files, im)
+			}
+		case strings.HasPrefix(label, CleanedPrefix):
+			if mark, ok := ParseCleaned(label); ok {
+				m.Cleaned = append(m.Cleaned, mark)
 			}
 		case IsReserved(label):
 			// Unknown reserved label: hidden, not surfaced as a plain label.

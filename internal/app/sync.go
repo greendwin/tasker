@@ -9,13 +9,13 @@ import (
 // line. Like Import it opens the repository itself rather than through Open:
 // the sync moves the board ref under any open app. A merge of diverged boards
 // is healed before it is pushed, unless o sets its own AfterMerge. Files go
-// with the board, unless o sets its own FileLives.
+// with the board, unless o sets its own FileUses.
 func Sync(dir string, o gitbug.SyncOptions) (gitbug.SyncResult, error) {
 	if o.AfterMerge == nil {
 		o.AfterMerge = func() error { return healBoard(dir) }
 	}
-	if o.FileLives == nil {
-		o.FileLives = func(hashes []string) (map[string]task.FileLife, error) { return fileLives(dir, hashes) }
+	if o.FileUses == nil {
+		o.FileUses = func() (task.FileUses, error) { return fileUses(dir) }
 	}
 	return gitbug.Sync(dir, o)
 }
@@ -35,19 +35,19 @@ func healBoard(dir string) (err error) {
 	return err
 }
 
-// fileLives opens the board on dir and says where each of the files stands. It
-// needs no App: the answer comes from the repository alone.
-func fileLives(dir string, hashes []string) (lives map[string]task.FileLife, err error) {
+// fileUses opens the board on dir and says what it makes of the files. It needs
+// no App: the answer comes from the repository alone.
+func fileUses(dir string) (uses task.FileUses, err error) {
 	r, err := gitbug.Open(dir)
 	if err != nil {
-		return nil, err
+		return task.FileUses{}, err
 	}
 	defer func() {
 		if cerr := r.Close(); cerr != nil && err == nil {
-			lives, err = nil, cerr
+			uses, err = task.FileUses{}, cerr
 		}
 	}()
-	return r.FileLives(hashes, fileNow())
+	return r.FileUses()
 }
 
 // Unsynced says what the board of the repository containing dir has that the

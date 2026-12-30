@@ -72,7 +72,7 @@ func TestViewTasksListsFiles(t *testing.T) {
 	}
 
 	got := viewText(a.Board(), []string{tk.ID}, nil)
-	want := "\n## Files\n" + strings.Join(render.FileLines(recs, nil), "\n") + "\n\n## Subtasks\n"
+	want := "\n## Files\n" + strings.Join(render.FileLines(&task.Task{Files: recs}, nil), "\n") + "\n\n## Subtasks\n"
 	if !strings.Contains(got, want) {
 		t.Errorf("view lacks the files before the subtasks:\n%s\nwant it to contain %q", got, want)
 	}
@@ -83,7 +83,7 @@ func TestViewTasksListsFiles(t *testing.T) {
 	}
 }
 
-func TestViewTasksSaysWhyAnFileIsMissing(t *testing.T) {
+func TestViewTasksSaysWhyAFileIsMissing(t *testing.T) {
 	t.Parallel()
 
 	a := open(t)
@@ -92,9 +92,9 @@ func TestViewTasksSaysWhyAnFileIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := viewText(a.Board(), []string{x.ID}, func(task.File) task.FileState { return task.FileRemoved })
-	want := render.FileLines(recs, func(task.File) task.FileState { return task.FileRemoved })[0]
-	if !strings.Contains(got, want) || !strings.Contains(want, "removed") {
+	got := viewText(a.Board(), []string{x.ID}, func(task.File) task.FileState { return task.FileAway })
+	want := render.FileLines(&task.Task{Files: recs}, func(task.File) task.FileState { return task.FileAway })[0]
+	if !strings.Contains(got, want) || !strings.Contains(want, "not on this machine") {
 		t.Errorf("view lacks the line %q:\n%s", want, got)
 	}
 }
@@ -191,7 +191,7 @@ func TestViewFilesMissing(t *testing.T) {
 	if res.IsError || len(res.Content) != 3 {
 		t.Fatalf("result = %+v, want 3 parts", res)
 	}
-	reason := "file 1: a.png: " + render.MissingReason(task.FileAway)
+	reason := "file 1: a.png: " + render.MissingReason(task.MissingFile{State: task.FileAway})
 	if txt, _ := res.Content[0].(*mcp.TextContent); txt == nil || txt.Text != reason {
 		t.Errorf("part 0 = %+v, want text %q", res.Content[0], reason)
 	}
@@ -231,7 +231,7 @@ func TestViewHostileFileName(t *testing.T) {
 		if strings.ContainsAny(heading, "\n\r\x1b\u009b") || !strings.HasPrefix(heading, "file 1: x") {
 			t.Errorf("missing %v: heading = %q, want one line without control characters", missing, heading)
 		}
-		if got := strings.HasSuffix(heading, render.MissingReason(task.FileAway)); got != missing {
+		if got := strings.HasSuffix(heading, render.MissingReason(task.MissingFile{State: task.FileAway})); got != missing {
 			t.Errorf("missing %v: heading = %q", missing, heading)
 		}
 

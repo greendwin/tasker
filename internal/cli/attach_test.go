@@ -207,9 +207,12 @@ func TestAttachClipboard(t *testing.T) {
 func TestAttachHelp(t *testing.T) {
 	t.Parallel()
 	out := mustRun(t, t.TempDir(), "attach", "--help")
-	for _, want := range []string{"SSH", "public", "two weeks"} {
+	for _, want := range []string{"SSH", "public"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the help lacks %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "deleted") {
+		t.Errorf("the help says that images are deleted:\n%s", out)
 	}
 }

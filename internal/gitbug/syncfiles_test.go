@@ -2,6 +2,7 @@ package gitbug
 
 import (
 	"context"
+	"crypto/sha1"
 	"errors"
 	"fmt"
 	"io"
@@ -12,24 +13,37 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/git-bug/git-bug/entity"
 
 	"github.com/greendwin/tasker/internal/task"
+	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-// allFiles answers life for every file it is asked about.
-func allFiles(life task.FileLife) func([]string) (map[string]task.FileLife, error) {
-	return func(hashes []string) (map[string]task.FileLife, error) {
-		lives := map[string]task.FileLife{}
-		for _, h := range hashes {
-			lives[h] = life
-		}
-		return lives, nil
+// usesOf answers wanted for every file of putFiles, or cleaned, as the board's
+// settled word.
+func usesOf(wanted, cleaned map[string]bool) func() (task.FileUses, error) {
+	return func() (task.FileUses, error) {
+		return task.FileUses{Wanted: wanted, Cleaned: cleaned, Settled: true}, nil
 	}
 }
 
-func syncFilesOK(t *testing.T, dir string, lives func([]string) (map[string]task.FileLife, error)) SyncResult {
+// pictures is the hashes of all that putFiles can store.
+var pictures = func() map[string]bool {
+	hashes := map[string]bool{}
+	for i := range 2 * maxFileRefspecs {
+		data := fmt.Sprintf("picture %d", i)
+		hashes[fmt.Sprintf("%x", sha1.Sum([]byte(fmt.Sprintf("blob %d\x00%s", len(data), data))))] = true
+	}
+	return hashes
+}()
+
+var allWanted, allCleaned = usesOf(pictures, nil), usesOf(nil, pictures)
+
+func syncFilesOK(t *testing.T, dir string, uses func() (task.FileUses, error)) SyncResult {
 	t.Helper()
-	res, err := Sync(dir, SyncOptions{Stderr: io.Discard, FileLives: lives})
+	res, err := Sync(dir, SyncOptions{Stderr: io.Discard, FileUses: uses})
 	ok(t, err)
 	return res
 }
@@ -67,19 +81,19 @@ func TestSyncManyFiles(t *testing.T) {
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "A")
 	putFiles(t, a, n)
-	if res := syncFilesOK(t, a, allFiles(task.FileLive)); res.FilesSent != n || countRefs(t, remote) != n {
+	if res := syncFilesOK(t, a, allWanted); res.FilesSent != n || countRefs(t, remote) != n {
 		t.Errorf("sent %d, the remote has %d, want %d", res.FilesSent, countRefs(t, remote), n)
 	}
-	if res := syncFilesOK(t, b, allFiles(task.FileLive)); res.FilesReceived != n || countRefs(t, b) != n {
+	if res := syncFilesOK(t, b, allWanted); res.FilesReceived != n || countRefs(t, b) != n {
 		t.Errorf("received %d, B has %d, want %d", res.FilesReceived, countRefs(t, b), n)
 	}
-	res := syncFilesOK(t, b, allFiles(task.FileDead))
+	res := syncFilesOK(t, b, allCleaned)
 	if countRefs(t, remote) != 0 || countRefs(t, b) != 0 || len(res.Warnings) != 0 {
 		t.Errorf("the remote has %d, B %d, want none; warnings %q", countRefs(t, remote), countRefs(t, b), res.Warnings)
 	}
 }
 
-// Only what is still dead right before the deletion goes.
+// Only what is still cleaned up right before the deletion goes.
 func TestSyncAsksAgainBeforeDeleting(t *testing.T) {
 	t.Parallel()
 
@@ -87,17 +101,21 @@ func TestSyncAsksAgainBeforeDeleting(t *testing.T) {
 	a := newClone(t, remote)
 	writeTask(t, a, "A")
 	putFiles(t, a, 1)
-	syncFilesOK(t, a, allFiles(task.FileLive))
-	for _, then := range []task.FileLife{task.FileLive, task.FileUnknown} {
+	syncFilesOK(t, a, allWanted)
+	for name, then := range map[string]func() (task.FileUses, error){
+		"wanted":    allWanted,
+		"unnamed":   usesOf(nil, nil),
+		"unsettled": func() (task.FileUses, error) { return task.FileUses{Cleaned: pictures}, nil },
+	} {
 		asked := 0
-		syncFilesOK(t, a, func(hashes []string) (map[string]task.FileLife, error) {
+		syncFilesOK(t, a, func() (task.FileUses, error) {
 			if asked++; asked == 1 {
-				return allFiles(task.FileDead)(hashes)
+				return allCleaned()
 			}
-			return allFiles(then)(hashes)
+			return then()
 		})
 		if asked < 2 || countRefs(t, remote) != 1 || countRefs(t, a) != 1 {
-			t.Errorf("asked %d times; the remote has %d and A %d, want both to keep the file", asked, countRefs(t, remote), countRefs(t, a))
+			t.Errorf("%s: asked %d times; the remote has %d and A %d, want both to keep the file", name, asked, countRefs(t, remote), countRefs(t, a))
 		}
 	}
 }
@@ -110,14 +128,14 @@ func TestSyncDeletesOnlyTheFileItListed(t *testing.T) {
 	a := newClone(t, remote)
 	writeTask(t, a, "A")
 	ref := fileRefPrefix + putFiles(t, a, 1)[0]
-	syncFilesOK(t, a, allFiles(task.FileLive))
+	syncFilesOK(t, a, allWanted)
 	other := runGitIn(t, remote, "something else", "hash-object", "-w", "--stdin")
 	asked := 0
-	res := syncFilesOK(t, a, func(hashes []string) (map[string]task.FileLife, error) {
+	res := syncFilesOK(t, a, func() (task.FileUses, error) {
 		if asked++; asked == 2 { // right before the deletion
 			runGit(t, remote, "update-ref", ref, other)
 		}
-		return allFiles(task.FileDead)(hashes)
+		return allCleaned()
 	})
 	if got := refOf(t, remote, ref); got != other {
 		t.Errorf("the remote's ref is at %q, want %q", got, other)
@@ -136,7 +154,7 @@ func TestSyncDeletesNothingWhenTheRemoteMovedOn(t *testing.T) {
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "A")
 	putFiles(t, a, 1)
-	syncFilesOK(t, a, allFiles(task.FileLive))
+	syncFilesOK(t, a, allWanted)
 	syncOK(t, b)
 	writeTask(t, a, "A2")
 	pushed := sync.OnceFunc(func() {
@@ -144,18 +162,18 @@ func TestSyncDeletesNothingWhenTheRemoteMovedOn(t *testing.T) {
 		writeTask(t, b, "B")
 		syncOK(t, b)
 	})
-	res, err := Sync(a, SyncOptions{Stderr: io.Discard, FileLives: allFiles(task.FileDead), hooks: syncHooks{pushed: pushed}})
+	res, err := Sync(a, SyncOptions{Stderr: io.Discard, FileUses: allCleaned, hooks: syncHooks{pushed: pushed}})
 	ok(t, err)
 	if countRefs(t, remote) != 1 || countRefs(t, a) != 1 || len(res.Warnings) != 0 {
 		t.Errorf("the remote has %d and A %d, want both to keep the file; warnings %q", countRefs(t, remote), countRefs(t, a), res.Warnings)
 	}
-	syncFilesOK(t, a, allFiles(task.FileDead))
+	syncFilesOK(t, a, allCleaned)
 	if countRefs(t, remote) != 0 || countRefs(t, a) != 0 {
 		t.Error("the next sync left the file")
 	}
 }
 
-// Another clone deletes a file, dead on the board it has, while this one sends
+// Another clone deletes a file, cleaned up on the board it has, while this one sends
 // the board that names it again.
 func TestSyncSendsAgainWhatWasDeletedMeanwhile(t *testing.T) {
 	t.Parallel()
@@ -164,10 +182,10 @@ func TestSyncSendsAgainWhatWasDeletedMeanwhile(t *testing.T) {
 	a := newClone(t, remote)
 	writeTask(t, a, "A")
 	hashes := putFiles(t, a, 2)
-	syncFilesOK(t, a, allFiles(task.FileLive))
+	syncFilesOK(t, a, allWanted)
 	writeTask(t, a, "A2")
 	pushed := sync.OnceFunc(func() { runGit(t, remote, "update-ref", "-d", fileRefPrefix+hashes[0]) })
-	res, err := Sync(a, SyncOptions{Stderr: io.Discard, FileLives: allFiles(task.FileLive), hooks: syncHooks{pushed: pushed}})
+	res, err := Sync(a, SyncOptions{Stderr: io.Discard, FileUses: allWanted, hooks: syncHooks{pushed: pushed}})
 	ok(t, err)
 	if countRefs(t, remote) != 2 || res.FilesSent != 1 || len(res.Warnings) != 0 {
 		t.Errorf("the remote has %d files and %d were sent, want 2 and 1; warnings %q", countRefs(t, remote), res.FilesSent, res.Warnings)
@@ -184,7 +202,7 @@ func TestSyncOffersARefusedFileOnce(t *testing.T) {
 	hook := "#!/bin/sh\ncase $1 in refs/tasker/files/*) echo $1 >> offered; exit 1;; esac\n"
 	ok(t, os.MkdirAll(filepath.Join(remote, "hooks"), 0o755))
 	ok(t, os.WriteFile(filepath.Join(remote, "hooks", "update"), []byte(hook), 0o755))
-	res := syncFilesOK(t, a, allFiles(task.FileLive))
+	res := syncFilesOK(t, a, allWanted)
 	offered, err := os.ReadFile(filepath.Join(remote, "offered"))
 	ok(t, err)
 	if n := strings.Count(string(offered), "\n"); n != 1 || res.FilesSent != 0 || len(res.Warnings) != 1 {
@@ -213,7 +231,7 @@ func TestSyncDeletesNothingWhenTheRemoteMovesMeanwhile(t *testing.T) {
 			a, b := newClone(t, remote), newClone(t, remote)
 			writeTask(t, a, "A")
 			hash := putFiles(t, a, 1)[0]
-			syncFilesOK(t, a, allFiles(task.FileLive))
+			syncFilesOK(t, a, allWanted)
 			syncOK(t, b)
 			onRemote := 1
 			if tc.only {
@@ -221,13 +239,13 @@ func TestSyncDeletesNothingWhenTheRemoteMovesMeanwhile(t *testing.T) {
 				onRemote = 0
 			}
 			asked, moved := 0, ""
-			res := syncFilesOK(t, a, func(hashes []string) (map[string]task.FileLife, error) {
+			res := syncFilesOK(t, a, func() (task.FileUses, error) {
 				if asked++; asked == tc.during {
 					writeTask(t, b, "B")
 					syncOK(t, b)
 					moved = refOf(t, remote, boardRefName)
 				}
-				return allFiles(task.FileDead)(hashes)
+				return allCleaned()
 			})
 			if countRefs(t, remote) != onRemote || countRefs(t, a) != 1 || len(res.Warnings) != 0 {
 				t.Errorf("the remote has %d and A %d, want %d and 1; warnings %q", countRefs(t, remote), countRefs(t, a), onRemote, res.Warnings)
@@ -235,7 +253,7 @@ func TestSyncDeletesNothingWhenTheRemoteMovesMeanwhile(t *testing.T) {
 			if got := refOf(t, remote, boardRefName); moved == "" || got != moved {
 				t.Errorf("the remote's board is at %q, want B's %q", got, moved)
 			}
-			syncFilesOK(t, a, allFiles(task.FileDead))
+			syncFilesOK(t, a, allCleaned)
 			if countRefs(t, remote) != 0 || countRefs(t, a) != 0 {
 				t.Error("the next sync left the file")
 			}
@@ -252,9 +270,9 @@ func TestSyncDeletesNothingWithoutAtomicPush(t *testing.T) {
 	a := newClone(t, remote)
 	id := writeTask(t, a, "A")
 	putFiles(t, a, 1)
-	res := syncFilesOK(t, a, allFiles(task.FileLive))
+	res := syncFilesOK(t, a, allWanted)
 	wantSent(t, res, id)
-	res = syncFilesOK(t, a, allFiles(task.FileDead))
+	res = syncFilesOK(t, a, allCleaned)
 	if countRefs(t, remote) != 1 || countRefs(t, a) != 1 {
 		t.Errorf("the remote has %d and A %d, want both to keep the file", countRefs(t, remote), countRefs(t, a))
 	}
@@ -286,13 +304,13 @@ func TestSyncReceivesPastALostFile(t *testing.T) {
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "A")
 	hashes := putFiles(t, a, 2)
-	syncFilesOK(t, a, allFiles(task.FileLive))
+	syncFilesOK(t, a, allWanted)
 	syncOK(t, b)
 	id := writeTask(t, b, "B")
 	syncOK(t, b)
 	loseFile(t, a, hashes[0])
 
-	res := syncFilesOK(t, a, allFiles(task.FileLive))
+	res := syncFilesOK(t, a, allWanted)
 	wantReceived(t, res, id)
 	if res.FilesReceived != 1 || countRefs(t, a) != 2 {
 		t.Errorf("received %d files, A has %d, want 1 and 2", res.FilesReceived, countRefs(t, a))
@@ -322,7 +340,7 @@ func TestSyncPastADamagedFile(t *testing.T) {
 				a, b := newClone(t, remote), newClone(t, remote)
 				writeTask(t, a, "A")
 				hashes := putFiles(t, a, 2)
-				syncFilesOK(t, a, allFiles(task.FileLive))
+				syncFilesOK(t, a, allWanted)
 				syncOK(t, b)
 				id := writeTask(t, b, "B")
 				syncOK(t, b)
@@ -333,7 +351,7 @@ func TestSyncPastADamagedFile(t *testing.T) {
 					sent = []string{writeTask(t, a, "A2")}
 				}
 
-				res := syncFilesOK(t, a, allFiles(task.FileLive))
+				res := syncFilesOK(t, a, allWanted)
 				if !slices.Equal(res.Received, []string{id}) || !slices.Equal(res.Sent, sent) {
 					t.Errorf("received %v and sent %v, want %s and %v", res.Received, res.Sent, id, sent)
 				}
@@ -358,9 +376,9 @@ func TestSyncPastADamagedFile(t *testing.T) {
 	}
 }
 
-// An object that is here and cannot be reached may be the only copy of an
+// An object that is here and cannot be reached may be the only copy of a
 // file: its ref stays, and the board comes all the same.
-func TestSyncKeepsAnFileOutOfReach(t *testing.T) {
+func TestSyncKeepsAFileOutOfReach(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("no folder is out of reach here")
@@ -395,7 +413,7 @@ func TestSyncKeepsAnFileOutOfReach(t *testing.T) {
 	reach := func() { ok(t, os.Chmod(folder, 0o755)) }
 	t.Cleanup(reach)
 
-	res := syncFilesOK(t, a, allFiles(task.FileLive))
+	res := syncFilesOK(t, a, allWanted)
 	wantReceived(t, res, id)
 	if !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.Contains(w, file+" is out of reach") }) {
 		t.Errorf("warnings = %q, want one that names the file", res.Warnings)
@@ -404,14 +422,14 @@ func TestSyncKeepsAnFileOutOfReach(t *testing.T) {
 	if got := refOf(t, a, fileRefPrefix+file); got != file {
 		t.Errorf("the file's ref is at %q, want %q", got, file)
 	}
-	if res := syncFilesOK(t, a, allFiles(task.FileLive)); res.FilesSent != 1 || len(res.Warnings) != 0 {
+	if res := syncFilesOK(t, a, allWanted); res.FilesSent != 1 || len(res.Warnings) != 0 {
 		t.Errorf("sent %d files, want 1; warnings %q", res.FilesSent, res.Warnings)
 	}
 }
 
 // A file git may not open says nothing of what is in it. git goes by the name
 // that is there and refuses, so this board cannot come.
-func TestSyncKeepsAnFileFileItMayNotRead(t *testing.T) {
+func TestSyncKeepsAFileItMayNotRead(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("no file is unreadable here")
@@ -421,13 +439,13 @@ func TestSyncKeepsAnFileFileItMayNotRead(t *testing.T) {
 	a, b := newClone(t, remote), newClone(t, remote)
 	writeTask(t, a, "A")
 	hash := putFiles(t, a, 1)[0]
-	syncFilesOK(t, a, allFiles(task.FileLive))
+	syncFilesOK(t, a, allWanted)
 	syncOK(t, b)
 	writeTask(t, b, "B")
 	syncOK(t, b)
 	path := objectFile(a, hash)
 	ok(t, os.Chmod(path, 0))
-	if _, err := Sync(a, SyncOptions{Stderr: io.Discard, FileLives: allFiles(task.FileLive)}); err == nil {
+	if _, err := Sync(a, SyncOptions{Stderr: io.Discard, FileUses: allWanted}); err == nil {
 		t.Error("the sync went past the file: update this test and the comment above it")
 	}
 	ok(t, os.Chmod(path, 0o444))
@@ -464,7 +482,7 @@ func unreadable(t *testing.T, path string) (reach func()) {
 
 // git calls an object missing, and complains of nothing, when it cannot open
 // the pack that has it. The pack may hold the only copy of the file.
-func TestSyncKeepsAnFileInAPackOutOfReach(t *testing.T) {
+func TestSyncKeepsAFileInAPackOutOfReach(t *testing.T) {
 	t.Parallel()
 
 	own := func(a string) string { return filepath.Join(a, ".git", "objects") }
@@ -516,7 +534,7 @@ func TestSyncKeepsAnFileInAPackOutOfReach(t *testing.T) {
 			}
 			reach := unreadable(t, c.block(packFile(t, a, objects, file)))
 
-			res := syncFilesOK(t, a, allFiles(task.FileLive))
+			res := syncFilesOK(t, a, allWanted)
 			wantReceived(t, res, id)
 			if !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.Contains(w, file+" is out of reach: ") }) {
 				t.Errorf("warnings = %q, want one that names the file", res.Warnings)
@@ -525,7 +543,7 @@ func TestSyncKeepsAnFileInAPackOutOfReach(t *testing.T) {
 			if got := refOf(t, a, fileRefPrefix+file); got != file {
 				t.Fatalf("the file's ref is at %q, want %q", got, file)
 			}
-			if res := syncFilesOK(t, a, allFiles(task.FileLive)); res.FilesSent != 1 || len(res.Warnings) != 0 {
+			if res := syncFilesOK(t, a, allWanted); res.FilesSent != 1 || len(res.Warnings) != 0 {
 				t.Errorf("sent %d files, want 1; warnings %q", res.FilesSent, res.Warnings)
 			}
 		})
@@ -533,7 +551,7 @@ func TestSyncKeepsAnFileInAPackOutOfReach(t *testing.T) {
 }
 
 // A pack without its index has data that git does not see.
-func TestSyncKeepsAnFileInAPackWithoutItsIndex(t *testing.T) {
+func TestSyncKeepsAFileInAPackWithoutItsIndex(t *testing.T) {
 	t.Parallel()
 
 	remote := newRemote(t)
@@ -543,7 +561,7 @@ func TestSyncKeepsAnFileInAPackWithoutItsIndex(t *testing.T) {
 	file := putFiles(t, a, 1)[0]
 	idx := packFile(t, a, filepath.Join(a, ".git", "objects"), file) + ".idx"
 	ok(t, os.Rename(idx, idx+".away"))
-	syncFilesOK(t, a, allFiles(task.FileLive))
+	syncFilesOK(t, a, allWanted)
 	if got := refOf(t, a, fileRefPrefix+file); got != file {
 		t.Errorf("the file's ref is at %q, want %q", got, file)
 	}
@@ -552,7 +570,7 @@ func TestSyncKeepsAnFileInAPackWithoutItsIndex(t *testing.T) {
 // After a git gc one pack has the board and the files. Whether the board can
 // come without it is git's business; the ref of a file never sent stays, and
 // an error tells of it.
-func TestSyncKeepsAnFileWhenTheOnlyPackIsOutOfReach(t *testing.T) {
+func TestSyncKeepsAFileWhenTheOnlyPackIsOutOfReach(t *testing.T) {
 	t.Parallel()
 	for _, ext := range []string{".pack", ".idx"} {
 		for _, noPrompt := range []bool{false, true} {
@@ -575,7 +593,7 @@ func TestSyncKeepsAnFileWhenTheOnlyPackIsOutOfReach(t *testing.T) {
 				}
 				reach := unreadable(t, packs[0])
 
-				res, err := Sync(a, SyncOptions{Stderr: io.Discard, NoPrompt: noPrompt, FileLives: allFiles(task.FileLive)})
+				res, err := Sync(a, SyncOptions{Stderr: io.Discard, NoPrompt: noPrompt, FileUses: allWanted})
 				said := strings.Join(res.Warnings, "\n")
 				if err != nil {
 					said = err.Error()
@@ -587,7 +605,7 @@ func TestSyncKeepsAnFileWhenTheOnlyPackIsOutOfReach(t *testing.T) {
 				if got := refOf(t, a, fileRefPrefix+file); got != file {
 					t.Errorf("the file's ref is at %q, want %q", got, file)
 				}
-				if res := syncFilesOK(t, a, allFiles(task.FileLive)); res.FilesSent != 1 {
+				if res := syncFilesOK(t, a, allWanted); res.FilesSent != 1 {
 					t.Errorf("sent %d files, want 1", res.FilesSent)
 				}
 			})
@@ -614,7 +632,7 @@ func TestSyncThatFailsTellsOfDroppedFileRefs(t *testing.T) {
 	runGit(t, a, "update-ref", "refs/other/lost", lost)
 	loseFile(t, a, lost)
 
-	_, err := Sync(a, SyncOptions{Stderr: io.Discard, FileLives: allFiles(task.FileLive)})
+	_, err := Sync(a, SyncOptions{Stderr: io.Discard, FileUses: allWanted})
 	if err == nil {
 		t.Fatal("the sync went past the other broken ref")
 	}
@@ -643,7 +661,7 @@ func TestSyncThatFailsLaterTellsOfDroppedFileRefs(t *testing.T) {
 	ok(t, os.MkdirAll(filepath.Join(remote, "hooks"), 0o755))
 	ok(t, os.WriteFile(filepath.Join(remote, "hooks", "pre-receive"), []byte("#!/bin/sh\nexit 1\n"), 0o755))
 
-	_, err := Sync(a, SyncOptions{Stderr: io.Discard, FileLives: allFiles(task.FileLive)})
+	_, err := Sync(a, SyncOptions{Stderr: io.Discard, FileUses: allWanted})
 	if err == nil {
 		t.Fatal("the sync went past the hook")
 	}
@@ -670,7 +688,7 @@ func TestSyncDropsNoOtherBrokenRef(t *testing.T) {
 			a, b := newClone(t, remote), newClone(t, remote)
 			writeTask(t, a, "A")
 			file := putFiles(t, a, 1)[0]
-			syncFilesOK(t, a, allFiles(task.FileLive))
+			syncFilesOK(t, a, allWanted)
 			syncOK(t, b)
 			writeTask(t, b, "B")
 			syncOK(t, b)
@@ -681,7 +699,7 @@ func TestSyncDropsNoOtherBrokenRef(t *testing.T) {
 			}
 			names := func() string { return runGit(t, a, "for-each-ref", "--format=%(refname) %(objectname)") }
 			before := names()
-			_, err := Sync(a, SyncOptions{Stderr: io.Discard, FileLives: allFiles(task.FileLive)})
+			_, err := Sync(a, SyncOptions{Stderr: io.Discard, FileUses: allWanted})
 			if err == nil || !strings.HasPrefix(err.Error(), "tasker: git fetch origin: ") {
 				t.Errorf("err = %v, want git's failure to fetch", err)
 			}
@@ -710,12 +728,13 @@ func TestSyncLeavesRefsThatAreNoFiles(t *testing.T) {
 		runGit(t, remote, "update-ref", fileRefPrefix+name, at)
 	}
 	before := refsUnder(t, remote, fileRefPrefix)
+	named := map[string]bool{known: true, unknown: true, misnamed: true}
 
-	res := syncFilesOK(t, a, allFiles(task.FileLive))
+	res := syncFilesOK(t, a, usesOf(named, nil))
 	if got := refsUnder(t, a, fileRefPrefix); got != "" || res.FilesReceived != 0 {
 		t.Errorf("A has %q and counts %d files, want none", got, res.FilesReceived)
 	}
-	syncFilesOK(t, a, allFiles(task.FileDead))
+	syncFilesOK(t, a, usesOf(nil, named))
 	if got := refsUnder(t, remote, fileRefPrefix); got != before {
 		t.Errorf("the remote has\n%s\nwant\n%s", got, before)
 	}
@@ -731,7 +750,7 @@ func TestSyncKeepsAForeignRefOfTheSameName(t *testing.T) {
 	hash := putFiles(t, remote, 1)[0]
 	other := runGitIn(t, a, "something else", "hash-object", "-w", "--stdin")
 	runGit(t, a, "update-ref", fileRefPrefix+hash, other)
-	if res := syncFilesOK(t, a, allFiles(task.FileLive)); res.FilesReceived != 0 {
+	if res := syncFilesOK(t, a, allWanted); res.FilesReceived != 0 {
 		t.Errorf("received %d files", res.FilesReceived)
 	}
 	if got := refOf(t, a, fileRefPrefix+hash); got != other {
@@ -750,22 +769,22 @@ func TestSyncSendsTheBoardPastABrokenFileRef(t *testing.T) {
 	ref := filepath.Join(a, ".git", filepath.FromSlash(fileRefPrefix+lost))
 	ok(t, os.MkdirAll(filepath.Dir(ref), 0o755))
 	ok(t, os.WriteFile(ref, []byte(lost+"\n"), 0o644))
-	res := syncFilesOK(t, a, allFiles(task.FileLive))
+	res := syncFilesOK(t, a, allWanted)
 	wantSent(t, res, id)
 	if len(res.Warnings) != 1 || !strings.HasPrefix(res.Warnings[0], "files: ") || !strings.Contains(res.Warnings[0], "missing object") {
 		t.Errorf("warnings = %q, want one of files", res.Warnings)
 	}
 }
 
-func TestSyncFileLivesFailureIsAWarning(t *testing.T) {
+func TestSyncFileUsesFailureIsAWarning(t *testing.T) {
 	t.Parallel()
 
 	remote := newRemote(t)
 	a := newClone(t, remote)
 	id := writeTask(t, a, "A")
 	putFiles(t, a, 1)
-	res := syncFilesOK(t, a, func([]string) (map[string]task.FileLife, error) {
-		return nil, errors.New("tasker: no\x1b[31m\nboard")
+	res := syncFilesOK(t, a, func() (task.FileUses, error) {
+		return task.FileUses{}, errors.New("tasker: no\x1b[31m\nboard")
 	})
 	wantSent(t, res, id)
 	if want := []string{"files: no[31m board"}; !slices.Equal(res.Warnings, want) {
@@ -787,9 +806,9 @@ func TestSyncInterruptedAmongFiles(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		_, err := Sync(a, SyncOptions{Stderr: io.Discard, Context: ctx,
-			FileLives: func(hashes []string) (map[string]task.FileLife, error) {
+			FileUses: func() (task.FileUses, error) {
 				cancel()
-				return allFiles(task.FileDead)(hashes)
+				return allCleaned()
 			}})
 		return err
 	}
@@ -800,7 +819,7 @@ func TestSyncInterruptedAmongFiles(t *testing.T) {
 	if got := refOf(t, remote, boardRefName); got != "" {
 		t.Error("the board was sent after the interrupt")
 	}
-	syncFilesOK(t, a, allFiles(task.FileLive))
+	syncFilesOK(t, a, allWanted)
 	if err := stopWhenAsked(); !errors.Is(err, ErrSyncInterrupted) {
 		t.Errorf("err = %v, want ErrSyncInterrupted", err)
 	}
@@ -820,9 +839,273 @@ func TestSyncFilesSentThenBoardRefusedIsPartial(t *testing.T) {
 	a := newClone(t, remote)
 	writeTask(t, a, "A")
 	putFiles(t, a, 1)
-	_, err := Sync(a, SyncOptions{Stderr: io.Discard, FileLives: allFiles(task.FileLive)})
+	_, err := Sync(a, SyncOptions{Stderr: io.Discard, FileUses: allWanted})
 	var p *PartialSyncError
 	if !errors.As(err, &p) || p.Result.FilesSent != 1 || p.Result.Landed {
 		t.Fatalf("err = %#v, want a PartialSyncError with one file", err)
 	}
+}
+
+// fileLabel is a ticket's record of the file hash, added at the Unix time added.
+func fileLabel(number int, hash string, added int64, name string) string {
+	return task.File{Number: number, Hash: hash, Format: "png", Width: 2, Height: 3, Bytes: 4, Added: time.Unix(added, 0), Name: name}.Label()
+}
+
+// markLabel says that the records of hash added until through were cleaned up.
+func markLabel(hash string, through int64) string {
+	return task.CleanedMark{Hash: hash, Through: time.Unix(through, 0), When: time.Unix(through+7200, 0)}.Label()
+}
+
+// syncBoard syncs dir as its board says, without a warning.
+func syncBoard(t *testing.T, dir string) SyncResult {
+	t.Helper()
+	res := syncFilesOK(t, dir, func() (task.FileUses, error) {
+		r, err := Open(dir)
+		if err != nil {
+			return task.FileUses{}, err
+		}
+		defer func() { _ = r.Close() }()
+		return r.FileUses()
+	})
+	if len(res.Warnings) != 0 {
+		t.Errorf("warnings = %q, want none", res.Warnings)
+	}
+	return res
+}
+
+// change opens the board in dir for do.
+func change(t *testing.T, dir string, do func(r *Repo)) {
+	t.Helper()
+	r, err := Open(dir)
+	ok(t, err)
+	do(r)
+	ok(t, r.Close())
+}
+
+// addedAt is when the file of sharedFile was put on its ticket.
+const addedAt = 1798639200
+
+// fileRepos is a remote and two clones with one ticket, id, and its file.
+type fileRepos struct{ remote, a, b, id, hash string }
+
+func sharedFile(t *testing.T) fileRepos {
+	t.Helper()
+	s := fileRepos{remote: newRemote(t)}
+	s.a, s.b = newClone(t, s.remote), newClone(t, s.remote)
+	change(t, s.a, func(r *Repo) {
+		s.hash = storeFile(t, r, "picture")
+		s.id = create(t, r, "A", fileLabel(1, s.hash, addedAt, "a.png"))
+	})
+	syncBoard(t, s.a)
+	syncBoard(t, s.b)
+	s.want(t, "shared", true)
+	return s
+}
+
+// mark says in dir that the shared file was cleaned up.
+func (s fileRepos) mark(t *testing.T, dir string) {
+	t.Helper()
+	change(t, dir, func(r *Repo) { ok(t, r.SetLabels(s.id, []string{markLabel(s.hash, addedAt)}, nil)) })
+}
+
+// want checks that all three places have the file, or none does.
+func (s fileRepos) want(t *testing.T, when string, held bool) {
+	t.Helper()
+	for where, dir := range map[string]string{"the remote": s.remote, "A": s.a, "B": s.b} {
+		if got := refOf(t, dir, fileRefPrefix+s.hash) != ""; got != held {
+			t.Errorf("%s: %s holds the file: %v, want %v", when, where, got, held)
+		}
+	}
+}
+
+// inBothOrders runs test with the clones syncing in turn, either one first.
+func inBothOrders(t *testing.T, test func(t *testing.T, s fileRepos, syncAll func())) {
+	t.Helper()
+	for _, first := range []string{"A", "B"} {
+		t.Run(first+" first", func(t *testing.T) {
+			t.Parallel()
+			s := sharedFile(t)
+			order := []string{s.a, s.b, s.a, s.b}
+			if first == "B" {
+				order = []string{s.b, s.a, s.b, s.a}
+			}
+			test(t, s, func() {
+				for _, dir := range order {
+					syncBoard(t, dir)
+				}
+			})
+		})
+	}
+}
+
+// closedAt closes a task as if at the time at.
+func closedAt(t *testing.T, r *Repo, id string, at time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	author, err := r.author()
+	ok(t, err)
+	cached, err := r.cache.Bugs().Resolve(ctx, entity.Id(id))
+	ok(t, err)
+	_, err = cached.CloseRaw(author, at.Unix(), nil)
+	ok(t, err)
+	ok(t, cached.Commit(ctx))
+}
+
+func TestSyncKeepsAClosedTicketsFile(t *testing.T) {
+	t.Parallel()
+
+	s := sharedFile(t)
+	change(t, s.a, func(r *Repo) { closedAt(t, r, s.id, time.Now().Add(-400*24*time.Hour)) })
+	for _, dir := range []string{s.a, s.b, s.a} {
+		syncBoard(t, dir)
+	}
+	s.want(t, "closed long ago", true)
+	c := newClone(t, s.remote)
+	if res := syncBoard(t, c); res.FilesReceived != 1 || refOf(t, c, fileRefPrefix+s.hash) == "" {
+		t.Errorf("a new clone received %d files, want the one", res.FilesReceived)
+	}
+}
+
+func TestSyncDeletesACleanedFile(t *testing.T) {
+	t.Parallel()
+
+	inBothOrders(t, func(t *testing.T, s fileRepos, syncAll func()) {
+		kept := ""
+		change(t, s.a, func(r *Repo) {
+			kept = storeFile(t, r, "another")
+			create(t, r, "Another", fileLabel(1, kept, addedAt, "b.png"))
+		})
+		s.mark(t, s.a)
+		syncAll()
+		s.want(t, "cleaned up", false)
+		s.hash = kept
+		s.want(t, "another ticket's", true)
+	})
+}
+
+// The mark is a label of its own, so what another clone does to the record
+// meanwhile does not undo it.
+func TestSyncCleanedAgainstRename(t *testing.T) {
+	t.Parallel()
+
+	inBothOrders(t, func(t *testing.T, s fileRepos, syncAll func()) {
+		change(t, s.a, func(r *Repo) { ok(t, r.SetClosed(s.id, true)) })
+		syncBoard(t, s.a)
+		syncBoard(t, s.b)
+		s.mark(t, s.a)
+		change(t, s.b, func(r *Repo) {
+			ok(t, r.SetLabels(s.id, []string{fileLabel(7, s.hash, addedAt, "new.png")}, []string{fileLabel(1, s.hash, addedAt, "a.png")}))
+			ok(t, r.SetClosed(s.id, false))
+		})
+		syncAll()
+		s.want(t, "renamed meanwhile", false)
+	})
+}
+
+// A mark made without seeing a record does not cover it, whatever the clocks.
+func TestSyncCleanedAgainstAttach(t *testing.T) {
+	t.Parallel()
+
+	for name, ahead := range map[string]time.Duration{"clock behind": -time.Hour, "same clock": 0, "clock ahead": time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			inBothOrders(t, func(t *testing.T, s fileRepos, syncAll func()) {
+				change(t, s.b, func(r *Repo) {
+					snaps, _, err := r.Snapshots()
+					ok(t, err)
+					added := task.NewBoard(snaps).Tasks[s.id].NextAdded(s.hash, time.Unix(addedAt, 0).Add(ahead))
+					ok(t, r.SetLabels(s.id, []string{fileLabel(2, s.hash, added.Unix(), "again.png")}, nil))
+				})
+				s.mark(t, s.a)
+				syncAll()
+				s.want(t, "attached meanwhile", true)
+			})
+		})
+	}
+}
+
+// Another ticket's use keeps the file too.
+func TestSyncKeepsAFileCleanedOnOneTicket(t *testing.T) {
+	t.Parallel()
+
+	inBothOrders(t, func(t *testing.T, s fileRepos, syncAll func()) {
+		change(t, s.b, func(r *Repo) { create(t, r, "B", fileLabel(1, s.hash, addedAt-100, "b.png")) })
+		s.mark(t, s.a)
+		syncAll()
+		s.want(t, "on another ticket", true)
+	})
+}
+
+func TestSyncLeavesUnnamedFiles(t *testing.T) {
+	t.Parallel()
+
+	s := sharedFile(t)
+	put := func(dir, data string) (ref string) {
+		hash := runGitIn(t, dir, data, "hash-object", "-w", "--stdin")
+		runGit(t, dir, "update-ref", fileRefPrefix+hash, hash)
+		return fileRefPrefix + hash
+	}
+	mine, theirs := put(s.a, "mine"), put(s.remote, "theirs")
+	change(t, s.a, func(r *Repo) {
+		ok(t, r.SetLabels(s.id, nil, []string{fileLabel(1, s.hash, addedAt, "a.png")}))
+	})
+	for _, dir := range []string{s.a, s.b, s.a} {
+		if res := syncBoard(t, dir); res.FilesSent+res.FilesReceived != 0 {
+			t.Errorf("%d files sent and %d received, want none", res.FilesSent, res.FilesReceived)
+		}
+	}
+	s.want(t, "taken off its ticket", true)
+	if refOf(t, s.a, mine) == "" || refOf(t, s.remote, mine) != "" {
+		t.Error("the file here alone was sent or deleted")
+	}
+	if refOf(t, s.remote, theirs) == "" || refOf(t, s.a, theirs) != "" {
+		t.Error("the file on the remote alone was fetched or deleted")
+	}
+}
+
+// A ticket that cannot be read may name any file.
+func TestSyncDeletesNothingUnsettled(t *testing.T) {
+	t.Parallel()
+
+	s := sharedFile(t)
+	other := writeTask(t, s.a, "Other")
+	syncBoard(t, s.a)
+	syncBoard(t, s.b)
+	s.mark(t, s.a)
+	restore := testrepo.MakeNewer(t, s.a, other)
+	for _, dir := range []string{s.a, s.b, s.a} {
+		syncBoard(t, dir)
+	}
+	s.want(t, "with a newer ticket", true)
+	restore()
+	syncBoard(t, s.a)
+	if refOf(t, s.a, fileRefPrefix+s.hash) != "" {
+		t.Error("the file is still here once all can be read")
+	}
+}
+
+func TestFileUses(t *testing.T) {
+	t.Parallel()
+
+	r := openJournal(t, testrepo.New(t))
+	uses := func(when string, wanted, cleaned, settled bool) {
+		t.Helper()
+		got, err := r.FileUses()
+		ok(t, err)
+		h := strings.Repeat("a", 40)
+		if got.Wanted[h] != wanted || got.Cleaned[h] != cleaned || got.Settled != settled {
+			t.Errorf("%s: %+v, want wanted %v, cleaned %v, settled %v", when, got, wanted, cleaned, settled)
+		}
+	}
+	uses("no board", false, false, true)
+	record := fileLabel(1, strings.Repeat("a", 40), addedAt, "a.png")
+	id := create(t, r, "A", record)
+	uses("named", true, false, true)
+	ok(t, r.SetLabels(id, []string{markLabel(strings.Repeat("a", 40), addedAt)}, nil))
+	uses("marked", false, true, true)
+	// A write that lands meanwhile may use the file again.
+	r.duringFileUses = func() { create(t, r, "B", record) }
+	uses("read while the board moved", false, true, false)
+	r.duringFileUses = nil
+	uses("read again", true, false, true)
 }

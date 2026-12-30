@@ -17,7 +17,7 @@ func TestParseSince(t *testing.T) {
 		"30m":        now.Add(-30 * time.Minute),
 		"12h":        now.Add(-12 * time.Hour),
 		"3d":         now.Add(-72 * time.Hour),
-		"2w":         now.Add(-14 * 24 * time.Hour),
+		"2w":         now.Add(-336 * time.Hour),
 	} {
 		got, err := ParseSince(in, now)
 		if err != nil || !got.Equal(want) {

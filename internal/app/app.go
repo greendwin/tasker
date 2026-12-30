@@ -36,12 +36,12 @@ type App struct {
 	// fileLabelsHook, when set, wraps the label write of an attach or a
 	// replace: SetFileLabelsForTest's seam.
 	fileLabelsHook func(next func() error) error
-	// heldFiles is the files held here and fileStates the states told so
-	// far, both nil until asked for; RefreshFiles forgets them. heldAt is when
-	// the files held were listed.
-	heldFiles  map[string]bool
-	heldAt     time.Time
-	fileStates map[string]task.FileState
+	// fileNow, when set, replaces the clock for files: SetFileNowForTest's seam.
+	fileNow func() time.Time
+	// heldFiles is the files held here, nil until asked for, and heldAt when
+	// they were listed; RefreshFiles forgets both.
+	heldFiles map[string]bool
+	heldAt    time.Time
 	// scope is which command scope Command has open, scopeNone outside one.
 	scope scopeKind
 	// lastStep is what LastStep returns.

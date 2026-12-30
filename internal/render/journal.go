@@ -231,24 +231,29 @@ func journalFiles(c task.TaskChange) []string {
 		return files
 	}
 	added, removed := byNumber(c.FilesAdded), byNumber(c.FilesRemoved)
-	did := map[int]string{}
+	did := map[int][]string{}
 	for n := range removed {
-		did[n] = "removed"
+		did[n] = []string{"removed"}
 	}
 	for n, im := range added {
 		old, had := removed[n]
 		switch {
 		case !had:
-			did[n] = "added"
+			did[n] = []string{"added"}
 		case old.Hash == im.Hash && old.Name != im.Name:
-			did[n] = "renamed"
+			did[n] = []string{"renamed"}
 		default:
-			did[n] = "replaced"
+			did[n] = []string{"replaced"}
 		}
+	}
+	for _, n := range c.FilesCleaned {
+		did[n] = append(did[n], "cleaned up")
 	}
 	var what []string
 	for _, n := range slices.Sorted(maps.Keys(did)) {
-		what = append(what, fmt.Sprintf("file %d %s", n, did[n]))
+		for _, d := range did[n] {
+			what = append(what, fmt.Sprintf("file %d %s", n, d))
+		}
 	}
 	return what
 }

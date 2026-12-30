@@ -14,6 +14,7 @@ import (
 	"github.com/git-bug/git-bug/entities/bug"
 
 	"github.com/greendwin/tasker/internal/picture"
+	"github.com/greendwin/tasker/internal/task"
 )
 
 // fileRefPrefix starts the name of every file ref.
@@ -107,6 +108,30 @@ func (r *Repo) FileRefs() (map[string]bool, error) { return fileRefs(r.board.ref
 // DropFiles deletes the refs of the files, those that are held here. git
 // frees the space itself, at a later gc.
 func (r *Repo) DropFiles(hashes []string) error { return dropFileRefs(r.board.ref.gitDir, hashes) }
+
+// FileUses is what the board makes of the files its tickets name. When the
+// board moved meanwhile it is not settled: a ticket may use a file again.
+func (r *Repo) FileUses() (task.FileUses, error) {
+	ctx := context.Background()
+	tip, _, err := r.board.ref.tip(ctx)
+	if err != nil {
+		return task.FileUses{}, err
+	}
+	snaps, unreadable, err := r.Snapshots()
+	if err != nil {
+		return task.FileUses{}, err
+	}
+	if r.duringFileUses != nil {
+		r.duringFileUses()
+	}
+	after, _, err := r.board.ref.tip(ctx)
+	if err != nil {
+		return task.FileUses{}, err
+	}
+	uses := task.UsesOf(snaps, len(unreadable))
+	uses.Settled = uses.Settled && after == tip
+	return uses, nil
+}
 
 // LabelsEver is every label starting with prefix that the task's history ever
 // added, held now or not, in the order they were first added.

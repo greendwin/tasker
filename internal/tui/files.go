@@ -372,7 +372,7 @@ func missingFiles(missing []task.MissingFile, width int) string {
 		for i, im := range missing {
 			name := ansi.Truncate(render.StripControl(im.File.Name), most, "…")
 			which := strings.TrimSpace(fmt.Sprintf("image %d %s", im.File.Number, name))
-			said[i] = which + ": " + render.MissingReason(im.State)
+			said[i] = which + ": " + render.MissingReason(im)
 		}
 		if s := strings.Join(said, msgSep); most == 0 || ansi.StringWidth(s) <= width {
 			return s

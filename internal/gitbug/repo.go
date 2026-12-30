@@ -46,6 +46,9 @@ type Repo struct {
 	// changed and observer are set by OpenWatching alone.
 	changed  chan struct{}
 	observer *changeObserver
+	// duringFileUses, when set, is called once FileUses has read the board and
+	// before it checks that the board did not move. Tests only.
+	duringFileUses func()
 }
 
 // changeObserver turns the cache's entity events into a coalescing signal.

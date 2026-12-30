@@ -16,15 +16,13 @@ func specFiles() []task.File {
 	return []task.File{
 		{Number: 1, Name: "login-overlap.png", Format: "png", Width: 1760, Height: 1067, Bytes: 83 << 10, Added: at(2)},
 		{Number: 2, Format: "png", Width: 1338, Height: 467, Bytes: 31 << 10, Added: at(5)},
-		{Number: 3, Name: "old.png", Format: "png", Width: 9000, Height: 9000, Bytes: 999 << 10, Added: at(0)},
+		{Number: 3, Name: "old.png", Hash: "c", Format: "png", Width: 9000, Height: 9000, Bytes: 999 << 10, Added: at(0)},
 	}
 }
 
-func thirdRemoved(im task.File) task.FileState {
-	if im.Number == 3 {
-		return task.FileRemoved
-	}
-	return task.FileHere
+// cleanUp marks the file as cleaned up on 2026-12-31.
+func cleanUp(t *task.Task, f task.File) {
+	t.Cleaned = append(t.Cleaned, task.CleanedMark{Hash: f.Hash, Through: f.Added, When: time.Date(2026, 12, 31, 9, 0, 0, 0, time.Local)})
 }
 
 func TestDetailFiles(t *testing.T) {
@@ -37,17 +35,18 @@ func TestDetailFiles(t *testing.T) {
 	}
 
 	ad7.Files = specFiles()
+	cleanUp(ad7, ad7.Files[2])
 	want := `
 Labels: crypto, security
 
 Files:
   1  login-overlap.png  1760x1067  83 KB  2026-12-30 14:02
   2                     1338x467   31 KB  2026-12-30 14:05
-  3  old.png            removed
+  3  old.png            cleaned up 2026-12-31
 
 Subtasks:
 `
-	if got := render.Detail(b, ad7, render.Options{FileState: thirdRemoved}); !strings.Contains(got, want) {
+	if got := render.Detail(b, ad7, render.Options{}); !strings.Contains(got, want) {
 		t.Errorf("got:\n%s\nwant in it:\n%s", got, want)
 	}
 
@@ -76,12 +75,45 @@ func TestFileLines(t *testing.T) {
 		" 2  b.png     1338x467    5 KB  2026-12-30 14:05",
 		" 3  old.png   not on this machine; tasker sync gets it if the remote still has it",
 	}
-	if got := render.FileLines(files, away); !slices.Equal(got, want) {
+	if got := render.FileLines(&task.Task{Files: files}, away); !slices.Equal(got, want) {
 		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
 	want = []string{"2  1338x467  31 KB  2026-12-30 14:05"}
-	if got := render.FileLines(specFiles()[1:2], nil); !slices.Equal(got, want) {
+	if got := render.FileLines(&task.Task{Files: specFiles()[1:2]}, nil); !slices.Equal(got, want) {
 		t.Errorf("without a name: %q, want %q", got, want)
 	}
+}
+
+// Any other file has no size in pixels; without a picture there is no column
+// for it.
+func TestFileLinesOfOtherFiles(t *testing.T) {
+	t.Parallel()
+
+	files := specFiles()
+	files[0].Hash = "a"
+	files[1] = task.File{Number: 2, Hash: "b", Name: "crash.log", Bytes: 620 << 10, Added: files[1].Added}
+	tk := &task.Task{Files: files}
+	cleanUp(tk, files[2])
+	check := func(want ...string) {
+		t.Helper()
+		if got := render.FileLines(tk, nil); !slices.Equal(got, want) {
+			t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+	check(
+		"1  login-overlap.png  1760x1067   83 KB  2026-12-30 14:02",
+		"2  crash.log                     620 KB  2026-12-30 14:05",
+		"3  old.png            cleaned up 2026-12-31",
+	)
+	tk.Files = files[1:]
+	check(
+		"2  crash.log  620 KB  2026-12-30 14:05",
+		"3  old.png    cleaned up 2026-12-31",
+	)
+	cleanUp(tk, files[1])
+	check(
+		"2  crash.log  cleaned up 2026-12-31",
+		"3  old.png    cleaned up 2026-12-31",
+	)
 }

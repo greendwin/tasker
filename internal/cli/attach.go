@@ -43,8 +43,7 @@ func newAttachCmd(e *env) *cobra.Command {
 			"a rotation, and anything given with --original are stored as the file is. What\n" +
 			"is stored may take up to 1 MB.\n\n" +
 			"tasker sync sends images along with the board: a screenshot synced to a public\n" +
-			"repository is public, and removing it later does not take it back. An image is\n" +
-			"deleted two weeks after its task is closed.",
+			"repository is public, and removing it later does not take it back.",
 		Args:              cobra.RangeArgs(1, 2),
 		ValidArgsFunction: e.completeAttach,
 		RunE: func(cmd *cobra.Command, args []string) error {

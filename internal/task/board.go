@@ -106,6 +106,7 @@ func NewBoardWith(snaps []Snapshot, unreadable []Unreadable) *Board {
 			Cat:         m.Cat,
 			Labels:      m.Labels,
 			Files:       slices.Clone(m.Files),
+			Cleaned:     m.Cleaned,
 			From:        m.From,
 			Comments:    s.Comments,
 			CreatedAt:   s.CreatedAt,

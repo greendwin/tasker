@@ -46,11 +46,11 @@ type SyncOptions struct {
 	// merge. An error from it becomes a warning. It is not called for a merge
 	// that failed, a fast-forward or a plain push.
 	AfterMerge func() error
-	// FileLives, when set, makes the sync carry files too, and says of each
-	// where it stands on the board as it is when called: live ones are sent,
-	// live and spare ones fetched, dead ones deleted. It is never called
-	// with an empty list. nil skips the file steps.
-	FileLives func(hashes []string) (map[string]task.FileLife, error)
+	// FileUses, when set, makes the sync carry files too, and says what the
+	// board as it is when called makes of them: wanted ones are sent and
+	// fetched, cleaned up ones deleted, if it is settled. It is only called when
+	// there are files. nil skips the file steps.
+	FileUses func() (task.FileUses, error)
 
 	hooks syncHooks
 }
@@ -234,7 +234,7 @@ func Sync(dir string, o SyncOptions) (res SyncResult, err error) {
 	if o.NoPrompt {
 		io.SSHCommand = noPromptSSH(os.Getenv, func(key string) string { return gitConfigValue(objs.gitDir, key) })
 	}
-	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, fileLives: o.FileLives, io: io, progress: o.Progress, hooks: o.hooks,
+	s = &syncer{objs: objs, remote: remote, afterMerge: o.AfterMerge, fileUses: o.FileUses, io: io, progress: o.Progress, hooks: o.hooks,
 		scratch: "tasker/sync/" + hex.EncodeToString(nonce[:]), res: SyncResult{Remote: remote}, unsentFiles: map[string]bool{}}
 	ctx := o.Context
 	if ctx == nil {
@@ -305,8 +305,8 @@ type syncer struct {
 	res SyncResult
 	// afterMerge is SyncOptions.AfterMerge.
 	afterMerge func() error
-	// fileLives is SyncOptions.FileLives.
-	fileLives func(hashes []string) (map[string]task.FileLife, error)
+	// fileUses is SyncOptions.FileUses.
+	fileUses func() (task.FileUses, error)
 	// remoteBoard is the remote's board as last fetched or pushed.
 	remoteBoard repository.Hash
 	// remoteFiles is the files the remote holds, nil when not known.
@@ -433,7 +433,7 @@ func (s *syncer) fetchBoard(ctx context.Context) error {
 	}
 	err := fetch(s.io)
 	var ne *netError
-	if !errors.As(err, &ne) || ne.failure.kind != failNone || ctx.Err() != nil || s.fileLives == nil {
+	if !errors.As(err, &ne) || ne.failure.kind != failNone || ctx.Err() != nil || s.fileUses == nil {
 		return err
 	}
 	mended, outOfReach, mendErr := s.mendFiles()

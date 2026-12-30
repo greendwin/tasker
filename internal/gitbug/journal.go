@@ -405,14 +405,18 @@ func (t *replayedTask) net(id string, at []int) task.TaskChange {
 	if c.Created {
 		c.Before = task.JournalState{}
 	}
+	var marks []task.CleanedMark
 	for l, n := range labels {
 		_, file := task.ParseFile(l)
+		mark, cleaned := task.ParseCleaned(l)
 		switch {
 		case n == 0:
 		case file && n > 0:
 			c.FilesAdded = append(c.FilesAdded, l)
 		case file:
 			c.FilesRemoved = append(c.FilesRemoved, l)
+		case cleaned && n > 0:
+			marks = append(marks, mark)
 		case task.IsReserved(l):
 		case n > 0:
 			c.LabelsAdded = append(c.LabelsAdded, l)
@@ -424,7 +428,31 @@ func (t *replayedTask) net(id string, at []int) task.TaskChange {
 	slices.Sort(c.LabelsRemoved)
 	slices.Sort(c.FilesAdded)
 	slices.Sort(c.FilesRemoved)
+	if len(marks) > 0 {
+		c.FilesCleaned = t.covered(at[len(at)-1], marks)
+	}
 	return c
+}
+
+// covered is the numbers of the files the task had after ops[last] that one of
+// marks covers, sorted.
+func (t *replayedTask) covered(last int, marks []task.CleanedMark) []int {
+	held := map[string]int{}
+	for _, delta := range t.labels[:last+1] {
+		for l, n := range delta {
+			held[l] += n
+		}
+	}
+	var numbers []int
+	for l, n := range held {
+		f, ok := task.ParseFile(l)
+		if ok && n > 0 && !slices.Contains(numbers, f.Number) &&
+			slices.ContainsFunc(marks, func(m task.CleanedMark) bool { return m.Covers(f) }) {
+			numbers = append(numbers, f.Number)
+		}
+	}
+	slices.Sort(numbers)
+	return numbers
 }
 
 // netField sets one field of c.Before and c.After: its value before the first

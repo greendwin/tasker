@@ -62,7 +62,7 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 	}
 	if len(t.Files) > 0 {
 		fmt.Fprintf(&out, "\n%s\n", st.Section("Files:"))
-		for _, line := range FileLines(t.Files, o.FileState) {
+		for _, line := range FileLines(t, o.FileState) {
 			fmt.Fprintf(&out, "  %s\n", line)
 		}
 	}

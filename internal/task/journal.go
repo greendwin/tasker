@@ -36,13 +36,15 @@ type TaskChange struct {
 	// FilesAdded and FilesRemoved are file records as stored, sorted; one
 	// that ParseFile refuses is not among them.
 	FilesAdded, FilesRemoved []string
-	Comments                 int // comments added
+	// FilesCleaned are the numbers of the files it marked as cleaned up, sorted.
+	FilesCleaned []int
+	Comments     int // comments added
 }
 
 // Empty reports whether nothing changed.
 func (c TaskChange) Empty() bool {
 	return !c.Created && c.Before == c.After && c.Comments == 0 &&
-		len(c.LabelsAdded)+len(c.LabelsRemoved)+len(c.FilesAdded)+len(c.FilesRemoved) == 0
+		len(c.LabelsAdded)+len(c.LabelsRemoved)+len(c.FilesAdded)+len(c.FilesRemoved)+len(c.FilesCleaned) == 0
 }
 
 // JournalState is the fields of a task, or of a category, at one moment.

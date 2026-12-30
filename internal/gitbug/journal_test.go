@@ -356,3 +356,34 @@ func TestJournalFileLabels(t *testing.T) {
 		}
 	}
 }
+
+// A step that marks files says which by the numbers they had then; a mark that
+// covers none is hidden.
+func TestJournalCleanedFiles(t *testing.T) {
+	t.Parallel()
+
+	a, b := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	r := openJournal(t, testrepo.New(t))
+	id := create(t, r, "A", fileLabel(1, a, 5, ""), fileLabel(2, b, 5, ""), fileLabel(3, a, 4, ""), fileLabel(4, a, 6, ""))
+	ok(t, r.SetLabels(id, []string{markLabel(a, 5)}, nil))
+	ok(t, r.SetLabels(id, []string{markLabel(b, 4)}, nil))
+	ok(t, r.SetLabels(id, []string{fileLabel(7, a, 5, "")}, []string{fileLabel(1, a, 5, "")}))
+	ok(t, r.SetLabels(id, nil, []string{markLabel(a, 5)}))
+
+	entries := journal(t, r, task.JournalQuery{})
+	if len(entries) != 5 {
+		t.Fatalf("got %d entries, want 5: %+v", len(entries), entries)
+	}
+	for i, want := range [][]int{nil, nil, nil, {1, 3}, nil} {
+		var got []int
+		for _, c := range entries[i].Changes {
+			got = append(got, c.FilesCleaned...)
+			if len(c.LabelsAdded)+len(c.LabelsRemoved) != 0 {
+				t.Errorf("entry %d shows labels: %+v", i, c)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("entry %d cleaned up %v, want %v", i, got, want)
+		}
+	}
+}

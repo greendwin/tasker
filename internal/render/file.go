@@ -11,34 +11,41 @@ import (
 )
 
 // MissingReason says why a file is not here, "" for one that is.
-func MissingReason(s task.FileState) string {
-	switch s {
+func MissingReason(m task.MissingFile) string {
+	switch m.State {
 	case task.FileAway:
 		return "not on this machine; tasker sync gets it if the remote still has it"
-	case task.FileRemoved:
-		return "removed"
+	case task.FileCleaned:
+		return "cleaned up " + m.Cleaned.Local().Format("2006-01-02")
 	case task.FileTooLarge:
 		return "larger than the 1 MB an image may take"
 	}
 	return ""
 }
 
-// FileLines is a line for each file in aligned columns: its number, name,
-// size in pixels and bytes, and when it was added, or why it is not here. A nil
-// state says that all are here. Without a single name there is no such column.
-func FileLines(imgs []task.File, state func(task.File) task.FileState) []string {
+// FileLines is a line for each file of t in aligned columns: its number, name,
+// size in pixels and bytes, and when it was added, or why it is not here. state
+// is asked about those that were not cleaned up; nil says that they are here.
+// Without a single name there is no such column, nor without a single picture
+// one of pixels.
+func FileLines(t *task.Task, state func(task.File) task.FileState) []string {
 	type row struct{ number, name, pixels, size, rest string }
-	rows := make([]row, len(imgs))
+	rows := make([]row, len(t.Files))
 	var number, name, pixels, size int // widths
-	for i, im := range imgs {
-		r := row{number: strconv.Itoa(im.Number), name: StripControl(im.Name)}
-		if state != nil {
-			r.rest = MissingReason(state(im))
+	for i, f := range t.Files {
+		r := row{number: strconv.Itoa(f.Number), name: StripControl(f.Name)}
+		m := task.MissingFile{File: f}
+		if when, ok := t.CleanedAt(f); ok {
+			m.State, m.Cleaned = task.FileCleaned, when
+		} else if state != nil {
+			m.State = state(f)
 		}
-		if r.rest == "" {
-			r.pixels = fmt.Sprintf("%dx%d", im.Width, im.Height)
-			r.size = picture.Size(im.Bytes)
-			r.rest = localTime(im.Added)
+		if r.rest = MissingReason(m); r.rest == "" {
+			if f.IsImage() {
+				r.pixels = fmt.Sprintf("%dx%d", f.Width, f.Height)
+			}
+			r.size = picture.Size(f.Bytes)
+			r.rest = localTime(f.Added)
 		}
 		rows[i] = r
 		number, name = max(number, len(r.number)), max(name, ansi.StringWidth(r.name))
@@ -51,8 +58,11 @@ func FileLines(imgs []task.File, state func(task.File) task.FileState) []string 
 		if name > 0 {
 			line += r.name + strings.Repeat(" ", name-ansi.StringWidth(r.name)) + "  "
 		}
-		if r.pixels != "" {
-			line += fmt.Sprintf("%-*s  %*s  ", pixels, r.pixels, size, r.size)
+		if r.size != "" {
+			if pixels > 0 {
+				line += fmt.Sprintf("%-*s  ", pixels, r.pixels)
+			}
+			line += fmt.Sprintf("%*s  ", size, r.size)
 		}
 		lines[i] = line + r.rest
 	}

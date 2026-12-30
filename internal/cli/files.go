@@ -163,7 +163,9 @@ func listFiles(e *env, a *app.App, t *task.Task, numbers []int) error {
 		fmt.Fprintln(e.stdout, noFiles)
 		return nil
 	}
-	for _, line := range render.FileLines(files, a.FileState) {
+	listed := *t
+	listed.Files = files
+	for _, line := range render.FileLines(&listed, a.FileState) {
 		fmt.Fprintln(e.stdout, line)
 	}
 	return nil
@@ -220,7 +222,7 @@ func withFiles(e *env, a *app.App, t *task.Task, numbers []int, do func(files []
 	}
 	for _, m := range missing {
 		which := strings.TrimSpace(fmt.Sprintf("file %d %s", m.File.Number, render.StripControl(m.File.Name)))
-		printError(e, fmt.Errorf("tasker: %s: %s", which, render.MissingReason(m.State)))
+		printError(e, fmt.Errorf("tasker: %s: %s", which, render.MissingReason(m)))
 	}
 	if err == nil && len(missing) > 0 {
 		return errRefused

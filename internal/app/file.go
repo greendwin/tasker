@@ -1,5 +1,5 @@
 // This file is the files of a ticket. A ticket names a file in a label; the
-// data is held beside the board, so a write stores, labels and cleans up.
+// data is held beside the board, so a write stores and labels.
 package app
 
 import (
@@ -15,9 +15,6 @@ import (
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
-
-// fileNow is the time files age by. Tests swap it.
-var fileNow = time.Now
 
 // NoFileError reports a file number the task does not have.
 type NoFileError struct {
@@ -37,16 +34,20 @@ func (a *App) AttachFiles(ref string, imgs []picture.Prepared) ([]task.File, err
 	if err != nil || len(imgs) == 0 {
 		return nil, err
 	}
-	last, err := a.lastFileNumber(t.ID)
+	past, err := a.pastFiles(t)
 	if err != nil {
 		return nil, err
+	}
+	last := 0
+	for _, f := range past.Files {
+		last = max(last, f.Number)
 	}
 	if last > task.MaxFileNumber-len(imgs) {
 		return nil, fmt.Errorf("tasker: %s has no file numbers left", render.HeaderRef(t))
 	}
 	records := make([]task.File, len(imgs))
 	for i, img := range imgs {
-		if records[i], err = a.storeFile(img, last+1+i, img.Name); err != nil {
+		if records[i], err = a.storeFile(past, img, last+1+i, img.Name); err != nil {
 			return nil, err
 		}
 	}
@@ -68,7 +69,11 @@ func (a *App) ReplaceFile(ref string, number int, img picture.Prepared) (task.Fi
 	if name == "" {
 		name = picture.SafeName(old[0].Name, img.Format)
 	}
-	record, err := a.storeFile(img, number, name)
+	past, err := a.pastFiles(t)
+	if err != nil {
+		return task.File{}, err
+	}
+	record, err := a.storeFile(past, img, number, name)
 	if err != nil {
 		return task.File{}, err
 	}
@@ -108,7 +113,7 @@ func (a *App) RenameFile(ref string, number int, name string) (changed bool, err
 }
 
 // RemoveFiles takes files off a task, all or none, and returns their records.
-// The data stays for task.FileKept, so that an undo finds it.
+// The data stays, so that an undo finds it.
 func (a *App) RemoveFiles(ref string, numbers []int) ([]task.File, error) {
 	t, err := a.fileTask(ref)
 	if err != nil || len(numbers) == 0 {
@@ -145,11 +150,13 @@ func (a *App) Files(ref string, numbers []int) ([]task.FileContent, []task.Missi
 	var missing []task.MissingFile
 	used := map[string]bool{}
 	for _, im := range pick {
+		// Its data may be here all the same, held by a later record of it.
+		if when, ok := t.CleanedAt(im); ok {
+			missing = append(missing, task.MissingFile{File: im, State: task.FileCleaned, Cleaned: when})
+			continue
+		}
 		data, format, state := a.readFile(im.Hash)
 		if state != task.FileHere {
-			if state == task.FileAway && a.FileState(im) == task.FileRemoved {
-				state = task.FileRemoved
-			}
 			missing = append(missing, task.MissingFile{File: im, State: state})
 			continue
 		}
@@ -162,58 +169,42 @@ func (a *App) Files(ref string, numbers []int) ([]task.FileContent, []task.Missi
 	return files, missing, nil
 }
 
-// FileState is where a file stands. The answer is remembered until Reload or
-// RefreshFiles, as a view asks for it at every redraw; only one that was not
-// here is looked for again, now and then. Looking for a file
-// that is not here reads the whole board, so the task's others are looked for
-// along with it.
-func (a *App) FileState(img task.File) task.FileState {
-	if state, ok := a.fileStates[img.Hash]; ok {
-		if state == task.FileHere || !a.arrived(img.Hash) {
-			return state
-		}
-		a.fileStates[img.Hash] = task.FileHere
+// FileState is where a file stands. It lists the files held here at most once
+// until Reload or RefreshFiles, as a view asks for it at every redraw; only for
+// one that was not here they are listed again, now and then.
+func (a *App) FileState(f task.File) task.FileState {
+	switch {
+	case a.cleanedUp(f):
+		return task.FileCleaned
+	case a.heldByNow(f.Hash):
 		return task.FileHere
 	}
-	if a.fileStates == nil {
-		a.fileStates = map[string]task.FileState{}
-	}
-	held, err := a.filesHeld()
-	if err == nil && held[img.Hash] {
-		a.fileStates[img.Hash] = task.FileHere
-		return task.FileHere
-	}
-	// Away also when it cannot be told: this state promises nothing.
-	hashes := []string{img.Hash}
-	a.fileStates[img.Hash] = task.FileAway
-	if err != nil {
-		return task.FileAway
-	}
-	for _, im := range a.filesBeside(img) {
-		if _, told := a.fileStates[im.Hash]; !told && !held[im.Hash] {
-			hashes = append(hashes, im.Hash)
-			a.fileStates[im.Hash] = task.FileAway
-		}
-	}
-	if lives, err := a.repo.FileLivesToShow(hashes, fileNow()); err == nil {
-		for _, h := range hashes {
-			if lives[h] == task.FileDead {
-				a.fileStates[h] = task.FileRemoved
+	return task.FileAway // also when it cannot be told: this state promises nothing
+}
+
+// cleanedUp reports whether the file was cleaned up on every task that has this
+// very record.
+func (a *App) cleanedUp(f task.File) bool {
+	cleaned := false
+	for _, t := range a.board.Tasks {
+		if slices.Contains(t.Files, f) {
+			if _, cleaned = t.CleanedAt(f); !cleaned {
+				return false
 			}
 		}
 	}
-	return a.fileStates[img.Hash]
+	return cleaned
 }
 
 // filesListed is how long the list of the files held here is trusted when one
 // is not on it.
 const filesListed = 5 * time.Second
 
-// arrived reports whether a file that was not here is by now: a sync in
-// another process fetches one without moving the board. It lists the files
-// again once the list is old, so most asks start no git.
-func (a *App) arrived(hash string) bool {
-	if now := fileNow(); now.Sub(a.heldAt) >= filesListed {
+// heldByNow reports whether a file is held here. A sync in another process
+// fetches one without moving the board, so for a file that is not on the list
+// it is made again once it is old; most asks start no git.
+func (a *App) heldByNow(hash string) bool {
+	if now := a.now(); !a.heldFiles[hash] && (a.heldAt.IsZero() || now.Sub(a.heldAt) >= filesListed) {
 		a.heldAt = now // after a failure too
 		if held, err := a.repo.FileRefs(); err == nil {
 			a.heldFiles = held
@@ -222,18 +213,16 @@ func (a *App) arrived(hash string) bool {
 	return a.heldFiles[hash]
 }
 
-// filesBeside is the files of the task that has img, none when no task does.
-func (a *App) filesBeside(img task.File) []task.File {
-	for _, t := range a.board.Tasks {
-		if slices.Contains(t.Files, img) {
-			return t.Files
-		}
+// now is the time files are added at and listed by.
+func (a *App) now() time.Time {
+	if a.fileNow != nil {
+		return a.fileNow()
 	}
-	return nil
+	return time.Now()
 }
 
-// RefreshFiles forgets what FileState remembers.
-func (a *App) RefreshFiles() { a.heldFiles, a.fileStates = nil, nil }
+// RefreshFiles forgets which files are held here.
+func (a *App) RefreshFiles() { a.heldFiles, a.heldAt = nil, time.Time{} }
 
 // fileTask is the task whose files are about to change, on a healed board as
 // it is now: another process may have taken a file off since it was loaded.
@@ -247,24 +236,26 @@ func (a *App) fileTask(ref string) (*task.Task, error) {
 	return a.board.Resolve(ref)
 }
 
-// lastFileNumber is the highest number a file of the task ever had, 0 for
-// none.
-func (a *App) lastFileNumber(id string) (int, error) {
-	labels, err := a.repo.LabelsEver(id, task.FilePrefix)
+// pastFiles is t with every file record it ever had. A new record takes a
+// number none of them had, and a later time than those of its content.
+func (a *App) pastFiles(t *task.Task) (*task.Task, error) {
+	labels, err := a.repo.LabelsEver(t.ID, task.FilePrefix)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	last := 0
+	past := *t
+	past.Files = nil
 	for _, l := range labels {
-		if im, ok := task.ParseFile(l); ok {
-			last = max(last, im.Number)
+		if f, ok := task.ParseFile(l); ok {
+			past.Files = append(past.Files, f)
 		}
 	}
-	return last, nil
+	return &past, nil
 }
 
-// storeFile stores the data of a file and returns the record for it.
-func (a *App) storeFile(img picture.Prepared, number int, name string) (task.File, error) {
+// storeFile stores the data of a file and returns the record for it on the task
+// that pastFiles gave.
+func (a *App) storeFile(past *task.Task, img picture.Prepared, number int, name string) (task.File, error) {
 	// Without an author the label write would fail, and leave a ref that no
 	// board names and so nothing deletes.
 	if _, err := a.repo.Identity(); err != nil {
@@ -274,10 +265,15 @@ func (a *App) storeFile(img picture.Prepared, number int, name string) (task.Fil
 	if err != nil {
 		return task.File{}, err
 	}
-	return task.File{
+	record := task.File{
 		Number: number, Hash: hash, Bytes: len(img.Data), Format: string(img.Format), Width: img.Width, Height: img.Height,
-		Added: time.Unix(time.Now().Unix(), 0), Name: name,
-	}, nil
+		Added: past.NextAdded(hash, a.now()), Name: name,
+	}
+	if _, ok := task.ParseFile(record.Label()); !ok {
+		return task.File{}, fmt.Errorf("tasker: %s: no file with this content can be added after %s",
+			render.HeaderRef(past), record.Added.UTC().Format("2006-01-02"))
+	}
+	return record, nil
 }
 
 // labelFiles puts the records of files just stored on the task in place of
@@ -294,43 +290,18 @@ func (a *App) labelFiles(id string, records []task.File, remove []string) ([]tas
 		write = func() error { return a.fileLabelsHook(plain) }
 	}
 	if err := write(); err != nil {
-		// The refs of the files just stored stay. No board commit ever named
-		// them, and a cleanup keeps such files until one has.
+		// The refs of the files just stored stay: another ticket may use them.
 		return nil, err
 	}
-	// A picture attached before may have been due for deletion, and another
-	// process may have deleted it before the label said it is in use again.
+	// A file attached before may have been cleaned up, and another process may
+	// have deleted it before the label said it is in use again.
 	var holdErr error
 	for _, im := range records {
 		if err := a.repo.HoldFile(im.Hash); err != nil && holdErr == nil {
 			holdErr = fmt.Errorf("tasker: file %d is on the task, but its data may be lost: %w", im.Number, readBackCause{err})
 		}
 	}
-	a.dropDeadFiles()
 	return records, errors.Join(holdErr, a.reloadAfterWrite())
-}
-
-// dropDeadFiles deletes the files no longer in use. With a remote a sync does
-// it. A failure is ignored: the next attach tries again.
-func (a *App) dropDeadFiles() {
-	if remote, err := a.repo.HasRemote(); err != nil || remote {
-		return
-	}
-	held, err := a.repo.FileRefs()
-	if err != nil {
-		return
-	}
-	hashes := make([]string, 0, len(held))
-	for h := range held {
-		hashes = append(hashes, h)
-	}
-	// Nothing goes between the answer and the deletion: a task may start to use
-	// a file again at any time.
-	lives, err := a.repo.FileLives(hashes, fileNow())
-	if err != nil {
-		return
-	}
-	_ = a.repo.DropFiles(slices.DeleteFunc(hashes, func(h string) bool { return lives[h] != task.FileDead }))
 }
 
 // storedFileLabels is the labels of a task that hold the files, as they are
@@ -357,7 +328,7 @@ func (a *App) filesHeld() (map[string]bool, error) {
 		if err != nil {
 			return nil, err
 		}
-		a.heldFiles, a.heldAt = held, fileNow()
+		a.heldFiles, a.heldAt = held, a.now()
 	}
 	return a.heldFiles, nil
 }

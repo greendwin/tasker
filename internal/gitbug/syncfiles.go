@@ -33,7 +33,7 @@ const maxFileRefspecs = 100
 // fileStep runs one file step. A failure becomes a warning; the only error
 // is ErrSyncInterrupted, when the context cut the files short.
 func (s *syncer) fileStep(ctx context.Context, step func(context.Context) error) error {
-	if s.fileLives == nil {
+	if s.fileUses == nil {
 		return nil
 	}
 	if ctx.Err() != nil {
@@ -74,17 +74,17 @@ func (s *syncer) sendFiles(ctx context.Context) error {
 	if len(lacking) == 0 {
 		return nil
 	}
-	lives, err := s.fileLives(lacking)
+	uses, err := s.fileUses()
 	if err != nil {
 		return err
 	}
-	return s.pushFiles(ctx, held, lives)
+	return s.pushFiles(ctx, held, uses)
 }
 
 // finishFiles runs the file steps that follow the board's last round.
 func (s *syncer) finishFiles(ctx context.Context) error {
 	var held map[string]bool
-	var lives map[string]task.FileLife // nil, so that nothing moves, until it is known
+	var uses task.FileUses // empty, so that nothing moves, until it is known
 	var current bool
 	for _, step := range []func(context.Context) error{
 		func(context.Context) (err error) {
@@ -95,21 +95,19 @@ func (s *syncer) finishFiles(ctx context.Context) error {
 			if current, err = s.listRemoteFiles(ctx); err != nil {
 				return err
 			}
-			all := maps.Clone(s.remoteFiles)
-			maps.Copy(all, held)
-			if len(all) > 0 {
-				lives, err = s.fileLives(slices.Sorted(maps.Keys(all)))
+			if len(held)+len(s.remoteFiles) > 0 {
+				uses, err = s.fileUses()
 			}
 			return err
 		},
 		// Again: another clone may have deleted some while the board went.
-		func(ctx context.Context) error { return s.pushFiles(ctx, held, lives) },
-		func(ctx context.Context) error { return s.fetchFiles(ctx, lives) },
+		func(ctx context.Context) error { return s.pushFiles(ctx, held, uses) },
+		func(ctx context.Context) error { return s.fetchFiles(ctx, uses) },
 		func(ctx context.Context) error {
 			if !current {
 				return nil
 			}
-			return s.deleteFiles(ctx, held, lives)
+			return s.deleteFiles(ctx, held, uses)
 		},
 	} {
 		if err := s.fileStep(ctx, step); err != nil {
@@ -144,32 +142,33 @@ func (s *syncer) listRemoteFiles(ctx context.Context) (current bool, err error) 
 	return board != "" && board == s.remoteBoard.String(), nil
 }
 
-// withLife is those of hashes that lives gives one of life, sorted.
-func withLife(hashes map[string]bool, lives map[string]task.FileLife, life ...task.FileLife) []string {
-	return slices.DeleteFunc(slices.Sorted(maps.Keys(hashes)), func(h string) bool { return !slices.Contains(life, lives[h]) })
+// filesIn is those of hashes that set has, sorted.
+func filesIn(hashes, set map[string]bool) []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(hashes)), func(h string) bool { return !set[h] })
 }
 
-// stillDead asks again which of hashes are dead. It comes right before their
-// deletion: a task may start to use a file again at any time.
-func (s *syncer) stillDead(hashes []string) ([]string, error) {
+// stillCleaned reads the board again and gives those of hashes that may be
+// deleted. It comes right before their deletion: a task may start to use a
+// file again at any time.
+func (s *syncer) stillCleaned(hashes []string) ([]string, error) {
 	if len(hashes) == 0 {
 		return nil, nil
 	}
-	lives, err := s.fileLives(hashes)
-	if err != nil {
+	uses, err := s.fileUses()
+	if err != nil || !uses.Settled {
 		return nil, err
 	}
-	return slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return lives[h] != task.FileDead }), nil
+	return slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return !uses.Cleaned[h] }), nil
 }
 
-// pushFiles sends the live ones of held that the remote lacks. A spare one is
-// not sent: whoever took it off its ticket before a sync did not publish it. One
-// that did not land is not offered again in this sync.
-func (s *syncer) pushFiles(ctx context.Context, held map[string]bool, lives map[string]task.FileLife) error {
+// pushFiles sends the wanted ones of held that the remote lacks. One that no
+// ticket names is not sent: whoever took it off its ticket before a sync did not
+// publish it. One that did not land is not offered again in this sync.
+func (s *syncer) pushFiles(ctx context.Context, held map[string]bool, uses task.FileUses) error {
 	if s.remoteFiles == nil {
 		return nil // not known: the failure to list them is said already
 	}
-	send := slices.DeleteFunc(withLife(held, lives, task.FileLive), func(h string) bool { return s.remoteFiles[h] || s.unsentFiles[h] })
+	send := slices.DeleteFunc(filesIn(held, uses.Wanted), func(h string) bool { return s.remoteFiles[h] || s.unsentFiles[h] })
 	var refused refusals
 	for hashes := range slices.Chunk(send, maxFileRefspecs) {
 		var refspecs []string
@@ -200,33 +199,33 @@ func (s *syncer) pushFiles(ctx context.Context, held map[string]bool, lives map[
 	return refused.err(s.remote + " refused ")
 }
 
-// deleteFiles deletes the files that are still dead, on the remote and then
-// here. Another clone may start to use one at any time, and only the remote's
+// deleteFiles deletes the files that are still cleaned up, on the remote and
+// then here. Another clone may start to use one at any time, and only the remote's
 // board tells: each deletion follows a look at it, and none does once it has
 // moved on. The next sync decides then.
-func (s *syncer) deleteFiles(ctx context.Context, held map[string]bool, lives map[string]task.FileLife) error {
-	onRemote, err := s.withoutOthers(withLife(s.remoteFiles, lives, task.FileDead))
+func (s *syncer) deleteFiles(ctx context.Context, held map[string]bool, uses task.FileUses) error {
+	onRemote, err := s.withoutOthers(filesIn(s.remoteFiles, uses.Cleaned))
 	if err != nil {
 		return err
 	}
-	onlyHere := slices.DeleteFunc(withLife(held, lives, task.FileDead), func(h string) bool { return s.remoteFiles[h] })
+	onlyHere := slices.DeleteFunc(filesIn(held, uses.Cleaned), func(h string) bool { return s.remoteFiles[h] })
 	var refused refusals
 	for chunk := range slices.Chunk(onRemote, maxFileRefspecs) {
-		dead, err := s.stillDead(chunk)
+		cleaned, err := s.stillCleaned(chunk)
 		if err != nil {
 			return err
 		}
-		if len(dead) == 0 {
+		if len(cleaned) == 0 {
 			continue
 		}
-		moved, err := s.deleteOnRemote(ctx, dead, &refused)
+		moved, err := s.deleteOnRemote(ctx, cleaned, &refused)
 		if err != nil {
 			return err
 		}
 		if moved {
 			return refused.err(s.remote + " refused to delete ")
 		}
-		if err := s.deleteHere(ctx, slices.DeleteFunc(dead, func(h string) bool { return !held[h] })); err != nil {
+		if err := s.deleteHere(ctx, slices.DeleteFunc(cleaned, func(h string) bool { return !held[h] })); err != nil {
 			return err
 		}
 	}
@@ -273,16 +272,16 @@ func (s *syncer) deleteOnRemote(ctx context.Context, hashes []string, refused *r
 	return false, nil
 }
 
-// deleteHere deletes the refs here of those of hashes that are still dead.
+// deleteHere deletes the refs here of those of hashes that are still cleaned up.
 func (s *syncer) deleteHere(ctx context.Context, hashes []string) error {
-	dead, err := s.stillDead(hashes)
+	cleaned, err := s.stillCleaned(hashes)
 	if err != nil {
 		return err
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return dropFileRefs(s.objs.gitDir, dead)
+	return dropFileRefs(s.objs.gitDir, cleaned)
 }
 
 // pushRefs pushes file refspecs and returns git's porcelain output. Refs the
@@ -325,11 +324,10 @@ func (r *refusals) err(what string) error {
 	return fmt.Errorf("tasker: %s%s: %s", what, counted(r.n, "file", "files"), strings.Join(r.reasons, "; "))
 }
 
-// fetchFiles fetches the files of the remote that are missing here and live,
-// or spare: an undo here may want one.
-func (s *syncer) fetchFiles(ctx context.Context, lives map[string]task.FileLife) error {
-	kept := withLife(s.remoteFiles, lives, task.FileLive, task.FileSpare)
-	if len(kept) == 0 {
+// fetchFiles fetches the wanted files of the remote that are missing here.
+func (s *syncer) fetchFiles(ctx context.Context, uses task.FileUses) error {
+	wanted := filesIn(s.remoteFiles, uses.Wanted)
+	if len(wanted) == 0 {
 		return nil
 	}
 	// git fetch overwrites a ref at a blob even without force, so any ref of
@@ -338,7 +336,7 @@ func (s *syncer) fetchFiles(ctx context.Context, lives map[string]task.FileLife)
 	if err != nil {
 		return err
 	}
-	missing, err := s.withoutOthers(slices.DeleteFunc(kept, func(h string) bool { return taken[h] }))
+	missing, err := s.withoutOthers(slices.DeleteFunc(wanted, func(h string) bool { return taken[h] }))
 	if err != nil {
 		return err
 	}
@@ -638,8 +636,8 @@ func looseGone(stores []string, hash string) error {
 
 // setDamagedAside renames the file of an object whose content is not that of
 // the object, and reports whether it did. Nobody can use it, git writes the
-// object anew only without it, and a gc deletes files of the new name after
-// two weeks. Any doubt, such as a file that cannot be read, leaves it alone.
+// object anew only without it, and a later gc deletes files of the new
+// name. Any doubt, such as a file that cannot be read, leaves it alone.
 func setDamagedAside(gitDir, hash string) bool {
 	dir := filepath.Join(gitDir, "objects", hash[:2])
 	file := filepath.Join(dir, hash[2:])

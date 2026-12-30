@@ -20,10 +20,6 @@ const maxFileField = 1_000_000_000
 // higher one would not parse.
 const MaxFileNumber = maxFileField
 
-// FileKept is how long a file ref nobody names stays before it may be
-// collected.
-const FileKept = 14 * 24 * time.Hour
-
 // File is one record of a ticket:
 // t:file:<number>:<hash>:<bytes>:<added>:<kind>:<name>, where kind is
 // <format>-<width>x<height> for an image and - for any other file.
@@ -41,22 +37,10 @@ type FileState int
 const (
 	FileHere FileState = iota
 	FileAway
-	FileRemoved
+	// FileCleaned is one that was cleaned up, whether or not its data is here.
+	FileCleaned
 	// FileTooLarge is one that is here and takes more than an image may.
 	FileTooLarge
-)
-
-// FileLife is what is known of a file ref.
-type FileLife int
-
-const (
-	FileUnknown FileLife = iota
-	FileLive
-	// FileSpare is a file no ticket on the board names, in use less than
-	// FileKept ago: an undo may want it back. It stays where it is, but is
-	// not sent anywhere.
-	FileSpare
-	FileDead
 )
 
 // FileContent is a file with its bytes.
@@ -68,8 +52,9 @@ type FileContent struct {
 
 // MissingFile is a file a ticket names whose data could not be had.
 type MissingFile struct {
-	File  File
-	State FileState
+	File    File
+	State   FileState
+	Cleaned time.Time // when, for FileCleaned
 }
 
 // Label is the record as stored on the ticket: no spaces, the name escaped.
@@ -86,8 +71,8 @@ func (f File) Label() string {
 // IsImage reports whether the record is of a picture, one with a format.
 func (f File) IsImage() bool { return f.Format != "" }
 
-// maxAdded is the latest added time a record may name.
-const maxAdded = 1 << 40
+// maxTime is the latest Unix time a record or a mark may name.
+const maxTime int64 = 1 << 40
 
 // ParseFile reads a record. Labels come from other people's boards, so it
 // refuses anything that is not exactly what Label writes.
@@ -102,8 +87,8 @@ func ParseFile(label string) (File, bool) {
 	}
 	number, ok1 := parseNumber(parts[0])
 	bytes, ok2 := parseNumber(parts[2])
-	added, ok3 := parseCount(parts[3])
-	if !ok1 || !ok2 || !ok3 || number == 0 || added > maxAdded || !isFileHash(parts[1]) {
+	added, ok3 := parseTime(parts[3])
+	if !ok1 || !ok2 || !ok3 || number == 0 || !isFileHash(parts[1]) {
 		return File{}, false
 	}
 	format, width, height, ok := parseKind(parts[4])
@@ -116,7 +101,7 @@ func ParseFile(label string) (File, bool) {
 	}
 	return File{
 		Number: number, Hash: parts[1], Bytes: bytes, Format: format, Width: width, Height: height,
-		Added: time.Unix(int64(added), 0), Name: name,
+		Added: added, Name: name,
 	}, true
 }
 
@@ -153,7 +138,7 @@ func isFormat(s string) bool {
 }
 
 // parseCount reads plain decimal digits (no sign, no space).
-func parseCount(s string) (int, bool) {
+func parseCount(s string) (int64, bool) {
 	if s == "" {
 		return 0, false
 	}
@@ -162,14 +147,26 @@ func parseCount(s string) (int, bool) {
 			return 0, false
 		}
 	}
-	n, err := strconv.Atoi(s)
+	n, err := strconv.ParseInt(s, 10, 64)
 	return n, err == nil
 }
 
 // parseNumber is parseCount held to maxFileField.
 func parseNumber(s string) (int, bool) {
 	n, ok := parseCount(s)
-	return n, ok && n <= maxFileField
+	if !ok || n > maxFileField {
+		return 0, false
+	}
+	return int(n), true
+}
+
+// parseTime is parseCount as a Unix time, held to maxTime.
+func parseTime(s string) (time.Time, bool) {
+	n, ok := parseCount(s)
+	if !ok || n > maxTime {
+		return time.Time{}, false
+	}
+	return time.Unix(n, 0), true
 }
 
 // isFileHash accepts a blob hash of either git hash size, in lower case.

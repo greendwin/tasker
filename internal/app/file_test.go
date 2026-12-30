@@ -24,8 +24,6 @@ import (
 	"github.com/greendwin/tasker/internal/testrepo"
 )
 
-const fileDay = 24 * time.Hour
-
 // testPicture is a small file; another shade is another file.
 func testPicture(t *testing.T, name string, shade uint8) picture.Prepared {
 	t.Helper()
@@ -336,7 +334,7 @@ func TestRemoveFileSpelledOtherwise(t *testing.T) {
 	})
 }
 
-func TestFileFilesNames(t *testing.T) {
+func TestFilesNames(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
@@ -401,7 +399,7 @@ func TestFileFilesNames(t *testing.T) {
 
 // A ticket from another board can name any file of this repository, and a ref
 // can hold one that is no picture. Neither may be read out.
-func TestFileFilesGivesOnlyPictures(t *testing.T) {
+func TestFilesGivesOnlyPictures(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
@@ -478,8 +476,32 @@ func TestAttachReadBackFailureReportsTheFiles(t *testing.T) {
 	})
 }
 
-// Serial: it sets the time files age by.
+// markCleaned says on the task in dir that the file f was cleaned up, as
+// tasker cleanup in another process does.
+func markCleaned(t *testing.T, dir, id string, f task.File) {
+	t.Helper()
+	setRawLabels(t, dir, id, []string{task.CleanedMark{Hash: f.Hash, Through: f.Added, When: cleanedOn}.Label()}, nil)
+}
+
+var cleanedOn = time.Unix(1798700000, 0)
+
+// wantUses checks what the board in dir makes of the file.
+func wantUses(t *testing.T, dir, hash string, wanted, cleaned bool) {
+	t.Helper()
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	uses, err := r.FileUses()
+	if err != nil || uses.Wanted[hash] != wanted || uses.Cleaned[hash] != cleaned {
+		t.Errorf("uses = %+v, %v; want wanted %v and cleaned %v", uses, err, wanted, cleaned)
+	}
+}
+
 func TestFileState(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		id := mustCreate(t, a, "Task", "")
@@ -502,117 +524,252 @@ func TestFileState(t *testing.T) {
 		if _, err := a.SetStatuses([]string{id}, task.StatusDone, false); err != nil {
 			t.Fatal(err)
 		}
-		want("closed today", task.FileAway)
-		app.SetFileNowForTest(t, time.Now().Add(15*fileDay))
-		want("remembered", task.FileAway)
+		a.SetFileNowForTest(time.Now().Add(400 * 24 * time.Hour))
+		want("closed long ago", task.FileAway)
+
+		// The data can still be here, before the sync that deletes it.
+		gitIn(t, dir, "update-ref", fileRef(im.Hash), im.Hash)
+		markCleaned(t, dir, id, im)
 		if err := a.Reload(); err != nil {
 			t.Fatal(err)
 		}
-		want("closed 15 days", task.FileRemoved)
-		if _, missing, err := a.Files(id, nil); err != nil || len(missing) != 1 || missing[0].State != task.FileRemoved {
-			t.Errorf("Files = missing %+v, %v; want it removed", missing, err)
+		want("marked", task.FileCleaned)
+		files, missing, err := a.Files(id, nil)
+		if err != nil || len(files) != 0 || len(missing) != 1 || missing[0] != (task.MissingFile{File: im, State: task.FileCleaned, Cleaned: cleanedOn}) {
+			t.Errorf("Files = %d files, missing %+v, %v; want it cleaned up", len(files), missing, err)
 		}
 	})
 }
 
-// Looking for the files of a task that are not here reads the board, so the
-// first ask answers for all of them. Serial: it sets the time files age by.
-func TestFileStateAsksOnceForATask(t *testing.T) {
+// Two tickets can hold the very same record, of which one was cleaned up.
+func TestFileStateOfARecordOnTwoTickets(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
-		id, other := mustCreate(t, a, "Task", ""), mustCreate(t, a, "Other", "")
-		files := attach(t, a, id, testPicture(t, "a.png", 1), testPicture(t, "b.png", 2), testPicture(t, "c.png", 3))
-		files = append(files, attach(t, a, other, testPicture(t, "d.png", 4))...)
-		if _, err := a.SetStatuses([]string{id, other}, task.StatusDone, false); err != nil {
+		x, y := mustCreate(t, a, "X", ""), mustCreate(t, a, "Y", "")
+		im := attach(t, a, x, testPicture(t, "a.png", 1))[0]
+		setRawLabels(t, dir, y, []string{im.Label()}, nil)
+		markCleaned(t, dir, x, im)
+		if err := a.Reload(); err != nil {
 			t.Fatal(err)
 		}
-		for _, im := range files[1:] {
-			gitIn(t, dir, "update-ref", "-d", fileRef(im.Hash))
-		}
-		want := func(states ...task.FileState) {
-			t.Helper()
-			for i, im := range files {
-				if got := a.FileState(im); got != states[i] {
-					t.Errorf("%s: state %v, want %v", im.Name, got, states[i])
-				}
+		for range 20 { // the board's tasks come in any order
+			if got := a.FileState(im); got != task.FileHere {
+				t.Fatalf("state %v, want here", got)
 			}
 		}
-		a.RefreshFiles()
-		if got := a.FileState(files[1]); got != task.FileAway {
-			t.Errorf("closed today: state %v, want away", got)
-		}
-		// Asked on its own by now, a file would be told to be removed.
-		app.SetFileNowForTest(t, time.Now().Add(15*fileDay))
-		want(task.FileHere, task.FileAway, task.FileAway, task.FileRemoved)
-		a.RefreshFiles()
-		want(task.FileHere, task.FileRemoved, task.FileRemoved, task.FileRemoved)
 	})
 }
 
-// Serial: it sets the time files age by.
-func TestAttachAgainKeepsTheFile(t *testing.T) {
+// Cleaned up, and then wanted after all: the file is back, and stays so.
+func TestAttachCleanedAgain(t *testing.T) {
+	t.Parallel()
+
 	for _, dropped := range []bool{false, true} {
+		remote, dir, b := syncPair(t)
+		withApp(t, dir, func(a *app.App) {
+			id := mustCreate(t, a, "Task", "")
+			p := testPicture(t, "a.png", 1)
+			a.SetFileNowForTest(time.Now().Add(time.Hour)) // the clock was ahead
+			old := attach(t, a, id, p)[0]
+			syncMoves(t, dir, 1, 0)
+			syncMoves(t, b, 0, 1)
+			markCleaned(t, dir, id, old)
+			wantUses(t, dir, old.Hash, false, true)
+			a.SetFileNowForTest(time.Now())
+			a.SetFileLabelsForTest(func(write func() error) error {
+				if dropped { // by a sync in another process
+					gitIn(t, dir, "update-ref", "-d", fileRef(old.Hash))
+				}
+				return write()
+			})
+			again := attach(t, a, id, p)[0]
+			if again.Hash != old.Hash || !again.Added.After(old.Added) {
+				t.Errorf("attached %+v after %+v, want the same content, added later", again, old)
+			}
+			for _, when := range []string{"at once", "after a sync"} {
+				if got := a.FileState(again); got != task.FileHere {
+					t.Errorf("dropped %v, %s: state %v, want here", dropped, when, got)
+				}
+				if got := a.FileState(old); got != task.FileCleaned {
+					t.Errorf("dropped %v, %s: the old record's state %v, want cleaned up", dropped, when, got)
+				}
+				files, missing, err := a.Files(id, nil)
+				if err != nil || len(files) != 1 || files[0].File != again || len(missing) != 1 || missing[0].File != old {
+					t.Errorf("dropped %v, %s: Files = %d files, missing %+v, %v", dropped, when, len(files), missing, err)
+				}
+				wantUses(t, dir, old.Hash, true, false)
+				wantHeld(t, "A", dir, old.Hash, true)
+				for _, d := range []string{dir, b, dir} {
+					syncMoves(t, d, 0, 0)
+				}
+				if err := a.Reload(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wantHeld(t, "the remote", remote, old.Hash, true)
+			wantHeld(t, "B", b, old.Hash, true)
+		})
+	}
+}
+
+func TestReplaceCleanedWithItself(t *testing.T) {
+	t.Parallel()
+
+	remote, dir, _ := syncPair(t)
+	withApp(t, dir, func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		p := testPicture(t, "a.png", 1)
+		old := attach(t, a, id, p, p)
+		syncMoves(t, dir, 1, 0)
+		markCleaned(t, dir, id, old[0])
+		syncMoves(t, dir, 0, 0)
+		wantHeld(t, "the remote", remote, old[0].Hash, false)
+		wantHeld(t, "A", dir, old[0].Hash, false)
+
+		again, err := a.ReplaceFile(id, 1, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again.Hash != old[0].Hash || again.Number != 1 || !again.Added.After(old[0].Added) {
+			t.Errorf("replaced by %+v, want the same content, added later than %+v", again, old[0])
+		}
+		sent := 1
+		for _, when := range []string{"at once", "after a sync"} {
+			if got := a.FileState(again); got != task.FileHere {
+				t.Errorf("%s: state %v, want here", when, got)
+			}
+			if got := a.FileState(old[1]); got != task.FileCleaned {
+				t.Errorf("%s: the old record's state %v, want cleaned up", when, got)
+			}
+			wantUses(t, dir, again.Hash, true, false)
+			syncMoves(t, dir, sent, 0)
+			sent = 0
+			if err := a.Reload(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		wantHeld(t, "the remote", remote, again.Hash, true)
+		wantHeld(t, "A", dir, again.Hash, true)
+	})
+}
+
+// A mark made elsewhere may cover a record that is off this ticket by now, so
+// a new one is later than that too.
+func TestAttachIsLaterThanARemovedRecord(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		p := testPicture(t, "a.png", 1)
+		now := time.Unix(1798639200, 0)
+		a.SetFileNowForTest(now)
+		old := attach(t, a, id, p)[0]
+		removeFiles(t, a, id, 1)
+		a.SetFileNowForTest(now.Add(-time.Hour))
+		again := attach(t, a, id, p)[0]
+		if !again.Added.After(old.Added) {
+			t.Errorf("attached again at %v, want after %v", again.Added, old.Added)
+		}
+		replaceFile(t, a, id, 2, testPicture(t, "", 2))
+		replaceFile(t, a, id, 2, p)
+		if back, _ := a.Board().Tasks[id].FileNumbered(2); !back.Added.After(again.Added) {
+			t.Errorf("replaced back at %v, want after %v", back.Added, again.Added)
+		}
+	})
+}
+
+// No record can be later than the last time one may name.
+func TestAttachRefusesPastTheLastTime(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		p := testPicture(t, "a.png", 1)
+		old := attach(t, a, id, p)[0]
+		last := old
+		last.Added = time.Unix(1<<40, 0)
+		markCleaned(t, dir, id, last)
+		tip := boardTip(t, dir)
+		if got, err := a.AttachFiles(id, []picture.Prepared{p}); err == nil || len(got) != 0 {
+			t.Errorf("AttachFiles = %v, %v; want an error", got, err)
+		}
+		if got, err := a.ReplaceFile(id, 1, p); err == nil {
+			t.Errorf("ReplaceFile = %v, want an error", got)
+		}
+		if got := boardTip(t, dir); got != tip {
+			t.Error("a refused attach wrote to the board")
+		}
+		attach(t, a, id, testPicture(t, "b.png", 2))
+	})
+}
+
+// Another process may delete the ref between the storing and the label.
+func TestAttachAgainKeepsTheFile(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		x, y := mustCreate(t, a, "X", ""), mustCreate(t, a, "Y", "")
+		p := testPicture(t, "a.png", 1)
+		hash := attach(t, a, x, p)[0].Hash
+		a.SetFileLabelsForTest(func(write func() error) error {
+			gitIn(t, dir, "update-ref", "-d", fileRef(hash))
+			return write()
+		})
+		attach(t, a, y, p)
+		wantHeld(t, "the repository", dir, hash, true)
+	})
+}
+
+func TestAttachDeletesNothing(t *testing.T) {
+	t.Parallel()
+
+	for name, change := range map[string]func(t *testing.T, a *app.App, id string){
+		"attach":  func(t *testing.T, a *app.App, id string) { attach(t, a, id, testPicture(t, "c.png", 3)) },
+		"replace": func(t *testing.T, a *app.App, id string) { replaceFile(t, a, id, 1, testPicture(t, "", 3)) },
+	} {
 		dir := testrepo.New(t)
 		withApp(t, dir, func(a *app.App) {
 			closed, open := mustCreate(t, a, "Closed", ""), mustCreate(t, a, "Open", "")
-			p := testPicture(t, "a.png", 1)
-			hash := attach(t, a, closed, p)[0].Hash
+			done := attach(t, a, closed, testPicture(t, "a.png", 1))[0]
+			files := attach(t, a, open, testPicture(t, "b.png", 2), testPicture(t, "gone.png", 4), testPicture(t, "marked.png", 5))
+			removeFiles(t, a, open, 2)
+			markCleaned(t, dir, open, files[2])
 			if _, err := a.SetStatuses([]string{closed}, task.StatusDone, false); err != nil {
 				t.Fatal(err)
 			}
-			app.SetFileNowForTest(t, time.Now().Add(15*fileDay))
-			if dropped {
-				a.SetFileLabelsForTest(func(write func() error) error {
-					gitIn(t, dir, "update-ref", "-d", fileRef(hash))
-					return write()
-				})
-			}
-			if again := attach(t, a, open, p)[0]; again.Hash != hash {
-				t.Fatalf("hash %s, want %s", again.Hash, hash)
-			}
-			if !fileHeld(t, dir, hash) {
-				t.Errorf("dropped meanwhile %v: the file is gone", dropped)
+			a.SetFileNowForTest(time.Now().Add(400 * 24 * time.Hour))
+			change(t, a, open)
+			for _, f := range append(files, done) {
+				if !fileHeld(t, dir, f.Hash) {
+					t.Errorf("%s: %s is gone", name, f.Name)
+				}
 			}
 		})
 	}
 }
 
-// Serial: it sets the time files age by.
-func TestAttachCleansWithoutARemote(t *testing.T) {
-	for _, tc := range []struct{ remote, replace bool }{{false, false}, {false, true}, {true, false}} {
-		dir := testrepo.New(t)
-		if tc.remote {
-			gitIn(t, dir, "remote", "add", "origin", t.TempDir())
-		}
-		withApp(t, dir, func(a *app.App) {
-			closed, open := mustCreate(t, a, "Closed", ""), mustCreate(t, a, "Open", "")
-			dead := attach(t, a, closed, testPicture(t, "a.png", 1))[0]
-			live := attach(t, a, open, testPicture(t, "b.png", 2))[0]
-			if _, err := a.SetStatuses([]string{closed}, task.StatusDone, false); err != nil {
-				t.Fatal(err)
-			}
-			stray := writeBlob(t, dir, "never named")
-			gitIn(t, dir, "update-ref", fileRef(stray), stray)
+func TestUndoAttachKeepsAMark(t *testing.T) {
+	t.Parallel()
 
-			app.SetFileNowForTest(t, time.Now().Add(15*fileDay))
-			if tc.replace {
-				if _, err := a.ReplaceFile(open, 1, testPicture(t, "", 3)); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				attach(t, a, open, testPicture(t, "c.png", 3))
-				if !fileHeld(t, dir, live.Hash) {
-					t.Errorf("%+v: a live file is gone", tc)
-				}
-			}
-			if got := fileHeld(t, dir, dead.Hash); got != tc.remote {
-				t.Errorf("%+v: the dead file is held: %v", tc, got)
-			}
-			if !fileHeld(t, dir, stray) {
-				t.Errorf("%+v: a file no board named is gone", tc)
-			}
-		})
-	}
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		p := testPicture(t, "a.png", 1)
+		old := attach(t, a, id, p)[0]
+		var again task.File
+		step := act(t, a, func() error { again = attach(t, a, id, p)[0]; return nil })
+		markCleaned(t, dir, id, again)
+		revert(t, a, step)
+		wantFiles(t, a, id, "1 a.png")
+		if when, ok := a.Board().Tasks[id].CleanedAt(old); !ok || !when.Equal(cleanedOn) {
+			t.Errorf("CleanedAt = %v, %v; want the mark still there", when, ok)
+		}
+	})
 }
 
 // Another process may have changed the task since the board was loaded.
@@ -645,13 +802,14 @@ func TestFilesOnABoardThatMoved(t *testing.T) {
 	})
 }
 
-// A sync elsewhere fetches a file without moving the board. Serial: it sets
-// the time.
+// A sync elsewhere fetches a file without moving the board.
 func TestFileStateFindsWhatASyncElsewhereFetched(t *testing.T) {
+	t.Parallel()
+
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		now := time.Now()
-		app.SetFileNowForTest(t, now)
+		a.SetFileNowForTest(now)
 		id := mustCreate(t, a, "Task", "")
 		im := attach(t, a, id, testPicture(t, "a.png", 1))[0]
 		gitIn(t, dir, "update-ref", "-d", fileRef(im.Hash))
@@ -663,7 +821,7 @@ func TestFileStateFindsWhatASyncElsewhereFetched(t *testing.T) {
 		if got := a.FileState(im); got != task.FileAway {
 			t.Errorf("at once: state %v, want the one remembered", got)
 		}
-		app.SetFileNowForTest(t, now.Add(6*time.Second))
+		a.SetFileNowForTest(now.Add(6 * time.Second))
 		if got := a.FileState(im); got != task.FileHere {
 			t.Errorf("after 6 seconds: state %v, want here", got)
 		}
@@ -684,27 +842,23 @@ func gitTrace(t *testing.T, fn func()) string {
 	return string(out)
 }
 
-// A view asks in the TUI's update loop, where a search of the board's history
-// for each file would freeze it; and a file that stays away starts no git at
-// every redraw. Serial: it sets the environment and the time.
-func TestFileStateSearchesNoHistoryForAnOldTicket(t *testing.T) {
+// A view asks at every redraw, so a file that stays away starts no git each
+// time. Serial: it sets the environment.
+func TestFileStateStartsGitOnce(t *testing.T) {
 	dir := testrepo.New(t)
 	withApp(t, dir, func(a *app.App) {
 		id := mustCreate(t, a, "Task", "")
 		im := attach(t, a, id, testPicture(t, "a.png", 1))[0]
-		if _, err := a.SetStatuses([]string{id}, task.StatusDone, false); err != nil {
-			t.Fatal(err)
-		}
 		gitIn(t, dir, "update-ref", "-d", fileRef(im.Hash))
-		app.SetFileNowForTest(t, time.Now().Add(15*fileDay))
+		a.SetFileNowForTest(time.Now())
 		a.RefreshFiles()
 		trace := gitTrace(t, func() {
-			if got := a.FileState(im); got != task.FileRemoved {
-				t.Errorf("state %v, want removed", got)
+			if got := a.FileState(im); got != task.FileAway {
+				t.Errorf("state %v, want away", got)
 			}
 		})
-		if !strings.Contains(trace, "for-each-ref") || strings.Contains(trace, "-S"+im.Hash) {
-			t.Errorf("want the refs listed and no history searched:\n%s", trace)
+		if n := strings.Count(trace, "built-in: git"); n != 1 {
+			t.Errorf("the first ask ran %d git commands, want 1:\n%s", n, trace)
 		}
 		if trace := gitTrace(t, func() { a.FileState(im) }); trace != "" {
 			t.Errorf("the second ask ran git:\n%s", trace)
@@ -714,7 +868,7 @@ func TestFileStateSearchesNoHistoryForAnOldTicket(t *testing.T) {
 
 // Anyone who can write the remote decides how large what a sync fetches is.
 // Serial: it sets the environment.
-func TestFileFilesLeavesOutWhatIsTooLarge(t *testing.T) {
+func TestFilesLeavesOutWhatIsTooLarge(t *testing.T) {
 	dir := testrepo.New(t)
 	var id string
 	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Task", "") })
@@ -742,7 +896,7 @@ func TestFileFilesLeavesOutWhatIsTooLarge(t *testing.T) {
 }
 
 // Files looks anew, and what it finds is what a view shows from then on.
-func TestFileFilesRefreshesTheStates(t *testing.T) {
+func TestFilesRefreshesTheStates(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)

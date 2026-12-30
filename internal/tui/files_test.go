@@ -342,8 +342,8 @@ func TestMissingFileKeepsItsReason(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("a long name ", 12) + ".png"
 	away := task.MissingFile{File: testFile(1, long), State: task.FileAway}
-	removed := task.MissingFile{File: testFile(2, long), State: task.FileRemoved}
-	short := task.MissingFile{File: testFile(3, "b.png"), State: task.FileRemoved}
+	cleaned := task.MissingFile{File: testFile(2, long), State: task.FileCleaned, Cleaned: cleanedOn}
+	short := task.MissingFile{File: testFile(3, "b.png"), State: task.FileCleaned, Cleaned: cleanedOn}
 	for _, c := range []struct {
 		width   int
 		missing []task.MissingFile
@@ -351,8 +351,8 @@ func TestMissingFileKeepsItsReason(t *testing.T) {
 	}{
 		{80, []task.MissingFile{away}, "image 1: not on this machine; tasker sync gets it if the remote still has it"},
 		{100, []task.MissingFile{away}, "image 1 a long name a long nam…: not on this machine; tasker sync gets it if the remote still has it"},
-		{80, []task.MissingFile{removed}, "image 2 a long name a long name a long name a long name a long name a …: removed"},
-		{80, []task.MissingFile{removed, short}, "image 2 a long name a long name a long name a…: removed · image 3 b.png: removed"},
+		{80, []task.MissingFile{cleaned}, "image 2 a long name a long name a long name a long name …: cleaned up 2026-12-31"},
+		{80, []task.MissingFile{cleaned, short}, "image 2 a long na…: cleaned up 2026-12-31 · image 3 b.png: cleaned up 2026-12-31"},
 	} {
 		got := missingFiles(c.missing, c.width)
 		if got != c.want || ansi.StringWidth(got) > c.width {
@@ -365,7 +365,7 @@ func TestMissingFileKeepsItsReason(t *testing.T) {
 	r.src.away = map[string]task.FileState{testFile(1, long).Hash: task.FileAway}
 	sized(r.Model, 80, 12)
 	send(r.Model, "o")
-	if s := statusLine(r.Model); !strings.Contains(s, "image 1: "+render.MissingReason(task.FileAway)) {
+	if s := statusLine(r.Model); !strings.Contains(s, "image 1: "+render.MissingReason(task.MissingFile{State: task.FileAway})) {
 		t.Errorf("bar = %q, want the whole reason", s)
 	}
 }
@@ -573,11 +573,11 @@ func TestOpenKeyNamesMissingFiles(t *testing.T) {
 	t.Parallel()
 	r := newFileRig(t)
 	one, two, three := testFile(1, "a\u202e.png"), testFile(2, ""), testFile(3, "c.png")
-	r.src.away = map[string]task.FileState{one.Hash: task.FileAway, two.Hash: task.FileRemoved}
+	r.src.away = map[string]task.FileState{one.Hash: task.FileAway, two.Hash: task.FileCleaned}
 	r.openErr = errors.New("tasker: found nothing to open an image with here")
 	r.withFiles(t, one, two, three)
 	r.drain(send(r.Model, "o"))
-	const missing = "image 1 a.png: not on this machine; tasker sync gets it if the remote still has it · image 2: removed"
+	const missing = "image 1 a.png: not on this machine; tasker sync gets it if the remote still has it · image 2: cleaned up 2026-12-31"
 	r.wantRight(t, missing)
 	if !r.msgWarn {
 		t.Error("not shown as a warning")
@@ -589,12 +589,12 @@ func TestOpenKeyNamesMissingFiles(t *testing.T) {
 	r.wantRight(t, "found nothing to open an image with here")
 
 	r = newFileRig(t)
-	r.src.away = map[string]task.FileState{two.Hash: task.FileRemoved}
+	r.src.away = map[string]task.FileState{two.Hash: task.FileCleaned}
 	r.withFiles(t, two)
 	if send(r.Model, "o") != nil {
 		t.Error("the viewer was started for no image")
 	}
-	r.wantRight(t, "image 2: removed")
+	r.wantRight(t, "image 2: cleaned up 2026-12-31")
 }
 
 func TestOpenKeyWithoutFiles(t *testing.T) {
@@ -734,7 +734,7 @@ func TestCreateDropsFilesOnEsc(t *testing.T) {
 }
 
 // The file is all there is to lose, and esc says so by dropping it.
-func TestCreateEscWithOnlyAnFile(t *testing.T) {
+func TestCreateEscWithOnlyAFile(t *testing.T) {
 	t.Parallel()
 	r := newCreateRig(t)
 	r.drain(send(r.Model, "ctrl+v"))

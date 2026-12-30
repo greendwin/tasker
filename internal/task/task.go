@@ -19,6 +19,7 @@ type Task struct {
 	Labels    []string
 	From      string // old .tasker/ id, from t:from:; "" for tasks not imported
 	Files     []File // by number
+	Cleaned   []CleanedMark
 	Comments  []Comment
 	CreatedAt time.Time
 	// Unreadable is set on a stub: an entity this build cannot read. nil on

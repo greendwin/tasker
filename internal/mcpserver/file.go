@@ -63,7 +63,7 @@ func viewFiles(a *app.App, in filesArgs) (*mcp.CallToolResult, error) {
 	}
 	reasons := map[int]string{}
 	for _, m := range missing {
-		reasons[m.File.Number] = render.MissingReason(m.State)
+		reasons[m.File.Number] = render.MissingReason(m)
 	}
 
 	numbers := in.Numbers

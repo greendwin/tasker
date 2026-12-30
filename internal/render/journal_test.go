@@ -111,8 +111,12 @@ func TestJournalFiles(t *testing.T) {
 	for name, tc := range map[string]struct {
 		created        bool
 		added, removed []string
+		cleaned        []int
 		want           string
 	}{
+		"cleaned up": {cleaned: []int{2, 10}, want: "One · file 2 cleaned up · file 10 cleaned up"},
+		"renamed and cleaned up": {added: []string{img(1, "a", "y.png")}, removed: []string{img(1, "a", "x.png")},
+			cleaned: []int{1}, want: "One · file 1 renamed · file 1 cleaned up"},
 		"added":    {added: []string{img(1, "a", "")}, want: "One · file 1 added"},
 		"removed":  {removed: []string{img(1, "a", "")}, want: "One · file 1 removed"},
 		"replaced": {added: []string{img(1, "b", "x.png")}, removed: []string{img(1, "a", "x.png")}, want: "One · file 1 replaced"},
@@ -131,7 +135,7 @@ func TestJournalFiles(t *testing.T) {
 		"broken record":   {added: []string{"t:file:9:\x1b[31m", img(1, "a", "")}, want: "One · file 1 added"},
 	} {
 		c := task.TaskChange{ID: "ddddddd1111", Created: tc.created, Before: base, After: base,
-			FilesAdded: tc.added, FilesRemoved: tc.removed}
+			FilesAdded: tc.added, FilesRemoved: tc.removed, FilesCleaned: tc.cleaned}
 		if tc.created {
 			c.Before = task.JournalState{}
 		}

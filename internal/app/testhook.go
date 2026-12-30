@@ -1,6 +1,10 @@
 package app
 
-import "github.com/greendwin/tasker/internal/task"
+import (
+	"time"
+
+	"github.com/greendwin/tasker/internal/task"
+)
 
 // SetRemoveForTest wraps how Delete and Revert remove one task from the
 // repository, so a test can make a removal fail part-way through a run: f is
@@ -38,4 +42,9 @@ func (a *App) SetReloadForTest(f func(next func() error) error) {
 // nil restores the plain write.
 func (a *App) SetFileLabelsForTest(f func(next func() error) error) {
 	a.fileLabelsHook = f
+}
+
+// SetFileNowForTest sets the clock for files to now. Tests only.
+func (a *App) SetFileNowForTest(now time.Time) {
+	a.fileNow = func() time.Time { return now }
 }

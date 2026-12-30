@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/gitbug"
@@ -143,21 +142,20 @@ func TestSyncFilesOnEqualBoards(t *testing.T) {
 	wantHeld(t, "the remote", remote, hash, true)
 }
 
-// Serial: it moves the time files age by.
-func TestSyncDeletesDeadFiles(t *testing.T) {
+func TestSyncDeletesCleanedFiles(t *testing.T) {
+	t.Parallel()
+
 	remote, a, b := syncPair(t)
 	id, hash := taskWithFile(t, a, testPicture(t, "a.png", 1))
 	_, kept := taskWithFile(t, a, testPicture(t, "b.png", 2))
 	syncApp(t, a)
 	syncApp(t, b)
 	closeTask(t, a, id)
-
-	app.SetFileNowForTest(t, time.Now().Add(13*fileDay))
 	syncMoves(t, a, 0, 0)
 	wantHeld(t, "the remote", remote, hash, true)
 	wantHeld(t, "A", a, hash, true)
 
-	app.SetFileNowForTest(t, time.Now().Add(15*fileDay))
+	withApp(t, a, func(x *app.App) { markCleaned(t, a, id, x.Board().Tasks[id].Files[0]) })
 	syncMoves(t, a, 0, 0)
 	wantHeld(t, "the remote", remote, hash, false)
 	wantHeld(t, "A", a, hash, false)
@@ -240,37 +238,18 @@ func TestSyncAfterUndoingARemoval(t *testing.T) {
 	wantHeld(t, "the remote", remote, hash, true)
 }
 
-// Serial: it moves the time files age by.
-func TestSyncSendsTheFilesOfAJustClosedTicket(t *testing.T) {
+func TestSyncSendsTheFilesOfAClosedTicket(t *testing.T) {
+	t.Parallel()
+
 	remote, a, _ := syncPair(t)
 	id, hash := taskWithFile(t, a, testPicture(t, "a.png", 1))
 	closeTask(t, a, id)
-	app.SetFileNowForTest(t, time.Now().Add(fileDay))
 	syncMoves(t, a, 1, 0)
 	wantHeld(t, "the remote", remote, hash, true)
-}
-
-// A file the remote has already stays there for its two weeks once it is off
-// its ticket, and a clone without it still gets it, for an undo. Serial: it
-// moves the time files age by.
-func TestSyncKeepsASentFileForItsTwoWeeks(t *testing.T) {
-	remote, a, b := syncPair(t)
-	id, hash := taskWithFile(t, a, testPicture(t, "a.png", 1))
-	syncMoves(t, a, 1, 0)
-	withApp(t, a, func(x *app.App) { removeFiles(t, x, id, 1) })
-	app.SetFileNowForTest(t, time.Now().Add(13*fileDay))
-	syncMoves(t, a, 0, 0)
-	syncMoves(t, b, 0, 1)
-	wantHeld(t, "the remote", remote, hash, true)
-	wantHeld(t, "A", a, hash, true)
-	app.SetFileNowForTest(t, time.Now().Add(15*fileDay))
-	syncMoves(t, a, 0, 0)
-	wantHeld(t, "the remote", remote, hash, false)
-	wantHeld(t, "A", a, hash, false)
 }
 
 // Another clone may be about to send the board that names the file.
-func TestSyncLeavesUnknownFiles(t *testing.T) {
+func TestSyncLeavesUnnamedFiles(t *testing.T) {
 	t.Parallel()
 
 	remote, a, _ := syncPair(t)
@@ -332,9 +311,9 @@ func TestSyncWithoutFilesCostsOneQuestion(t *testing.T) {
 	trace := filepath.Join(t.TempDir(), "trace")
 	t.Setenv("GIT_TRACE", trace)
 	_, err := app.Sync(a, gitbug.SyncOptions{Stderr: io.Discard,
-		FileLives: func(hashes []string) (map[string]task.FileLife, error) {
-			t.Errorf("asked about %q", hashes)
-			return nil, nil
+		FileUses: func() (task.FileUses, error) {
+			t.Error("asked what the board names")
+			return task.FileUses{}, nil
 		}})
 	if err != nil {
 		t.Fatal(err)

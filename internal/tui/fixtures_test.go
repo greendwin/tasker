@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -95,6 +96,9 @@ type fakeSource struct {
 	stateAsks int
 	refreshes int
 }
+
+// cleanedOn is when every file of the fake that is cleaned up was.
+var cleanedOn = time.Date(2026, 12, 31, 9, 0, 0, 0, time.Local)
 
 // fakeRevert is one answer of Revert: what it returns and how many commits it
 // makes.
@@ -338,7 +342,7 @@ func (s *fakeSource) Files(ref string, numbers []int) ([]task.FileContent, []tas
 	var missing []task.MissingFile
 	for _, im := range s.Board().Tasks[ref].Files {
 		if state, ok := s.away[im.Hash]; ok {
-			missing = append(missing, task.MissingFile{File: im, State: state})
+			missing = append(missing, task.MissingFile{File: im, State: state, Cleaned: cleanedOn})
 		} else {
 			files = append(files, task.FileContent{File: im, Name: im.Name})
 		}
