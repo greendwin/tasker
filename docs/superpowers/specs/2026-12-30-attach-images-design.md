@@ -99,12 +99,17 @@ come back.
 - An image is **live** while an open ticket names it, and for 14 days after the last moment
   one did. Closing, cancelling, replacing, removing and undoing all start those 14 days;
   reopening the ticket within them keeps the image.
+- Attaching counts as a use whatever the ticket's status: an image attached to a closed
+  ticket lives 14 days from then **(call)**.
 - That moment comes from the times in the board's history, so every clone with the same
   board reaches the same answer. Nothing new is stored for it.
 - `tasker sync` deletes the refs of images that are no longer live, on the remote and here.
   It decides on the merged board, after the board itself was sent or received. Without a
   remote, attaching an image deletes the local ones **(call)**.
-- A ref that no ticket ever named is left alone: another clone may be in the middle of
+- A ticket can be gone from the board altogether: a deleted one, or a new one undone with
+  `u`. For an image no ticket on the board names, the board's older commits are searched for
+  the last one that did, and the 14 days run from there; so `U` still finds it **(call)**.
+- A ref that no board commit ever named is left alone: another clone may be in the middle of
   sending it.
 - The ticket keeps the record, and shows the image as `removed`.
 - git frees the local space at a later `git gc`, two weeks or more after the ref is gone. A
@@ -161,7 +166,8 @@ Images:
 ```
 
 - An image that is not here is `removed` when it is no longer live, else
-  `not on this machine; run tasker sync`. `--save` and `--open` do the images they can, name
+  `not on this machine; tasker sync gets it if the remote still has it`: a ticket reopened
+  late can name an image that is gone everywhere **(call)**. `--save` and `--open` do the images they can, name
   the others with that reason, and then exit non-zero.
 - The journal shows `image 1 added`, `image 1 removed`, `image 1 replaced`,
   `image 1 renamed` **(call)**.
@@ -169,8 +175,11 @@ Images:
 
 ## TUI
 
-- `ctrl+v` or `p`: attach the clipboard image to the task under the cursor. Marks are
+- `ctrl+v`, `alt+v` or `p`: attach the clipboard image to the task under the cursor. Marks are
   ignored, as for a comment **(call)**.
+- `alt+v` is there for terminals that keep `ctrl+v` for their own paste, as Windows Terminal
+  does by default; while a title is typed `p` is a letter, so it is the only other way in
+  **(call)**. Everything below about `ctrl+v` holds for it too.
 - `ctrl+v` while typing a **new** task's title: the image is held, the status bar says
   `1 image, added on enter`, and `enter` creates the task with it, as one step. `esc` drops
   it. Several presses hold several images. `p` types a letter there. While renaming a task,
@@ -226,6 +235,9 @@ Images:
   earlier spec records that it accepts custom `refs/tasker/...` refs, but not this. The probe
   pushes to a real remote, so ask the user first. If GitHub refuses, stop and come back to the
   user: a ref at a commit would show in `git log --all`.
+- **Early in the plan:** with a real screenshot in the clipboard, see that `ctrl+v` or `alt+v`
+  reaches the TUI in the user's terminal (Ghostty by `TERM_PROGRAM`, on WSL), and that the
+  image can be read. The user has to do the pressing.
 - The README covers the commands, keys, the 256 colours and the two weeks.
 
 ## Left to the builder
