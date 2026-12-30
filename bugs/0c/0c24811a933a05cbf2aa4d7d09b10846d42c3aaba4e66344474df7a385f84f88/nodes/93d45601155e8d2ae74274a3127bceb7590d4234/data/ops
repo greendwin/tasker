@@ -1,0 +1,1 @@
+{"author":{"id":"87fa3255b55ca85a6a1f021b6c8d6511f29e3649f60e6de1b062b2c2f097635a"},"ops":[{"type":3,"timestamp":1798632973,"nonce":"fp+XvjqA+EJxMtnXj8uH8Tl2Wsw=","message":"On 2026-12-30 skills.sh still showed the audit of 2026-12-23. snyk-agent-scan 0.5.17 needs a SNYK_TOKEN now, so no scan was made. q2/a144016 changes the skill again: scan the text after that.","files":null}]}
