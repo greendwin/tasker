@@ -1,6 +1,7 @@
 # Files on a ticket, and cleaning them up
 
 Story for the files: `y3/da854e0`. Story for the cleanup: `c8/82a0c1c`.
+Approved by the user on 2026-12-31.
 Builds on `2026-12-30-attach-images-design.md` ("the images spec"), whose code is on the
 branch `attach-image`, reviewed but neither merged nor released.
 
