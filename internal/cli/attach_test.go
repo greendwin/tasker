@@ -200,28 +200,59 @@ func TestAttachAnyFile(t *testing.T) {
 	}
 }
 
-// Serial: it swaps the clipboard.
 func TestAttachClipboard(t *testing.T) {
-	dir := testrepo.New(t)
-	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	t.Parallel()
 
-	cli.StubClipboard(t, func() ([]byte, error) { return pngBytes(t, 1), nil })
-	wantHeadline(t, mustRun(t, dir, "attach", a), "Task "+a+" file 1 attached")
-	mustRun(t, dir, "attach", a, "--name", "shot")
+	dir, files := testrepo.New(t), t.TempDir()
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	attach := func(c desktop.Content, err error, args ...string) (out, errOut string, code int) {
+		var stdout, stderr bytes.Buffer
+		code = cli.RunWithClipboard(append([]string{"attach", a}, args...), &stdout, &stderr, dir, c, err)
+		return stdout.String(), stderr.String(), code
+	}
+	attached := func(headline string, c desktop.Content, args ...string) {
+		t.Helper()
+		out, errOut, code := attach(c, nil, args...)
+		if code != 0 {
+			t.Fatalf("attach %q: %s", args, errOut)
+		}
+		wantHeadline(t, out, "Task "+a+" "+headline)
+	}
+	refused := func(want string, c desktop.Content, err error, args ...string) {
+		t.Helper()
+		before := boardTip(t, dir)
+		if _, errOut, code := attach(c, err, args...); code == 0 || !strings.Contains(errOut, want) {
+			t.Errorf("attach %q: exit %d, stderr %q lacks %q", args, code, errOut, want)
+		}
+		if boardTip(t, dir) != before {
+			t.Errorf("attach %q wrote to the board", args)
+		}
+	}
+
+	shot := desktop.Content{Image: pngBytes(t, 1)}
+	attached("file 1 attached", shot)
+	attached("file 2 attached", shot, "--name", "shot")
 	wantFiles(t, dir, a, "1", "2 shot.png")
 
-	cli.StubClipboard(t, func() ([]byte, error) { return nil, desktop.ErrNoImage })
-	wantRefused(t, dir, []string{"attach", a}, "tasker: the clipboard holds no image")
+	log := writeFile(t, []byte("log"), files, "crash.log")
+	picture := writeFile(t, pngBytes(t, 2), files, "a b.png")
+	one, two := desktop.Content{Files: []string{log}}, desktop.Content{Files: []string{log, picture}}
+	attached("files 3, 4 attached", two)
+	attached("file 1 replaced", one, "--replace", "1", "--name", "x.log")
+	wantFiles(t, dir, a, "1 x.log", "2 shot.png", "3 crash.log", "4 a b.png")
 
-	cli.StubClipboard(t, func() ([]byte, error) { return nil, errors.New("must not be read") })
-	wantRefused(t, dir, []string{"attach", "zz"}, "zz")
-	wantRefused(t, dir, []string{"attach", a, "--replace", "7"}, "has no file 7")
+	refused("--name goes with one file", two, nil, "--name", "x")
+	refused("--replace goes with one file", two, nil, "--replace", "1")
+	refused(filepath.Base(files)+" is a folder", desktop.Content{Files: []string{log, files}}, nil)
+	refused("tasker: the clipboard holds no file and no image", desktop.Content{}, desktop.ErrNothing)
+	refused("tasker: the clipboard holds text, not a file or an image", desktop.Content{}, desktop.ErrText)
+	refused("has no file 7", desktop.Content{}, errors.New("must not be read"), "--replace", "7")
 }
 
 func TestAttachHelp(t *testing.T) {
 	t.Parallel()
 	out := mustRun(t, t.TempDir(), "attach", "--help")
-	for _, want := range []string{"SSH", "public", "256 colours", "1 MB", "5 MB", "tasker cleanup --unused", "copies"} {
+	for _, want := range []string{"copied in a file manager", "SSH", "public", "256 colours", "1 MB", "5 MB", "tasker cleanup --unused", "copies"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the help lacks %q:\n%s", want, out)
 		}

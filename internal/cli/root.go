@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/desktop"
 	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/interrupt"
 	"github.com/greendwin/tasker/internal/render"
@@ -43,6 +45,8 @@ type env struct {
 	// instead of tui.Run, when set. Tests only.
 	syncBoard  func(dir string, o gitbug.SyncOptions) (gitbug.SyncResult, error)
 	tuiProgram func(src tui.Source, o tui.Options, in io.Reader, out io.Writer) error
+	// clipboard, when set, is read instead of desktop.ReadClipboard. Tests only.
+	clipboard func(ctx context.Context) (desktop.Content, error)
 	// stopNotice, when set, replaces stopNoticeAfter. Tests only.
 	stopNotice time.Duration
 	// opened is the app the command opened last; Run reads its board for

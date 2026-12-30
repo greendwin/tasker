@@ -29,11 +29,11 @@ func pastedFile(t *testing.T, dir, name, data string) string {
 	return path
 }
 
-func TestPastedImages(t *testing.T) {
+func TestPastedFiles(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	a, b := pastedFile(t, dir, "a.png", pngData), pastedFile(t, dir, "a b.png", jpegData)
-	text, empty := pastedFile(t, dir, "text.png", "some text"), pastedFile(t, dir, "empty.png", "")
+	text, empty := pastedFile(t, dir, "crash.log", "some text"), pastedFile(t, dir, "empty.txt", "")
 	quote := pastedFile(t, dir, "it's.gif", gifData)
 	uri := func(path string) string {
 		path = filepath.ToSlash(path)
@@ -50,6 +50,9 @@ func TestPastedImages(t *testing.T) {
 		posix      bool // a backslash escapes, which it does not on Windows
 	}{
 		{name: "bare", text: a, want: []string{a}},
+		{name: "text file", text: text, want: []string{text}},
+		{name: "empty file", text: empty, want: []string{empty}},
+		{name: "two quoted", text: "'" + text + "' '" + empty + "'", want: []string{text, empty}},
 		{name: "as herdr sends it", text: a + " ", want: []string{a}},
 		{name: "single quotes", text: "'" + b + "'", want: []string{b}},
 		{name: "double quotes", text: `"` + b + `"`, want: []string{b}},
@@ -64,29 +67,27 @@ func TestPastedImages(t *testing.T) {
 		{name: "another host", text: strings.Replace(uri(b), "file://", "file://example.com", 1)},
 		{name: "broken address", text: "file:///%zz.png"},
 		{name: "missing file", text: a + "x"},
-		{name: "text file", text: text},
-		{name: "empty file", text: empty},
 		{name: "folder", text: dir},
+		{name: "file and folder", text: text + "\n" + dir},
 		{name: "prose", text: "fix the login"},
 		{name: "prose with a path", text: "see " + a},
 		{name: "a path with prose", text: a + " is wrong"},
-		{name: "image and text file", text: a + " " + text},
-		{name: "image and prose line", text: a + "\nis wrong"},
+		{name: "file and prose line", text: a + "\nis wrong"},
 		{name: "open quote", text: "'" + a},
-		{name: "relative", text: "a.png"},
+		{name: "relative", text: "clipboard_test.go"},
 		{name: "nothing", text: " \n"},
 		{name: "too long", text: a + strings.Repeat(" ", 64<<10)},
 	} {
 		if c.posix && runtime.GOOS == "windows" {
 			continue
 		}
-		if got := pasteHost(t).pastedImages(t.Context(), c.text); !slices.Equal(got, c.want) {
+		if got := pasteHost(t).pastedFiles(t.Context(), c.text); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q gives %q, want %q", c.name, c.text, got, c.want)
 		}
 	}
 }
 
-func TestPastedImagesWSL(t *testing.T) {
+func TestPastedFilesWSL(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("WSL has the paths of Linux")
@@ -108,7 +109,7 @@ func TestPastedImagesWSL(t *testing.T) {
 		`\\server\share\a.png`:           nil, // looking would sign in there
 		a:                                {a},
 	} {
-		if got := h.pastedImages(t.Context(), text); !slices.Equal(got, want) {
+		if got := h.pastedFiles(t.Context(), text); !slices.Equal(got, want) {
 			t.Errorf("%q gives %q, want %q", text, got, want)
 		}
 	}
@@ -123,7 +124,7 @@ func TestPastedImagesWSL(t *testing.T) {
 
 	h.run = nil // which would panic
 	h.wsl = false
-	if got := h.pastedImages(t.Context(), `C:\x\a.png`); got != nil {
+	if got := h.pastedFiles(t.Context(), `C:\x\a.png`); got != nil {
 		t.Errorf("a Windows path on Linux gives %q", got)
 	}
 }

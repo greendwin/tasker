@@ -3,12 +3,10 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -17,7 +15,6 @@ import (
 	"github.com/greendwin/tasker/internal/desktop"
 	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/interrupt"
-	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/tui"
 )
@@ -31,22 +28,15 @@ const clipboardWait = 30 * time.Second
 
 var errClipboardSlow = errors.New("tasker: the clipboard did not answer")
 
-// readTUIClipboard is the clipboard's image as tasker attach stores it.
-func readTUIClipboard() (attachment.Prepared, error) {
+// readTUIClipboard is readClipboard for the TUI, which does not wait for ever.
+func (e *env) readTUIClipboard() ([]attachment.Prepared, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), clipboardWait)
 	defer cancel()
-	data, err := readClipboard(ctx)
+	files, err := e.readClipboard(ctx)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return attachment.Prepared{}, errClipboardSlow
+		return nil, errClipboardSlow
 	}
-	if err != nil {
-		return attachment.Prepared{}, err
-	}
-	img, err := attachment.Prepare(data, "", false)
-	if err == nil && !img.IsImage() {
-		err = picture.ErrUnknownFormat // the clipboard gives pictures only
-	}
-	return img, err
+	return files, err
 }
 
 // herdrPaste is the name herdr makes up for the clipboard's image, which it
@@ -56,24 +46,19 @@ var herdrPaste = regexp.MustCompile(`^herdr-paste-[0-9]+\.[A-Za-z0-9]+$`)
 // readPasted is the files a paste names as tasker attach stores them: all of
 // them, or the first error.
 func readPasted(text string) ([]attachment.Prepared, error) {
-	var imgs []attachment.Prepared
-	for _, path := range desktop.PastedImages(text) {
+	var files []attachment.Prepared
+	for _, path := range desktop.PastedFiles(text) {
 		file := filepath.Base(path)
-		data, err := readGiven(path, file)
+		p, err := prepareFile(path, file, attachFlags{})
 		if err != nil {
 			return nil, err
 		}
-		name := file
 		if herdrPaste.MatchString(file) {
-			name = ""
+			p.Name = ""
 		}
-		img, err := attachment.Prepare(data, name, false)
-		if err != nil {
-			return nil, fmt.Errorf("tasker: %s: %s", file, strings.TrimPrefix(err.Error(), "tasker: "))
-		}
-		imgs = append(imgs, img)
+		files = append(files, p)
 	}
-	return imgs, nil
+	return files, nil
 }
 
 func newTUICmd(e *env) *cobra.Command {
@@ -115,7 +100,7 @@ func runTUI(e *env) (err error) {
 	s := newTUISync(e)
 	o.Sync = s.run
 	o.Unsynced = func() (string, int) { return tuiUnsynced(e.dir) }
-	o.ReadClipboard, o.ReadPasted, o.OpenImages = readTUIClipboard, readPasted, openFiles
+	o.ReadClipboard, o.ReadPasted, o.OpenImages = e.readTUIClipboard, readPasted, openFiles
 	o.NewVersion = func() string { return newUpdateChecker(e.dir).Known() }
 	// bubbletea quits on SIGINT and SIGTERM after the running update and
 	// restores the terminal; a hold must not exit before it.

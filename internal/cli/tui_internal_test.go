@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/desktop"
 	"github.com/greendwin/tasker/internal/interrupt"
 	"github.com/greendwin/tasker/internal/picture"
@@ -119,8 +120,8 @@ func TestTUIGetsTheVersion(t *testing.T) {
 	}
 }
 
-// tuiOptions is what tasker tui gives the TUI.
-func tuiOptions(t *testing.T) tui.Options {
+// tuiOptions is what tasker tui gives the TUI; clipboard is what it reads.
+func tuiOptions(t *testing.T, clipboard func(context.Context) (desktop.Content, error)) tui.Options {
 	t.Helper()
 	var got tui.Options
 	program := func(_ tui.Source, o tui.Options, _ io.Reader, _ io.Writer) error {
@@ -128,35 +129,83 @@ func tuiOptions(t *testing.T) tui.Options {
 		return nil
 	}
 	var out, errOut bytes.Buffer
-	if code := runAs(&env{terminal: terminals(&out), tuiProgram: program}, []string{"tui"}, &out, &errOut, testrepo.New(t)); code != 0 {
+	e := &env{terminal: terminals(&out), tuiProgram: program, clipboard: clipboard}
+	if code := runAs(e, []string{"tui"}, &out, &errOut, testrepo.New(t)); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
 	return got
 }
 
 func TestTUIReadsTheClipboard(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 3, 2))); err != nil {
 		t.Fatal(err)
 	}
-	data, readErr := buf.Bytes(), error(nil)
-	StubClipboard(t, func() ([]byte, error) { return data, readErr })
-	read := tuiOptions(t).ReadClipboard
+	var held desktop.Content
+	var readErr error
+	read := tuiOptions(t, func(context.Context) (desktop.Content, error) { return held, readErr }).ReadClipboard
 
-	if img, err := read(); err != nil || img.Width != 3 || img.Height != 2 || len(img.Data) == 0 || img.Name != "" {
-		t.Errorf("read %+v, %v; want the file, without a name", img, err)
+	held.Image = buf.Bytes()
+	if got, err := read(); err != nil || len(got) != 1 || got[0].Width != 3 || got[0].Height != 2 || got[0].Name != "" {
+		t.Errorf("read %+v, %v; want the image, without a name", got, err)
 	}
-	data = []byte("text")
+	held.Image = []byte("text")
 	if _, err := read(); !errors.Is(err, picture.ErrUnknownFormat) {
-		t.Errorf("text: %v", err)
+		t.Errorf("no image: %v", err)
 	}
 	for _, c := range []struct{ err, want error }{
-		{desktop.ErrNoImage, desktop.ErrNoImage},
+		{desktop.ErrNothing, desktop.ErrNothing},
+		{desktop.ErrText, desktop.ErrText},
 		{context.DeadlineExceeded, errClipboardSlow},
 	} {
 		readErr = c.err
 		if _, err := read(); !errors.Is(err, c.want) {
 			t.Errorf("%v: got %v, want %v", c.err, err, c.want)
+		}
+	}
+}
+
+func TestReadClipboardOneInTheWay(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := func(name string, size int) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	good, folder := file("notes.md", 3), filepath.Join(dir, "a folder")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	read := func(paths ...string) ([]attachment.Prepared, error) {
+		e := &env{clipboard: clipboardOf(desktop.Content{Files: paths}, nil)}
+		return e.readClipboard(t.Context())
+	}
+	// A copied file keeps its name, whatever it is.
+	if got, err := read(good, file("herdr-paste-12.png", 0)); err != nil || len(got) != 2 ||
+		got[0].Name != "notes.md" || len(got[0].Data) != 3 || got[1].Name != "herdr-paste-12.png" {
+		t.Errorf("read %+v, %v", got, err)
+	}
+	for _, c := range []struct {
+		path  string
+		words []string
+	}{
+		{folder, []string{"a folder is a folder"}},
+		{file("big.log", 6<<20), []string{"big.log", "6.0 MB", "5 MB"}},
+		{filepath.Join(dir, "gone.txt"), []string{"gone.txt"}},
+	} {
+		got, err := read(good, c.path)
+		if got != nil || err == nil {
+			t.Errorf("%s: read %d files, %v", c.path, len(got), err)
+			continue
+		}
+		for _, w := range c.words {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: %q lacks %q", c.path, err, w)
+			}
 		}
 	}
 }
@@ -174,7 +223,7 @@ func TestTUIReadsPastedFiles(t *testing.T) {
 		}
 		return path
 	}
-	read := tuiOptions(t).ReadPasted
+	read := tuiOptions(t, nil).ReadPasted
 
 	for name, want := range map[string]string{
 		"herdr-paste-1798638165141669100.png": "",
@@ -189,9 +238,12 @@ func TestTUIReadsPastedFiles(t *testing.T) {
 		}
 	}
 
-	text := file("text.png", []byte("text"))
-	if imgs, err := read(text); imgs != nil || err != nil {
-		t.Errorf("a text file: %v, %v", imgs, err)
+	text := file("crash.log", []byte("text"))
+	if got, err := read(text); err != nil || len(got) != 1 || got[0].IsImage() || got[0].Name != "crash.log" || string(got[0].Data) != "text" {
+		t.Errorf("a text file: %v, %v", got, err)
+	}
+	if got, err := read(text + " is wrong"); got != nil || err != nil {
+		t.Errorf("a path with prose: %v, %v", got, err)
 	}
 
 	a, huge := file("a.png", buf.Bytes()), file("huge.png", buf.Bytes())
@@ -212,7 +264,7 @@ func TestTUIReadsPastedFiles(t *testing.T) {
 func TestTUIOpensFiles(t *testing.T) {
 	var opened []task.FileContent
 	StubViewer(t, func(files []task.FileContent) error { opened = files; return nil })
-	if err := tuiOptions(t).OpenImages([]task.FileContent{{Name: "a.png"}}); err != nil || len(opened) != 1 {
+	if err := tuiOptions(t, nil).OpenImages([]task.FileContent{{Name: "a.png"}}); err != nil || len(opened) != 1 {
 		t.Errorf("opened %v, %v", opened, err)
 	}
 }

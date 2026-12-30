@@ -19,9 +19,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// readClipboard is a variable so that a test needs no clipboard.
-var readClipboard = desktop.ReadImage
-
 // attachFlags are the flags of attach. replace is nil without --replace.
 type attachFlags struct {
 	name     string
@@ -35,9 +32,10 @@ func newAttachCmd(e *env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "attach <ref> [<file>...]",
 		Short: "Attach files to a task",
-		Long: "Attach files to a task: any regular file, several at once, or the image in the\n" +
-			"clipboard when no file is given. Over SSH that is the clipboard of the remote\n" +
-			"machine. All files are attached in one step, or none.\n\n" +
+		Long: "Attach files to a task: any regular file, several at once. When none is given,\n" +
+			"they come from the clipboard: files copied in a file manager, or else an image.\n" +
+			"Over SSH that is the clipboard of the remote machine. All files are attached in\n" +
+			"one step, or none.\n\n" +
 			"A PNG or JPEG is stored as a PNG with at most 256 colours, in its own size in\n" +
 			"pixels, unless that is no smaller; what is stored may take up to 1 MB. A GIF, an\n" +
 			"animated PNG, a JPEG that carries a rotation, and anything given with --original\n" +
@@ -65,13 +63,8 @@ func newAttachCmd(e *env) *cobra.Command {
 }
 
 func runAttach(ctx context.Context, e *env, ref string, given []string, f attachFlags) (err error) {
-	if len(given) > 1 {
-		switch {
-		case f.name != "":
-			return errors.New("tasker: --name goes with one file")
-		case f.replace != nil:
-			return errors.New("tasker: --replace goes with one file")
-		}
+	if err := f.allow(len(given)); err != nil {
+		return err
 	}
 	a, err := e.open()
 	if err != nil {
@@ -96,38 +89,90 @@ func runAttach(ctx context.Context, e *env, ref string, given []string, f attach
 	// Every file is read and prepared before one is stored.
 	var prepared []attachment.Prepared
 	for _, file := range given {
-		data, err := readGiven(e.path(file), file)
+		p, err := prepareFile(e.path(file), file, f)
 		if err != nil {
 			return err
 		}
-		name := f.name
-		if name == "" && f.replace == nil {
-			name = filepath.Base(file)
-		}
-		img, err := attachment.Prepare(data, name, f.original)
-		if err != nil {
-			return err
-		}
-		prepared = append(prepared, img)
+		prepared = append(prepared, p)
 	}
 	if len(given) == 0 {
-		data, err := readClipboard(ctx)
-		if err != nil {
+		if prepared, err = e.prepareClipboard(ctx, f); err != nil {
 			return err
 		}
-		img, err := attachment.Prepare(data, f.name, f.original)
-		if err == nil && !img.IsImage() {
-			err = picture.ErrUnknownFormat // the clipboard gives pictures only
-		}
-		if err != nil {
-			return err
-		}
-		prepared = append(prepared, img)
 	}
 	if f.name != "" && prepared[0].Name == "" {
 		return fmt.Errorf("tasker: %q cannot be the name of a file", f.name)
 	}
 	return e.command(a, func() (render.Summary, error) { return attachRun(e, a, t.ID, prepared, f.replace) })
+}
+
+// allow refuses the flags that need exactly one file when there are n.
+func (f attachFlags) allow(n int) error {
+	switch {
+	case n > 1 && f.name != "":
+		return errors.New("tasker: --name goes with one file")
+	case n > 1 && f.replace != nil:
+		return errors.New("tasker: --replace goes with one file")
+	}
+	return nil
+}
+
+// readClipboard is what the clipboard holds, ready to attach: all of the files
+// copied in a file manager, or the first error, or else an image without a name.
+func (e *env) readClipboard(ctx context.Context) ([]attachment.Prepared, error) {
+	return e.prepareClipboard(ctx, attachFlags{})
+}
+
+// prepareClipboard is readClipboard with the flags of attach.
+func (e *env) prepareClipboard(ctx context.Context, f attachFlags) ([]attachment.Prepared, error) {
+	read := desktop.ReadClipboard
+	if e.clipboard != nil {
+		read = e.clipboard
+	}
+	held, err := read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(held.Files) == 0 {
+		img, err := attachment.Prepare(held.Image, f.name, f.original)
+		if err == nil && !img.IsImage() {
+			err = picture.ErrUnknownFormat // it was offered as a picture
+		}
+		if err != nil {
+			return nil, err
+		}
+		return []attachment.Prepared{img}, nil
+	}
+	if err := f.allow(len(held.Files)); err != nil {
+		return nil, err
+	}
+	var prepared []attachment.Prepared
+	for _, path := range held.Files {
+		p, err := prepareFile(path, filepath.Base(path), f)
+		if err != nil {
+			return nil, err
+		}
+		prepared = append(prepared, p)
+	}
+	return prepared, nil
+}
+
+// prepareFile reads the file to attach, which errors call file, and prepares
+// it. It keeps its name unless the flags say otherwise.
+func prepareFile(path, file string, f attachFlags) (attachment.Prepared, error) {
+	data, err := readGiven(path, file)
+	if err != nil {
+		return attachment.Prepared{}, err
+	}
+	name := f.name
+	if name == "" && f.replace == nil {
+		name = filepath.Base(file)
+	}
+	p, err := attachment.Prepare(data, name, f.original)
+	if err != nil {
+		return attachment.Prepared{}, fmt.Errorf("tasker: %s: %s", file, message(err))
+	}
+	return p, nil
 }
 
 func attachRun(e *env, a *app.App, id string, files []attachment.Prepared, replace *int) (render.Summary, error) {

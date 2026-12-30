@@ -2,14 +2,11 @@ package desktop
 
 import (
 	"context"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/greendwin/tasker/internal/picture"
 )
 
 // maxPaste is the longest paste looked at, in bytes; no drag names that many
@@ -21,29 +18,29 @@ const maxPaste = 64 << 10
 const pasteWait = 5 * time.Second
 
 // MayBeFiles reports whether a paste could be paths of files, judged by the
-// text alone, so that any other paste need not wait for PastedImages. Terminals
+// text alone, so that any other paste need not wait for PastedFiles. Terminals
 // paste a dragged file with its full path; a relative one is just text.
 func MayBeFiles(text string) bool { return len(pastedLines(text)) > 0 }
 
-// PastedImages is the image files a paste names, as a terminal pastes files
+// PastedFiles is the files a paste names, as a terminal pastes files
 // dragged onto it: bare, quoted, escaped or as file:// addresses, on one line or
-// several. It is nil unless the whole text is paths of files that exist and hold
-// an accepted format.
-func PastedImages(text string) []string {
+// several. It is nil unless the whole text is full paths of regular files that
+// exist.
+func PastedFiles(text string) []string {
 	if !MayBeFiles(text) {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), pasteWait)
 	defer cancel()
-	return system().pastedImages(ctx, text)
+	return system().pastedFiles(ctx, text)
 }
 
-func (h host) pastedImages(ctx context.Context, text string) []string {
-	var images []string
+func (h host) pastedFiles(ctx context.Context, text string) []string {
+	var files []string
 	for _, line := range pastedLines(text) {
 		// Some terminals quote nothing, so a whole line may be one path.
-		if path := h.pastedImage(ctx, line); path != "" {
-			images = append(images, path)
+		if path := h.pastedFile(ctx, line); path != "" {
+			files = append(files, path)
 			continue
 		}
 		words, ok := h.splitWords(line)
@@ -51,14 +48,14 @@ func (h host) pastedImages(ctx context.Context, text string) []string {
 			return nil
 		}
 		for _, w := range words {
-			path := h.pastedImage(ctx, w)
+			path := h.pastedFile(ctx, w)
 			if path == "" {
 				return nil
 			}
-			images = append(images, path)
+			files = append(files, path)
 		}
 	}
-	return images
+	return files
 }
 
 // pastedLines is the lines of a paste that are not blank, nil unless each
@@ -131,13 +128,13 @@ func (h host) splitWords(line string) (words []string, ok bool) {
 	}
 }
 
-// pastedImage is the path on this system of the image file that p names, "" if
+// pastedFile is the path on this system of the regular file that p names, "" if
 // it names none.
-func (h host) pastedImage(ctx context.Context, p string) string {
-	if uri, ok := strings.CutPrefix(p, "file://"); ok {
+func (h host) pastedFile(ctx context.Context, p string) string {
+	if strings.HasPrefix(p, "file://") {
+		var ok bool
 		var err error
-		p, err = url.PathUnescape(strings.TrimPrefix(uri, "localhost"))
-		if err != nil || !strings.HasPrefix(p, "/") {
+		if p, ok, err = addressPath(p); !ok || err != nil {
 			return ""
 		}
 		if windowsPath(p[1:]) {
@@ -146,36 +143,28 @@ func (h host) pastedImage(ctx context.Context, p string) string {
 	}
 	switch windows := windowsPath(p); {
 	case windows && h.wsl:
-		out, exit, err := h.run(ctx, "wslpath", "-u", p)
-		if err != nil || exit != 0 {
+		var err error
+		if p, err = h.linuxPath(ctx, p); err != nil {
 			return ""
 		}
-		p = strings.TrimRight(string(out), "\r\n")
 	case windows != (h.goos == "windows"), !windows && !strings.HasPrefix(p, "/"):
 		return ""
 	}
 	p = filepath.FromSlash(p) // an address has slashes on Windows too
-	if !holdsImage(p) {
+	if info, err := os.Stat(p); err != nil || !info.Mode().IsRegular() {
 		return ""
 	}
 	return p
 }
 
-// holdsImage reports whether path is a file that begins as an image. Anything
-// but a regular file with something in it is not opened, as reading it may
-// never end.
-func holdsImage(path string) bool {
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-		return false
+// addressPath is the full path that a file:// address names, with its % codes
+// taken out. ok is false for any other address and for one on another host.
+func addressPath(address string) (path string, ok bool, err error) {
+	rest, ok := strings.CutPrefix(address, "file://")
+	rest = strings.TrimPrefix(rest, "localhost")
+	if !ok || !strings.HasPrefix(rest, "/") {
+		return "", false, nil
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	start := make([]byte, 16) // longer than any signature
-	n, _ := io.ReadFull(f, start)
-	_, ok := picture.Sniff(start[:n])
-	return ok
+	path, err = url.PathUnescape(rest)
+	return path, err == nil, err
 }

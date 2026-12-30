@@ -2,10 +2,12 @@ package cli
 
 import (
 	"context"
+	"io"
 	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/greendwin/tasker/internal/desktop"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -31,12 +33,14 @@ func GitBugRefs(t testing.TB, dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// StubClipboard replaces what `tasker attach` without a file reads.
-func StubClipboard(t testing.TB, read func() ([]byte, error)) {
-	t.Helper()
-	old := readClipboard
-	t.Cleanup(func() { readClipboard = old })
-	readClipboard = func(context.Context) ([]byte, error) { return read() }
+// RunWithClipboard is Run with what the clipboard holds.
+func RunWithClipboard(args []string, stdout, stderr io.Writer, dir string, c desktop.Content, err error) int {
+	return runEnv(&env{dir: dir, stdout: stdout, stderr: stderr, clipboard: clipboardOf(c, err)}, args, nil)
+}
+
+// clipboardOf is a clipboard that holds c, or cannot be read.
+func clipboardOf(c desktop.Content, err error) func(context.Context) (desktop.Content, error) {
+	return func(context.Context) (desktop.Content, error) { return c, err }
 }
 
 // StubViewer replaces the system's viewer.

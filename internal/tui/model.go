@@ -121,13 +121,14 @@ type Options struct {
 	// none is; nil shows none. It is asked at the start and after each sync,
 	// and called as Sync is.
 	NewVersion func() string
-	// ReadClipboard is the clipboard's image, ready to attach; nil switches
-	// attaching off. It is called outside the update loop, one call at a time,
-	// and may still be running after the program has ended.
-	ReadClipboard func() (attachment.Prepared, error)
-	// ReadPasted is the images of the files a paste names, ready to attach;
-	// nil, nil when the paste is not image files. nil leaves every paste as
-	// text. It is called as ReadClipboard is, and may run beside it.
+	// ReadClipboard is the files or the image in the clipboard, ready to
+	// attach; nil switches attaching off. It is called outside the update
+	// loop, one call at a time, and may still be running after the program has
+	// ended.
+	ReadClipboard func() ([]attachment.Prepared, error)
+	// ReadPasted is the files a paste names, ready to attach; nil, nil when the
+	// paste is not files. nil leaves every paste as text. It is called as
+	// ReadClipboard is, and may run beside it.
 	ReadPasted func(text string) ([]attachment.Prepared, error)
 	// OpenImages shows images in the system's viewer; nil switches that off. It
 	// is called as ReadClipboard is.

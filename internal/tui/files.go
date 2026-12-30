@@ -49,8 +49,8 @@ type attachTarget struct{ id, ref string }
 
 // clipboardMsg says a read of the clipboard ended.
 type clipboardMsg struct {
-	img attachment.Prepared
-	err error
+	files []attachment.Prepared
+	err   error
 }
 
 // pastedMsg says a paste was looked at; with no files and no error it is not
@@ -172,16 +172,16 @@ func (m *Model) readClipboard() tea.Cmd {
 	}
 	read := m.opts.ReadClipboard
 	return func() tea.Msg {
-		img, err := read()
-		return clipboardMsg{img, err}
+		files, err := read()
+		return clipboardMsg{files, err}
 	}
 }
 
-// clipboardRead passes on the image just read and starts the next read.
+// clipboardRead passes on what was just read and starts the next read.
 func (m *Model) clipboardRead(msg clipboardMsg) tea.Cmd {
 	r := m.files.clipboard[0]
 	m.files.clipboard = m.files.clipboard[1:]
-	return tea.Batch(m.filesRead(r, []attachment.Prepared{msg.img}, msg.err), m.readClipboard())
+	return tea.Batch(m.filesRead(r, msg.files, msg.err), m.readClipboard())
 }
 
 // pasteOnTask attaches the image files a paste names to the cursor's task. Any

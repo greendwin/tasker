@@ -39,9 +39,9 @@ func newFileRig(t *testing.T) *fileRig {
 	r := &fileRig{syncRig: newSyncRig(t)}
 	sized(r.Model, 240, 24)
 	r.tick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
-	r.opts.ReadClipboard = func() (attachment.Prepared, error) {
+	r.opts.ReadClipboard = func() ([]attachment.Prepared, error) {
 		r.reads++
-		return attachment.Prepared{Name: fmt.Sprintf("%d.png", r.reads)}, r.readErr
+		return []attachment.Prepared{{Name: fmt.Sprintf("%d.png", r.reads)}}, r.readErr
 	}
 	r.opts.ReadPasted = func(text string) ([]attachment.Prepared, error) {
 		r.checks = append(r.checks, text)
@@ -176,7 +176,7 @@ func TestAttachWhileReading(t *testing.T) {
 
 func TestAttachErrors(t *testing.T) {
 	t.Parallel()
-	for _, err := range []error{desktop.ErrNoImage, &desktop.NoClipboardError{Hint: "install xclip"}} {
+	for _, err := range []error{desktop.ErrNothing, &desktop.NoClipboardError{Hint: "install xclip"}} {
 		r := newFileRig(t)
 		r.readErr = err
 		cursorTo(t, r.Model, idAB1, "")
@@ -266,18 +266,18 @@ func TestAttachResultWaits(t *testing.T) {
 func TestFileAndSyncResultsBothShow(t *testing.T) {
 	t.Parallel()
 	r := newFileRig(t)
-	r.readErr = desktop.ErrNoImage
+	r.readErr = desktop.ErrNothing
 	cursorTo(t, r.Model, idAB1, "")
 	send(r.Model, "f5")
 	r.drain(send(r.Model, "p"))
 	r.finish(SyncResult{Text: "synced"})
-	r.wantRight(t, "the clipboard holds no image · synced")
+	r.wantRight(t, "the clipboard holds no file and no image · synced")
 	if !r.warned() {
 		t.Error("the warning became a notice")
 	}
 	r.at = r.at.Add(resultStays)
 	r.drain(send(r.Model, "p"))
-	r.wantRight(t, "the clipboard holds no image")
+	r.wantRight(t, "the clipboard holds no file and no image")
 }
 
 // F5 does not throw away what became of a file before it was read.
@@ -296,12 +296,12 @@ func TestF5KeepsAnUnreadFileResult(t *testing.T) {
 	r.wantRight(t, "image 1 attached to ab1/1ab1000 · "+failed+" · image 2 attached to ab1/1ab1000 · synced")
 
 	r = newFileRig(t)
-	r.readErr = desktop.ErrNoImage
+	r.readErr = desktop.ErrNothing
 	cursorTo(t, r.Model, idAB1, "")
 	r.drain(send(r.Model, "p"))
 	send(r.Model, "f5")
 	r.finish(SyncResult{Text: "synced"})
-	r.wantRight(t, "the clipboard holds no image · synced")
+	r.wantRight(t, "the clipboard holds no file and no image · synced")
 
 	// One that a message hid since it was read goes.
 	r.setStatus("undid: something", false)
@@ -324,16 +324,16 @@ func TestF5DropsAnUnreadSyncResult(t *testing.T) {
 
 	// What a file says beside it stays, and nothing of the sync before.
 	r = newFileRig(t)
-	r.readErr = desktop.ErrNoImage
+	r.readErr = desktop.ErrNothing
 	cursorTo(t, r.Model, idAB1, "")
 	send(r.Model, "f5")
 	r.drain(send(r.Model, "p"))
 	r.finish(SyncResult{Text: "sync failed"})
-	r.wantRight(t, "the clipboard holds no image · sync failed")
+	r.wantRight(t, "the clipboard holds no file and no image · sync failed")
 	send(r.Model, "f5")
-	r.wantRight(t, "the clipboard holds no image")
+	r.wantRight(t, "the clipboard holds no file and no image")
 	r.finish(SyncResult{Text: "synced"})
-	r.wantRight(t, "the clipboard holds no image · synced")
+	r.wantRight(t, "the clipboard holds no file and no image · synced")
 }
 
 // The reason matters more than the name: at 80 columns there is hardly room for
@@ -769,14 +769,14 @@ func TestCreateWaitsForTheClipboard(t *testing.T) {
 	r.wantCreated(t)
 
 	r = newCreateRig(t)
-	r.readErr = desktop.ErrNoImage
+	r.readErr = desktop.ErrNothing
 	typeText(r.Model, "Fix")
 	cmd = send(r.Model, "ctrl+v")
 	send(r.Model, "enter")
 	r.drain(cmd)
 	r.wantCalls(t)
 	r.wantTitle(t, "Fix")
-	r.wantRight(t, "the clipboard holds no image")
+	r.wantRight(t, "the clipboard holds no file and no image")
 	send(r.Model, "enter")
 	r.wantCalls(t, createdFix)
 
