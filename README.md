@@ -289,7 +289,7 @@ under the prefix `t:`:
 | `t:status:` | pending, in progress, in review, done or cancelled |
 | `t:kind:` | what a bug is: `t:kind:category` marks a category, which is a bug of its own |
 | `t:cat:<category id>` | the category a story is grouped under, by the id of the category's bug |
-| `t:img:` | an image on the task: its number, name, size and the hash of its picture |
+| `t:img:` | an image on the task: its number, the hash of the picture, its size in pixels and bytes, when it was added and its name |
 
 The whole `t:` prefix is reserved. Those labels are never shown to you, and
 category names are plain display text, so a name never becomes a label.
@@ -326,6 +326,10 @@ nothing. What did merge is kept on this board, and
 sync lists the tasks that failed, with git-bug's reason, and exits 1. Fix or
 remove those tasks on one side and sync again; a task this tasker cannot read
 needs a newer tasker on this side. The next sync merges only what is left.
+
+**A screenshot synced to a public repository is public, and removing it does not take it
+back.** Sync also sends and fetches the images still in use, those of open tasks and of tasks
+closed less than two weeks ago, and deletes the others (see [Images](#images)).
 
 A remote that has no board yet may still hold tickets of git-bug, or of tasker
 0.5 or older. When this board lacks any of them, sync sends nothing and exits 1:
@@ -390,9 +394,6 @@ asks. `tasker version` asks at once, whenever the last check was. To turn the ch
 git config --global tasker.updateCheck false
 ```
 
-Sync also sends and fetches the images of tasks (see [Images](#images)). **A screenshot
-synced to a public repository is public, and removing it does not take it back.**
-
 Plain `git push` and `git fetch` never carry the board: only sync moves it. On
 the remote it is `refs/tasker/data`; sync keeps what it last saw of it in the
 tracking board `refs/tasker/remotes/<remote>/data`, which nothing else writes.
@@ -420,7 +421,9 @@ and exits with `tasker: interrupted after the sync finished`.
 
 ## Images
 
-Attach a screenshot to a task, for whoever fixes the issue, a person or an agent:
+Attach a screenshot to a task, for whoever fixes the issue, a person or an agent.
+**A screenshot synced to a public repository is public, and removing it does not take it
+back.** Anyone who fetched it keeps it; look before you attach.
 
 ```
 tasker attach d9                          # the image in the clipboard
@@ -438,17 +441,18 @@ a task, even after a removal. In the TUI: `ctrl+v`, or `alt+v` where the termina
 the task under the cursor, `o` opens them, and dragging an image file onto the terminal
 attaches it. See [the TUI](#the-tui).
 
-- An image is stored with at most 256 colours, at its own pixel size; `--original` keeps the
-  file as it is. What is stored may be at most 1 MB, PNG, JPEG or GIF.
+- An image is PNG, JPEG or GIF, and what is stored may be at most 1 MB. A PNG or JPEG is
+  stored as a PNG with at most 256 colours, at its own pixel size, unless that is no smaller.
+  A GIF, an animated PNG, a JPEG that carries a rotation, and anything given with `--original`
+  are stored as the file is.
 - The clipboard is read with PowerShell on Windows and WSL, `osascript` on macOS, and
   `wl-paste` or `xclip` on Linux. Over SSH it is the remote machine's clipboard: attach a
   file there.
-- `tasker sync` sends and fetches the images of live tasks along with the board. An image is
-  deleted, here and on the remote, two weeks after its task is closed (or the image removed
-  or replaced); reopening the task within that keeps it. The task keeps its record and
-  shows `removed`. The remote frees the space on its own schedule.
-- **A screenshot synced to a public repository is public, and removing it does not take it
-  back.** Anyone who fetched it keeps it. Look before you attach.
+- `tasker sync` sends and fetches the images still in use, those of open tasks and of tasks
+  closed less than two weeks ago. An image is deleted, here and on the remote, two weeks
+  after its task is closed or the image removed or replaced; reopening the task within that
+  keeps it. The task keeps its record and shows `removed`. The remote frees the space on its
+  own schedule. Without a remote, attaching an image deletes the local ones no longer in use.
 
 ## Nesting
 
@@ -805,8 +809,8 @@ Images. The clipboard is read in the background, and the bar says `reading the c
 While you type the title of a new task, `ctrl+v` or `alt+v` holds the image (`1 image, added
 on enter`; `p` is a letter there), `enter` creates the task with it and `esc` drops it;
 renaming a task refuses it. Dragging an image file onto the terminal attaches it too, or holds it
-while a title is typed; any other paste is text, as before. `u` takes an attach back. Over SSH
-the clipboard is the remote machine's: use `tasker attach <ref> <file>` there.
+while a title is typed; any other paste is ignored in the tree, and is text where you type.
+`u` takes an attach back. Over SSH the clipboard is the remote machine's: use `tasker attach <ref> <file>` there.
 
 The detail panel is what `tasker view` prints for the task under the cursor.
 It sits beside the tree, or replaces it in a window narrower than 60 columns.
