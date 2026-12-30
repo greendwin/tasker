@@ -216,7 +216,7 @@ Largest
 - Order: the marks are written to the board, as one step in the journal, then the local refs are
   deleted. A crash between the two is finished by the next sync or cleanup.
 - With a remote, the end says that `tasker sync` frees them there. git gives the space back at a
-  later `git gc`, two weeks or more after; a host does it on its own schedule. The output says so
+  later `git gc`; a host does it on its own schedule. The output says so
   briefly.
 - A board with a ticket this tasker cannot read is reported on, but nothing is cleaned up: the
   ticket might name the file.
