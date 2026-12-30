@@ -66,15 +66,17 @@ images are void.**
   `t:file:<number>:<blob hash>:<bytes>:<added, unix time>:<kind>:<escaped name>`. `<kind>` is
   `<format>-<width>x<height>` for an image (`png-1760x1067`), else `-`.
 - `refs/tasker/images/` and `t:img:` disappear from the code. No migration.
-- **Cleaned mark**: the label `t:cleaned:<blob hash>:<unix time>` on a ticket says that the file
-  with that content was cleaned up. The ticket's records of it stay, with number and name. It is a
+- **Cleaned mark**: the label `t:cleaned:<blob hash>:<through>:<when>` on a ticket, both unix times,
+  says that the file with that content was cleaned up at `<when>`. The ticket's records of it stay, with number and name. It is a
   label of its own so that a rename in another clone at the same time does not undo it.
-- A mark covers the ticket's records of that content **added no later than the mark's time**; of
-  several marks the latest counts. So content attached again is a file again, also when another clone
+- A mark covers the ticket's records of that content **added no later than `<through>`**, which is
+  the added time of the latest record it was made for, not the time of the cleanup: a record another
+  clone added before the cleanup, but had not synced, must not be covered. Of several marks the one
+  with the latest `<through>` counts. So content attached again is a file again, also when another clone
   attached it without having seen the mark: in doubt the file stays **(call)**. Older records of it
   stay cleaned up. A rename and a renumbering keep the added time, so they stay covered.
-- Clocks differ: a mark's time is at least that of every record it is to cover, and a new record's is
-  later than any mark for its content on that ticket.
+- Clocks differ: a new record's added time is later than every record and every mark of its content
+  on that ticket.
 
 ## What can be attached
 
@@ -227,7 +229,8 @@ Such a file was removed, replaced, or belonged to a deleted ticket, so there is 
 - With a remote, both forms need its board to be **the same as the one here**. If either side has
   changes the other lacks, the command says to run `tasker sync` first, and does nothing: the
   published board may still name a file that was only removed here **(call)**. The same goes for a
-  remote that cannot be reached.
+  remote that cannot be reached. A remote that has neither a board nor files counts as none, so that
+  a board nobody syncs can be cleaned up too **(call)**.
 - Files that only the remote has are included: a clone made after a removal never got them. The
   remote is asked for its files before the question. Name and size then come from the board's
   history; what it does not tell is shown as unknown.
