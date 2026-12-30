@@ -5,11 +5,15 @@ package gitbug
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/git-bug/git-bug/entities/bug"
+
+	"github.com/greendwin/tasker/internal/picture"
 )
 
 // imageRefPrefix starts the name of every image ref.
@@ -57,6 +61,10 @@ func (r *Repo) HoldImage(hash string) error {
 	return gitFailed("update-ref "+ref, code, stderr)
 }
 
+// ErrImageTooLarge is ReadImageData's refusal of an image larger than
+// picture.MaxStored: what a sync fetched was not measured before.
+var ErrImageTooLarge = errors.New("tasker: the image is too large")
+
 // ReadImageData is the data of an image. The git binary reads it: another
 // process may have packed or fetched it since this Repo was opened. It reads any
 // blob of the repository, held by an image ref or not. A hash can come from
@@ -66,12 +74,29 @@ func (r *Repo) ReadImageData(hash string) ([]byte, error) {
 	if !isFullHash(hash) {
 		return nil, badImageHash(hash)
 	}
-	code, out, stderr, err := gitExit(r.board.ref.gitDir, "cat-file", "blob", hash)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: %w", err)
+	read := func(what string) (string, error) {
+		code, out, stderr, err := gitExit(r.board.ref.gitDir, "cat-file", what, hash)
+		if err != nil {
+			return "", fmt.Errorf("tasker: %w", err)
+		}
+		if code != 0 {
+			return "", gitFailed("cat-file "+what+" "+hash, code, stderr)
+		}
+		return out, nil
 	}
-	if code != 0 {
-		return nil, gitFailed("cat-file blob "+hash, code, stderr)
+	out, err := read("-s")
+	if err != nil {
+		return nil, err
+	}
+	size, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("tasker: the size of an image: %w", err)
+	}
+	if size > picture.MaxStored {
+		return nil, ErrImageTooLarge
+	}
+	if out, err = read("blob"); err != nil {
+		return nil, err
 	}
 	return []byte(out), nil
 }

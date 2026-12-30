@@ -39,6 +39,8 @@ const (
 	ImageHere ImageState = iota
 	ImageAway
 	ImageRemoved
+	// ImageTooLarge is one that is here and takes more than an image may.
+	ImageTooLarge
 )
 
 // ImageLife is what is known of an image ref.

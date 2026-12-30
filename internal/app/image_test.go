@@ -7,7 +7,9 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -611,4 +613,178 @@ func TestAttachCleansWithoutARemote(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Another process may have changed the task since the board was loaded.
+func TestImagesOnABoardThatMoved(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		attach(t, a, id, testPicture(t, "a.png", 1), testPicture(t, "b.png", 2))
+		withApp(t, dir, func(other *app.App) {
+			if _, err := other.RemoveImages(id, []int{1}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		var none *app.NoImageError
+		if got, err := a.RemoveImages(id, []int{1}); !errors.As(err, &none) || len(got) != 0 {
+			t.Errorf("RemoveImages = %v, %v; want that there is no image 1", got, err)
+		}
+
+		withApp(t, dir, func(other *app.App) {
+			if _, err := other.RemoveImages(id, []int{2}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if got, err := a.ReplaceImage(id, 2, testPicture(t, "c.png", 3)); !errors.As(err, &none) {
+			t.Errorf("ReplaceImage = %v, %v; want that there is no image 2", got, err)
+		}
+		wantImages(t, a, id)
+	})
+}
+
+// A sync elsewhere fetches an image without moving the board. Serial: it sets
+// the time.
+func TestImageStateFindsWhatASyncElsewhereFetched(t *testing.T) {
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		now := time.Now()
+		app.SetImageNowForTest(t, now)
+		id := mustCreate(t, a, "Task", "")
+		im := attach(t, a, id, testPicture(t, "a.png", 1))[0]
+		gitIn(t, dir, "update-ref", "-d", imageRef(im.Hash))
+		a.RefreshImages()
+		if got := a.ImageState(im); got != task.ImageAway {
+			t.Fatalf("state %v, want away", got)
+		}
+		gitIn(t, dir, "update-ref", imageRef(im.Hash), im.Hash)
+		if got := a.ImageState(im); got != task.ImageAway {
+			t.Errorf("at once: state %v, want the one remembered", got)
+		}
+		app.SetImageNowForTest(t, now.Add(6*time.Second))
+		if got := a.ImageState(im); got != task.ImageHere {
+			t.Errorf("after 6 seconds: state %v, want here", got)
+		}
+	})
+}
+
+// gitTrace is the git commands that fn runs. Serial: it sets the environment.
+func gitTrace(t *testing.T, fn func()) string {
+	t.Helper()
+	trace := filepath.Join(t.TempDir(), "trace")
+	t.Setenv("GIT_TRACE", trace)
+	fn()
+	t.Setenv("GIT_TRACE", "0")
+	out, err := os.ReadFile(trace)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// A view asks in the TUI's update loop, where a search of the board's history
+// for each image would freeze it; and an image that stays away starts no git at
+// every redraw. Serial: it sets the environment and the time.
+func TestImageStateSearchesNoHistoryForAnOldTicket(t *testing.T) {
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		im := attach(t, a, id, testPicture(t, "a.png", 1))[0]
+		if _, err := a.SetStatuses([]string{id}, task.StatusDone, false); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, dir, "update-ref", "-d", imageRef(im.Hash))
+		app.SetImageNowForTest(t, time.Now().Add(15*imageDay))
+		a.RefreshImages()
+		trace := gitTrace(t, func() {
+			if got := a.ImageState(im); got != task.ImageRemoved {
+				t.Errorf("state %v, want removed", got)
+			}
+		})
+		if !strings.Contains(trace, "for-each-ref") || strings.Contains(trace, "-S"+im.Hash) {
+			t.Errorf("want the refs listed and no history searched:\n%s", trace)
+		}
+		if trace := gitTrace(t, func() { a.ImageState(im) }); trace != "" {
+			t.Errorf("the second ask ran git:\n%s", trace)
+		}
+	})
+}
+
+// Anyone who can write the remote decides how large what a sync fetches is.
+// Serial: it sets the environment.
+func TestImageFilesLeavesOutWhatIsTooLarge(t *testing.T) {
+	dir := testrepo.New(t)
+	var id string
+	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Task", "") })
+	p := testPicture(t, "a.png", 1)
+	fits := writeBlob(t, dir, string(p.Data)+strings.Repeat("x", picture.MaxStored-len(p.Data)))
+	large := writeBlob(t, dir, string(p.Data)+strings.Repeat("x", picture.MaxStored+1-len(p.Data)))
+	for _, h := range []string{fits, large} {
+		gitIn(t, dir, "update-ref", imageRef(h), h)
+	}
+	setRawLabels(t, dir, id, []string{strangeImage(1, fits, "a.png").Label(), strangeImage(2, large, "b.png").Label()}, nil)
+	withApp(t, dir, func(a *app.App) {
+		trace := gitTrace(t, func() {
+			files, missing, err := a.ImageFiles(id, nil)
+			if err != nil || len(files) != 1 || files[0].Image.Number != 1 {
+				t.Fatalf("ImageFiles = %d files, %v; want image 1", len(files), err)
+			}
+			if len(missing) != 1 || missing[0].State != task.ImageTooLarge {
+				t.Errorf("missing = %+v, want image 2 as too large", missing)
+			}
+		})
+		if strings.Contains(trace, "cat-file blob "+large) {
+			t.Errorf("the large one was read:\n%s", trace)
+		}
+	})
+}
+
+// ImageFiles looks anew, and what it finds is what a view shows from then on.
+func TestImageFilesRefreshesTheStates(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		im := attach(t, a, id, testPicture(t, "a.png", 1))[0]
+		if got := a.ImageState(im); got != task.ImageHere {
+			t.Fatalf("state %v, want here", got)
+		}
+		gitIn(t, dir, "update-ref", "-d", imageRef(im.Hash))
+		if _, missing, err := a.ImageFiles(id, nil); err != nil || len(missing) != 1 {
+			t.Fatalf("ImageFiles = missing %+v, %v; want the image", missing, err)
+		}
+		if got := a.ImageState(im); got != task.ImageAway {
+			t.Errorf("state %v, want away", got)
+		}
+		gitIn(t, dir, "update-ref", imageRef(im.Hash), im.Hash)
+		if files, _, err := a.ImageFiles(id, nil); err != nil || len(files) != 1 {
+			t.Fatalf("ImageFiles = %d files, %v; want the image", len(files), err)
+		}
+		if got := a.ImageState(im); got != task.ImageHere {
+			t.Errorf("state %v, want here", got)
+		}
+	})
+}
+
+func TestAttachReportsBothFailures(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	withApp(t, dir, func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		p := testPicture(t, "a.png", 1)
+		ref, other := imageRef(writeBlob(t, dir, string(p.Data))), writeBlob(t, dir, "other")
+		a.SetImageLabelsForTest(func(write func() error) error {
+			gitIn(t, dir, "update-ref", ref, other)
+			return write()
+		})
+		a.SetReloadForTest(func(func() error) error { return errDiskFull })
+		got, err := a.AttachImages(id, []picture.Prepared{p})
+		if len(got) != 1 || !errors.Is(err, app.ErrReadBack) || !errors.Is(err, errDiskFull) || !strings.Contains(err.Error(), "its data may be lost") {
+			t.Errorf("AttachImages = %v, %v; want the image and both failures", got, err)
+		}
+	})
 }

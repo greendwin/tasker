@@ -37,8 +37,10 @@ type App struct {
 	// replace: SetImageLabelsForTest's seam.
 	imageLabelsHook func(next func() error) error
 	// heldImages is the images held here and imageStates the states told so
-	// far, both nil until asked for; RefreshImages forgets them.
+	// far, both nil until asked for; RefreshImages forgets them. heldAt is when
+	// the images held were listed.
 	heldImages  map[string]bool
+	heldAt      time.Time
 	imageStates map[string]task.ImageState
 	// scope is which command scope Command has open, scopeNone outside one.
 	scope scopeKind

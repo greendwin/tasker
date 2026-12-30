@@ -3,12 +3,14 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
@@ -88,8 +90,8 @@ func (a *App) RenameImage(ref string, number int, name string) (changed bool, er
 		return false, err
 	}
 	old := picked[0]
-	_, format, ok := a.readImage(old.Hash)
-	if !ok {
+	_, format, state := a.readImage(old.Hash)
+	if state != task.ImageHere {
 		format = namedFormat(old.Name)
 	}
 	renamed := old
@@ -143,11 +145,10 @@ func (a *App) ImageFiles(ref string, numbers []int) ([]task.ImageFile, []task.Mi
 	var missing []task.MissingImage
 	used := map[string]bool{}
 	for _, im := range images {
-		data, format, ok := a.readImage(im.Hash)
-		if !ok {
-			state := a.ImageState(im)
-			if state == task.ImageHere { // held, but it is no picture
-				state = task.ImageAway
+		data, format, state := a.readImage(im.Hash)
+		if state != task.ImageHere {
+			if state == task.ImageAway && a.ImageState(im) == task.ImageRemoved {
+				state = task.ImageRemoved
 			}
 			missing = append(missing, task.MissingImage{Image: im, State: state})
 			continue
@@ -162,12 +163,17 @@ func (a *App) ImageFiles(ref string, numbers []int) ([]task.ImageFile, []task.Mi
 }
 
 // ImageState is where an image stands. The answer is remembered until Reload or
-// RefreshImages, as a view asks for it at every redraw. Looking for an image
+// RefreshImages, as a view asks for it at every redraw; only one that was not
+// here is looked for again, now and then. Looking for an image
 // that is not here reads the whole board, so the task's others are looked for
 // along with it.
 func (a *App) ImageState(img task.Image) task.ImageState {
 	if state, ok := a.imageStates[img.Hash]; ok {
-		return state
+		if state == task.ImageHere || !a.arrived(img.Hash) {
+			return state
+		}
+		a.imageStates[img.Hash] = task.ImageHere
+		return task.ImageHere
 	}
 	if a.imageStates == nil {
 		a.imageStates = map[string]task.ImageState{}
@@ -189,7 +195,7 @@ func (a *App) ImageState(img task.Image) task.ImageState {
 			a.imageStates[im.Hash] = task.ImageAway
 		}
 	}
-	if lives, err := a.repo.ImageLives(hashes, imageNow()); err == nil {
+	if lives, err := a.repo.ImageLivesToShow(hashes, imageNow()); err == nil {
 		for _, h := range hashes {
 			if lives[h] == task.ImageDead {
 				a.imageStates[h] = task.ImageRemoved
@@ -197,6 +203,23 @@ func (a *App) ImageState(img task.Image) task.ImageState {
 		}
 	}
 	return a.imageStates[img.Hash]
+}
+
+// imagesListed is how long the list of the images held here is trusted when one
+// is not on it.
+const imagesListed = 5 * time.Second
+
+// arrived reports whether an image that was not here is by now: a sync in
+// another process fetches one without moving the board. It lists the images
+// again once the list is old, so most asks start no git.
+func (a *App) arrived(hash string) bool {
+	if now := imageNow(); now.Sub(a.heldAt) >= imagesListed {
+		a.heldAt = now // after a failure too
+		if held, err := a.repo.ImageRefs(); err == nil {
+			a.heldImages = held
+		}
+	}
+	return a.heldImages[hash]
 }
 
 // imagesBeside is the images of the task that has img, none when no task does.
@@ -212,8 +235,12 @@ func (a *App) imagesBeside(img task.Image) []task.Image {
 // RefreshImages forgets what ImageState remembers.
 func (a *App) RefreshImages() { a.heldImages, a.imageStates = nil, nil }
 
-// imageTask is the task whose images are about to change, on a healed board.
+// imageTask is the task whose images are about to change, on a healed board as
+// it is now: another process may have taken an image off since it was loaded.
 func (a *App) imageTask(ref string) (*task.Task, error) {
+	if err := a.reloadIfMoved(); err != nil {
+		return nil, err
+	}
 	if _, err := a.Heal(); err != nil {
 		return nil, err
 	}
@@ -267,6 +294,8 @@ func (a *App) labelImages(id string, records []task.Image, remove []string) ([]t
 		write = func() error { return a.imageLabelsHook(plain) }
 	}
 	if err := write(); err != nil {
+		// The refs of the images just stored stay. No board commit ever named
+		// them, and a cleanup keeps such images until one has.
 		return nil, err
 	}
 	// A picture attached before may have been due for deletion, and another
@@ -278,10 +307,7 @@ func (a *App) labelImages(id string, records []task.Image, remove []string) ([]t
 		}
 	}
 	a.dropDeadImages()
-	if err := a.reloadAfterWrite(); err != nil {
-		return records, err
-	}
-	return records, holdErr
+	return records, errors.Join(holdErr, a.reloadAfterWrite())
 }
 
 // dropDeadImages deletes the images no longer in use. With a remote a sync does
@@ -331,27 +357,29 @@ func (a *App) imagesHeld() (map[string]bool, error) {
 		if err != nil {
 			return nil, err
 		}
-		a.heldImages = held
+		a.heldImages, a.heldAt = held, imageNow()
 	}
 	return a.heldImages, nil
 }
 
-// readImage is the data of an image and its format by content; ok is false when
-// it is not here. The hash may come from someone else's board and name any file
-// of this repository, so only a held image that is a picture is read out.
-func (a *App) readImage(hash string) (data []byte, format picture.Format, ok bool) {
+// readImage is the data of an image and its format by content, when state is
+// task.ImageHere. The hash may come from someone else's board and name any file
+// of this repository, so only a held image that is a picture is read out;
+// anything else is away, or too large.
+func (a *App) readImage(hash string) (data []byte, format picture.Format, state task.ImageState) {
 	held, err := a.imagesHeld()
 	if err != nil || !held[hash] {
-		return nil, "", false
+		return nil, "", task.ImageAway
 	}
-	if data, err = a.repo.ReadImageData(hash); err != nil {
-		return nil, "", false
+	data, err = a.repo.ReadImageData(hash)
+	if errors.Is(err, gitbug.ErrImageTooLarge) {
+		return nil, "", task.ImageTooLarge
 	}
-	format, ok = picture.Sniff(data)
-	if !ok {
-		return nil, "", false
+	format, ok := picture.Sniff(data)
+	if err != nil || !ok {
+		return nil, "", task.ImageAway
 	}
-	return data, format, true
+	return data, format, task.ImageHere
 }
 
 // pickImages is the images of the task with those numbers, each once, or a

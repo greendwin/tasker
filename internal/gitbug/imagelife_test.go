@@ -316,3 +316,45 @@ func TestImageLivesFromAMerge(t *testing.T) {
 	}
 	check()
 }
+
+// A view takes the word of tasks closed long ago whose records are old too, and
+// asks the board's history, as a deletion always does, in any doubt.
+func TestImageLivesToShow(t *testing.T) {
+	t.Parallel()
+
+	record := func(added time.Time) func(hash string) string {
+		return func(hash string) string {
+			return task.Image{Number: 1, Hash: hash, Width: 2, Height: 3, Bytes: 4, Added: added}.Label()
+		}
+	}
+	now := time.Now()
+	for name, tc := range map[string]struct {
+		label func(hash string) string
+		want  task.ImageLife
+	}{
+		"old":        {record(now.Add(-20 * day)), task.ImageDead},
+		"recent":     {record(now), task.ImageLive},
+		"future":     {record(now.Add(20 * day)), task.ImageLive},
+		"unreadable": {func(hash string) string { return task.ImagePrefix + "new:" + hash }, task.ImageLive},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := testrepo.New(t)
+			r, err := Open(dir)
+			ok(t, err)
+			hash := storeImage(t, r, "picture")
+			closeAt(t, r, create(t, r, "A", tc.label(hash)), now.Add(-15*day))
+			ok(t, r.Close())
+			wantLife(t, dir, hash, now, task.ImageLive) // the label is of today
+
+			r, err = Open(dir)
+			ok(t, err)
+			defer func() { _ = r.Close() }()
+			lives, err := r.ImageLivesToShow([]string{hash}, now)
+			ok(t, err)
+			if lives[hash] != tc.want {
+				t.Errorf("to show: %v, want %v", lives[hash], tc.want)
+			}
+		})
+	}
+}

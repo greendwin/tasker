@@ -17,6 +17,8 @@ func MissingReason(s task.ImageState) string {
 		return "not on this machine; tasker sync gets it if the remote still has it"
 	case task.ImageRemoved:
 		return "removed"
+	case task.ImageTooLarge:
+		return "larger than the 1 MB an image may take"
 	}
 	return ""
 }

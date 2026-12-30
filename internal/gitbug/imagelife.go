@@ -28,6 +28,19 @@ var duringImageLives func()
 // that does. While the board has a task this tasker cannot read, which may name
 // any image, or when the board moved meanwhile, unknown stands for dead too.
 func (r *Repo) ImageLives(hashes []string, now time.Time) (map[string]task.ImageLife, error) {
+	return r.imageLives(hashes, now, false)
+}
+
+// ImageLivesToShow is ImageLives for a view, which cannot wait for a search of
+// the board's history: an image whose tasks were all closed longer than
+// task.ImageKept ago, and which was put on them before that, is dead by that
+// alone. It misses that another task named the image since, so nothing may be
+// deleted by it.
+func (r *Repo) ImageLivesToShow(hashes []string, now time.Time) (map[string]task.ImageLife, error) {
+	return r.imageLives(hashes, now, true)
+}
+
+func (r *Repo) imageLives(hashes []string, now time.Time, toShow bool) (map[string]task.ImageLife, error) {
 	ctx := context.Background()
 	lives := make(map[string]task.ImageLife, len(hashes))
 	for _, h := range hashes {
@@ -42,12 +55,14 @@ func (r *Repo) ImageLives(hashes []string, now time.Time) (map[string]task.Image
 		return nil, err
 	}
 	closedOn := map[string][]string{} // the closed tasks that name an image
+	recent := map[string]bool{}       // images with a record there that is not old for sure
 	for _, s := range snaps {
 		for h := range lives {
 			switch {
 			case !isFullHash(h) || !namesImage(s.Labels, h):
 			case s.Closed:
 				closedOn[h] = append(closedOn[h], s.ID)
+				recent[h] = recent[h] || !addedLongAgo(s.Labels, h, now)
 			default:
 				lives[h] = task.ImageLive
 			}
@@ -62,7 +77,7 @@ func (r *Repo) ImageLives(hashes []string, now time.Time) (map[string]task.Image
 		if life == task.ImageLive || !isFullHash(h) {
 			continue
 		}
-		used, known, err := r.lastImageUse(j, tip, h, closedOn[h], now)
+		used, known, err := r.lastImageUse(j, tip, h, closedOn[h], now, toShow && !recent[h])
 		switch {
 		case err != nil:
 			return nil, err
@@ -101,13 +116,28 @@ func namesImage(labels []string, hash string) bool {
 	return false
 }
 
+// addedLongAgo reports whether every record among labels that holds hash can be
+// read and is older than task.ImageKept.
+func addedLongAgo(labels []string, hash string, now time.Time) bool {
+	for _, l := range labels {
+		if !namesImage([]string{l}, hash) {
+			continue
+		}
+		if im, ok := task.ParseImage(l); !ok || now.Sub(im.Added) <= task.ImageKept {
+			return false
+		}
+	}
+	return true
+}
+
 // lastImageUse is the last moment an image no open task names was in use: the
 // later of the last board commit that added or removed its name, a deleted
 // task's included, and the last closing or reopening of each task of closedOn,
 // which name it. known is false when no commit named it or a closing cannot be
 // told. A closing recent enough to keep the image is the answer by itself: the
 // search of the board's history takes long, and sync asks about every image.
-func (r *Repo) lastImageUse(j *journalReader, tip repository.Hash, hash string, closedOn []string, now time.Time) (used time.Time, known bool, err error) {
+// With closingsOnly an older one is too.
+func (r *Repo) lastImageUse(j *journalReader, tip repository.Hash, hash string, closedOn []string, now time.Time, closingsOnly bool) (used time.Time, known bool, err error) {
 	for _, id := range closedOn {
 		at, ok := j.task(id).lastStatusChange()
 		if !ok {
@@ -117,7 +147,7 @@ func (r *Repo) lastImageUse(j *journalReader, tip repository.Hash, hash string, 
 			used = at
 		}
 	}
-	if len(closedOn) > 0 && now.Sub(used) <= task.ImageKept {
+	if len(closedOn) > 0 && (closingsOnly || now.Sub(used) <= task.ImageKept) {
 		return used, true, nil
 	}
 	named, known, err := r.imageNamedAt(tip, hash)

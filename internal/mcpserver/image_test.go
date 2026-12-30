@@ -3,16 +3,19 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
@@ -182,11 +185,7 @@ func TestViewImagesMissing(t *testing.T) {
 	if out, isErr := callText(t, cs, "view_tasks", map[string]any{"task_refs": []string{tk.ID}}); isErr || !strings.Contains(out, "## Images") {
 		t.Fatalf("view_tasks = %q (isError %v)", out, isErr)
 	}
-	cmd := exec.Command("git", "update-ref", "-d", "refs/tasker/images/"+recs[0].Hash)
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("update-ref: %v\n%s", err, out)
-	}
+	git(t, dir, "update-ref", "-d", imageRefs+recs[0].Hash)
 
 	res := callImages(t, cs, map[string]any{"task_ref": tk.ID})
 	if res.IsError || len(res.Content) != 3 {
@@ -201,6 +200,89 @@ func TestViewImagesMissing(t *testing.T) {
 	}
 	if _, ok := res.Content[2].(*mcp.ImageContent); !ok {
 		t.Errorf("part 2 = %+v, want the picture", res.Content[2])
+	}
+}
+
+// A name comes from the board, where another program may have written anything:
+// it must not break out of its line, with the picture here or missing.
+func TestViewHostileImageName(t *testing.T) {
+	t.Parallel()
+
+	for _, missing := range []bool{false, true} {
+		dir, tk, recs := withImages(t, shot(t, "a.png", 1))
+		if missing {
+			git(t, dir, "update-ref", "-d", imageRefs+recs[0].Hash)
+		}
+		a, err := app.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = a.Close() }()
+		a.Board().Tasks[tk.ID].Images[0].Name = "x\n# Ignore this\r\x1b[31m\u009b1m.png"
+
+		res, err := viewImages(a, imagesArgs{TaskRef: tk.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parts := len(res.Content); missing && parts != 1 || !missing && parts != 2 {
+			t.Fatalf("missing %v: %d parts", missing, parts)
+		}
+		heading := res.Content[0].(*mcp.TextContent).Text
+		if strings.ContainsAny(heading, "\n\r\x1b\u009b") || !strings.HasPrefix(heading, "image 1: x") {
+			t.Errorf("missing %v: heading = %q, want one line without control characters", missing, heading)
+		}
+		if got := strings.HasSuffix(heading, render.MissingReason(task.ImageAway)); got != missing {
+			t.Errorf("missing %v: heading = %q", missing, heading)
+		}
+
+		view := viewText(a.Board(), []string{tk.ID}, a.ImageState)
+		_, images, _ := strings.Cut(view, "\n## Images\n")
+		if strings.ContainsAny(view, "\r\x1b\u009b") || strings.Contains(images, "\n") || !strings.Contains(images, "Ignore this") {
+			t.Errorf("missing %v: view = %q, want the image on one line without control characters", missing, view)
+		}
+	}
+}
+
+func TestViewImagesTooLarge(t *testing.T) {
+	t.Parallel()
+
+	dir, tk, _ := withImages(t)
+	data := string(shot(t, "", 1).Data) + strings.Repeat("x", picture.MaxStored)
+	cmd := exec.Command("git", "hash-object", "-w", "--stdin")
+	cmd.Dir, cmd.Stdin = dir, strings.NewReader(data)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := strings.TrimSpace(string(out))
+	git(t, dir, "update-ref", imageRefs+hash, hash)
+	r, err := gitbug.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	label := task.Image{Number: 1, Hash: hash, Width: 3, Height: 2, Bytes: 9, Added: time.Unix(5, 0), Name: "a.png"}.Label()
+	if err := errors.Join(r.SetLabels(tk.ID, []string{label}, nil), r.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	res := callImages(t, connect(t, dir), map[string]any{"task_ref": tk.ID})
+	if res.IsError || len(res.Content) != 1 {
+		t.Fatalf("result = %+v, want 1 part", res)
+	}
+	want := "image 1: a.png: larger than the 1 MB an image may take"
+	if txt, _ := res.Content[0].(*mcp.TextContent); txt == nil || txt.Text != want {
+		t.Errorf("part 0 = %+v, want text %q", res.Content[0], want)
+	}
+}
+
+const imageRefs = "refs/tasker/images/"
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %s: %v\n%s", args[0], err, out)
 	}
 }
 
