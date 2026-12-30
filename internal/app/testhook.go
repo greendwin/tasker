@@ -32,3 +32,10 @@ func (a *App) SetPlaceForTest(f func(id string, next func() error) error) {
 func (a *App) SetReloadForTest(f func(next func() error) error) {
 	a.reloadHook = f
 }
+
+// SetImageLabelsForTest wraps the label write of an attach or a replace, so a
+// test can act between the storing of the images and that write. Tests only:
+// nil restores the plain write.
+func (a *App) SetImageLabelsForTest(f func(next func() error) error) {
+	a.imageLabelsHook = f
+}

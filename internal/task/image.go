@@ -16,6 +16,10 @@ const ImagePrefix = "t:img:"
 // and a number fits a 32-bit int.
 const maxImageField = 1_000_000_000
 
+// MaxImageNumber is the highest number an image can have; a record with a
+// higher one would not parse.
+const MaxImageNumber = maxImageField
+
 // ImageKept is how long an image ref nobody names stays before it may be
 // collected.
 const ImageKept = 14 * 24 * time.Hour
