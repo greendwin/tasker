@@ -49,7 +49,7 @@ func (m *Model) statusRight() (text string, width int) {
 		}
 		return st.Count(m.msg), ansi.StringWidth(m.msg)
 	}
-	if s := m.images.text(); s != "" {
+	if s := m.imageText(); s != "" {
 		return st.Count(s), ansi.StringWidth(s)
 	}
 	if m.resultShown() {

@@ -132,7 +132,7 @@ func (m *Model) counted(msg unsyncedMsg) tea.Cmd {
 // settleResult lets a waiting result appear, once no message and no work on
 // images is in its place and nothing the user is answering or editing is open.
 func (m *Model) settleResult() {
-	if m.sync.result == nil || !m.sync.resultAt.IsZero() || m.msg != "" || m.images.text() != "" {
+	if m.sync.result == nil || !m.sync.resultAt.IsZero() || m.msg != "" || m.imageText() != "" {
 		return
 	}
 	if m.mode == modeNormal || m.mode == modeKeys {
@@ -142,7 +142,7 @@ func (m *Model) settleResult() {
 
 // resultShown reports whether the bar draws the result.
 func (m *Model) resultShown() bool {
-	return m.sync.result != nil && !m.sync.resultAt.IsZero() && m.msg == "" && m.images.text() == "" &&
+	return m.sync.result != nil && !m.sync.resultAt.IsZero() && m.msg == "" && m.imageText() == "" &&
 		m.mode != modePrompt && m.mode != modeConfirm
 }
 

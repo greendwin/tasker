@@ -51,8 +51,8 @@ func TestFailedActionsNameTheirStep(t *testing.T) {
 	}{
 		{"new category", func(m *Model) { send(m, "N", "x", "enter") }, ""},
 		{"rename", func(m *Model) { _ = m.writeRename("legacy:tooling", " toolingx ") }, ""},
-		{"create", func(m *Model) { m.writeCreate("", "", "New story", "") }, `tasker: new "New story"`},
-		{"create under", func(m *Model) { m.writeCreate(idAB1, "", "New story", "") }, `tasker: new "New story"`},
+		{"create", func(m *Model) { m.writeCreate("", "", "New story", "", nil) }, `tasker: new "New story"`},
+		{"create under", func(m *Model) { m.writeCreate(idAB1, "", "New story", "", nil) }, `tasker: new "New story"`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/greendwin/tasker/internal/desktop"
 	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/task"
@@ -20,6 +22,10 @@ type imageRig struct {
 	readErr error
 	opened  [][]task.ImageFile
 	openErr error
+	// pasted is what the paths in a paste hold; checks are the pastes looked at.
+	pasted   map[string][]string
+	pasteErr error
+	checks   []string
 }
 
 // newImageRig is a rig whose n-th read of the clipboard gives the image <n>.png.
@@ -30,6 +36,17 @@ func newImageRig(t *testing.T) *imageRig {
 	r.opts.ReadClipboard = func() (picture.Prepared, error) {
 		r.reads++
 		return picture.Prepared{Name: fmt.Sprintf("%d.png", r.reads)}, r.readErr
+	}
+	r.opts.ReadPasted = func(text string) ([]picture.Prepared, error) {
+		r.checks = append(r.checks, text)
+		var imgs []picture.Prepared
+		for _, name := range r.pasted[text] {
+			imgs = append(imgs, picture.Prepared{Name: name})
+		}
+		if imgs != nil && r.pasteErr != nil {
+			return nil, r.pasteErr
+		}
+		return imgs, nil
 	}
 	r.opts.OpenImages = func(files []task.ImageFile) error {
 		r.opened = append(r.opened, files)
@@ -366,4 +383,434 @@ func TestPanelImages(t *testing.T) {
 	if r.src.refreshes != refreshes+1 || r.src.stateAsks == asks {
 		t.Errorf("%d refreshes, %d asks after the sync", r.src.refreshes-refreshes, r.src.stateAsks-asks)
 	}
+}
+
+// newCreateRig is an imageRig with a create row open for a subtask of ab1.
+func newCreateRig(t *testing.T) *imageRig {
+	t.Helper()
+	r := newImageRig(t)
+	r.src.boards = append(r.src.boards, board(t, append(standardSpecs(), newSpec(idAB1, ""))...))
+	r.src.createdID = idNW1
+	r.pasted = map[string][]string{onePath: {"a.png"}, twoPaths: {"a.png", "b.png"}}
+	cursorTo(t, r.Model, idAB1, "")
+	send(r.Model, "C")
+	return r
+}
+
+const (
+	onePath  = "/x/a.png "
+	twoPaths = "/x/a.png /x/b.png"
+	noImage  = "/x/readme"
+
+	createdFix = `Create "Fix" parent="` + idAB1 + `" cat="" desc=""`
+	attachedTo = "AttachImages " + idNW1 + " "
+)
+
+func (r *imageRig) paste(text string) tea.Cmd {
+	_, cmd := r.Update(tea.PasteMsg{Content: text})
+	return cmd
+}
+
+func (r *imageRig) wantTitle(t *testing.T, want string) {
+	t.Helper()
+	if r.edit == nil || r.edit.line.String() != want {
+		t.Errorf("edit = %+v, want the row open with %q", r.edit, want)
+	}
+}
+
+// wantCreated checks that the row closed over a new task under the cursor.
+func (r *imageRig) wantCreated(t *testing.T) {
+	t.Helper()
+	if r.mode != modeNormal || r.edit != nil || r.cursorLine().TaskID != idNW1 {
+		t.Errorf("mode %v, cursor on %q, want the new task", r.mode, r.cursorLine().TaskID)
+	}
+}
+
+func TestCreateWithImage(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	typeText(r.Model, "Fi")
+	cmd := send(r.Model, "ctrl+v")
+	r.wantRight(t, readingClipboard)
+	r.drain(cmd)
+	r.wantRight(t, "1 image, added on enter")
+	r.drain(send(r.Model, "alt+v"))
+	r.wantRight(t, "2 images, added on enter")
+	send(r.Model, "x")
+	r.wantRight(t, "2 images, added on enter")
+	r.wantCalls(t)
+
+	commands := r.src.commands
+	send(r.Model, "enter")
+	r.wantCalls(t, createdFix, attachedTo+"[1.png 2.png]")
+	r.wantCreated(t)
+	if r.src.commands != commands+1 || len(r.undos) != 1 {
+		t.Errorf("%d commands and %d steps to undo, want 1 and 1", r.src.commands-commands, len(r.undos))
+	}
+	if got := r.src.summary.Message(); !strings.Contains(got, `new nw1/`) {
+		t.Errorf("commit message %q", got)
+	}
+	if s := statusLine(r.Model); strings.Contains(s, "added on enter") {
+		t.Errorf("bar = %q", s)
+	}
+}
+
+func TestCreateDropsImagesOnEsc(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	r.drain(send(r.Model, "ctrl+v"))
+	if send(r.Model, "p") != nil || r.reads != 1 {
+		t.Error("p read the clipboard")
+	}
+	r.wantTitle(t, "p")
+	late := send(r.Model, "ctrl+v")
+	send(r.Model, "esc", "esc")
+	if r.mode != modeNormal {
+		t.Fatalf("mode = %v", r.mode)
+	}
+	if s := statusLine(r.Model); strings.Contains(s, "reading") {
+		t.Errorf("bar = %q, for an image nobody waits for", s)
+	}
+
+	send(r.Model, "C") // a row of its own
+	r.drain(late)
+	typeText(r.Model, "Fix")
+	send(r.Model, "enter")
+	r.wantCalls(t, createdFix)
+}
+
+// The image is all there is to lose, and esc says so by dropping it.
+func TestCreateEscWithOnlyAnImage(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	r.drain(send(r.Model, "ctrl+v"))
+	send(r.Model, "esc")
+	if r.mode != modeNormal {
+		t.Errorf("mode = %v", r.mode)
+	}
+}
+
+func TestCreateWithoutATitleKeepsImages(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	r.drain(send(r.Model, "ctrl+v"))
+	send(r.Model, "enter")
+	r.wantRight(t, emptyTitle)
+	typeText(r.Model, "Fix")
+	send(r.Model, "enter")
+	r.wantCalls(t, createdFix, attachedTo+"[1.png]")
+}
+
+func TestCreateWaitsForTheClipboard(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	typeText(r.Model, "Fix")
+	cmd := send(r.Model, "ctrl+v")
+	send(r.Model, "ctrl+v", "enter", "j")
+	r.wantCalls(t)
+	r.wantTitle(t, "Fix")
+	r.wantRight(t, readingClipboard)
+	r.drain(cmd)
+	r.wantCalls(t, createdFix, attachedTo+"[1.png 2.png]")
+	r.wantCreated(t)
+
+	r = newCreateRig(t)
+	r.readErr = desktop.ErrNoImage
+	typeText(r.Model, "Fix")
+	cmd = send(r.Model, "ctrl+v")
+	send(r.Model, "enter")
+	r.drain(cmd)
+	r.wantCalls(t)
+	r.wantTitle(t, "Fix")
+	r.wantRight(t, "the clipboard holds no image")
+	send(r.Model, "enter")
+	r.wantCalls(t, createdFix)
+
+	// esc takes the enter back.
+	r = newCreateRig(t)
+	typeText(r.Model, "Fi")
+	cmd = send(r.Model, "ctrl+v")
+	send(r.Model, "enter", "esc", "x")
+	r.drain(cmd)
+	r.wantCalls(t)
+	r.wantTitle(t, "Fix")
+	r.wantRight(t, "1 image, added on enter")
+}
+
+// The parent can go while enter waits.
+func TestCreateWaitingLosesItsParent(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	typeText(r.Model, "Fix")
+	cmd := send(r.Model, "ctrl+v")
+	send(r.Model, "enter")
+	r.src.boards = []*task.Board{deletedElsewhere(t, idAB1, idAC3, idAD7, idAE2, idAF9)}
+	r.Update(changedMsg{})
+	r.drain(cmd)
+	r.wantCalls(t)
+	r.wantRight(t, createLeft)
+	send(r.Model, "enter")
+	if r.mode != modeNormal {
+		t.Errorf("mode = %v", r.mode)
+	}
+}
+
+func TestCreateAttachFails(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	r.src.writeErr, r.src.failAfter = errors.New("tasker: disk full"), 1
+	r.drain(send(r.Model, "ctrl+v"))
+	typeText(r.Model, "Fix")
+	send(r.Model, "enter")
+	r.wantCalls(t, createdFix, attachedTo+"[1.png]")
+	r.wantCreated(t)
+	r.wantRight(t, "disk full · image not attached")
+	if len(r.undos) != 1 {
+		t.Errorf("%d steps to undo", len(r.undos))
+	}
+
+	// On the task, although something failed after that.
+	r = newCreateRig(t)
+	r.src.writeErr, r.src.failAfter = errReadBack, 1
+	r.drain(send(r.Model, "ctrl+v"))
+	r.drain(send(r.Model, "ctrl+v"))
+	typeText(r.Model, "Fix")
+	send(r.Model, "enter")
+	r.wantCreated(t)
+	r.wantRight(t, strings.TrimPrefix(errReadBack.Error(), "tasker: ")+" · images 1, 2 attached to nw1/8nw1000")
+
+	// Nothing was made: the row keeps its images.
+	r = newCreateRig(t)
+	r.src.writeErr = errors.New("tasker: disk full")
+	r.drain(send(r.Model, "ctrl+v"))
+	typeText(r.Model, "Fix")
+	send(r.Model, "enter")
+	r.wantTitle(t, "Fix")
+	r.wantRight(t, "disk full")
+	send(r.Model, "enter")
+	r.wantCalls(t, createdFix, createdFix, attachedTo+"[1.png]")
+	r.wantCreated(t)
+
+	// The task landed, but the board to attach on is not read.
+	r = newCreateRig(t)
+	r.src.writeErr, r.src.createdOnFail = errReadBack, &task.Task{ID: idNW1, Alias: "nw1", Title: "Fix"}
+	r.drain(send(r.Model, "ctrl+v"))
+	typeText(r.Model, "Fix")
+	send(r.Model, "enter")
+	r.wantCalls(t, createdFix)
+	if s := r.right(); !strings.HasSuffix(s, " · image not attached") {
+		t.Errorf("bar = %q", s)
+	}
+}
+
+func TestCreateInEditorKeepsImages(t *testing.T) {
+	t.Parallel()
+	for _, waits := range []bool{false, true} {
+		r := newCreateRig(t)
+		f := &fakeEditor{saved: "# Fix\n"}
+		r.opts.Editor, r.exec = []string{"ed"}, f.exec
+		typeText(r.Model, "Draft")
+		read := send(r.Model, "ctrl+v")
+		var edit tea.Cmd
+		if waits {
+			if send(r.Model, "ctrl+e") != nil {
+				t.Fatal("the editor opened over an image still being read")
+			}
+			_, edit = r.Update(read())
+		} else {
+			r.drain(read)
+			edit = send(r.Model, "ctrl+e")
+		}
+		if r.mode != modeNormal {
+			t.Errorf("mode = %v", r.mode)
+		}
+		r.drain(edit)
+		r.wantCalls(t, createdFix, attachedTo+"[1.png]")
+		r.wantCreated(t)
+	}
+}
+
+func TestRenameRefusesImages(t *testing.T) {
+	t.Parallel()
+	const refused = "finish the title first, then ctrl+v"
+	for _, c := range []struct{ id, cat, title string }{
+		{id: idAF9, title: "Revoke tokens"}, {cat: "legacy:tooling", title: "tooling"},
+	} {
+		r := newImageRig(t)
+		r.pasted = map[string][]string{onePath: {"a.png"}}
+		cursorTo(t, r.Model, c.id, c.cat)
+		send(r.Model, "e")
+		title := r.edit.line.String()
+		for _, key := range []string{"ctrl+v", "alt+v"} {
+			if send(r.Model, key) != nil {
+				t.Errorf("%s read the clipboard", key)
+			}
+			r.wantRight(t, refused)
+		}
+		send(r.Model, "left")
+		cmd := r.paste(onePath)
+		send(r.Model, "enter") // which waits, and must not save
+		r.drain(cmd)
+		r.wantRight(t, refused)
+		r.pasteErr = errors.New("tasker: a.png takes 60.0 MB")
+		send(r.Model, "left")
+		r.drain(r.paste(onePath))
+		r.wantRight(t, refused)
+		r.wantTitle(t, title)
+		r.wantCalls(t)
+	}
+}
+
+func TestPasteAttaches(t *testing.T) {
+	t.Parallel()
+	r := newImageRig(t)
+	r.pasted = map[string][]string{onePath: {"a.png"}, twoPaths: {"a.png", "b.png"}}
+	cursorTo(t, r.Model, idAB1, "")
+	r.setStatus("undid: something", false)
+	bar := statusLine(r.Model)
+	r.drain(r.paste(noImage))
+	if r.paste("some text") != nil || len(r.checks) != 1 {
+		t.Errorf("looked at %q, want the path alone", r.checks)
+	}
+	if got := statusLine(r.Model); got != bar {
+		t.Errorf("bar = %q, was %q", got, bar)
+	}
+	r.wantCalls(t)
+
+	cmd := r.paste(onePath)
+	send(r.Model, "j")
+	r.drain(cmd)
+	r.wantCalls(t, "AttachImages "+idAB1+" [a.png]")
+	r.wantRight(t, "image 1 attached to ab1/1ab1000")
+	r.at = r.at.Add(resultStays)
+	send(r.Model, "k")
+
+	r.setStatus("undid: something", false)
+	r.drain(r.paste(twoPaths))
+	r.wantCalls(t, "AttachImages "+idAB1+" [a.png]", "AttachImages "+idAB1+" [a.png b.png]")
+	r.wantRight(t, "images 2, 3 attached to ab1/1ab1000")
+	if len(r.undos) != 2 {
+		t.Errorf("%d steps to undo, want one a paste", len(r.undos))
+	}
+
+	r.at = r.at.Add(resultStays)
+	r.pasteErr = errors.New("tasker: a.png takes 60.0 MB")
+	r.drain(r.paste(onePath))
+	r.wantRight(t, "a.png takes 60.0 MB")
+}
+
+func TestPasteElsewhereIsIgnored(t *testing.T) {
+	t.Parallel()
+	r := newImageRig(t)
+	cursorTo(t, r.Model, "", "legacy:tooling")
+	if r.paste(onePath) != nil {
+		t.Error("looked at a paste on a header")
+	}
+	cursorTo(t, r.Model, idAB1, "")
+	send(r.Model, "?")
+	if r.paste(onePath) != nil {
+		t.Error("looked at a paste in the key window")
+	}
+	send(r.Model, "esc")
+	r.opts.ReadPasted = nil
+	if r.paste(onePath) != nil {
+		t.Error("switched off, a paste acted")
+	}
+}
+
+// Two pastes keep their order, and so their numbers.
+func TestPastesRunInTurn(t *testing.T) {
+	t.Parallel()
+	r := newImageRig(t)
+	r.pasted = map[string][]string{onePath: {"a.png"}, twoPaths: {"b.png", "c.png"}}
+	cursorTo(t, r.Model, idAB1, "")
+	first := r.paste(onePath)
+	if r.paste(twoPaths) != nil {
+		t.Error("the second paste is read beside the first")
+	}
+	r.drain(first)
+	r.wantCalls(t, "AttachImages "+idAB1+" [a.png]", "AttachImages "+idAB1+" [b.png c.png]")
+}
+
+func TestPasteWhileTyping(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	typeText(r.Model, "F")
+	cmd := r.paste(onePath)
+	typeText(r.Model, "ix")
+	r.wantTitle(t, "Fix") // typing goes on before the paste is looked at
+	r.drain(cmd)
+	r.wantTitle(t, "Fix")
+	r.wantRight(t, "1 image, added on enter")
+	r.drain(r.paste(twoPaths))
+	r.wantRight(t, "3 images, added on enter")
+	send(r.Model, "enter")
+	r.wantCalls(t, createdFix, attachedTo+"[a.png a.png b.png]")
+	r.wantCreated(t)
+
+	// Text goes in where the cursor was, before the keys pressed after it.
+	r = newCreateRig(t)
+	typeText(r.Model, "ab")
+	send(r.Model, "left")
+	cmd = r.paste(noImage)
+	send(r.Model, "backspace", "1")
+	r.paste("2")
+	if r.paste("/y") != nil {
+		t.Error("the second path is looked at beside the first")
+	}
+	send(r.Model, "3", "end", "4")
+	r.drain(cmd)
+	r.wantTitle(t, "a/x/readm12/y3b4")
+
+	// Plain text goes in at once.
+	r = newCreateRig(t)
+	if r.paste("Fix") != nil {
+		t.Error("looked at plain text")
+	}
+	r.wantTitle(t, "Fix")
+
+	// Without a reader every paste is text.
+	r.opts.ReadPasted = nil
+	r.paste(noImage)
+	r.wantTitle(t, "Fix"+noImage)
+}
+
+func TestEnterWaitsForAPaste(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	typeText(r.Model, "Fix")
+	cmd := r.paste(onePath)
+	send(r.Model, "enter")
+	r.wantCalls(t)
+	r.wantRight(t, "reading the pasted files…")
+	r.drain(cmd)
+	r.wantCalls(t, createdFix, attachedTo+"[a.png]")
+	r.wantCreated(t)
+
+	r = newCreateRig(t)
+	cmd = r.paste(noImage)
+	send(r.Model, "enter")
+	r.drain(cmd)
+	r.wantCalls(t, `Create "`+noImage+`" parent="`+idAB1+`" cat="" desc=""`)
+
+	r = newCreateRig(t)
+	r.pasteErr = errors.New("tasker: a\u202e.png takes 60.0 MB")
+	typeText(r.Model, "Fix")
+	cmd = r.paste(onePath)
+	send(r.Model, "enter")
+	r.drain(cmd)
+	r.wantCalls(t)
+	r.wantTitle(t, "Fix")
+	r.wantRight(t, "a.png takes 60.0 MB")
+}
+
+// A paste that is still looked at may be text, which esc must not lose.
+func TestEscOverAPasteArmsTheDiscard(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	cmd := r.paste(noImage)
+	send(r.Model, "esc")
+	r.drain(cmd)
+	r.wantTitle(t, noImage)
+	r.wantRight(t, discardHint)
 }

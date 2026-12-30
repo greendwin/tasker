@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -165,6 +166,53 @@ func TestTUIReadsTheClipboard(t *testing.T) {
 		if _, err := read(); !errors.Is(err, c.want) {
 			t.Errorf("%v: got %v, want %v", c.err, err, c.want)
 		}
+	}
+}
+
+func TestTUIReadsPastedFiles(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 3, 2))); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	file := func(name string, data []byte) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	read := tuiOptions(t).ReadPasted
+
+	for name, want := range map[string]string{
+		"herdr-paste-1798638165141669100.png": "",
+		"herdr-paste-notes.png":               "herdr-paste-notes.png",
+		"herdr-paste-12-old.png":              "herdr-paste-12-old.png",
+		"my-herdr-paste-12.png":               "my-herdr-paste-12.png",
+		"______________2026-12-30_164217.png": "______________2026-12-30_164217.png",
+	} {
+		imgs, err := read(file(name, buf.Bytes()) + " ")
+		if err != nil || len(imgs) != 1 || imgs[0].Width != 3 || imgs[0].Name != want {
+			t.Errorf("%s: %+v, %v; want one image named %q", name, imgs, err, want)
+		}
+	}
+
+	text := file("text.png", []byte("text"))
+	if imgs, err := read(text); imgs != nil || err != nil {
+		t.Errorf("a text file: %v, %v", imgs, err)
+	}
+
+	a, huge := file("a.png", buf.Bytes()), file("huge.png", buf.Bytes())
+	if err := os.Truncate(huge, 50<<20+1); err != nil {
+		t.Fatal(err)
+	}
+	imgs, err := read("'" + a + "' '" + huge + "'")
+	if want := "tasker: huge.png takes 50.1 MB; the limit for a file is 50 MB"; imgs != nil || err == nil || err.Error() != want {
+		t.Errorf("a huge file: %v, %v; want %q", imgs, err, want)
+	}
+	broken := file("broken.png", buf.Bytes()[:20])
+	if _, err := read("'" + a + "' '" + broken + "'"); err == nil || !strings.HasPrefix(err.Error(), "tasker: broken.png: the image is damaged") {
+		t.Errorf("a broken file: %v", err)
 	}
 }
 

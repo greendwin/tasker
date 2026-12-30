@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/greendwin/tasker/internal/editor"
+	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -28,6 +29,58 @@ type inlineEdit struct {
 	// armed is set by the first esc over changed text; the next esc
 	// discards it.
 	armed bool
+
+	// held is the images that go on the new task.
+	held []picture.Prepared
+	// then is enter or ctrl+e, pressed while something for this row was still
+	// being read: it acts once that is done, "" for none.
+	then string
+	// before is the line at the first paste that is still being looked at, and
+	// steps is all that was done to it since. Typing shows at once, and is done
+	// over behind the paste when that turns out to be text.
+	before lineEdit
+	steps  []*editStep
+}
+
+// editStep is a key press or a paste on the edited line. A paste has no key; it
+// is open while it may still be the path of an image.
+type editStep struct {
+	key, text string
+	open      bool
+}
+
+func (s *editStep) apply(l *lineEdit) {
+	if !s.open && (s.key == "" || !l.key(s.key)) {
+		l.insert(s.text)
+	}
+}
+
+// do applies a step to the line.
+func (e *inlineEdit) do(s *editStep) {
+	if s.open && len(e.steps) == 0 {
+		e.before = e.line
+	}
+	if s.open || len(e.steps) > 0 {
+		e.steps = append(e.steps, s)
+	}
+	s.apply(&e.line)
+}
+
+// settle closes the open paste s: it is text to insert, or nothing.
+func (e *inlineEdit) settle(s *editStep, isText bool) {
+	s.open = false
+	if !isText {
+		s.text = ""
+	}
+	e.line = e.before
+	open := false
+	for _, s := range e.steps {
+		s.apply(&e.line)
+		open = open || s.open
+	}
+	if !open {
+		e.steps = nil
+	}
 }
 
 // newRow is where a create row's task will be made: under parentID, or, as
@@ -138,63 +191,83 @@ func (m *Model) editKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	k := msg.String()
-	if m.armDiscard(k, &e.armed, e.line.String() != string(promptText(e.orig))) {
+	if e.then != "" {
+		if k != "esc" && k != "ctrl+c" {
+			return nil // meant for the tree the row is about to give way to
+		}
+		e.then = ""
+	}
+	// A paste still looked at may be text to lose.
+	if m.armDiscard(k, &e.armed, len(e.steps) > 0 || e.line.String() != string(promptText(e.orig))) {
 		return nil
 	}
 	switch k {
 	case "esc", "ctrl+c":
 		m.closeEdit()
-	case "enter":
-		return m.saveEdit()
-	case "ctrl+e":
-		if c := e.create; c != nil {
-			// The row closes only once the editor is on its way; when it
-			// cannot start, the row stays with what was typed.
-			cmd := m.createInEditor(c.parentID, c.cat, e.line.String())
-			if cmd != nil {
-				m.closeEdit()
-			}
-			return cmd
-		}
-		if e.id == "" {
-			return nil
-		}
-		t := m.src.Board().Tasks[e.id]
-		if t == nil {
-			return nil
-		}
-		id := e.id
-		cmd := m.editExternally(editor.TaskText(e.line.String(), t.Description), func(text string) {
-			m.saveTaskText(id, text)
-		})
-		if cmd != nil {
-			m.closeEdit()
-		}
-		return cmd
+	case "enter", "ctrl+e":
+		e.then = k
+		return m.finishEdit(e)
+	case "ctrl+v", "alt+v":
+		return m.holdImage(e)
 	default:
-		if !e.line.key(k) {
-			e.line.insert(msg.Text)
-		}
+		e.do(&editStep{key: k, text: msg.Text})
 	}
 	return nil
 }
 
+// finishEdit does what enter or ctrl+e pressed on e asked for, once nothing for
+// e is being read any more.
+func (m *Model) finishEdit(e *inlineEdit) tea.Cmd {
+	k := e.then
+	if k == "" || e != m.edit || e.gone || m.reading(e) {
+		return nil
+	}
+	e.then = ""
+	if k == "enter" {
+		return m.saveEdit()
+	}
+	return m.editInEditor(e)
+}
+
+// editInEditor goes on with the box in the editor. The box closes only once the
+// editor is on its way; when it cannot start, the box stays with what was typed.
+func (m *Model) editInEditor(e *inlineEdit) tea.Cmd {
+	var cmd tea.Cmd
+	if c := e.create; c != nil {
+		cmd = m.createInEditor(c.parentID, c.cat, e.line.String(), e.held)
+	} else if t := m.src.Board().Tasks[e.id]; t != nil {
+		id := e.id
+		cmd = m.editExternally(editor.TaskText(e.line.String(), t.Description), func(text string) {
+			m.saveTaskText(id, text)
+		})
+	}
+	if cmd != nil {
+		m.closeEdit()
+	}
+	return cmd
+}
+
 // saveEdit writes the edit box: nothing when the text is unchanged, a
 // refusal for an empty title (the box stays open), else the edit or the
-// rename. A create row makes its task, or nothing for a blank title. The box
-// closes once the write has landed; a write that failed keeps it open with
-// its text and shows the error, so enter can try again.
+// rename. A create row makes its task; a blank title makes nothing, and is
+// refused when images are held, so as not to lose them. The box closes once
+// the write has landed; a write that failed keeps it open with its text and
+// shows the error, so enter can try again.
 func (m *Model) saveEdit() tea.Cmd {
 	e := m.edit
 	text := e.line.String()
 	if c := e.create; c != nil {
 		title := strings.TrimSpace(text)
+		if title == "" && len(e.held) > 0 {
+			m.setStatus(emptyTitle, true)
+			return nil
+		}
 		if title == "" {
 			m.closeEdit()
 			m.setStatus(createEmpty, false)
 			return nil
 		}
-		r := m.writeCreate(c.parentID, c.cat, title, "")
+		r := m.writeCreate(c.parentID, c.cat, title, "", e.held)
 		if r.err == nil || r.created != nil {
 			m.closeEdit()
 		}

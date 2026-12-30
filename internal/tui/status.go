@@ -31,7 +31,7 @@ const (
 // setError shows a write error in the status bar, in warn style. The error
 // is cut to one line and loses its "tasker: " prefix, as the CLI's does.
 func (m *Model) setError(err error) {
-	m.show(oneLine(strings.TrimPrefix(err.Error(), "tasker: ")), rankError)
+	m.show(render.StripControl(oneLine(strings.TrimPrefix(err.Error(), "tasker: "))), rankError)
 }
 
 // appendRefs adds " · <label>: <refs>" to the error setError just showed;

@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/greendwin/tasker/internal/editor"
+	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -71,15 +72,15 @@ func (m *Model) createSpot(child bool) (row newRow, refuse func()) {
 // (or a story in cat), and creates it from what is saved. parentID and cat
 // were fixed when c or C was pressed, because the cursor may move while the
 // editor runs. The file is editor.TaskText: "# title", then the description.
-// It is nil when the editor could not start.
-func (m *Model) createInEditor(parentID, cat, title string) tea.Cmd {
+// images go on the new task. It is nil when the editor could not start.
+func (m *Model) createInEditor(parentID, cat, title string, images []picture.Prepared) tea.Cmd {
 	return m.editExternally(editor.TaskText(title, ""), func(text string) {
 		title, _, description := editor.ParseTaskText(text)
 		if title == "" {
 			m.setStatus(createEmpty, false)
 			return
 		}
-		m.finishCreate(parentID, cat, title, description)
+		m.showCreate(m.writeCreate(parentID, cat, title, description, images))
 	})
 }
 
@@ -174,24 +175,26 @@ func (m *Model) createLine(gutter string, w int) string {
 	return reverseOn + pad(row, w) + reverseOff
 }
 
-// finishCreate writes the task, then shows it (see showCreate).
-func (m *Model) finishCreate(parentRef, cat, title, description string) {
-	m.showCreate(m.writeCreate(parentRef, cat, title, description))
-}
-
 // createResult is what a create write returned: the task made, the closed
 // task its alias came from, the ancestors pulled back, and the error.
 type createResult struct {
 	created, reclaimed *task.Task
 	pulled             []*task.Task
 	err                error
+
+	// images is how many the task was to get and attached those it got. With
+	// attachErr the task was made and only that failed; with err and no
+	// attached they were not tried.
+	images    int
+	attached  []task.Image
+	attachErr error
 }
 
-// writeCreate is one create command. created is set when the task was made,
-// even when err says the board could not be read back after.
-func (m *Model) writeCreate(parentRef, cat, title, description string) createResult {
-	var r createResult
-	r.err = m.command(func() (render.Summary, error) {
+// writeCreate is one create command, images included. created is set when the
+// task was made, even when err says the board could not be read back after.
+func (m *Model) writeCreate(parentRef, cat, title, description string, images []picture.Prepared) createResult {
+	r := createResult{images: len(images)}
+	err := m.command(func() (render.Summary, error) {
 		var target string
 		if p := m.src.Board().Tasks[parentRef]; p != nil {
 			target = "under " + render.HeaderRef(p)
@@ -205,9 +208,28 @@ func (m *Model) writeCreate(parentRef, cat, title, description string) createRes
 		if len(r.pulled) > 0 {
 			summary.Also = []render.SummaryGroup{{Label: "pulled back", Tasks: r.pulled}}
 		}
+		if err == nil && r.created != nil && len(images) > 0 {
+			r.attached, r.attachErr = m.src.AttachImages(r.created.ID, images)
+			err = r.attachErr
+		}
 		return summary, err
 	})
+	if r.attachErr == nil {
+		r.err = err
+	}
 	return r
+}
+
+// imagesText says what became of the images of a create that failed in part,
+// "" when it had none.
+func (r *createResult) imagesText() string {
+	switch {
+	case r.images == 0:
+		return ""
+	case len(r.attached) == 0:
+		return imageNoun(r.images) + " not attached"
+	}
+	return attachedText(r.attached, render.HeaderRef(r.created))
 }
 
 // showCreate puts the cursor on the task a create made. The board has
@@ -223,6 +245,9 @@ func (m *Model) showCreate(r createResult) {
 		m.setError(err)
 		if created != nil {
 			m.reportLanded(err, []*task.Task{created})
+			if text := r.imagesText(); text != "" {
+				m.appendMsg(text)
+			}
 		}
 		m.appendRefs("pulled back", pulled)
 		if created != nil && reclaimed != nil {
@@ -239,6 +264,10 @@ func (m *Model) showCreate(r createResult) {
 		if i := m.lineOf(created.ID); i >= 0 {
 			m.moveTo(i)
 		}
+	}
+	if r.attachErr != nil {
+		m.setError(r.attachErr)
+		m.appendMsg(r.imagesText())
 	}
 	if created != nil && reclaimed != nil {
 		m.setNotice(reclaimedNotice(created, reclaimed))

@@ -3,12 +3,17 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/greendwin/tasker/internal/desktop"
 	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/interrupt"
 	"github.com/greendwin/tasker/internal/picture"
@@ -40,6 +45,33 @@ func readTUIClipboard() (picture.Prepared, error) {
 		return picture.Prepared{}, err
 	}
 	return picture.Prepare(data, "", false)
+}
+
+// herdrPaste is the name herdr makes up for the clipboard's image, which it
+// pastes as a file.
+var herdrPaste = regexp.MustCompile(`^herdr-paste-[0-9]+\.[A-Za-z0-9]+$`)
+
+// readPasted is the images a paste names as tasker attach stores them: all of
+// them, or the first error.
+func readPasted(text string) ([]picture.Prepared, error) {
+	var imgs []picture.Prepared
+	for _, path := range desktop.PastedImages(text) {
+		file := filepath.Base(path)
+		data, err := readGiven(path, file)
+		if err != nil {
+			return nil, err
+		}
+		name := file
+		if herdrPaste.MatchString(file) {
+			name = ""
+		}
+		img, err := picture.Prepare(data, name, false)
+		if err != nil {
+			return nil, fmt.Errorf("tasker: %s: %s", file, strings.TrimPrefix(err.Error(), "tasker: "))
+		}
+		imgs = append(imgs, img)
+	}
+	return imgs, nil
 }
 
 func newTUICmd(e *env) *cobra.Command {
@@ -81,7 +113,7 @@ func runTUI(e *env) (err error) {
 	s := newTUISync(e.dir)
 	o.Sync = s.run
 	o.Unsynced = func() (string, int) { return tuiUnsynced(e.dir) }
-	o.ReadClipboard, o.OpenImages = readTUIClipboard, openImages
+	o.ReadClipboard, o.ReadPasted, o.OpenImages = readTUIClipboard, readPasted, openImages
 	o.NewVersion = func() tui.NewVersion { return tuiNewVersion(e.dir) }
 	// bubbletea quits on SIGINT and SIGTERM after the running update and
 	// restores the terminal; a hold must not exit before it.

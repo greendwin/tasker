@@ -88,7 +88,7 @@ func runAttach(ctx context.Context, e *env, ref, file string, fromFile bool, f a
 	var data []byte
 	name := f.name
 	if fromFile {
-		if data, err = readGiven(e, file); err != nil {
+		if data, err = readGiven(e.path(file), file); err != nil {
 			return err
 		}
 		if name == "" && f.replace == nil {
@@ -141,9 +141,8 @@ func printImagesChanged(e *env, a *app.App, named *task.Task, verb, did string, 
 	return summary, printUpdated(e, a, named.ID, true, did, "")
 }
 
-// readGiven reads the file to attach.
-func readGiven(e *env, file string) ([]byte, error) {
-	path := e.path(file)
+// readGiven reads the file to attach, which errors call file.
+func readGiven(path, file string) ([]byte, error) {
 	info, err := os.Stat(path)
 	switch {
 	case err != nil:

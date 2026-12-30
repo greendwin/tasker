@@ -125,6 +125,10 @@ type Options struct {
 	// attaching off. It is called outside the update loop, one call at a time,
 	// and may still be running after the program has ended.
 	ReadClipboard func() (picture.Prepared, error)
+	// ReadPasted is the images of the files a paste names, ready to attach;
+	// nil, nil when the paste is not image files. nil leaves every paste as
+	// text. It is called as ReadClipboard is, and may run beside it.
+	ReadPasted func(text string) ([]picture.Prepared, error)
 	// OpenImages shows images in the system's viewer; nil switches that off. It
 	// is called as ReadClipboard is.
 	OpenImages func(files []task.ImageFile) error
@@ -287,6 +291,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.counted(msg)
 	case clipboardMsg:
 		return m.clipboardRead(msg)
+	case pastedMsg:
+		return m.pasteRead(msg)
 	case openedMsg:
 		m.imagesOpened(msg)
 	case newVersionMsg:
@@ -332,13 +338,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			p := m.prompt
 			p.armed, p.cycle = false, nil
 			p.edit(func() { p.line.insert(msg.Content) })
+			m.clearMsg()
 		case modeEdit:
-			m.edit.line.insert(msg.Content)
-			m.edit.armed = false
-		default:
-			return nil
+			return m.pasteInEdit(msg.Content)
+		case modeNormal:
+			return m.pasteOnTask(msg.Content)
 		}
-		m.clearMsg()
 	}
 	return nil
 }
