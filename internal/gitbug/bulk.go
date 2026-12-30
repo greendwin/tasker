@@ -46,6 +46,10 @@ func (r *Repo) ChangeMany(changes []Change) error {
 	// that lost to another writer changes only the tasks it wrote again.
 	type stagedHead struct{ from, to repository.Hash }
 	staged := make(map[string]stagedHead, len(changes))
+	built := builtShards{}
+	// seen is the shards of the last round: a task in one that is as it was
+	// still has the head it was staged on.
+	var seen map[string]repository.Hash
 
 	var written []string
 	message := func() string {
@@ -55,8 +59,18 @@ func (r *Repo) ChangeMany(changes []Change) error {
 		return fmt.Sprintf("%s%d %s\n", boardMessagePrefix, len(written), bugsNamespace)
 	}
 	err = r.board.writeBoard(ctx, message, func(root repository.Hash) (repository.Hash, bool, error) {
+		shards, err := shardTrees(ctx, r.board.objects, root, bugsNamespace)
+		if err != nil {
+			return "", false, fmt.Errorf("%s: %w", r.board.ref.name(), err)
+		}
 		next := make(map[string]repository.Hash, len(changes))
 		for _, c := range changes {
+			if s, ok := staged[c.ID]; ok && shards[c.ID[:2]] == seen[c.ID[:2]] {
+				if s.to != s.from {
+					next[c.ID] = s.to
+				}
+				continue
+			}
 			head, err := r.board.heads.head(ctx, root, bugsNamespace, c.ID)
 			if err != nil {
 				return "", false, err
@@ -76,11 +90,12 @@ func (r *Repo) ChangeMany(changes []Change) error {
 				next[c.ID] = s.to
 			}
 		}
+		seen = shards
 		if len(next) == 0 {
 			return "", false, nil
 		}
 		written = sortedKeys(next)
-		tree, err := boardWithHeads(ctx, r.board.objects, root, bugsNamespace, next)
+		tree, err := built.withHeads(ctx, r.board.objects, root, bugsNamespace, next)
 		if err != nil {
 			return "", false, err
 		}

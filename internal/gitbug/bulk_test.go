@@ -1,10 +1,13 @@
 package gitbug
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/git-bug/git-bug/repository"
 
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -193,5 +196,128 @@ func TestChangeManyClosesAndReopens(t *testing.T) {
 	}
 	if n, err := r.OperationCount(ids[2]); err != nil || n != 2 {
 		t.Errorf("the open task has %d operations, %v; want the 2 of its creation", n, err)
+	}
+}
+
+// treeCounter counts the trees stored through it.
+type treeCounter struct {
+	objectStore
+	stored int
+}
+
+func (c *treeCounter) StoreTree(ctx context.Context, mapping []repository.TreeEntry) (repository.Hash, error) {
+	c.stored++
+	return c.objectStore.StoreTree(ctx, mapping)
+}
+
+// A round lost to another writer must not cost as much as the first one, or a
+// steady writer makes a large change lose every round.
+func TestBoardWithHeadsRebuildsOnlyWhatAnotherWriterChanged(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	r := openBulk(t, testrepo.New(t))
+	ids := createTasks(t, r, 12)
+	s := &treeCounter{objectStore: r.board.objects}
+	root := func() repository.Hash {
+		t.Helper()
+		_, root, err := r.board.ref.tip(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	// Each task gets the head of another: any node will do.
+	before := root()
+	heads := map[string]repository.Hash{}
+	shards := map[string]int{}
+	for i, id := range ids {
+		head, err := r.board.heads.head(ctx, before, bugsNamespace, ids[(i+1)%len(ids)])
+		if err != nil {
+			t.Fatal(err)
+		}
+		heads[id] = head
+		shards[id[:2]]++
+	}
+	built := builtShards{}
+	build := func(root repository.Hash, built builtShards) (tree repository.Hash, stored int) {
+		t.Helper()
+		s.stored = 0
+		tree, err := built.withHeads(ctx, s, root, bugsNamespace, heads)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tree, s.stored
+	}
+	build(before, built)
+
+	if err := r.SetLabels(ids[0], []string{"theirs"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	after := root()
+	want, _ := build(after, builtShards{})
+	got, stored := build(after, built)
+	if got != want {
+		t.Errorf("the second round built %s, want %s as from scratch", got, want)
+	}
+	// The root, the namespace, the shard of ids[0], and for each change in
+	// that shard its folder and its nodes.
+	if most := 3 + 2*shards[ids[0][:2]]; stored > most {
+		t.Errorf("the second round stored %d trees, want at most %d", stored, most)
+	}
+
+	// Other heads on the same board are not what was built.
+	heads[ids[5]] = heads[ids[6]]
+	want, _ = build(after, builtShards{})
+	if got, _ := build(after, built); got != want {
+		t.Errorf("with another head it built %s, want %s", got, want)
+	}
+}
+
+// boardTreeReads is how many trees f reads to find heads of r's board.
+func boardTreeReads(r *Repo, f func()) int {
+	s := &countingStore{objectStore: r.board.objects}
+	kept := r.board.heads
+	r.board.heads = newHeadCache(s, r.board.ref.name())
+	defer func() { r.board.heads = kept }()
+	f()
+	return s.trees
+}
+
+// A round lost to another writer reads the heads only of the tasks that share
+// a shard with what the other wrote. Not parallel: it sets duringMove.
+func TestChangeManyReadsFewHeadsInALostRound(t *testing.T) {
+	dir := testrepo.New(t)
+	r, other := openBulk(t, dir), openBulk(t, dir)
+	ids := createTasks(t, r, 12)
+	sharing := 0
+	var changes []Change
+	for _, id := range ids {
+		changes = append(changes, Change{ID: id, Add: []string{"new"}})
+		if id[:2] == ids[0][:2] {
+			sharing++
+		}
+	}
+	lost := 0
+	SetDuringMoveForTest(t, func() {
+		if lost++; lost > 1 {
+			return
+		}
+		if err := other.SetLabels(ids[0], []string{"theirs"}, nil); err != nil {
+			t.Error(err)
+		}
+	})
+	reads := boardTreeReads(r, func() {
+		if err := r.ChangeMany(changes); err != nil {
+			t.Fatal(err)
+		}
+	})
+	// A head is the root, the namespace, the shard and the folder. One more is
+	// the author's, for reading the tasks' operations.
+	if most := 4 * (len(ids) + sharing + 1); reads > most {
+		t.Errorf("%d tree reads for heads, want at most %d", reads, most)
+	}
+	if got := bulkLabels(t, r)[ids[0]]; !slices.Equal(got, []string{"old", "theirs", "new"}) {
+		t.Errorf("the task both wrote has %v", got)
 	}
 }

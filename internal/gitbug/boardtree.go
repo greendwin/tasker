@@ -169,6 +169,22 @@ func boardWithHead(ctx context.Context, s objectStore, root repository.Hash, ns,
 // boardWithHeads is boardWithHead for many keys of ns, writing each tree on
 // their paths once.
 func boardWithHeads(ctx context.Context, s objectStore, root repository.Hash, ns string, heads map[string]repository.Hash) (repository.Hash, error) {
+	return builtShards{}.withHeads(ctx, s, root, ns, heads)
+}
+
+// builtShards is, by name, the shards of one namespace that withHeads built
+// last. A write that builds its board again on top of another writer's needs to
+// build only the shards that the other writer changed.
+type builtShards map[string]builtShard
+
+type builtShard struct {
+	from, to repository.Hash // the shard's tree before and after
+	heads    string          // the keys set in it and their heads
+}
+
+// withHeads is boardWithHeads taking from b the shards that would come out the
+// same, and keeping there those it builds.
+func (b builtShards) withHeads(ctx context.Context, s objectStore, root repository.Hash, ns string, heads map[string]repository.Hash) (repository.Hash, error) {
 	shards := map[string][]string{}
 	for _, key := range slices.Sorted(maps.Keys(heads)) {
 		if _, err := entityPath(ns, key); err != nil {
@@ -180,16 +196,66 @@ func boardWithHeads(ctx context.Context, s objectStore, root repository.Hash, ns
 		return root, nil
 	}
 	return editTree(ctx, s, root, []string{ns}, func(entries []repository.TreeEntry) ([]repository.TreeEntry, error) {
-		return editChildren(ctx, s, entries, slices.Sorted(maps.Keys(shards)), func(shard string, folders []repository.TreeEntry) ([]repository.TreeEntry, error) {
-			return editChildren(ctx, s, folders, shards[shard], func(key string, files []repository.TreeEntry) ([]repository.TreeEntry, error) {
-				files, err := entityWithHead(ctx, s, files, heads[key])
+		for _, shard := range slices.Sorted(maps.Keys(shards)) {
+			keys := shards[shard]
+			next := builtShard{from: childHash(entries, shard)}
+			for _, key := range keys {
+				next.heads += key + " " + heads[key].String() + "\n"
+			}
+			if last, ok := b[shard]; ok && last.from == next.from && last.heads == next.heads {
+				next = last
+			} else {
+				var err error
+				next.to, err = editTree(ctx, s, next.from, nil, func(folders []repository.TreeEntry) ([]repository.TreeEntry, error) {
+					return editChildren(ctx, s, folders, keys, func(key string, files []repository.TreeEntry) ([]repository.TreeEntry, error) {
+						files, err := entityWithHead(ctx, s, files, heads[key])
+						if err != nil {
+							return nil, fmt.Errorf("%s/%s: %w", ns, key, err)
+						}
+						return files, nil
+					})
+				})
 				if err != nil {
-					return nil, fmt.Errorf("%s/%s: %w", ns, key, err)
+					return nil, err
 				}
-				return files, nil
-			})
-		})
+				b[shard] = next
+			}
+			entries = setEntry(entries, repository.TreeEntry{ObjectType: repository.Tree, Hash: next.to, Name: shard})
+		}
+		return entries, nil
 	})
+}
+
+// shardTrees is the tree of every shard of ns in the board tree root, by the
+// shard's name; none when root is "" (no board).
+func shardTrees(ctx context.Context, s objectStore, root repository.Hash, ns string) (map[string]repository.Hash, error) {
+	trees := map[string]repository.Hash{}
+	if root == "" {
+		return trees, nil
+	}
+	entries, err := s.ReadTree(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	tree := childHash(entries, ns)
+	if tree == "" {
+		return trees, nil
+	}
+	if entries, err = s.ReadTree(ctx, tree); err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		trees[e.Name] = e.Hash
+	}
+	return trees, nil
+}
+
+// childHash is the hash of the entry called name, "" when there is none.
+func childHash(entries []repository.TreeEntry, name string) repository.Hash {
+	if i := indexOf(entries, name); i >= 0 {
+		return entries[i].Hash
+	}
+	return ""
 }
 
 // editChildren applies edit to the entries of each tree of entries that names
@@ -197,11 +263,7 @@ func boardWithHeads(ctx context.Context, s objectStore, root repository.Hash, ns
 func editChildren(ctx context.Context, s objectStore, entries []repository.TreeEntry, names []string,
 	edit func(name string, entries []repository.TreeEntry) ([]repository.TreeEntry, error)) ([]repository.TreeEntry, error) {
 	for _, name := range names {
-		var child repository.Hash
-		if i := indexOf(entries, name); i >= 0 {
-			child = entries[i].Hash
-		}
-		next, err := editTree(ctx, s, child, nil, func(entries []repository.TreeEntry) ([]repository.TreeEntry, error) {
+		next, err := editTree(ctx, s, childHash(entries, name), nil, func(entries []repository.TreeEntry) ([]repository.TreeEntry, error) {
 			return edit(name, entries)
 		})
 		if err != nil {
