@@ -106,6 +106,12 @@ func runImages(e *env, ref string, args []string, f imagesFlags) (err error) {
 	}()
 	t, err := resolve(a.Board(), ref)
 	if err != nil {
+		// images --save out/ b3: --save takes no value after a space.
+		if f.save && len(paths) == 1 {
+			if _, perr := resolve(a.Board(), paths[0]); perr == nil {
+				return fmt.Errorf("%w; the task comes first: tasker images %s --save %s", err, paths[0], ref)
+			}
+		}
 		return err
 	}
 

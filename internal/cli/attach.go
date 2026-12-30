@@ -38,8 +38,10 @@ func newAttachCmd(e *env) *cobra.Command {
 		Long: "Attach an image to a task: a PNG, JPEG or GIF file, or the image in the\n" +
 			"clipboard when no file is given. Over SSH that is the clipboard of the remote\n" +
 			"machine.\n\n" +
-			"The image is stored with at most 256 colours, in its own size in pixels, and\n" +
-			"may then take up to 1 MB; --original stores it as it is.\n\n" +
+			"A PNG or JPEG is stored as a PNG with at most 256 colours, in its own size in\n" +
+			"pixels, unless that is no smaller. A GIF, an animated PNG, a JPEG that carries\n" +
+			"a rotation, and anything given with --original are stored as the file is. What\n" +
+			"is stored may take up to 1 MB.\n\n" +
 			"tasker sync sends images along with the board: a screenshot synced to a public\n" +
 			"repository is public, and removing it later does not take it back. An image is\n" +
 			"deleted two weeks after its task is closed.",

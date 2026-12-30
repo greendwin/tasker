@@ -284,7 +284,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // handle is update, except that work which ends by writing the board waits while
 // a question is open: its write would be the newest step to undo and leave
 // nothing to redo, so the answer would act on another step than the question
-// named. It is done once the question has closed, or before the program ends.
+// named. It is done once the question has closed, or before the program ends by
+// a quit. A signal (SIGTERM, SIGINT) ends it at once: what waits here is lost,
+// like the images held on a row and the text in an open editor.
 func (m *Model) handle(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	if m.mode == modeConfirm && writesLate(msg) {

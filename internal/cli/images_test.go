@@ -390,3 +390,17 @@ func TestImagesOneActionAtATime(t *testing.T) {
 		t.Error("a refused command saved the image")
 	}
 }
+
+// --save takes no value after a space, so in this order the path is read as the
+// task.
+func TestImagesSaveBeforeTheTask(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	a := refOf(t, mustRun(t, dir, "new", "Task"), "created")
+	wantRefused(t, dir, []string{"images", "--save", "out/", a}, `no task matching "out/"`, "tasker images "+a+" --save out/")
+	_, errOut, _ := run(t, dir, "images", "--save", "out/", "zz9")
+	if want := "tasker: no task matching \"out/\"\n"; errOut != want {
+		t.Errorf("stderr = %q, want %q", errOut, want)
+	}
+}

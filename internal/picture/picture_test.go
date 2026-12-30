@@ -208,8 +208,8 @@ func TestPrepareRefuses(t *testing.T) {
 		{"huge", pngHeader(10000, 6000), false, []string{"10000x6000", "50 megapixels"}},
 		{"huge as original", pngHeader(10000, 6000), true, []string{"50 megapixels"}},
 		{"widest", pngHeader(1<<31-1, 1), false, []string{"50 megapixels"}},
-		{"cut short", pngHeader(10, 10), false, []string{"damaged"}},
-		{"no header", []byte("\x89PNG\r\n\x1a\n"), true, []string{"damaged"}},
+		{"cut short", pngHeader(10, 10), false, []string{"the image cannot be read"}},
+		{"no header", []byte("\x89PNG\r\n\x1a\n"), true, []string{"the image cannot be read"}},
 	} {
 		_, err := Prepare(tt.data, "x", tt.original)
 		if err == nil {

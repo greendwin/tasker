@@ -85,7 +85,7 @@ func Prepare(data []byte, name string, original bool) (Prepared, error) {
 	// The header alone gives the size, so a huge image is never unpacked.
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return Prepared{}, damaged(err)
+		return Prepared{}, unreadable(err)
 	}
 	if cfg.Width < 1 || cfg.Height < 1 {
 		return Prepared{}, fmt.Errorf("tasker: the image is %dx%d; it has no pixels", cfg.Width, cfg.Height)
@@ -101,7 +101,7 @@ func Prepare(data []byte, name string, original bool) (Prepared, error) {
 		}
 		small, err := shrink(data)
 		if err != nil {
-			return Prepared{}, damaged(err)
+			return Prepared{}, unreadable(err)
 		}
 		if len(small) < len(data) {
 			data, format = small, PNG
@@ -119,8 +119,9 @@ func Prepare(data []byte, name string, original bool) (Prepared, error) {
 	}, nil
 }
 
-func damaged(err error) error {
-	return fmt.Errorf("tasker: the image is damaged: %w", err)
+// unreadable is for a file that Go cannot decode, which need not be damaged.
+func unreadable(err error) error {
+	return fmt.Errorf("tasker: the image cannot be read: %w", err)
 }
 
 // shrinkable is false for a GIF, which has at most 256 colours already and may

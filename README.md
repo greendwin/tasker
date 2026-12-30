@@ -812,7 +812,8 @@ While you type the title of a new task, `ctrl+v` or `alt+v` holds the image (`1 
 on enter`; `p` is a letter there), `enter` creates the task with it and `esc` drops it;
 renaming a task refuses it. Dragging an image file onto the terminal attaches it too, or holds it
 while a title is typed; any other paste is ignored in the tree, and is text where you type.
-`u` takes an attach back. Over SSH the clipboard is the remote machine's: use `tasker attach <ref> <file>` there.
+`u` takes an attach back. Over SSH the clipboard is the remote machine's: use
+`tasker attach <ref> <file>` there.
 
 The detail panel is what `tasker view` prints for the task under the cursor.
 It sits beside the tree, or replaces it in a window narrower than 60 columns.
