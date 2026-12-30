@@ -227,6 +227,8 @@ type Model struct {
 	sync syncState
 	// images is the reading and opening of images in the background.
 	images imageWork
+	// late is the finished work held while a question is open (see handle).
+	late []tea.Msg
 	// newVersion is the last answer of Options.NewVersion.
 	newVersion NewVersion
 
@@ -260,7 +262,7 @@ func (m *Model) Init() tea.Cmd {
 
 // Update handles one message.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	cmd := m.update(msg)
+	cmd := m.handle(msg)
 	if m.mode != modeNormal {
 		// The release will not be reported there (see View).
 		m.shift = false
@@ -274,6 +276,34 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, wake)
 	}
 	return m, cmd
+}
+
+// handle is update, except that work which ends by writing the board waits while
+// a question is open: its write would be the newest step to undo and leave
+// nothing to redo, so the answer would act on another step than the question
+// named. It is done once the question has closed, or before the program ends.
+func (m *Model) handle(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	if m.mode == modeConfirm && writesLate(msg) {
+		m.late = append(m.late, msg)
+	} else {
+		cmd = m.update(msg)
+	}
+	for len(m.late) > 0 && (m.mode != modeConfirm || m.quitting) {
+		next := m.late[0]
+		m.late = m.late[1:]
+		cmd = tea.Batch(cmd, m.update(next))
+	}
+	return cmd
+}
+
+// writesLate reports whether msg may write the board though no key was pressed.
+func writesLate(msg tea.Msg) bool {
+	switch msg.(type) {
+	case clipboardMsg, pastedMsg, editedMsg:
+		return true
+	}
+	return false
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {

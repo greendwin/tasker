@@ -62,7 +62,10 @@ func (m *Model) startSync() tea.Cmd {
 		m.setStatus("already syncing", false)
 		return nil
 	}
-	m.sync.running, m.sync.result = true, nil
+	m.sync.running = true
+	if !m.resultUnread() {
+		m.sync.result = nil
+	}
 	return func() tea.Msg { return syncedMsg{run()} }
 }
 
@@ -78,11 +81,16 @@ func (m *Model) synced(r SyncResult) tea.Cmd {
 // that was not up long enough to be read.
 func (m *Model) report(text string, warn bool) {
 	r := &SyncResult{Text: render.StripControl(oneLine(text)), Warn: warn}
-	old := m.sync.result
-	if old != nil && (m.sync.resultAt.IsZero() || m.now().Sub(m.sync.resultAt) < resultStays) {
+	if old := m.sync.result; m.resultUnread() {
 		r.Text, r.Warn = old.Text+msgSep+r.Text, old.Warn || warn
 	}
 	m.sync.result, m.sync.resultAt = r, time.Time{}
+}
+
+// resultUnread reports whether there is a result that waits for its place on the
+// bar or was not up long enough to be read.
+func (m *Model) resultUnread() bool {
+	return m.sync.result != nil && (m.sync.resultAt.IsZero() || m.now().Sub(m.sync.resultAt) < resultStays)
 }
 
 // reportError is report for an error, worded as setError does.

@@ -10,7 +10,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/desktop"
+	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -272,6 +274,194 @@ func TestImageAndSyncResultsBothShow(t *testing.T) {
 	r.at = r.at.Add(resultStays)
 	r.drain(send(r.Model, "p"))
 	r.wantRight(t, "the clipboard holds no image")
+}
+
+// F5 does not throw away what became of an image before it was read.
+func TestF5KeepsAnUnreadImageResult(t *testing.T) {
+	t.Parallel()
+	r := newImageRig(t)
+	cursorTo(t, r.Model, idAB1, "")
+	r.src.writeErr = fmt.Errorf("%w: disk full", task.ErrReadBack)
+	first := send(r.Model, "p")
+	send(r.Model, "p")
+	_, second := r.Update(first()) // its result waits behind the second read
+	send(r.Model, "f5")
+	r.drain(second)
+	r.finish(SyncResult{Text: "synced"})
+	failed := strings.TrimPrefix(r.src.writeErr.Error(), "tasker: ")
+	r.wantRight(t, "image 1 attached to ab1/1ab1000 · "+failed+" · image 2 attached to ab1/1ab1000 · synced")
+
+	r = newImageRig(t)
+	r.readErr = desktop.ErrNoImage
+	cursorTo(t, r.Model, idAB1, "")
+	r.drain(send(r.Model, "p"))
+	send(r.Model, "f5")
+	r.finish(SyncResult{Text: "synced"})
+	r.wantRight(t, "the clipboard holds no image · synced")
+
+	// One that a message hid since it was read goes.
+	r.setStatus("undid: something", false)
+	r.at = r.at.Add(resultStays)
+	send(r.Model, "f5")
+	r.wantRight(t, "syncing…")
+}
+
+// lateRig is an imageRig with a step c1, for a revert that asks about one
+// subtask the first time.
+func lateRig(t *testing.T) *imageRig {
+	t.Helper()
+	r := newImageRig(t)
+	r.pasted = map[string][]string{onePath: {"a.png"}}
+	cursorTo(t, r.Model, idAB1, "")
+	send(r.Model, "s")
+	r.src.calls = nil
+	return r
+}
+
+func (r *imageRig) askOnRevert() {
+	r.src.reverts = []fakeRevert{{err: fmt.Errorf("%w: %w", &task.OpenSubtasksError{Open: 1, New: []string{idAE2}}, app.ErrNeedsForce)}}
+}
+
+func (r *imageRig) wantQuestion(t *testing.T, badge string) {
+	t.Helper()
+	if got := statusRow(r.Model); r.mode != modeConfirm || !strings.HasPrefix(got, "["+badge+"]  close 1 unfinished subtask too?") {
+		t.Fatalf("bar = %q, want the %s question", got, badge)
+	}
+}
+
+// An image that lands while a question is open waits for the answer, which is
+// for the step that was asked about.
+func TestImageWaitsForTheUndoQuestion(t *testing.T) {
+	t.Parallel()
+	attached := "AttachImages " + idAB1 + " [1.png]"
+	ask := func(t *testing.T) *imageRig {
+		t.Helper()
+		r := lateRig(t)
+		cmd := send(r.Model, "p")
+		r.askOnRevert()
+		send(r.Model, "u")
+		r.drain(cmd)
+		r.wantQuestion(t, "UNDO")
+		return r
+	}
+
+	t.Run("yes", func(t *testing.T) {
+		t.Parallel()
+		r := ask(t)
+		again(r.Model, "u")
+		wantReverts(t, r.src, "c1", "c1 over 1")
+		r.wantCalls(t, attached)
+		if len(r.undos) != 1 || !strings.HasPrefix(r.undos[0].Subject, "attach") {
+			t.Errorf("steps to undo = %+v, want the attach", r.undos)
+		}
+		if !strings.HasPrefix(r.msg, "undid: reset ") {
+			t.Errorf("bar = %q", r.msg)
+		}
+		send(r.Model, "j")
+		r.wantRight(t, "image 1 attached to ab1/1ab1000")
+	})
+	t.Run("asked again", func(t *testing.T) {
+		t.Parallel()
+		r := ask(t)
+		r.askOnRevert()
+		again(r.Model, "u")
+		r.wantQuestion(t, "UNDO")
+		r.wantCalls(t)
+		again(r.Model, "u")
+		wantReverts(t, r.src, "c1", "c1 over 1", "c1 over 1")
+		r.wantCalls(t, attached)
+	})
+	t.Run("cancelled", func(t *testing.T) {
+		t.Parallel()
+		r := ask(t)
+		send(r.Model, "esc")
+		wantReverts(t, r.src, "c1")
+		r.wantCalls(t, attached)
+		r.wantRight(t, "image 1 attached to ab1/1ab1000")
+	})
+	t.Run("closed by a reload", func(t *testing.T) {
+		t.Parallel()
+		r := ask(t)
+		r.src.boards = []*task.Board{deletedElsewhere(t, idAE2, idAF9)}
+		r.Update(changedMsg{})
+		wantMsg(t, r.Model, questionGone, true)
+		r.wantCalls(t, attached)
+	})
+	t.Run("quit", func(t *testing.T) {
+		t.Parallel()
+		r := ask(t)
+		send(r.Model, "ctrl+c")
+		wantReverts(t, r.src, "c1")
+		r.wantCalls(t, attached)
+	})
+}
+
+func TestPastedImageWaitsForTheRedoQuestion(t *testing.T) {
+	t.Parallel()
+	r := lateRig(t)
+	send(r.Model, "u")
+	cursorTo(t, r.Model, idAB1, "")
+	// Pasted twice: the second is only read once the first has landed.
+	cmd := r.paste(onePath)
+	r.paste(onePath)
+	r.askOnRevert()
+	send(r.Model, "U")
+	r.drain(cmd)
+	r.wantQuestion(t, "REDO")
+	r.wantCalls(t)
+	_, cmd = r.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	r.drain(cmd)
+	attached := "AttachImages " + idAB1 + " [a.png]"
+	r.wantCalls(t, attached, attached)
+
+	r = lateRig(t)
+	send(r.Model, "u")
+	cursorTo(t, r.Model, idAB1, "")
+	cmd = r.paste(onePath)
+	r.askOnRevert()
+	send(r.Model, "U")
+	r.drain(cmd)
+	again(r.Model, "U")
+	wantReverts(t, r.src, "c1", "c2", "c2 over 1")
+	r.wantCalls(t, attached)
+	if !strings.HasPrefix(r.msg, "redid: reset ") {
+		t.Errorf("bar = %q", r.msg)
+	}
+}
+
+// A status question is about tasks, not a step; the image waits all the same.
+func TestImageWaitsForAStatusQuestion(t *testing.T) {
+	t.Parallel()
+	r := newImageRig(t)
+	cursorTo(t, r.Model, idAE2, "")
+	cmd := send(r.Model, "p")
+	send(r.Model, "d")
+	if r.mode != modeConfirm {
+		t.Fatal("no question")
+	}
+	r.drain(cmd)
+	r.wantCalls(t)
+	again(r.Model, "d")
+	if n := len(r.src.calls); n != 2 || r.src.calls[1] != "AttachImages "+idAE2+" [1.png]" {
+		t.Errorf("calls = %q, want the answer, then the image", r.src.calls)
+	}
+}
+
+// An editor can be left with a question open: its u was typed as it started.
+func TestEditorTextWaitsForTheUndoQuestion(t *testing.T) {
+	t.Parallel()
+	r := lateRig(t)
+	f, err := editor.NewFile("# Late")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.askOnRevert()
+	send(r.Model, "u")
+	r.Update(editedMsg{file: f, done: func(string) { r.showCreate(r.writeCreate(idAB1, "", "Late", "", nil)) }})
+	r.wantCalls(t)
+	again(r.Model, "u")
+	wantReverts(t, r.src, "c1", "c1 over 1")
+	r.wantCalls(t, `Create "Late" parent="`+idAB1+`" cat="" desc=""`)
 }
 
 func TestAttachUndo(t *testing.T) {

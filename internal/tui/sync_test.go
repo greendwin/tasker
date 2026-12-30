@@ -71,6 +71,7 @@ func TestF5SyncsAndShowsTheResult(t *testing.T) {
 	r.Update(cmd())
 	r.wantRight(t, "ran")
 
+	r.at = r.at.Add(resultStays)
 	send(r.Model, "f5")
 	r.finish(SyncResult{Text: "a\nb\x1b[31m", Warn: true})
 	r.wantRight(t, "a; b[31m")
@@ -177,6 +178,7 @@ func TestF5ReplacesAnOldResult(t *testing.T) {
 	r := newSyncRig(t)
 	send(r.Model, "f5")
 	r.finish(SyncResult{Text: "old"})
+	r.at = r.at.Add(resultStays)
 	send(r.Model, "f5")
 	r.wantRight(t, "syncing…")
 }
