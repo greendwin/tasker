@@ -134,6 +134,7 @@ func TestJournalHeadlines(t *testing.T) {
 		{task.JournalEntry{Subject: "tasker: bugs eeeeeee", Changes: []task.TaskChange{made}}, "new eeeeeee"},
 		{task.JournalEntry{Changes: []task.TaskChange{c}}, "change d1/ddddddd"},
 		{task.JournalEntry{Subject: "tasker: bugs ddddddd"}, "bugs ddddddd"},
+		{task.JournalEntry{Subject: "tasker: 2 bugs", Changes: []task.TaskChange{c, made}}, "change d1/ddddddd eeeeeee"},
 		{task.JournalEntry{Subject: "tasker: heal", Changes: []task.TaskChange{c}}, "heal"},
 		{task.JournalEntry{Subject: "tasker upgrade: 279 tasks, 1 identities from the old storage", Imported: 279}, "upgrade: 279 tasks, 1 identities from the old storage"},
 		{task.JournalEntry{Subject: "tasker: upgrade .tasker", Imported: 1}, "upgrade .tasker (1 task)"},

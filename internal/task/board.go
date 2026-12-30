@@ -11,7 +11,7 @@ import (
 // that a later task can write the correction back to the repository instead
 // of redoing it in memory on every read. Add and Remove are complete label
 // strings — not values needing further assembly — because a later task
-// combines them into a single SetLabels call per TaskID: one operation per
+// combines them into a single write per TaskID: one label operation per
 // repaired task. Message is the human-readable line a view prints; it does
 // not change when Add and Remove are added alongside it.
 type Repair struct {
