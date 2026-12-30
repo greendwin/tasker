@@ -78,6 +78,26 @@ func TestCheckCompares(t *testing.T) {
 	}
 }
 
+// httptest.Server.Close closes the idle connections of http.DefaultTransport,
+// which can break a request another test has in flight there: each check has a
+// connection of its own, where the shared transport would use one again.
+func TestCheckSharesNoConnection(t *testing.T) {
+	t.Parallel()
+	conns := make(chan string, 2)
+	r := newRig(t, "0.7.1", func(w http.ResponseWriter, req *http.Request) {
+		conns <- req.RemoteAddr
+		release("v0.8.0")(w, req)
+	})
+	for range 2 {
+		if v, err := r.latest(context.Background()); v != "v0.8.0" {
+			t.Fatalf("latest = %q, %v", v, err)
+		}
+	}
+	if a, b := <-conns, <-conns; a == b {
+		t.Errorf("both requests came over the connection from %s", a)
+	}
+}
+
 func TestCheckoutNeverAsks(t *testing.T) {
 	t.Parallel()
 	for _, v := range []string{"", "dev", "0.7.2-0.20261225094406-96a80d7c8b6b", "0.7.1+dirty",

@@ -235,7 +235,11 @@ func (c Checker) latest(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+	// A connection of its own, closed after the one request: on the shared
+	// transport, whoever closes its idle connections can break this request.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DisableKeepAlives = true
+	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	resp, err := client.Do(req)
