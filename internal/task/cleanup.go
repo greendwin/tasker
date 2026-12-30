@@ -19,4 +19,7 @@ type CleanupReport struct {
 	// Unreadable is how many tickets this tasker cannot read. Any of them
 	// might name a file that Unused lists.
 	Unreadable int
+	// Board is the commit of the board that the lists were decided by, so that
+	// whoever deletes by them can check that it is still the board's tip.
+	Board string
 }

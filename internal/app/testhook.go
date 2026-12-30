@@ -48,3 +48,8 @@ func (a *App) SetFileLabelsForTest(f func(next func() error) error) {
 func (a *App) SetFileNowForTest(now time.Time) {
 	a.fileNow = func() time.Time { return now }
 }
+
+// SetCleanupScanForTest sets f to run in CleanupReport after the files held
+// here were read and before the board is, so a test can change the repository
+// there. Tests only: nil removes it.
+func (a *App) SetCleanupScanForTest(f func()) { a.cleanupScan = f }

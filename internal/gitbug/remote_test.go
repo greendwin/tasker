@@ -86,3 +86,32 @@ func TestChooseRemoteErrors(t *testing.T) {
 		t.Errorf("config: err = %v, want %q", err, want)
 	}
 }
+
+func TestRemoteWithoutURLIsNoRemote(t *testing.T) {
+	t.Parallel()
+
+	// What a global config's remote.origin.tagopt makes: a section, no remote.
+	dir := remoteRepo(t, nil, "remote.origin.tagopt", "--no-tags")
+	if _, err := choose(t, dir, ""); !errors.Is(err, ErrNoRemote) {
+		t.Errorf("choose = %v, want ErrNoRemote", err)
+	}
+	r := openJournal(t, dir)
+	if has, err := r.HasRemote(); err != nil || has {
+		t.Errorf("HasRemote = %v, %v; want false", has, err)
+	}
+
+	// Beside a real one it is not chosen, and does not make the choice unclear.
+	dir = remoteRepo(t, []string{"backup"}, "remote.origin.tagopt", "--no-tags")
+	if got, err := choose(t, dir, ""); err != nil || got != "backup" {
+		t.Errorf("choose = %q, %v; want the only remote with a url", got, err)
+	}
+	if has, err := openJournal(t, dir).HasRemote(); err != nil || !has {
+		t.Errorf("HasRemote = %v, %v; want true", has, err)
+	}
+
+	// Named by the user, it behaves as before.
+	dir = remoteRepo(t, nil, "remote.origin.tagopt", "--no-tags")
+	if got, err := choose(t, dir, "origin"); err != nil || got != "origin" {
+		t.Errorf("choose by flag = %q, %v; want origin", got, err)
+	}
+}

@@ -42,6 +42,9 @@ type App struct {
 	// they were listed; RefreshFiles forgets both.
 	heldFiles map[string]bool
 	heldAt    time.Time
+	// cleanupScan, when set, is called after CleanupReport read the files held
+	// here and before it reads the board: SetCleanupScanForTest's seam.
+	cleanupScan func()
 	// scope is which command scope Command has open, scopeNone outside one.
 	scope scopeKind
 	// lastStep is what LastStep returns.

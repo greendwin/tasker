@@ -74,3 +74,20 @@ func TestCleanupReportWithAnUnreadableTicket(t *testing.T) {
 		t.Errorf("no report:\n%s", out)
 	}
 }
+
+func TestCleanupReportNamesAMachineOnlyWithARemote(t *testing.T) {
+	t.Parallel()
+
+	dir, ref := withFiles(t, "a.png")
+	mustRun(t, dir, "files", ref, "--remove", "1")
+	// A section without a url, as a global remote.origin.tagopt makes, is no remote.
+	gitOut(t, dir, "config", "remote.origin.tagopt", "--no-tags")
+	out := mustRun(t, dir, "cleanup")
+	if !strings.Contains(out, "tasker cleanup --unused\n") || strings.Contains(out, "(on this machine)") {
+		t.Errorf("without a remote:\n%s", out)
+	}
+	gitOut(t, dir, "remote", "add", "up", "ssh://nobody@127.0.0.1:1/nowhere.git")
+	if out := mustRun(t, dir, "cleanup"); !strings.Contains(out, "tasker cleanup --unused (on this machine)\n") {
+		t.Errorf("with a remote:\n%s", out)
+	}
+}

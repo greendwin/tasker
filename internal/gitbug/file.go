@@ -163,7 +163,7 @@ func (r *Repo) HasRemote() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return len(cfg.Subsections("remote")) > 0, nil
+	return len(remotesWithURL(cfg)) > 0, nil
 }
 
 // fileRefs is the hashes of the files held in gitDir. A ref not named by the

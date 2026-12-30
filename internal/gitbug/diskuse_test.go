@@ -73,3 +73,19 @@ func removeObject(dir, rel string) error {
 	}
 	return os.Remove(rel)
 }
+
+func TestDiskUseIgnoresRefNotNamedForItsBlob(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	r := openJournal(t, dir)
+	real := storeFile(t, r, "real")
+	other := runGitIn(t, dir, "other", "hash-object", "-w", "--stdin")
+	fake := runGitIn(t, dir, "an object that exists, held by no ref", "hash-object", "-w", "--stdin")
+	runGit(t, dir, "update-ref", "refs/tasker/files/"+fake, other)
+	use, err := r.DiskUse()
+	ok(t, err)
+	if _, found := use.Files[fake]; found || len(use.Files) != 1 || use.Files[real] <= 0 {
+		t.Errorf("files = %v, want only %s", use.Files, real)
+	}
+}

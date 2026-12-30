@@ -13,9 +13,25 @@ import (
 // ErrNoRemote is returned when the repository has no remote at all.
 var ErrNoRemote = errors.New("tasker: this repository has no remote to sync with; add one with git remote add")
 
+// remotesWithURL is the remotes of the config that have a url, sorted. A
+// section without one, as a global remote.origin.tagopt makes, is no remote
+// to sync with.
+func remotesWithURL(cfg *gitconfig.Config) []string {
+	var out []string
+	for _, name := range cfg.Subsections("remote") {
+		if len(cfg.GetAll("remote."+name+".url")) > 0 {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // chooseRemote names the remote to sync with: flag, else git config
 // tasker.sync.remote, else origin if it exists, else the only remote.
 func chooseRemote(cfg *gitconfig.Config, flag string) (string, error) {
+	// What the user names may be any remote section; what is chosen for
+	// them must have a url.
 	remotes := slices.Clone(cfg.Subsections("remote"))
 	slices.Sort(remotes)
 	if len(remotes) == 0 {
@@ -35,11 +51,15 @@ func chooseRemote(cfg *gitconfig.Config, flag string) (string, error) {
 		}
 		return name, nil
 	}
-	if slices.Contains(remotes, "origin") {
+	real := remotesWithURL(cfg)
+	if len(real) == 0 {
+		return "", ErrNoRemote
+	}
+	if slices.Contains(real, "origin") {
 		return "origin", nil
 	}
-	if len(remotes) == 1 {
-		return remotes[0], nil
+	if len(real) == 1 {
+		return real[0], nil
 	}
-	return "", fmt.Errorf("tasker: choose a remote with --remote or git config tasker.sync.remote: %s", list)
+	return "", fmt.Errorf("tasker: choose a remote with --remote or git config tasker.sync.remote: %s", strings.Join(real, ", "))
 }

@@ -63,7 +63,7 @@ func (r *Repo) DiskUse() (DiskUse, error) {
 // lenientFileRefs is the hashes that file refs are named for, also those whose
 // object is lost, which for-each-ref would refuse to list.
 func lenientFileRefs(gitDir string) ([]string, error) {
-	cmd := exec.Command("git", "--git-dir="+gitDir, "for-each-ref", "--format=%(refname)", fileRefPrefix)
+	cmd := exec.Command("git", "--git-dir="+gitDir, "for-each-ref", "--format=%(objectname) %(refname)", fileRefPrefix)
 	cmd.Env = append(gitEnv(), "GIT_REF_PARANOIA=0")
 	ownGroup(cmd)
 	var stderr bytes.Buffer
@@ -74,8 +74,10 @@ func lenientFileRefs(gitDir string) ([]string, error) {
 	}
 	var hashes []string
 	for line := range strings.Lines(string(out)) {
-		if h, ok := strings.CutPrefix(strings.TrimSpace(line), fileRefPrefix); ok && isFullHash(h) {
-			hashes = append(hashes, h)
+		// As fileRefs: the ref points at the blob it is named for.
+		f := strings.Fields(line)
+		if len(f) == 2 && isFullHash(f[0]) && f[1] == fileRefPrefix+f[0] {
+			hashes = append(hashes, f[0])
 		}
 	}
 	return hashes, nil
