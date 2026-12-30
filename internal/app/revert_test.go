@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/gitbug"
-	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
@@ -347,7 +347,7 @@ func TestRevertLeavesWhatChangedSince(t *testing.T) {
 	})
 }
 
-func replaceFile(t *testing.T, a *app.App, id string, number int, img picture.Prepared) {
+func replaceFile(t *testing.T, a *app.App, id string, number int, img attachment.Prepared) {
 	t.Helper()
 	if _, err := a.ReplaceFile(id, number, img); err != nil {
 		t.Fatalf("ReplaceFile: %v", err)

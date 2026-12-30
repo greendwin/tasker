@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/desktop"
 	"github.com/greendwin/tasker/internal/editor"
 	"github.com/greendwin/tasker/internal/interrupt"
@@ -31,17 +32,21 @@ const clipboardWait = 30 * time.Second
 var errClipboardSlow = errors.New("tasker: the clipboard did not answer")
 
 // readTUIClipboard is the clipboard's image as tasker attach stores it.
-func readTUIClipboard() (picture.Prepared, error) {
+func readTUIClipboard() (attachment.Prepared, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), clipboardWait)
 	defer cancel()
 	data, err := readClipboard(ctx)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return picture.Prepared{}, errClipboardSlow
+		return attachment.Prepared{}, errClipboardSlow
 	}
 	if err != nil {
-		return picture.Prepared{}, err
+		return attachment.Prepared{}, err
 	}
-	return picture.Prepare(data, "", false)
+	img, err := attachment.Prepare(data, "", false)
+	if err == nil && !img.IsImage() {
+		err = picture.ErrUnknownFormat // the clipboard gives pictures only
+	}
+	return img, err
 }
 
 // herdrPaste is the name herdr makes up for the clipboard's image, which it
@@ -50,8 +55,8 @@ var herdrPaste = regexp.MustCompile(`^herdr-paste-[0-9]+\.[A-Za-z0-9]+$`)
 
 // readPasted is the files a paste names as tasker attach stores them: all of
 // them, or the first error.
-func readPasted(text string) ([]picture.Prepared, error) {
-	var imgs []picture.Prepared
+func readPasted(text string) ([]attachment.Prepared, error) {
+	var imgs []attachment.Prepared
 	for _, path := range desktop.PastedImages(text) {
 		file := filepath.Base(path)
 		data, err := readGiven(path, file)
@@ -62,7 +67,7 @@ func readPasted(text string) ([]picture.Prepared, error) {
 		if herdrPaste.MatchString(file) {
 			name = ""
 		}
-		img, err := picture.Prepare(data, name, false)
+		img, err := attachment.Prepare(data, name, false)
 		if err != nil {
 			return nil, fmt.Errorf("tasker: %s: %s", file, strings.TrimPrefix(err.Error(), "tasker: "))
 		}

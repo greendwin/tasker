@@ -13,9 +13,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/desktop"
 	"github.com/greendwin/tasker/internal/editor"
-	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -39,15 +39,15 @@ func newFileRig(t *testing.T) *fileRig {
 	r := &fileRig{syncRig: newSyncRig(t)}
 	sized(r.Model, 240, 24)
 	r.tick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
-	r.opts.ReadClipboard = func() (picture.Prepared, error) {
+	r.opts.ReadClipboard = func() (attachment.Prepared, error) {
 		r.reads++
-		return picture.Prepared{Name: fmt.Sprintf("%d.png", r.reads)}, r.readErr
+		return attachment.Prepared{Name: fmt.Sprintf("%d.png", r.reads)}, r.readErr
 	}
-	r.opts.ReadPasted = func(text string) ([]picture.Prepared, error) {
+	r.opts.ReadPasted = func(text string) ([]attachment.Prepared, error) {
 		r.checks = append(r.checks, text)
-		var imgs []picture.Prepared
+		var imgs []attachment.Prepared
 		for _, name := range r.pasted[text] {
-			imgs = append(imgs, picture.Prepared{Name: name})
+			imgs = append(imgs, attachment.Prepared{Name: name})
 		}
 		if imgs != nil && r.pasteErr != nil {
 			return nil, r.pasteErr

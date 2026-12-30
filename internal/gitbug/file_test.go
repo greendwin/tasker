@@ -54,7 +54,7 @@ func TestStoreFile(t *testing.T) {
 	if after := runGit(t, dir, "log", "--all", "--format=%H"); after != before {
 		t.Errorf("git log --all changed from\n%s to\n%s", before, after)
 	}
-	got, err := r.ReadFileData(hash)
+	got, err := r.ReadFileData(hash, 1<<20)
 	ok(t, err)
 	if !bytes.Equal(got, []byte(data)) {
 		t.Errorf("read back %q, want %q", got, data)
@@ -78,7 +78,7 @@ func TestReadFileDataPackedMeanwhile(t *testing.T) {
 	r := openJournal(t, dir)
 	hash := storeFile(t, r, "picture")
 	runGit(t, dir, "gc", "--quiet", "--prune=now")
-	got, err := r.ReadFileData(hash)
+	got, err := r.ReadFileData(hash, 1<<20)
 	if err != nil || string(got) != "picture" {
 		t.Errorf("read %q, %v", got, err)
 	}
@@ -121,7 +121,7 @@ func TestFileHashesAreChecked(t *testing.T) {
 		if err := r.HoldFile(bad); err == nil {
 			t.Errorf("HoldFile(%q) did not fail", bad)
 		}
-		if _, err := r.ReadFileData(bad); err == nil {
+		if _, err := r.ReadFileData(bad, 1<<20); err == nil {
 			t.Errorf("ReadFileData(%q) did not fail", bad)
 		}
 		ok(t, r.DropFiles([]string{bad}))

@@ -8,8 +8,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/editor"
-	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -75,7 +75,7 @@ func (m *Model) createSpot(child bool) (row newRow, refuse func()) {
 // editor runs. The file is editor.TaskText: "# title", then the description.
 // files go on the new task; the bar says when they did not, as the row that
 // held them has closed by then. It is nil when the editor could not start.
-func (m *Model) createInEditor(parentID, cat, title string, files []picture.Prepared) tea.Cmd {
+func (m *Model) createInEditor(parentID, cat, title string, files []attachment.Prepared) tea.Cmd {
 	lost := func() {
 		if n := len(files); n > 0 {
 			m.appendMsg(notAttached(n))
@@ -204,7 +204,7 @@ type createResult struct {
 
 // writeCreate is one create command, files included. created is set when the
 // task was made, even when err says the board could not be read back after.
-func (m *Model) writeCreate(parentRef, cat, title, description string, files []picture.Prepared) createResult {
+func (m *Model) writeCreate(parentRef, cat, title, description string, files []attachment.Prepared) createResult {
 	r := createResult{files: len(files)}
 	err := m.command(func() (render.Summary, error) {
 		var target string

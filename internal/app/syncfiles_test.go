@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/gitbug"
-	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -28,7 +28,7 @@ func syncPair(t *testing.T) (remote, a, b string) {
 }
 
 // taskWithFile makes a task with p on it in dir.
-func taskWithFile(t *testing.T, dir string, p picture.Prepared) (id, hash string) {
+func taskWithFile(t *testing.T, dir string, p attachment.Prepared) (id, hash string) {
 	t.Helper()
 	withApp(t, dir, func(x *app.App) {
 		id = mustCreate(t, x, "Task", "")

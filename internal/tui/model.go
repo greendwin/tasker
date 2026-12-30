@@ -10,7 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/greendwin/tasker/internal/picture"
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -63,7 +63,7 @@ type Source interface {
 	// AttachFiles puts files on a task, in one write, and returns their
 	// records. Records with an error mean that the files are on the task and
 	// something after that failed.
-	AttachFiles(ref string, imgs []picture.Prepared) ([]task.File, error)
+	AttachFiles(ref string, imgs []attachment.Prepared) ([]task.File, error)
 	// Files is the files of a task, all without numbers, and those that
 	// are not here.
 	Files(ref string, numbers []int) ([]task.FileContent, []task.MissingFile, error)
@@ -124,11 +124,11 @@ type Options struct {
 	// ReadClipboard is the clipboard's image, ready to attach; nil switches
 	// attaching off. It is called outside the update loop, one call at a time,
 	// and may still be running after the program has ended.
-	ReadClipboard func() (picture.Prepared, error)
+	ReadClipboard func() (attachment.Prepared, error)
 	// ReadPasted is the images of the files a paste names, ready to attach;
 	// nil, nil when the paste is not image files. nil leaves every paste as
 	// text. It is called as ReadClipboard is, and may run beside it.
-	ReadPasted func(text string) ([]picture.Prepared, error)
+	ReadPasted func(text string) ([]attachment.Prepared, error)
 	// OpenImages shows images in the system's viewer; nil switches that off. It
 	// is called as ReadClipboard is.
 	OpenImages func(files []task.FileContent) error

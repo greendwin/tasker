@@ -5,11 +5,13 @@ package app
 import (
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
@@ -29,7 +31,7 @@ func (e *NoFileError) Error() string {
 // AttachFiles puts files on a task, in one write, and returns their records.
 // Each gets a number the task never used before. An error with records means
 // that the files are on the task and something after that failed.
-func (a *App) AttachFiles(ref string, imgs []picture.Prepared) ([]task.File, error) {
+func (a *App) AttachFiles(ref string, imgs []attachment.Prepared) ([]task.File, error) {
 	t, err := a.fileTask(ref)
 	if err != nil || len(imgs) == 0 {
 		return nil, err
@@ -57,7 +59,7 @@ func (a *App) AttachFiles(ref string, imgs []picture.Prepared) ([]task.File, err
 
 // ReplaceFile puts a file in place of the one with that number. It keeps the
 // name too, unless img has one. A record with an error is as in AttachFiles.
-func (a *App) ReplaceFile(ref string, number int, img picture.Prepared) (task.File, error) {
+func (a *App) ReplaceFile(ref string, number int, img attachment.Prepared) (task.File, error) {
 	t, err := a.fileTask(ref)
 	if err != nil {
 		return task.File{}, err
@@ -68,7 +70,7 @@ func (a *App) ReplaceFile(ref string, number int, img picture.Prepared) (task.Fi
 	}
 	name := img.Name
 	if name == "" {
-		name = picture.SafeName(old[0].Name, img.Format)
+		name = attachment.SafeName(old[0].Name, img.Format)
 	}
 	past, err := a.pastFiles(t)
 	if err != nil {
@@ -96,13 +98,16 @@ func (a *App) RenameFile(ref string, number int, name string) (changed bool, err
 		return false, err
 	}
 	old := picked[0]
-	_, format, state := a.readFile(old.Hash)
-	if state != task.FileHere {
+	_, format, state := a.readFile(old)
+	if state != task.FileHere && old.IsImage() {
 		format = namedFormat(old.Name)
 	}
 	renamed := old
-	if renamed.Name = picture.SafeName(name, format); renamed.Name == "" {
+	if renamed.Name = attachment.SafeName(name, format); renamed.Name == "" {
 		return false, fmt.Errorf("tasker: %q cannot be the name of a file", name)
+	}
+	if format == "" {
+		renamed.Name = keepEnding(renamed.Name, old.Name)
 	}
 	if renamed.Name == old.Name {
 		return false, nil
@@ -156,12 +161,12 @@ func (a *App) Files(ref string, numbers []int) ([]task.FileContent, []task.Missi
 			missing = append(missing, task.MissingFile{File: im, State: task.FileCleaned, Cleaned: when})
 			continue
 		}
-		data, format, state := a.readFile(im.Hash)
+		data, format, state := a.readFile(im)
 		if state != task.FileHere {
 			missing = append(missing, task.MissingFile{File: im, State: state})
 			continue
 		}
-		name := picture.SafeName(im.Name, format)
+		name := attachment.SafeName(im.Name, format)
 		if name == "" {
 			name = unnamedFile(t, im.Number, format)
 		}
@@ -256,7 +261,7 @@ func (a *App) pastFiles(t *task.Task) (*task.Task, error) {
 
 // storeFile stores the data of a file and returns the record for it on the task
 // that pastFiles gave.
-func (a *App) storeFile(past *task.Task, img picture.Prepared, number int, name string) (task.File, error) {
+func (a *App) storeFile(past *task.Task, img attachment.Prepared, number int, name string) (task.File, error) {
 	// Without an author the label write would fail, and leave a ref that no
 	// board names and so nothing deletes.
 	if _, err := a.repo.Identity(); err != nil {
@@ -334,22 +339,30 @@ func (a *App) filesHeld() (map[string]bool, error) {
 	return a.heldFiles, nil
 }
 
-// readFile is the data of a file and its format by content, when state is
-// task.FileHere. The hash may come from someone else's board and name any file
-// of this repository, so only a held file that is a picture is read out;
-// anything else is away, or too large.
-func (a *App) readFile(hash string) (data []byte, format picture.Format, state task.FileState) {
+// readFile is the data of a file, when state is task.FileHere, and its format
+// when the record says it is an image and its content is one; else the format
+// is "" and it is an ordinary file; an image is read up to picture.MaxStored,
+// any other file up to attachment.MaxFile. The hash may come from someone
+// else's board and name any file of this repository, so only a held file is
+// read out.
+func (a *App) readFile(f task.File) (data []byte, format picture.Format, state task.FileState) {
 	held, err := a.filesHeld()
-	if err != nil || !held[hash] {
+	if err != nil || !held[f.Hash] {
 		return nil, "", task.FileAway
 	}
-	data, err = a.repo.ReadFileData(hash)
+	limit := int64(attachment.MaxFile)
+	if f.IsImage() {
+		limit = picture.MaxStored
+	}
+	data, err = a.repo.ReadFileData(f.Hash, limit)
 	if errors.Is(err, gitbug.ErrFileTooLarge) {
 		return nil, "", task.FileTooLarge
 	}
-	format, ok := picture.Sniff(data)
-	if err != nil || !ok {
+	if err != nil {
 		return nil, "", task.FileAway
+	}
+	if sniffed, ok := picture.Sniff(data); ok && f.IsImage() {
+		format = sniffed
 	}
 	return data, format, task.FileHere
 }
@@ -373,7 +386,7 @@ func pickFiles(t *task.Task, numbers []int) ([]task.File, error) {
 // namedFormat is the format a stored name stands for, PNG when it tells none.
 func namedFormat(name string) picture.Format {
 	for _, f := range []picture.Format{picture.JPEG, picture.GIF} {
-		if name != "" && picture.SafeName(name, f) == name {
+		if name != "" && attachment.SafeName(name, f) == name {
 			return f
 		}
 	}
@@ -387,16 +400,34 @@ func unnamedFile(t *task.Task, number int, format picture.Format) string {
 	if t.Alias != "" {
 		name = t.Alias + "-" + name
 	}
-	return picture.SafeName(name, format)
+	if format == "" {
+		name += ".bin"
+	}
+	return attachment.SafeName(name, format)
+}
+
+// keepEnding gives a name without an ending that of the old name.
+func keepEnding(name, old string) string {
+	if ending := path.Ext(old); path.Ext(name) == "" && ending != "" {
+		return attachment.SafeName(name+ending, "")
+	}
+	return name
 }
 
 // uniqueName is name, or name with the first free number from 2 before its
 // ending when used has it. Case does not count, as on Windows and macOS.
 func uniqueName(name string, used map[string]bool) string {
-	dot := strings.LastIndexByte(name, '.')
+	stem, ending := name, ""
+	if dot := strings.LastIndexByte(name, '.'); dot >= 0 {
+		stem, ending = name[:dot], name[dot:]
+		// A compound ending stays whole: a-2.tar.gz, not a.tar-2.gz.
+		if tar, ok := strings.CutSuffix(strings.ToLower(stem), ".tar"); ok && tar != "" {
+			stem, ending = stem[:len(tar)], stem[len(tar):]+ending
+		}
+	}
 	unique := name
 	for n := 2; used[strings.ToLower(unique)]; n++ {
-		unique = name[:dot] + "-" + strconv.Itoa(n) + name[dot:]
+		unique = stem + "-" + strconv.Itoa(n) + ending
 	}
 	used[strings.ToLower(unique)] = true
 	return unique

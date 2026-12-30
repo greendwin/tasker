@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
@@ -23,7 +24,7 @@ import (
 )
 
 // shot is a small PNG; another shade is another picture.
-func shot(t *testing.T, name string, shade uint8) picture.Prepared {
+func shot(t *testing.T, name string, shade uint8) attachment.Prepared {
 	t.Helper()
 	m := image.NewNRGBA(image.Rect(0, 0, 3, 2))
 	m.Set(0, 0, color.NRGBA{R: shade, A: 255})
@@ -31,7 +32,7 @@ func shot(t *testing.T, name string, shade uint8) picture.Prepared {
 	if err := png.Encode(&buf, m); err != nil {
 		t.Fatal(err)
 	}
-	p, err := picture.Prepare(buf.Bytes(), name, true)
+	p, err := attachment.Prepare(buf.Bytes(), name, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +41,7 @@ func shot(t *testing.T, name string, shade uint8) picture.Prepared {
 
 // withFiles makes a task in a fresh repository, attaches the pictures and
 // returns the directory, the task and the files' records.
-func withFiles(t *testing.T, imgs ...picture.Prepared) (string, *task.Task, []task.File) {
+func withFiles(t *testing.T, imgs ...attachment.Prepared) (string, *task.Task, []task.File) {
 	t.Helper()
 	dir := testrepo.New(t)
 	a, err := app.Open(dir)
@@ -88,7 +89,7 @@ func TestViewTasksSaysWhyAFileIsMissing(t *testing.T) {
 
 	a := open(t)
 	x := mk(t, a, "X", "", "", "")
-	recs, err := a.AttachFiles(x.ID, []picture.Prepared{shot(t, "a.png", 1)})
+	recs, err := a.AttachFiles(x.ID, []attachment.Prepared{shot(t, "a.png", 1)})
 	if err != nil {
 		t.Fatal(err)
 	}

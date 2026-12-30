@@ -13,7 +13,6 @@ import (
 
 	"github.com/git-bug/git-bug/entities/bug"
 
-	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/task"
 )
 
@@ -62,16 +61,16 @@ func (r *Repo) HoldFile(hash string) error {
 	return gitFailed("update-ref "+ref, code, stderr)
 }
 
-// ErrFileTooLarge is ReadFileData's refusal of a file larger than
-// picture.MaxStored: what a sync fetched was not measured before.
+// ErrFileTooLarge is ReadFileData's refusal of a file larger than its limit:
+// what a sync fetched was not measured before.
 var ErrFileTooLarge = errors.New("tasker: the file is too large")
 
-// ReadFileData is the data of a file. The git binary reads it: another
+// ReadFileData is the data of a file of at most limit bytes. The git binary reads it: another
 // process may have packed or fetched it since this Repo was opened. It reads any
 // blob of the repository, held by a file ref or not. A hash can come from
 // someone else's ticket, so before showing or sending the data a caller checks
 // that FileRefs has it.
-func (r *Repo) ReadFileData(hash string) ([]byte, error) {
+func (r *Repo) ReadFileData(hash string, limit int64) ([]byte, error) {
 	if !isFullHash(hash) {
 		return nil, badFileHash(hash)
 	}
@@ -93,7 +92,7 @@ func (r *Repo) ReadFileData(hash string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasker: the size of a file: %w", err)
 	}
-	if size > picture.MaxStored {
+	if size > limit {
 		return nil, ErrFileTooLarge
 	}
 	if out, err = read("blob"); err != nil {

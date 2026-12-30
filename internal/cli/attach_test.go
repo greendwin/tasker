@@ -167,7 +167,7 @@ func TestAttachRefuses(t *testing.T) {
 	dir, files := testrepo.New(t), t.TempDir()
 	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
 	shot := writeFile(t, pngBytes(t, 1), files, "shot.png")
-	text := writeFile(t, []byte("some text"), files, "text.png")
+	bulky := writeFile(t, bytes.Repeat([]byte("x"), 5<<20+1), files, "bulky.log")
 	huge := writeFile(t, pngBytes(t, 1), files, "huge.png")
 	if err := os.Truncate(huge, 50<<20+1); err != nil {
 		t.Fatal(err)
@@ -179,11 +179,24 @@ func TestAttachRefuses(t *testing.T) {
 	if runtime.GOOS != "windows" { // which names its devices in its own way
 		wantRefused(t, dir, []string{"attach", a, os.DevNull}, "not a regular file")
 	}
-	wantRefused(t, dir, []string{"attach", a, text}, "PNG, JPEG or GIF")
+	wantRefused(t, dir, []string{"attach", a, bulky}, "5.1 MB", "5 MB")
 	wantRefused(t, dir, []string{"attach", a, huge}, "50.1 MB", "50 MB")
 	wantRefused(t, dir, []string{"attach", a, shot, "--name", ".."}, `".."`)
 	wantRefused(t, dir, []string{"attach", a, shot, "--replace", "1"}, "has no file 1")
 	wantRefused(t, dir, []string{"attach", a, shot, "--replace", "0"}, "has no file 0")
+}
+
+func TestAttachAnyFile(t *testing.T) {
+	t.Parallel()
+
+	dir, files := testrepo.New(t), t.TempDir()
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	mustRun(t, dir, "attach", a, writeFile(t, []byte("some text"), files, "text.png"))
+	mustRun(t, dir, "attach", a, writeFile(t, bytes.Repeat([]byte("x"), 5<<20), files, "Makefile"))
+	got := filesOf(t, dir, a)
+	if len(got) != 2 || got[0].Format != "" || got[0].Name != "text.png" || got[1].Name != "Makefile" || got[1].Bytes != 5<<20 {
+		t.Errorf("stored %+v", got)
+	}
 }
 
 // Serial: it swaps the clipboard.

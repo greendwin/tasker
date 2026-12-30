@@ -1,10 +1,12 @@
-package picture
+package attachment
 
 import (
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/greendwin/tasker/internal/picture"
 )
 
 // maxName is the longest name in bytes. File systems take 255; the rest is room
@@ -12,10 +14,10 @@ import (
 const maxName = 120
 
 // endings lists the endings that name a format, as people write them.
-var endings = map[Format][]string{
-	PNG:  {".png"},
-	JPEG: {".jpg", ".jpeg"},
-	GIF:  {".gif"},
+var endings = map[picture.Format][]string{
+	picture.PNG:  {".png"},
+	picture.JPEG: {".jpg", ".jpeg"},
+	picture.GIF:  {".gif"},
 }
 
 // otherEndings are image endings that would be wrong on any stored image.
@@ -23,8 +25,10 @@ var otherEndings = []string{".webp", ".bmp", ".tif", ".tiff", ".heic", ".avif", 
 
 // SafeName turns a name that may come from someone else's board into a plain
 // file name that every system accepts, with an ending that matches the format.
-// It is "" when nothing usable is left, and does not change a name it returned.
-func SafeName(name string, f Format) string {
+// With no format (f is "") the name keeps its own ending, and only a name that
+// is too long loses its stem. It is "" when nothing usable is left, and does not
+// change a name it returned.
+func SafeName(name string, f picture.Format) string {
 	// Both separators count everywhere: the board may come from another system.
 	name = name[strings.LastIndexAny(name, `/\`)+1:]
 	name = strings.ToValidUTF8(name, "")
@@ -55,7 +59,10 @@ func SafeName(name string, f Format) string {
 
 // splitEnding keeps an ending that names the format, replaces that of another
 // image format and adds one to any other name.
-func splitEnding(name string, f Format) (stem, ending string) {
+func splitEnding(name string, f picture.Format) (stem, ending string) {
+	if f == "" {
+		return plainEnding(name)
+	}
 	dot := strings.LastIndexByte(name, '.')
 	if dot < 0 {
 		return name, f.Ending()
@@ -74,6 +81,19 @@ func splitEnding(name string, f Format) (stem, ending string) {
 		return stem, f.Ending()
 	}
 	return name, f.Ending()
+}
+
+// maxEnding is the longest ending of an ordinary file that is kept when the
+// name is cut; what is longer is part of the stem.
+const maxEnding = 16
+
+// plainEnding splits a name of an ordinary file at its last dot.
+func plainEnding(name string) (stem, ending string) {
+	dot := strings.LastIndexByte(name, '.')
+	if dot < 0 || len(name)-dot > maxEnding {
+		return name, ""
+	}
+	return name[:dot], name[dot:]
 }
 
 // cut shortens s to at most n bytes without splitting a character.

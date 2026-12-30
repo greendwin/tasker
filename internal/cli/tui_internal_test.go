@@ -203,8 +203,9 @@ func TestTUIReadsPastedFiles(t *testing.T) {
 		t.Errorf("a huge file: %v, %v; want %q", imgs, err, want)
 	}
 	broken := file("broken.png", buf.Bytes()[:20])
-	if _, err := read("'" + a + "' '" + broken + "'"); err == nil || !strings.HasPrefix(err.Error(), "tasker: broken.png: the image cannot be read") {
-		t.Errorf("a broken file: %v", err)
+	// What cannot be shown is an ordinary file.
+	if got, err := read("'" + a + "' '" + broken + "'"); err != nil || len(got) != 2 || got[1].IsImage() || got[1].Name != "broken.png" {
+		t.Errorf("a broken file: %v, %v", got, err)
 	}
 }
 

@@ -12,7 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/greendwin/tasker/internal/app"
-	"github.com/greendwin/tasker/internal/picture"
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -310,7 +310,7 @@ func (s *fakeSource) AddComment(ref, body string) error {
 
 // AttachFiles gives the files the next free numbers and puts them on the
 // current board's task, as a write does.
-func (s *fakeSource) AttachFiles(ref string, imgs []picture.Prepared) ([]task.File, error) {
+func (s *fakeSource) AttachFiles(ref string, imgs []attachment.Prepared) ([]task.File, error) {
 	if err := s.refuseStub(ref); err != nil {
 		return nil, err
 	}

@@ -16,7 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/greendwin/tasker/internal/app"
-	"github.com/greendwin/tasker/internal/picture"
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
@@ -84,12 +84,12 @@ func newUndoBoardOver(t *testing.T, open func(dir string) (*app.App, error)) *un
 
 	// An editor every system with git has: it writes a line to the file.
 	editor := []string{"git", "-C", dir, "log", "-1", "--format=tformat:hi", "refs/tasker/data", "--output"}
-	clipboard := func() (picture.Prepared, error) {
+	clipboard := func() (attachment.Prepared, error) {
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 3, 2))); err != nil {
-			return picture.Prepared{}, err
+			return attachment.Prepared{}, err
 		}
-		return picture.Prepare(buf.Bytes(), "", false)
+		return attachment.Prepare(buf.Bytes(), "", false)
 	}
 	b := &undoBoard{t: t, dir: dir, s: s, m: tui.New(s, tui.Options{Editor: editor, ReadClipboard: clipboard})}
 	b.m.Update(tea.WindowSizeMsg{Width: 200, Height: 30})

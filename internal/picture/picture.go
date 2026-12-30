@@ -1,5 +1,5 @@
 // Package picture recognises images, makes screenshots small enough to keep in
-// git, and makes their names safe to use as file names.
+// git.
 package picture
 
 import (
@@ -72,12 +72,23 @@ type Prepared struct {
 	Data          []byte
 	Format        Format
 	Width, Height int
-	Name          string // safe, with the format's ending; "" for none
 }
 
+// ErrNotShown marks the errors of Prepare that make the file an ordinary one:
+// it cannot be decoded, has too many pixels or too many scans. An image that is
+// too large once shrunk is not one of them.
+var ErrNotShown = errors.New("tasker: the image cannot be shown")
+
+// notShown is an error with its own text that is also ErrNotShown.
+type notShown struct{ error }
+
+func (notShown) Is(target error) bool { return target == ErrNotShown }
+
+func (e notShown) Unwrap() error { return e.error }
+
 // Prepare checks an image and shrinks it, unless original is set or the given
-// file is the smaller one. An empty name stays empty.
-func Prepare(data []byte, name string, original bool) (Prepared, error) {
+// file is the smaller one.
+func Prepare(data []byte, original bool) (Prepared, error) {
 	format, ok := Sniff(data)
 	if !ok {
 		return Prepared{}, ErrUnknownFormat
@@ -88,16 +99,16 @@ func Prepare(data []byte, name string, original bool) (Prepared, error) {
 		return Prepared{}, unreadable(err)
 	}
 	if cfg.Width < 1 || cfg.Height < 1 {
-		return Prepared{}, fmt.Errorf("tasker: the image is %dx%d; it has no pixels", cfg.Width, cfg.Height)
+		return Prepared{}, notShown{fmt.Errorf("tasker: the image is %dx%d; it has no pixels", cfg.Width, cfg.Height)}
 	}
 	if int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
-		return Prepared{}, fmt.Errorf("tasker: the image is %dx%d; the limit is %d megapixels",
-			cfg.Width, cfg.Height, MaxPixels/1_000_000)
+		return Prepared{}, notShown{fmt.Errorf("tasker: the image is %dx%d; the limit is %d megapixels",
+			cfg.Width, cfg.Height, MaxPixels/1_000_000)}
 	}
 
 	if !original && shrinkable(data, format) {
 		if n := scans(data, format); n > maxScans {
-			return Prepared{}, fmt.Errorf("tasker: the JPEG has %d scans; the limit is %d", n, maxScans)
+			return Prepared{}, notShown{fmt.Errorf("tasker: the JPEG has %d scans; the limit is %d", n, maxScans)}
 		}
 		small, err := shrink(data)
 		if err != nil {
@@ -115,13 +126,12 @@ func Prepare(data []byte, name string, original bool) (Prepared, error) {
 		Format: format,
 		Width:  cfg.Width,
 		Height: cfg.Height,
-		Name:   SafeName(name, format),
 	}, nil
 }
 
 // unreadable is for a file that Go cannot decode, which need not be damaged.
 func unreadable(err error) error {
-	return fmt.Errorf("tasker: the image cannot be read: %w", err)
+	return notShown{fmt.Errorf("tasker: the image cannot be read: %w", err)}
 }
 
 // shrinkable is false for a GIF, which has at most 256 colours already and may

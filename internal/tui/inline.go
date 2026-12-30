@@ -7,8 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/editor"
-	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -31,7 +31,7 @@ type inlineEdit struct {
 	armed bool
 
 	// held is the files that go on the new task.
-	held []picture.Prepared
+	held []attachment.Prepared
 	// then is enter or ctrl+e, pressed while something for this row was still
 	// being read: it acts once that is done, "" for none.
 	then string

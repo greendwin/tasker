@@ -8,16 +8,13 @@ import (
 	"path/filepath"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/desktop"
 	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/spf13/cobra"
 )
-
-// maxGiven is the largest file attach reads, in bytes. What is stored is far
-// smaller; this only keeps a wrong file out of memory.
-const maxGiven = 50 << 20
 
 // readClipboard is a variable so that a test needs no clipboard.
 var readClipboard = desktop.ReadImage
@@ -98,7 +95,10 @@ func runAttach(ctx context.Context, e *env, ref, file string, fromFile bool, f a
 	} else if data, err = readClipboard(ctx); err != nil {
 		return err
 	}
-	img, err := picture.Prepare(data, name, f.original)
+	img, err := attachment.Prepare(data, name, f.original)
+	if err == nil && !fromFile && !img.IsImage() {
+		err = picture.ErrUnknownFormat // the clipboard gives pictures only
+	}
 	if err != nil {
 		return err
 	}
@@ -108,7 +108,7 @@ func runAttach(ctx context.Context, e *env, ref, file string, fromFile bool, f a
 	return e.command(a, func() (render.Summary, error) { return attachRun(e, a, t.ID, img, f.replace) })
 }
 
-func attachRun(e *env, a *app.App, id string, img picture.Prepared, replace *int) (render.Summary, error) {
+func attachRun(e *env, a *app.App, id string, img attachment.Prepared, replace *int) (render.Summary, error) {
 	named, err := a.Board().Resolve(id)
 	if err != nil {
 		return render.Summary{}, err
@@ -116,7 +116,7 @@ func attachRun(e *env, a *app.App, id string, img picture.Prepared, replace *int
 	var added []task.File
 	did := "attached"
 	if replace == nil {
-		added, err = a.AttachFiles(id, []picture.Prepared{img})
+		added, err = a.AttachFiles(id, []attachment.Prepared{img})
 	} else {
 		did = "replaced"
 		var im task.File
@@ -142,37 +142,63 @@ func printFilesChanged(e *env, a *app.App, named *task.Task, verb, did string, e
 	return summary, printUpdated(e, a, named.ID, true, did, "")
 }
 
-// readGiven reads the file to attach, which errors call file.
+// readGiven reads the file to attach, which errors call file. The size is that
+// of the file opened, not of the path, which may be another file by now; how
+// much may be read depends on how the file starts.
 func readGiven(path, file string) ([]byte, error) {
-	info, err := os.Stat(path)
-	switch {
-	case err != nil:
-		return nil, fmt.Errorf("tasker: %w", err)
-	case info.IsDir():
-		return nil, fmt.Errorf("tasker: %s is a folder, not an image", file)
-	case !info.Mode().IsRegular():
-		return nil, fmt.Errorf("tasker: %s is not a regular file", file)
-	case info.Size() > maxGiven:
-		return nil, tooLarge(file, info.Size())
+	// A pipe would block the open until someone writes to it.
+	if info, err := os.Stat(path); err == nil {
+		if err := wantRegular(info, file); err != nil {
+			return nil, err
+		}
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("tasker: %w", err)
 	}
 	defer f.Close()
-	// The file may grow, or not know its size.
-	data, err := io.ReadAll(io.LimitReader(f, maxGiven+1))
+	info, err := f.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("tasker: %w", err)
 	}
-	if len(data) > maxGiven {
-		return nil, tooLarge(file, int64(len(data)))
+	if err := wantRegular(info, file); err != nil {
+		return nil, err
+	}
+	start := make([]byte, 16)
+	n, err := io.ReadFull(f, start)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return nil, fmt.Errorf("tasker: %w", err)
+	}
+	start = start[:n]
+	limit := attachment.Limit(start)
+	if info.Size() > limit {
+		return nil, tooLarge(file, info.Size(), limit)
+	}
+	// The file may grow, or not know its size.
+	rest, err := io.ReadAll(io.LimitReader(f, limit+1-int64(n)))
+	if err != nil {
+		return nil, fmt.Errorf("tasker: %w", err)
+	}
+	data := append(start, rest...)
+	if int64(len(data)) > limit {
+		return nil, tooLarge(file, int64(len(data)), limit)
 	}
 	return data, nil
 }
 
-func tooLarge(file string, size int64) error {
-	return fmt.Errorf("tasker: %s takes %s; the limit for a file is %d MB", file, picture.Size(int(size)), maxGiven>>20)
+// wantRegular refuses a folder, a device or a pipe.
+func wantRegular(info os.FileInfo, file string) error {
+	switch {
+	case info.IsDir():
+		return fmt.Errorf("tasker: %s is a folder, not a file", file)
+	case !info.Mode().IsRegular():
+		return fmt.Errorf("tasker: %s is not a regular file", file)
+	}
+	return nil
+}
+
+func tooLarge(file string, size, limit int64) error {
+	return fmt.Errorf("tasker: %s takes %s; the limit for a file is %d MB", file, picture.Size(int(size)), limit>>20)
 }
 
 // path is a path as the user typed it, relative to the working directory of

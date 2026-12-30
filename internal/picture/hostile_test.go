@@ -43,13 +43,13 @@ func TestPrepareRefusesManyScans(t *testing.T) {
 		"end marker inside":   progressive(64, 64, 200, endInside),
 		"padding and garbage": progressive(64, 64, 200, []byte{1, 2, 0xff, 0, 0xff, 0xd0, 0xff, 0xff}),
 	} {
-		_, err := Prepare(data, "x", false)
+		_, err := Prepare(data, false)
 		if err == nil || !strings.Contains(err.Error(), "scans") {
 			t.Errorf("%s: error %v", name, err)
 		}
 	}
 	// Nothing is decoded then, so nothing has to be refused.
-	if _, err := Prepare(progressive(64, 64, 200, nil), "x", true); err != nil {
+	if _, err := Prepare(progressive(64, 64, 200, nil), true); err != nil {
 		t.Errorf("original: %v", err)
 	}
 }
@@ -63,7 +63,7 @@ func TestPrepareTakesProgressiveJPEGs(t *testing.T) {
 		"marks in EXIF":  progressive(64, 64, 1, jpegSegment(0xe1, marks...)),
 		"video attached": append(progressive(64, 64, 10, nil), marks...),
 	} {
-		if _, err := Prepare(data, "x", false); err != nil {
+		if _, err := Prepare(data, false); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -141,7 +141,7 @@ func TestPrepareLeavesAnimatedPNGsAlone(t *testing.T) {
 	if p := prepare(t, withChunk(still, pngChunk("tEXt", animated...)), false); len(p.Data) >= len(still) {
 		t.Error("a still PNG was not shrunk")
 	}
-	if _, err := Prepare(withChunk(encodePNG(t, noise(1300, 1300)), animated), "x", false); err == nil {
+	if _, err := Prepare(withChunk(encodePNG(t, noise(1300, 1300)), animated), false); err == nil {
 		t.Error("an animated PNG above the limit was taken")
 	}
 }
@@ -176,7 +176,7 @@ func TestPrepareRefusesNoPixels(t *testing.T) {
 		"PNG height":  pngHeader(5, 0),
 	} {
 		for _, original := range []bool{false, true} {
-			if _, err := Prepare(data, "x", original); err == nil {
+			if _, err := Prepare(data, original); err == nil {
 				t.Errorf("%s, original %v: no error", name, original)
 			}
 		}

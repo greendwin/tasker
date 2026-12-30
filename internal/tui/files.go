@@ -14,8 +14,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/desktop"
-	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -49,14 +49,14 @@ type attachTarget struct{ id, ref string }
 
 // clipboardMsg says a read of the clipboard ended.
 type clipboardMsg struct {
-	img picture.Prepared
+	img attachment.Prepared
 	err error
 }
 
 // pastedMsg says a paste was looked at; with no files and no error it is not
 // image files.
 type pastedMsg struct {
-	imgs []picture.Prepared
+	imgs []attachment.Prepared
 	err  error
 }
 
@@ -181,7 +181,7 @@ func (m *Model) readClipboard() tea.Cmd {
 func (m *Model) clipboardRead(msg clipboardMsg) tea.Cmd {
 	r := m.files.clipboard[0]
 	m.files.clipboard = m.files.clipboard[1:]
-	return tea.Batch(m.filesRead(r, []picture.Prepared{msg.img}, msg.err), m.readClipboard())
+	return tea.Batch(m.filesRead(r, []attachment.Prepared{msg.img}, msg.err), m.readClipboard())
 }
 
 // pasteOnTask attaches the image files a paste names to the cursor's task. Any
@@ -262,7 +262,7 @@ func (m *Model) pasteRead(msg pastedMsg) tea.Cmd {
 
 // filesRead attaches the files just read, or holds them on their row. An
 // error leaves the row open, whatever was to happen next.
-func (m *Model) filesRead(r fileRead, imgs []picture.Prepared, err error) tea.Cmd {
+func (m *Model) filesRead(r fileRead, imgs []attachment.Prepared, err error) tea.Cmd {
 	e := r.row
 	switch {
 	case e == nil && err != nil:
@@ -285,7 +285,7 @@ func (m *Model) filesRead(r fileRead, imgs []picture.Prepared, err error) tea.Cm
 
 // attach puts files on a task, wherever the cursor is by now, and reports
 // how that went.
-func (m *Model) attach(to attachTarget, imgs []picture.Prepared) {
+func (m *Model) attach(to attachTarget, imgs []attachment.Prepared) {
 	var added []task.File
 	ref := to.ref
 	warning, err := m.commandQuietly(func() (render.Summary, error) {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/gitbug"
 	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/render"
@@ -25,7 +26,7 @@ import (
 )
 
 // testPicture is a small file; another shade is another file.
-func testPicture(t *testing.T, name string, shade uint8) picture.Prepared {
+func testPicture(t *testing.T, name string, shade uint8) attachment.Prepared {
 	t.Helper()
 	m := image.NewNRGBA(image.Rect(0, 0, 3, 2))
 	m.Set(0, 0, color.NRGBA{R: shade, A: 255})
@@ -36,7 +37,7 @@ func testPicture(t *testing.T, name string, shade uint8) picture.Prepared {
 	return prepared(t, buf.Bytes(), name)
 }
 
-func testJPEG(t *testing.T, name string) picture.Prepared {
+func testJPEG(t *testing.T, name string) attachment.Prepared {
 	t.Helper()
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 3, 2)), nil); err != nil {
@@ -45,16 +46,16 @@ func testJPEG(t *testing.T, name string) picture.Prepared {
 	return prepared(t, buf.Bytes(), name)
 }
 
-func prepared(t *testing.T, data []byte, name string) picture.Prepared {
+func prepared(t *testing.T, data []byte, name string) attachment.Prepared {
 	t.Helper()
-	p, err := picture.Prepare(data, name, true)
+	p, err := attachment.Prepare(data, name, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return p
 }
 
-func attach(t *testing.T, a *app.App, id string, imgs ...picture.Prepared) []task.File {
+func attach(t *testing.T, a *app.App, id string, imgs ...attachment.Prepared) []task.File {
 	t.Helper()
 	got, err := a.AttachFiles(id, imgs)
 	if err != nil {
@@ -161,7 +162,7 @@ func TestAttachRefusedStoresNothing(t *testing.T) {
 	var id string
 	withApp(t, dir, func(a *app.App) {
 		id = mustCreate(t, a, "Task", "")
-		if _, err := a.AttachFiles("nosuch", []picture.Prepared{p}); !errors.Is(err, task.ErrNotFound) {
+		if _, err := a.AttachFiles("nosuch", []attachment.Prepared{p}); !errors.Is(err, task.ErrNotFound) {
 			t.Errorf("AttachFiles on no task: %v, want ErrNotFound", err)
 		}
 		var none *app.NoFileError
@@ -175,7 +176,7 @@ func TestAttachRefusedStoresNothing(t *testing.T) {
 		gitConfigUnsetAll(t, dir, key)
 	}
 	withApp(t, dir, func(a *app.App) {
-		if _, err := a.AttachFiles(id, []picture.Prepared{p}); err == nil {
+		if _, err := a.AttachFiles(id, []attachment.Prepared{p}); err == nil {
 			t.Error("attached without an author")
 		}
 	})
@@ -195,7 +196,7 @@ func TestAttachRefusesNumbersPastTheCap(t *testing.T) {
 	withApp(t, dir, func(a *app.App) {
 		tip := boardTip(t, dir)
 		one, two := testPicture(t, "a.png", 1), testPicture(t, "b.png", 2)
-		if _, err := a.AttachFiles(id, []picture.Prepared{one, two}); err == nil {
+		if _, err := a.AttachFiles(id, []attachment.Prepared{one, two}); err == nil {
 			t.Error("two files attached, room for one")
 		}
 		if got := boardTip(t, dir); got != tip {
@@ -204,7 +205,7 @@ func TestAttachRefusesNumbersPastTheCap(t *testing.T) {
 		if got := attach(t, a, id, one); got[0].Number != task.MaxFileNumber {
 			t.Errorf("number %d, want the highest", got[0].Number)
 		}
-		if _, err := a.AttachFiles(id, []picture.Prepared{two}); err == nil {
+		if _, err := a.AttachFiles(id, []attachment.Prepared{two}); err == nil {
 			t.Error("attached past the highest number")
 		}
 	})
@@ -217,7 +218,7 @@ func TestReplaceKeepsNumberAndName(t *testing.T) {
 	withApp(t, dir, func(a *app.App) {
 		id := mustCreate(t, a, "Task", "")
 		old := attach(t, a, id, testPicture(t, "shot.png", 1), testPicture(t, "", 2))[0]
-		replace := func(n int, p picture.Prepared, want string) {
+		replace := func(n int, p attachment.Prepared, want string) {
 			t.Helper()
 			got, err := a.ReplaceFile(id, n, p)
 			if err != nil {
@@ -397,9 +398,9 @@ func TestFilesNames(t *testing.T) {
 	})
 }
 
-// A ticket from another board can name any file of this repository, and a ref
-// can hold one that is no picture. Neither may be read out.
-func TestFilesGivesOnlyPictures(t *testing.T) {
+// A ticket from another board can name any file of this repository: only a file
+// held by a ref is read out.
+func TestFilesGivesOnlyHeldFiles(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
@@ -407,11 +408,11 @@ func TestFilesGivesOnlyPictures(t *testing.T) {
 	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Task", "") })
 	p := testPicture(t, "a.png", 1)
 	unheld := writeBlob(t, dir, string(p.Data))
-	noPicture := writeBlob(t, dir, "secret")
-	gitIn(t, dir, "update-ref", fileRef(noPicture), noPicture)
+	notAPicture := writeBlob(t, dir, "secret")
+	gitIn(t, dir, "update-ref", fileRef(notAPicture), notAPicture)
 	setRawLabels(t, dir, id, []string{
 		strangeFile(1, unheld, "a.png").Label(),
-		strangeFile(2, noPicture, "b.png").Label(),
+		strangeFile(2, notAPicture, "b.png").Label(),
 		strangeFile(3, strings.Repeat("a", 40), "c.png").Label(),
 	}, nil)
 
@@ -421,14 +422,15 @@ func TestFilesGivesOnlyPictures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(files) != 1 || files[0].Name != "d.png" {
-			t.Errorf("files = %+v, want only d.png", files)
+		// Data that is no picture is an ordinary file, whatever the record says.
+		if len(files) != 2 || files[0].Name != "b.png" || string(files[0].Data) != "secret" || files[1].Name != "d.png" {
+			t.Errorf("files = %+v, want b.png and d.png", files)
 		}
-		if len(missing) != 3 {
-			t.Fatalf("missing = %+v, want 3", missing)
+		if len(missing) != 2 {
+			t.Fatalf("missing = %+v, want 2", missing)
 		}
 		for i, m := range missing {
-			if m.File.Number != i+1 || m.State != task.FileAway {
+			if m.File.Number != 1+2*i || m.State != task.FileAway {
 				t.Errorf("missing %d: file %d, state %v, want away", i, m.File.Number, m.State)
 			}
 		}
@@ -454,7 +456,7 @@ func TestAttachReportsAFailedHold(t *testing.T) {
 			gitIn(t, dir, "update-ref", ref, other)
 			return write()
 		})
-		got, err := a.AttachFiles(id, []picture.Prepared{p})
+		got, err := a.AttachFiles(id, []attachment.Prepared{p})
 		if err == nil || len(got) != 1 {
 			t.Errorf("AttachFiles = %v, %v; want the file and an error", got, err)
 		}
@@ -469,7 +471,7 @@ func TestAttachReadBackFailureReportsTheFiles(t *testing.T) {
 	withApp(t, dir, func(a *app.App) {
 		id := mustCreate(t, a, "Task", "")
 		a.SetReloadForTest(func(func() error) error { return errDiskFull })
-		got, err := a.AttachFiles(id, []picture.Prepared{testPicture(t, "a.png", 1)})
+		got, err := a.AttachFiles(id, []attachment.Prepared{testPicture(t, "a.png", 1)})
 		if !errors.Is(err, app.ErrReadBack) || len(got) != 1 {
 			t.Errorf("AttachFiles = %v, %v; want the file and ErrReadBack", got, err)
 		}
@@ -714,7 +716,7 @@ func TestAttachRefusesPastTheLastTime(t *testing.T) {
 		last.Added = time.Unix(1<<40, 0)
 		markCleaned(t, dir, id, last)
 		tip := boardTip(t, dir)
-		if got, err := a.AttachFiles(id, []picture.Prepared{p}); err == nil || len(got) != 0 {
+		if got, err := a.AttachFiles(id, []attachment.Prepared{p}); err == nil || len(got) != 0 {
 			t.Errorf("AttachFiles = %v, %v; want an error", got, err)
 		}
 		if got, err := a.ReplaceFile(id, 1, p); err == nil {
@@ -958,9 +960,112 @@ func TestAttachReportsBothFailures(t *testing.T) {
 			return write()
 		})
 		a.SetReloadForTest(func(func() error) error { return errDiskFull })
-		got, err := a.AttachFiles(id, []picture.Prepared{p})
+		got, err := a.AttachFiles(id, []attachment.Prepared{p})
 		if len(got) != 1 || !errors.Is(err, app.ErrReadBack) || !errors.Is(err, errDiskFull) || !strings.Contains(err.Error(), "its data may be lost") {
 			t.Errorf("AttachFiles = %v, %v; want the file and both failures", got, err)
+		}
+	})
+}
+
+// textFile is an ordinary file; another text is another file.
+func textFile(t *testing.T, name, text string) attachment.Prepared {
+	t.Helper()
+	return prepared(t, []byte(text), name)
+}
+
+func fileNames(t *testing.T, a *app.App, id string) []string {
+	t.Helper()
+	files, missing, err := a.Files(id, nil)
+	if err != nil || len(missing) != 0 {
+		t.Fatalf("Files = missing %v, %v", missing, err)
+	}
+	var got []string
+	for _, f := range files {
+		got = append(got, f.Name)
+	}
+	return got
+}
+
+func TestFilesSameNameWithoutEnding(t *testing.T) {
+	t.Parallel()
+
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		attach(t, a, id, textFile(t, "Makefile", "all:"), textFile(t, "Makefile", "clean:"),
+			textFile(t, "makefile", "x"), textFile(t, "a.tar.gz", "1"), textFile(t, "a.tar.gz", "2"))
+		got := fileNames(t, a, id)
+		want := []string{"Makefile", "Makefile-2", "makefile-3", "a.tar.gz", "a-2.tar.gz"}
+		if !slices.Equal(got, want) {
+			t.Errorf("names %q, want %q", got, want)
+		}
+	})
+}
+
+func TestUnnamedFile(t *testing.T) {
+	t.Parallel()
+
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		attach(t, a, id, textFile(t, "", "no name"))
+		tk := a.Board().Tasks[id]
+		want := tk.Alias + "-" + id[:7] + "-1.bin"
+		if got := fileNames(t, a, id); !slices.Equal(got, []string{want}) {
+			t.Errorf("names %q, want %q", got, want)
+		}
+	})
+}
+
+func TestOrdinaryFileRecord(t *testing.T) {
+	t.Parallel()
+
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		p := textFile(t, "shot.png", "text that is no picture")
+		rec := attach(t, a, id, p)[0]
+		if rec.Format != "" || rec.Width != 0 || rec.Height != 0 || rec.Name != "shot.png" || rec.Bytes != len(p.Data) {
+			t.Errorf("record %+v", rec)
+		}
+		files, _, err := a.Files(id, nil)
+		if err != nil || len(files) != 1 || string(files[0].Data) != string(p.Data) || files[0].Name != "shot.png" {
+			t.Errorf("Files = %+v, %v", files, err)
+		}
+	})
+}
+
+func TestRenameKeepsEnding(t *testing.T) {
+	t.Parallel()
+
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		attach(t, a, id, textFile(t, "crash.log", "a"), textFile(t, "Makefile", "b"))
+		for _, tc := range []struct {
+			number     int
+			name, want string
+		}{
+			{1, "login", "login.log"},
+			{1, "login.txt", "login.txt"},
+			{2, "x", "x"},
+		} {
+			if _, err := a.RenameFile(id, tc.number, tc.name); err != nil {
+				t.Fatal(err)
+			}
+			if got := a.Board().Tasks[id].Files[tc.number-1].Name; got != tc.want {
+				t.Errorf("renamed to %q: %q, want %q", tc.name, got, tc.want)
+			}
+		}
+	})
+}
+
+func TestFilesGivesALargeOrdinaryFile(t *testing.T) {
+	t.Parallel()
+
+	withApp(t, testrepo.New(t), func(a *app.App) {
+		id := mustCreate(t, a, "Task", "")
+		text := strings.Repeat("x", attachment.MaxFile)
+		attach(t, a, id, textFile(t, "big.log", text))
+		files, missing, err := a.Files(id, nil)
+		if err != nil || len(missing) != 0 || len(files) != 1 || string(files[0].Data) != text {
+			t.Errorf("Files = %d files, missing %v, %v", len(files), missing, err)
 		}
 	})
 }

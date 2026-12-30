@@ -105,7 +105,7 @@ func withOrientation(jpg []byte, order binary.AppendByteOrder, orientation uint1
 
 func prepare(t *testing.T, data []byte, original bool) Prepared {
 	t.Helper()
-	p, err := Prepare(data, "shot", original)
+	p, err := Prepare(data, original)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,25 +171,6 @@ func TestPrepareOriginal(t *testing.T) {
 	if !bytes.Equal(p.Data, data) || p.Format != JPEG || p.Width != 400 || p.Height != 300 {
 		t.Errorf("got %d bytes of %s, %dx%d", len(p.Data), p.Format, p.Width, p.Height)
 	}
-	if p.Name != "shot.jpg" {
-		t.Errorf("name %q", p.Name)
-	}
-}
-
-func TestPrepareNames(t *testing.T) {
-	t.Parallel()
-	data := encodeJPEG(t, noise(100, 100))
-	p, err := Prepare(data, "/tmp/shot.jpeg", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Format != PNG || p.Name != "shot.png" {
-		t.Errorf("a JPEG stored as %s is named %q", p.Format, p.Name)
-	}
-	p, err = Prepare(data, "", false)
-	if err != nil || p.Name != "" {
-		t.Errorf("name %q, error %v for no name", p.Name, err)
-	}
 }
 
 func TestPrepareRefuses(t *testing.T) {
@@ -211,7 +192,7 @@ func TestPrepareRefuses(t *testing.T) {
 		{"cut short", pngHeader(10, 10), false, []string{"the image cannot be read"}},
 		{"no header", []byte("\x89PNG\r\n\x1a\n"), true, []string{"the image cannot be read"}},
 	} {
-		_, err := Prepare(tt.data, "x", tt.original)
+		_, err := Prepare(tt.data, tt.original)
 		if err == nil {
 			t.Errorf("%s: no error", tt.name)
 			continue

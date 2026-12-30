@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/cli"
 	"github.com/greendwin/tasker/internal/picture"
 	"github.com/greendwin/tasker/internal/task"
@@ -26,9 +27,9 @@ func withFiles(t *testing.T, names ...string) (dir, ref string) {
 	if len(names) == 0 {
 		return dir, ref
 	}
-	var files []picture.Prepared
+	var files []attachment.Prepared
 	for i, name := range names {
-		files = append(files, picture.Prepared{
+		files = append(files, attachment.Prepared{
 			Data: pngBytes(t, uint8(i+1)), Format: picture.PNG, Width: 3, Height: 2, Name: name,
 		})
 	}
