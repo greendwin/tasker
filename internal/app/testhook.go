@@ -53,3 +53,13 @@ func (a *App) SetFileNowForTest(now time.Time) {
 // here were read and before the board is, so a test can change the repository
 // there. Tests only: nil removes it.
 func (a *App) SetCleanupScanForTest(f func()) { a.cleanupScan = f }
+
+// SetCleanupWriteForTest sets f to run in Cleanup after the tickets were
+// checked and before the marks are written. Tests only: nil removes it.
+func (a *App) SetCleanupWriteForTest(f func()) { a.cleanupWrite = f }
+
+// SetClosedAtForTest replaces how PlanCleanup and Cleanup learn when a ticket
+// was closed. Tests only: nil restores the ticket's own history.
+func (a *App) SetClosedAtForTest(f func(id string) (at time.Time, ok bool, err error)) {
+	a.closedAt = f
+}

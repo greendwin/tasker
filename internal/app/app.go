@@ -45,6 +45,10 @@ type App struct {
 	// cleanupScan, when set, is called after CleanupReport read the files held
 	// here and before it reads the board: SetCleanupScanForTest's seam.
 	cleanupScan func()
+	// cleanupWrite, when set, runs in Cleanup before the marks are written, and
+	// closedAt replaces when a ticket was closed. Tests only.
+	cleanupWrite func()
+	closedAt     func(id string) (at time.Time, ok bool, err error)
 	// scope is which command scope Command has open, scopeNone outside one.
 	scope scopeKind
 	// lastStep is what LastStep returns.

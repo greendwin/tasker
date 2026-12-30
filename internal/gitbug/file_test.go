@@ -84,15 +84,24 @@ func TestReadFileDataPackedMeanwhile(t *testing.T) {
 	}
 }
 
+// drop deletes the refs of hashes by the board as it is.
+func drop(t *testing.T, r *Repo, hashes []string) {
+	t.Helper()
+	board, err := r.BoardTip()
+	ok(t, err)
+	ok(t, r.DropFiles(hashes, board))
+}
+
 func TestHoldAndDropFiles(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
 	r := openJournal(t, dir)
+	create(t, r, "A")
 	a, b, c := storeFile(t, r, "a"), storeFile(t, r, "b"), storeFile(t, r, "c")
 	absent := strings.Repeat("ab", 20)
-	ok(t, r.DropFiles(nil))
-	ok(t, r.DropFiles([]string{a, b, a, absent}))
+	drop(t, r, nil)
+	drop(t, r, []string{a, b, a, absent})
 	if held := filesHeld(t, r); !slices.Equal(held, []string{c}) {
 		t.Errorf("held = %v, want %s alone", held, c)
 	}
@@ -124,7 +133,7 @@ func TestFileHashesAreChecked(t *testing.T) {
 		if _, err := r.ReadFileData(bad, 1<<20); err == nil {
 			t.Errorf("ReadFileData(%q) did not fail", bad)
 		}
-		ok(t, r.DropFiles([]string{bad}))
+		drop(t, r, []string{bad})
 	}
 	if held := filesHeld(t, r); !slices.Equal(held, []string{hash}) {
 		t.Errorf("held = %v, want %s", held, hash)
@@ -142,7 +151,7 @@ func TestFileRefsSkipsStrangers(t *testing.T) {
 	create(t, r, "A")
 	commit := refOf(t, dir, boardRefName)
 	mine, other := storeFile(t, r, "mine"), storeFile(t, r, "other")
-	ok(t, r.DropFiles([]string{other}))
+	drop(t, r, []string{other})
 	wrong := strings.Repeat("ab", 20)
 	strangers := map[string]string{"probe": other, wrong: other, commit: commit}
 	var names []string
@@ -154,7 +163,7 @@ func TestFileRefsSkipsStrangers(t *testing.T) {
 	if held := filesHeld(t, r); !slices.Equal(held, []string{mine}) {
 		t.Errorf("held = %v, want %s", held, mine)
 	}
-	ok(t, r.DropFiles(names))
+	drop(t, r, names)
 	for name, target := range strangers {
 		if got := refOf(t, dir, "refs/tasker/files/"+name); got != target {
 			t.Errorf("%s = %q, want it left at %s", name, got, target)
@@ -177,10 +186,11 @@ func TestDropFilesKeepsASymrefsTarget(t *testing.T) {
 
 	dir := testrepo.New(t)
 	r := openJournal(t, dir)
+	create(t, r, "A")
 	hash := storeFile(t, r, "a")
 	runGit(t, dir, "update-ref", "refs/tags/keep", hash)
 	runGit(t, dir, "symbolic-ref", "refs/tasker/files/"+hash, "refs/tags/keep")
-	ok(t, r.DropFiles([]string{hash}))
+	drop(t, r, []string{hash})
 	if refOf(t, dir, "refs/tags/keep") != hash {
 		t.Error("the tag is gone")
 	}

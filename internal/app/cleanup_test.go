@@ -1,14 +1,14 @@
 package app_test
 
 import (
-	"github.com/greendwin/tasker/internal/gitbug"
-	"github.com/greendwin/tasker/internal/render"
 	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/greendwin/tasker/internal/app"
+	"github.com/greendwin/tasker/internal/gitbug"
+	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -179,9 +179,11 @@ func TestCleanupReportCountsTicketsTheBoardHides(t *testing.T) {
 		hidden := mustCreate(t, a, "Hidden", "")
 		closedHidden := mustCreate(t, a, "Closed hidden", "")
 		x, y := mustCreate(t, a, "X", ""), mustCreate(t, a, "Y", "")
+		orphan := mustCreate(t, a, "Orphan", "")
 		onHidden := attach(t, a, hidden, prepared(t, []byte("on a category"), "h.log"))[0]
 		onClosed := attach(t, a, closedHidden, prepared(t, []byte("on a closed category"), "c.log"))[0]
 		onCycle := attach(t, a, x, prepared(t, []byte("on a cycle"), "x.log"))[0]
+		onOrphan := attach(t, a, orphan, prepared(t, []byte("under a parent that is gone"), "o.log"))[0]
 		// The board takes these tickets out of its tree, or rebuilds it.
 		setRawLabels(t, dir, hidden, []string{task.KindPrefix + task.KindCategory}, nil)
 		setRawLabels(t, dir, closedHidden, []string{task.KindPrefix + task.KindCategory}, nil)
@@ -190,6 +192,7 @@ func TestCleanupReportCountsTicketsTheBoardHides(t *testing.T) {
 		}
 		setRawLabels(t, dir, x, []string{task.ParentPrefix + y}, nil)
 		setRawLabels(t, dir, y, []string{task.ParentPrefix + x}, nil)
+		setRawLabels(t, dir, orphan, []string{task.ParentPrefix + strings.Repeat("ab", 32)}, nil)
 		if err := a.Reload(); err != nil {
 			t.Fatal(err)
 		}
@@ -198,7 +201,7 @@ func TestCleanupReportCountsTicketsTheBoardHides(t *testing.T) {
 		if len(r.Unused) != 0 {
 			t.Fatalf("unused = %+v: a ticket the board hides names them", r.Unused)
 		}
-		for _, f := range []task.File{onHidden, onClosed, onCycle} {
+		for _, f := range []task.File{onHidden, onClosed, onCycle, onOrphan} {
 			c, ok := cleanupByHash(r.Files, f.Hash)
 			if !ok || len(c.Tickets) != 1 || c.Tickets[0] == nil || c.Tickets[0].ID == "" {
 				t.Errorf("%s: %+v, want it on its ticket", f.Name, c)
@@ -210,9 +213,20 @@ func TestCleanupReportCountsTicketsTheBoardHides(t *testing.T) {
 		if c, _ := cleanupByHash(r.Files, onClosed.Hash); !c.Closed {
 			t.Error("a category ticket that is done does not count as closed")
 		}
-		// A ticket outside the tree is shown without a crash or an empty ref.
-		if out := render.CleanupReport(r, render.Options{}); strings.Contains(out, "  open\n") && strings.Contains(out, "  \n") {
-			t.Errorf("an empty ref in:\n%s", out)
+		// Each of the four has a line that ends in its ticket and state.
+		out := render.CleanupReport(r, render.Options{})
+		for name, want := range map[string]struct{ id, state string }{
+			"h.log": {hidden, "open"}, "c.log": {closedHidden, "done"}, "x.log": {x, "open"}, "o.log": {orphan, "open"},
+		} {
+			shown := false
+			for line := range strings.Lines(out) {
+				if strings.Contains(line, "  "+name+"  ") {
+					shown = strings.Contains(line, want.id[:7]+"  ") && strings.HasSuffix(line, "  "+want.state+"\n")
+				}
+			}
+			if !shown {
+				t.Errorf("no line with %s, its ticket and %q in:\n%s", name, want.state, out)
+			}
 		}
 		for _, f := range r.Files {
 			if render.HeaderRef(f.Tickets[0]) == "" {

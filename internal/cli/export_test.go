@@ -50,3 +50,13 @@ func StubViewer(t testing.TB, open func([]task.FileContent) error) {
 	t.Cleanup(func() { openFiles = old })
 	openFiles = open
 }
+
+// RunOnTerminals is Run with stdin given, and whether stdin and stdout count
+// as terminals.
+func RunOnTerminals(args []string, stdin io.Reader, stdout, stderr io.Writer, dir string, stdinIs, stdoutIs bool) int {
+	return runEnv(&env{
+		dir: dir, stdout: stdout, stderr: stderr,
+		stdinTerminal: func(io.Reader) bool { return stdinIs },
+		terminal:      func(w io.Writer) bool { return stdoutIs && w == stdout },
+	}, args, stdin)
+}

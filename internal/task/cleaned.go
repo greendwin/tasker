@@ -60,6 +60,20 @@ func (t *Task) CleanedAt(f File) (when time.Time, ok bool) {
 	return when, ok
 }
 
+// Uncleaned is the ticket's records of the content hash that no mark covers.
+func (t *Task) Uncleaned(hash string) []File {
+	var out []File
+	for _, f := range t.Files {
+		if f.Hash != hash {
+			continue
+		}
+		if _, ok := t.CleanedAt(f); !ok {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // NextAdded is the added time for a new record of hash: now, or just after the
 // latest record and mark of that content on the ticket, so that no mark there
 // covers the new record. After a hostile label it can be a time that ParseFile

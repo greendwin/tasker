@@ -311,7 +311,7 @@ func TestChangeManyKeepsWhatALostRoundBuilt(t *testing.T) {
 		}
 	})
 	reads := boardTreeReads(r, func() {
-		if err := r.changeMany(s, changes); err != nil {
+		if err := r.changeMany(s, changes, ""); err != nil {
 			t.Fatal(err)
 		}
 	})

@@ -3,6 +3,7 @@ package gitbug
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -31,11 +32,29 @@ type Change struct {
 // It writes past the cache, which follows as it does another process's write.
 // Ctrl+C is held only while the board moves: before that nothing has changed.
 func (r *Repo) ChangeMany(changes []Change) error {
-	return r.changeMany(r.board.objects, changes)
+	return r.changeMany(r.board.objects, changes, "")
 }
 
-// changeMany is ChangeMany building the board's folders in store.
-func (r *Repo) changeMany(store objectStore, changes []Change) error {
+// ErrBoardMoved is the refusal of ChangeManyAt and DropFiles: someone wrote to
+// the board since the caller read it.
+var ErrBoardMoved = errors.New("tasker: the board was written to meanwhile")
+
+// ChangeManyAt is ChangeMany while every ticket is as it was at the board
+// commit board, and ErrBoardMoved, with nothing written, when one is not.
+func (r *Repo) ChangeManyAt(board string, changes []Change) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	c, err := r.board.ref.git.ReadCommit(context.Background(), repository.Hash(board))
+	if err != nil {
+		return fmt.Errorf("tasker: reading the board at %s: %w", board, err)
+	}
+	return r.changeMany(r.board.objects, changes, c.TreeHash)
+}
+
+// changeMany is ChangeMany building the board's folders in store; on, when not
+// "", is the only board tree it writes on.
+func (r *Repo) changeMany(store objectStore, changes []Change, on repository.Hash) error {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -64,6 +83,9 @@ func (r *Repo) changeMany(store objectStore, changes []Change) error {
 		return fmt.Sprintf("%s%d %s\n", boardMessagePrefix, len(written), bugsNamespace)
 	}
 	err = r.board.writeBoard(ctx, message, func(root repository.Hash) (repository.Hash, bool, error) {
+		if on != "" && root != on {
+			return "", false, ErrBoardMoved
+		}
 		shards, err := shardTrees(ctx, store, root, bugsNamespace)
 		if err != nil {
 			return "", false, fmt.Errorf("%s: %w", r.board.ref.name(), err)
@@ -106,6 +128,9 @@ func (r *Repo) changeMany(store objectStore, changes []Change) error {
 		}
 		return tree, true, nil
 	})
+	if errors.Is(err, ErrBoardMoved) {
+		return err
+	}
 	if err != nil {
 		return fmt.Errorf("tasker: writing %d tasks: %w", len(changes), err)
 	}

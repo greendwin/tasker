@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/greendwin/tasker/internal/app"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/spf13/cobra"
@@ -272,6 +273,24 @@ func completeStatuses(cmd *cobra.Command, args []string, toComplete string) ([]c
 		names = append(names, s.String())
 	}
 	return nextItems(names, toComplete), noFileNames
+}
+
+// completeFileTypes offers the types of the files on the board, in a
+// comma-separated list, but for those a list or a terminal cannot take.
+func (e *env) completeFileTypes(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	names := []string{"all", "none"}
+	if b := e.boardForCompletion(); b != nil {
+		for _, t := range b.Tasks {
+			for _, f := range t.Files {
+				typ := app.FileType(f)
+				if _, cleaned := t.CleanedAt(f); !cleaned && !strings.Contains(typ, ",") && render.StripControl(typ) == typ {
+					names = append(names, typ)
+				}
+			}
+		}
+	}
+	slices.Sort(names)
+	return nextItems(slices.Compact(names), toComplete), noFileNames
 }
 
 // startingWith is the names that start with prefix.

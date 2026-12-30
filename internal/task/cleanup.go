@@ -1,5 +1,7 @@
 package task
 
+import "time"
+
 // CleanupFile is one content that the cleanup report counts once, however
 // many tickets name it.
 type CleanupFile struct {
@@ -22,4 +24,30 @@ type CleanupReport struct {
 	// Board is the commit of the board that the lists were decided by, so that
 	// whoever deletes by them can check that it is still the board's tip.
 	Board string
+}
+
+// CleanupChoice is what the user asked to clean up.
+type CleanupChoice struct {
+	Hashes         []string // prefixes
+	Closed, Unused bool
+	OlderThan      time.Duration // with Closed; 0 for any age
+	Types          []string      // in lower case, without the dot; nil for all
+}
+
+// CleanupPlan is what was found, for the question, and again for the check
+// after it: its tickets are copies that no later write changes.
+type CleanupPlan struct {
+	Files     []CleanupFile // the size is that of the record for one not Here
+	Choice    CleanupChoice
+	Skipped   CleanupSkipped
+	Leftover  int // cleaned up before, but still here
+	HasRemote bool
+}
+
+// CleanupSkipped counts the files on closed tickets that stay, by reason.
+type CleanupSkipped struct {
+	Shared   int // on an open ticket as well, or under a name of another type
+	TooLate  int // closed or attached too lately
+	Unknown  int // when a ticket was closed is not known
+	Unparsed int // in a record this tasker cannot read as well
 }

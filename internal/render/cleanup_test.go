@@ -170,3 +170,42 @@ func TestCleanupReportEmptyBoard(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestCleanupPlan(t *testing.T) {
+	t.Parallel()
+
+	done, open := ticket("y1", "527a4fb0000", task.StatusCancelled), ticket("d9", "ee243580000", task.StatusInReview)
+	p := task.CleanupPlan{Files: []task.CleanupFile{
+		{Hash: "9523e52" + strings.Repeat("0", 33), Name: "crash.log", Size: 620 << 10, Here: true, Tickets: []*task.Task{done, open}},
+		{Hash: "0877c26" + strings.Repeat("0", 33), Name: "a\nb.png", Size: 41 << 10, Tickets: []*task.Task{done}},
+	}}
+	want := `  9523e52  crash.log  620 KB  y1/527a4fb, d9/ee24358 (open)
+  0877c26  ab.png      41 KB  y1/527a4fb  not on this machine
+
+2 files, 0.7 MB
+1 file is not on this machine; its size is as it was attached
+This cannot be undone.
+`
+	if got := render.CleanupPlan(p, render.Options{}); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	if got := render.CleanupPlan(p, render.Options{Color: true}); !strings.Contains(got, render.NewStyles(true).Warn("(open)")) {
+		t.Errorf("open is not painted: %q", got)
+	}
+}
+
+func TestCleanupSkipped(t *testing.T) {
+	t.Parallel()
+
+	want := `1 file stays: on an open task too, or under a name of another type
+2 files stay: closed or attached too lately
+3 files stay: when their tasks were closed is not known
+1 file stays: also in a record this tasker cannot read
+`
+	if got := render.CleanupSkipped(task.CleanupSkipped{Shared: 1, TooLate: 2, Unknown: 3, Unparsed: 1}); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	if got := render.CleanupSkipped(task.CleanupSkipped{}); got != "" {
+		t.Errorf("nothing skipped: %q", got)
+	}
+}

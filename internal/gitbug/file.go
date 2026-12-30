@@ -105,10 +105,23 @@ func (r *Repo) ReadFileData(hash string, limit int64) ([]byte, error) {
 func (r *Repo) FileRefs() (map[string]bool, error) { return fileRefs(r.board.ref.gitDir) }
 
 // DropFiles deletes the refs of the files, those that are held here. git
-// frees the space itself, at a later gc. It does not look at the board: an
-// attach that lands since the caller did loses its file.
-func (r *Repo) DropFiles(hashes []string) error {
-	return dropFileRefs(r.board.ref.gitDir, hashes, "")
+// frees the space itself, at a later gc. board is the commit of the board by
+// which the caller chose them; it is ErrBoardMoved, and all stay, when the
+// board is elsewhere by now, as an attach may have landed.
+func (r *Repo) DropFiles(hashes []string, board string) error {
+	if len(hashes) == 0 {
+		return nil
+	}
+	if board == "" {
+		return errors.New("tasker: deleting files needs the board they were chosen by")
+	}
+	err := dropFileRefs(r.board.ref.gitDir, hashes, board)
+	if err != nil {
+		if tip, tipErr := r.BoardTip(); tipErr == nil && tip != board {
+			return ErrBoardMoved
+		}
+	}
+	return err
 }
 
 // FileUses is what the board makes of the files its tickets name. When the
@@ -187,8 +200,7 @@ func fileRefs(gitDir string) (map[string]bool, error) {
 }
 
 // dropFileRefs deletes the refs of hashes that fileRefs lists, all or none. It
-// fails, and deletes none, when the board is not at the commit board by then;
-// "" is any.
+// fails, and deletes none, when the board is not at the commit board by then.
 func dropFileRefs(gitDir string, hashes []string, board string) error {
 	if len(hashes) == 0 {
 		return nil
@@ -209,9 +221,7 @@ func dropFileRefs(gitDir string, hashes []string, board string) error {
 	if cmds.Len() == 0 {
 		return nil
 	}
-	if board != "" {
-		cmds.WriteString("verify " + boardRefName + " " + board + "\n")
-	}
+	cmds.WriteString("verify " + boardRefName + " " + board + "\n")
 	if err := updateRefs(gitDir, cmds.String()); err != nil {
 		return fmt.Errorf("tasker: deleting file refs: %w", err)
 	}
