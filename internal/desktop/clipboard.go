@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"runtime"
@@ -46,7 +47,7 @@ const wslPowershell = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell
 func ReadImage(ctx context.Context) ([]byte, error) {
 	return host{
 		goos:     runtime.GOOS,
-		wsl:      runtime.GOOS == "linux" && isWSL(),
+		wsl:      runtime.GOOS == "linux" && isWSL(osRelease),
 		getenv:   os.Getenv,
 		lookPath: exec.LookPath,
 		run:      runCommand,
@@ -80,7 +81,7 @@ func (h host) readWindows(ctx context.Context) ([]byte, error) {
 	}
 	out, exit, err := h.run(ctx, ps, "-NoProfile", "-NonInteractive", "-STA", "-Command", powershellScript)
 	if err != nil {
-		return nil, err
+		return nil, withoutTool("PowerShell", err)
 	}
 	switch exit {
 	case 0:
@@ -93,13 +94,16 @@ func (h host) readWindows(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasker: reading the clipboard: %w", err)
 	}
+	if len(img) == 0 {
+		return nil, ErrNoImage
+	}
 	return img, nil
 }
 
 func (h host) readMac(ctx context.Context) ([]byte, error) {
 	out, exit, err := h.run(ctx, "osascript", "-e", "the clipboard as «class PNGf»")
 	if err != nil {
-		return nil, err
+		return nil, withoutTool("osascript", err)
 	}
 	if exit != 0 {
 		return nil, ErrNoImage
@@ -115,7 +119,19 @@ func (h host) readMac(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tasker: reading the clipboard: %w", err)
 	}
+	if len(img) == 0 {
+		return nil, ErrNoImage
+	}
 	return img, nil
+}
+
+// withoutTool is err, from running the tool that reads the clipboard, or a
+// NoClipboardError when that tool is not there.
+func withoutTool(tool string, err error) error {
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+		return &NoClipboardError{Hint: tool + " was not found; attach a file instead"}
+	}
+	return err
 }
 
 func (h host) readLinux(ctx context.Context) ([]byte, error) {
@@ -167,12 +183,16 @@ func hasLine(b []byte, want string) bool {
 }
 
 // runCommand runs argv without a shell. A program that ran and failed gives its
-// exit code and no error; one that could not run gives the error.
+// exit code and no error; one that could not run gives the error, and one that
+// was stopped because ctx ended gives that of ctx.
 func runCommand(ctx context.Context, argv ...string) ([]byte, int, error) {
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Stdout = &out
 	err := cmd.Run()
+	if err != nil && ctx.Err() != nil {
+		return nil, 0, ctx.Err()
+	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		return out.Bytes(), ee.ExitCode(), nil

@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"flag"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type call struct{ argv []string }
@@ -175,5 +179,122 @@ func TestReadImageNoWay(t *testing.T) {
 				t.Fatalf("calls: %v", *calls)
 			}
 		})
+	}
+}
+
+// TestSleepHelper is no test: TestRunCommandCancelled runs it as a program
+// that does not end by itself.
+func TestSleepHelper(t *testing.T) {
+	t.Parallel()
+	if flag.Arg(0) == "sleep" {
+		time.Sleep(time.Minute)
+	}
+}
+
+// A program killed because the context ended has not told anything about the
+// clipboard.
+func TestRunCommandCancelled(t *testing.T) {
+	t.Parallel()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	_, exit, err := runCommand(ctx, self, "-test.run=^TestSleepHelper$", "sleep")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("runCommand = exit %d, %v; want the context's error", exit, err)
+	}
+}
+
+// The tool that reads the clipboard may be missing: the user is told to attach
+// a file, not that a program was not found.
+func TestReadImageWithoutTheTool(t *testing.T) {
+	t.Parallel()
+	missing := "/no/such/folder/tool"
+	for _, c := range []struct {
+		goos string
+		wsl  bool
+		tool string // what run is asked for, which is not there
+	}{
+		{"linux", true, missing}, // by its full path
+		{"windows", false, "tasker-no-such-tool"},
+		{"darwin", false, "tasker-no-such-tool"},
+	} {
+		h, _ := fakeHost(c.goos, nil, nil, nil)
+		h.wsl = c.wsl
+		h.run = func(ctx context.Context, _ ...string) ([]byte, int, error) { return runCommand(ctx, c.tool) }
+		_, err := h.readImage(context.Background())
+		var nc *NoClipboardError
+		if !errors.As(err, &nc) || !strings.Contains(nc.Hint, "attach a file") {
+			t.Errorf("%s: got %v, want a NoClipboardError that says to attach a file", c.goos, err)
+		}
+	}
+}
+
+func TestReadImageEmptyOutput(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ goos, out string }{
+		{"windows", ""},
+		{"windows", "\r\n"},
+		{"darwin", ""},
+		{"darwin", "«data PNGf»\n"},
+	} {
+		h, _ := fakeHost(c.goos, nil, []string{"powershell.exe"}, func([]string) ([]byte, int, error) {
+			return []byte(c.out), 0, nil
+		})
+		if img, err := h.readImage(context.Background()); !errors.Is(err, ErrNoImage) {
+			t.Errorf("%s, output %q: got %q, %v; want ErrNoImage", c.goos, c.out, img, err)
+		}
+	}
+}
+
+func TestReadImageWindowsFailure(t *testing.T) {
+	t.Parallel()
+	h, _ := fakeHost("windows", nil, []string{"powershell.exe"}, func([]string) ([]byte, int, error) {
+		return nil, 1, nil
+	})
+	_, err := h.readImage(context.Background())
+	if err == nil || errors.Is(err, ErrNoImage) || !strings.Contains(err.Error(), "exited with 1") {
+		t.Errorf("exit 1: got %v, want an error with the exit code", err)
+	}
+}
+
+func TestReadImageMacMalformed(t *testing.T) {
+	t.Parallel()
+	read := func(out string) error {
+		h, _ := fakeHost("darwin", nil, nil, func([]string) ([]byte, int, error) { return []byte(out), 0, nil })
+		_, err := h.readImage(context.Background())
+		return err
+	}
+	for _, out := range []string{"some text", "«data TIFF4D4D»", "«data PNGf8950"} {
+		if err := read(out); !errors.Is(err, ErrNoImage) {
+			t.Errorf("%q: got %v, want ErrNoImage", out, err)
+		}
+	}
+	for _, out := range []string{"«data PNGf895»", "«data PNGfXY»"} {
+		if err := read(out); err == nil || errors.Is(err, ErrNoImage) {
+			t.Errorf("%q: got %v, want an error of its own", out, err)
+		}
+	}
+}
+
+func TestIsWSL(t *testing.T) {
+	t.Parallel()
+	for release, want := range map[string]bool{
+		"6.18.58.1-microsoft-standard-WSL2\n": true,
+		"4.4.0-19041-Microsoft\n":             true,
+		"6.8.0-45-generic\n":                  false,
+	} {
+		file := filepath.Join(t.TempDir(), "osrelease")
+		if err := os.WriteFile(file, []byte(release), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := isWSL(file); got != want {
+			t.Errorf("isWSL of %q = %v, want %v", release, got, want)
+		}
+	}
+	if isWSL(filepath.Join(t.TempDir(), "none")) {
+		t.Error("isWSL without the file")
 	}
 }
