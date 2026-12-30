@@ -429,6 +429,222 @@ func TestSyncKeepsAnImageFileItMayNotRead(t *testing.T) {
 	}
 }
 
+// packImage moves the image, a loose object of dir, into a pack of its own in
+// the folder objects and returns the pack's path without its extension.
+func packImage(t *testing.T, dir, objects, image string) (pack string) {
+	t.Helper()
+	ok(t, os.MkdirAll(filepath.Join(objects, "pack"), 0o755))
+	base := filepath.Join(objects, "pack", "pack")
+	pack = base + "-" + strings.TrimSpace(runGitIn(t, dir, image+"\n", "pack-objects", "-q", base))
+	loseImage(t, dir, image)
+	return pack
+}
+
+// unreadable takes away what may be read of path until the test ends, or until
+// reach is called.
+func unreadable(t *testing.T, path string) (reach func()) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("nothing is unreadable here")
+	}
+	info, err := os.Stat(path)
+	ok(t, err)
+	ok(t, os.Chmod(path, 0))
+	reach = func() { ok(t, os.Chmod(path, info.Mode().Perm())) }
+	t.Cleanup(reach)
+	return reach
+}
+
+// git calls an object missing, and complains of nothing, when it cannot open
+// the pack that has it. The pack may hold the only copy of the image.
+func TestSyncKeepsAnImageInAPackOutOfReach(t *testing.T) {
+	t.Parallel()
+
+	own := func(a string) string { return filepath.Join(a, ".git", "objects") }
+	alternate := func(lines ...string) func(*testing.T, string) string {
+		return func(t *testing.T, a string) string {
+			// The last folder is an alternate of the one before it, and so on.
+			objects := own(a)
+			for _, line := range lines {
+				ok(t, os.MkdirAll(filepath.Join(objects, "info"), 0o755))
+				ok(t, os.WriteFile(filepath.Join(objects, "info", "alternates"),
+					[]byte("# a comment\n\n"+strings.ReplaceAll(line, "DIR", a)+"\n"), 0o644))
+				if objects = strings.ReplaceAll(line, "DIR", a); !filepath.IsAbs(objects) {
+					objects = filepath.Join(own(a), objects)
+				}
+				ok(t, os.MkdirAll(objects, 0o755))
+			}
+			return objects
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		objects func(t *testing.T, a string) string // where the pack is
+		block   func(pack string) string            // what cannot be read
+	}{
+		{"pack", nil, func(pack string) string { return pack + ".pack" }},
+		{"idx", nil, func(pack string) string { return pack + ".idx" }},
+		{"folder", nil, filepath.Dir},
+		{"pack of an alternate", alternate("DIR/other"), func(pack string) string { return pack + ".pack" }},
+		{"idx of a relative alternate", alternate("../../other"), func(pack string) string { return pack + ".idx" }},
+		{"idx of an alternate's alternate", alternate("DIR/other", "DIR/third"), func(pack string) string { return pack + ".idx" }},
+		{"alternates", alternate("DIR/other"), func(pack string) string {
+			return filepath.Join(filepath.Dir(pack), "..", "..", ".git", "objects", "info", "alternates")
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newRemote(t)
+			a, b := newClone(t, remote), newClone(t, remote)
+			writeTask(t, a, "A")
+			syncOK(t, a)
+			syncOK(t, b)
+			id := writeTask(t, b, "B")
+			syncOK(t, b)
+			image := putImages(t, a, 1)[0]
+			objects := own(a)
+			if c.objects != nil {
+				objects = c.objects(t, a)
+			}
+			reach := unreadable(t, c.block(packImage(t, a, objects, image)))
+
+			res := syncImagesOK(t, a, allImages(task.ImageLive))
+			wantReceived(t, res, id)
+			if !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.Contains(w, image+" is out of reach: ") }) {
+				t.Errorf("warnings = %q, want one that names the image", res.Warnings)
+			}
+			reach()
+			if got := refOf(t, a, imageRefPrefix+image); got != image {
+				t.Fatalf("the image's ref is at %q, want %q", got, image)
+			}
+			if res := syncImagesOK(t, a, allImages(task.ImageLive)); res.ImagesSent != 1 || len(res.Warnings) != 0 {
+				t.Errorf("sent %d images, want 1; warnings %q", res.ImagesSent, res.Warnings)
+			}
+		})
+	}
+}
+
+// A pack without its index has data that git does not see.
+func TestSyncKeepsAnImageInAPackWithoutItsIndex(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	image := putImages(t, a, 1)[0]
+	idx := packImage(t, a, filepath.Join(a, ".git", "objects"), image) + ".idx"
+	ok(t, os.Rename(idx, idx+".away"))
+	syncImagesOK(t, a, allImages(task.ImageLive))
+	if got := refOf(t, a, imageRefPrefix+image); got != image {
+		t.Errorf("the image's ref is at %q, want %q", got, image)
+	}
+}
+
+// After a git gc one pack has the board and the images. Whether the board can
+// come without it is git's business; the ref of an image never sent stays, and
+// an error tells of it.
+func TestSyncKeepsAnImageWhenTheOnlyPackIsOutOfReach(t *testing.T) {
+	t.Parallel()
+	for _, ext := range []string{".pack", ".idx"} {
+		for _, noPrompt := range []bool{false, true} {
+			t.Run(fmt.Sprint(ext, " no prompt ", noPrompt), func(t *testing.T) {
+				t.Parallel()
+
+				remote := newRemote(t)
+				a, b := newClone(t, remote), newClone(t, remote)
+				writeTask(t, a, "A")
+				syncOK(t, a)
+				syncOK(t, b)
+				writeTask(t, b, "B")
+				syncOK(t, b)
+				image := putImages(t, a, 1)[0]
+				runGit(t, a, "gc", "-q", "--prune=now")
+				packs, err := filepath.Glob(filepath.Join(a, ".git", "objects", "pack", "*"+ext))
+				ok(t, err)
+				if len(packs) != 1 {
+					t.Fatalf("packs = %q, want one", packs)
+				}
+				reach := unreadable(t, packs[0])
+
+				res, err := Sync(a, SyncOptions{Stderr: io.Discard, NoPrompt: noPrompt, ImageLives: allImages(task.ImageLive)})
+				said := strings.Join(res.Warnings, "\n")
+				if err != nil {
+					said = err.Error()
+				}
+				if !strings.Contains(said, "images: the data of image "+image+" is out of reach: ") {
+					t.Errorf("the sync says %q (error %v), want the image named", said, err)
+				}
+				reach()
+				if got := refOf(t, a, imageRefPrefix+image); got != image {
+					t.Errorf("the image's ref is at %q, want %q", got, image)
+				}
+				if res := syncImagesOK(t, a, allImages(task.ImageLive)); res.ImagesSent != 1 {
+					t.Errorf("sent %d images, want 1", res.ImagesSent)
+				}
+			})
+		}
+	}
+}
+
+// The ref of a lost image goes before the board is fetched again. When that
+// fails too, the error is all there is to tell of it.
+func TestSyncThatFailsTellsOfDroppedImageRefs(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	syncOK(t, b)
+	writeTask(t, b, "B")
+	syncOK(t, b)
+	image := putImages(t, a, 1)[0]
+	loseImage(t, a, image)
+	// Another broken ref, which stays and stops the second fetch.
+	lost := strings.TrimSpace(runGitIn(t, a, "lost", "hash-object", "-w", "--stdin"))
+	runGit(t, a, "update-ref", "refs/other/lost", lost)
+	loseImage(t, a, lost)
+
+	_, err := Sync(a, SyncOptions{Stderr: io.Discard, ImageLives: allImages(task.ImageLive)})
+	if err == nil {
+		t.Fatal("the sync went past the other broken ref")
+	}
+	if !strings.HasPrefix(err.Error(), "tasker: git fetch origin: ") ||
+		!strings.Contains(err.Error(), "; images: the data of 1 image was missing here") {
+		t.Errorf("error = %q, want git's reason and the image", err)
+	}
+	if countRefs(t, a) != 0 {
+		t.Error("the ref of the lost image is still there")
+	}
+}
+
+// So it is when the board comes and a later step fails.
+func TestSyncThatFailsLaterTellsOfDroppedImageRefs(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	syncOK(t, b)
+	writeTask(t, b, "B")
+	syncOK(t, b)
+	writeTask(t, a, "A2")
+	loseImage(t, a, putImages(t, a, 1)[0])
+	ok(t, os.MkdirAll(filepath.Join(remote, "hooks"), 0o755))
+	ok(t, os.WriteFile(filepath.Join(remote, "hooks", "pre-receive"), []byte("#!/bin/sh\nexit 1\n"), 0o755))
+
+	_, err := Sync(a, SyncOptions{Stderr: io.Discard, ImageLives: allImages(task.ImageLive)})
+	if err == nil {
+		t.Fatal("the sync went past the hook")
+	}
+	if n := strings.Count(err.Error(), "images: the data of 1 image was missing here"); n != 1 {
+		t.Errorf("error = %q, want it to tell of the image once", err)
+	}
+}
+
 // Any other broken ref stays, and the sync fails as git does.
 func TestSyncDropsNoOtherBrokenRef(t *testing.T) {
 	t.Parallel()

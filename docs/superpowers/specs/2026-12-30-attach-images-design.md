@@ -136,8 +136,10 @@ come back.
   same; the next sync tries again. Ctrl+C stops it like the rest of the sync.
 - git receives nothing while an image ref has no readable object. The ref is dropped when the data
   is gone; a damaged file is set aside first, and the image fetched again. When the data is there
-  but out of reach, the ref stays. The board arrives in each case, with a warning; only an object
-  file that may not be opened still stops it. (changed after the final review)
+  but out of reach, the ref stays. A pack or an alternate that cannot be read counts as out of
+  reach: git calls what is in it missing. The board arrives, with a warning, unless git needs what
+  it cannot read: an object file that may not be opened, or a pack with the board in it. The error
+  then says what became of the images. (changed after the final review)
 - The output says how many images were sent and received, only when there were any **(call)**.
 
 ## CLI

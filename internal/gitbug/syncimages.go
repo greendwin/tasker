@@ -7,11 +7,13 @@ package gitbug
 
 import (
 	"bytes"
+	"cmp"
 	"compress/zlib"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -426,7 +428,8 @@ func objectKinds(gitDir string, hashes []string) (map[string]string, error) {
 //
 // A damaged object is set aside first, and is gone then. One that git cannot
 // reach may be the only copy of an image, so its ref stays, and outOfReach is
-// set.
+// set. git says missing of both: an object counts as gone only when every
+// place it could be in can be read.
 func (s *syncer) mendImages() (mended, outOfReach bool, err error) {
 	gitDir := s.objs.gitDir
 	code, out, stderr, err := gitExit(gitDir, "for-each-ref", "--format=%(objectname) %(refname)", imageRefPrefix)
@@ -446,6 +449,11 @@ func (s *syncer) mendImages() (mended, outOfReach bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
+	var stores []string
+	var hidden error // why an object that git calls missing may be here
+	if len(kinds) < len(named) {
+		stores, hidden = objectStores(gitDir)
+	}
 	var drop strings.Builder
 	var damaged, unread []string
 	var why string // of the first unread
@@ -458,14 +466,18 @@ func (s *syncer) mendImages() (mended, outOfReach bool, err error) {
 		if err != nil {
 			return false, false, err
 		}
-		if complaint != "" && setDamagedAside(gitDir, h) {
+		aside := complaint != "" && setDamagedAside(gitDir, h)
+		if aside {
 			damaged = append(damaged, h)
 			// A pack may have it as well.
 			if here, complaint, err = askObject(gitDir, h); err != nil {
 				return false, false, err
 			}
-		} else if complaint == "" && !here {
-			lost++
+		}
+		if !here && complaint == "" {
+			if err := cmp.Or(hidden, looseGone(stores, h)); err != nil {
+				complaint = err.Error()
+			}
 		}
 		switch {
 		case here:
@@ -474,6 +486,9 @@ func (s *syncer) mendImages() (mended, outOfReach bool, err error) {
 				why = complaint
 			}
 		default:
+			if !aside {
+				lost++
+			}
 			drop.WriteString("option no-deref\ndelete " + imageRefPrefix + h + " " + h + "\n")
 		}
 	}
@@ -482,6 +497,8 @@ func (s *syncer) mendImages() (mended, outOfReach bool, err error) {
 			return false, false, fmt.Errorf("tasker: deleting refs of lost images: %w", err)
 		}
 	}
+	said := len(s.res.Warnings)
+	defer func() { s.mended = append(s.mended, s.res.Warnings[said:]...) }()
 	again := "; sync fetches what is still in use and on " + s.remote
 	if lost > 0 {
 		s.warnImages("the data of " + counted(lost, "image was", "images were") + " missing here" + again)
@@ -503,6 +520,120 @@ func askObject(gitDir, hash string) (here bool, complaint string, err error) {
 		return false, "", fmt.Errorf("tasker: %w", err)
 	}
 	return !strings.HasSuffix(strings.TrimSpace(out), " missing"), strings.TrimSpace(complaint), nil
+}
+
+// objectStores is the folders git looks for the objects of gitDir in: its own
+// and its alternates, and theirs in turn. The error is why an object may be in
+// one of them that git does not see: git says nothing of a pack it cannot open.
+func objectStores(gitDir string) ([]string, error) {
+	if os.Getenv("GIT_OBJECT_DIRECTORY") != "" {
+		return nil, errors.New("GIT_OBJECT_DIRECTORY names another place for objects")
+	}
+	queue := []string{filepath.Join(gitDir, "objects")}
+	if env := os.Getenv("GIT_ALTERNATE_OBJECT_DIRECTORIES"); env != "" {
+		for dir := range strings.SplitSeq(env, string(os.PathListSeparator)) {
+			if dir != "" {
+				queue = append(queue, dir)
+			}
+		}
+	}
+	var stores []string
+	for ; len(queue) > 0; queue = queue[1:] {
+		// Without symlinks a folder has one name, and a cycle ends.
+		dir, err := filepath.EvalSymlinks(queue[0])
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(stores, dir) {
+			continue
+		}
+		stores = append(stores, dir)
+		if err := packsReadable(filepath.Join(dir, "pack")); err != nil {
+			return nil, err
+		}
+		others, err := alternatesOf(dir)
+		if err != nil {
+			return nil, err
+		}
+		queue = append(queue, others...)
+	}
+	return stores, nil
+}
+
+// alternatesOf reads which other folders the object folder dir borrows from. A
+// path that git quotes is taken as it stands, and then is not found.
+func alternatesOf(dir string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "info", "alternates"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var others []string
+	for line := range strings.SplitSeq(string(data), "\n") {
+		switch {
+		case line == "" || line[0] == '#':
+		case filepath.IsAbs(line):
+			others = append(others, line)
+		default:
+			others = append(others, filepath.Join(dir, line))
+		}
+	}
+	return others, nil
+}
+
+// packsReadable is an error when git may not see all that the packs in dir
+// hold: one cannot be read, or lacks its index.
+func packsReadable(dir string) error {
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		name, isPack := strings.CutSuffix(f.Name(), ".pack")
+		if !isPack && !strings.HasSuffix(name, ".idx") {
+			continue
+		}
+		if err := readable(filepath.Join(dir, f.Name())); err != nil {
+			return err
+		}
+		if isPack {
+			if err := readable(filepath.Join(dir, name+".idx")); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// readable is an error when the file cannot be opened and read, or is empty.
+func readable(file string) error {
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err := f.Read(make([]byte, 1)); err != nil {
+		return fmt.Errorf("read %s: %w", file, err)
+	}
+	return nil
+}
+
+// looseGone is an error unless each of stores surely has no file of the object.
+func looseGone(stores []string, hash string) error {
+	for _, dir := range stores {
+		file := filepath.Join(dir, hash[:2], hash[2:])
+		if _, err := os.Lstat(file); err == nil {
+			return errors.New(file + " is there, but git does not find it")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // setDamagedAside renames the file of an object whose content is not that of

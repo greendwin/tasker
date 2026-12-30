@@ -250,7 +250,7 @@ func (s *syncer) rounds(ctx context.Context) (SyncResult, error) {
 			return SyncResult{}, interrupted(err)
 		}
 		if err != nil {
-			return res, err
+			return res, s.withMended(err)
 		}
 		if done {
 			if err := s.finishImages(ctx); err != nil {
@@ -262,6 +262,19 @@ func (s *syncer) rounds(ctx context.Context) (SyncResult, error) {
 	return SyncResult{}, &syncKeptChangingError{remote: s.remote}
 }
 
+// withMended is err with what became of image refs before it: only a sync that
+// ends well shows its warnings, and one whose merge failed.
+func (s *syncer) withMended(err error) error {
+	if _, ok := errors.AsType[*MergeFailedError](err); ok || len(s.mended) == 0 {
+		return err
+	}
+	sep := "; "
+	if strings.Contains(err.Error(), "\n") {
+		sep = "\n"
+	}
+	return fmt.Errorf("%w%s%s", err, sep, strings.Join(s.mended, "; "))
+}
+
 // syncer is one sync against one remote.
 type syncer struct {
 	objs   repoObjects
@@ -271,6 +284,8 @@ type syncer struct {
 	progress bool
 	// scratch is this sync's own scratch namespace, without the refs/ prefix.
 	scratch string
+	// mended is the warnings of mendImages.
+	mended []string
 	// res is what the sync's rounds have done so far.
 	res SyncResult
 	// afterMerge is SyncOptions.AfterMerge.
