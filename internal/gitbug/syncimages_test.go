@@ -150,6 +150,158 @@ func TestSyncDeletesNothingWhenTheRemoteMovedOn(t *testing.T) {
 	}
 }
 
+// Between the last look at the remote and the deletion come other image steps,
+// which may take long. A board that arrives there meanwhile may use the image
+// again, and this clone's board cannot tell.
+func TestSyncDeletesNothingWhenTheRemoteMovesMeanwhile(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		during int // which question the remote's board moves in
+		only   bool
+	}{
+		{"at the first question", 1, false},
+		{"right before the deletion", 2, false},
+		{"with the image here alone", 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			remote := newRemote(t)
+			a, b := newClone(t, remote), newClone(t, remote)
+			writeTask(t, a, "A")
+			hash := putImages(t, a, 1)[0]
+			syncImagesOK(t, a, allImages(task.ImageLive))
+			syncOK(t, b)
+			onRemote := 1
+			if tc.only {
+				runGit(t, remote, "update-ref", "-d", imageRefPrefix+hash)
+				onRemote = 0
+			}
+			asked, moved := 0, ""
+			res := syncImagesOK(t, a, func(hashes []string) (map[string]task.ImageLife, error) {
+				if asked++; asked == tc.during {
+					writeTask(t, b, "B")
+					syncOK(t, b)
+					moved = refOf(t, remote, boardRefName)
+				}
+				return allImages(task.ImageDead)(hashes)
+			})
+			if countRefs(t, remote) != onRemote || countRefs(t, a) != 1 || len(res.Warnings) != 0 {
+				t.Errorf("the remote has %d and A %d, want %d and 1; warnings %q", countRefs(t, remote), countRefs(t, a), onRemote, res.Warnings)
+			}
+			if got := refOf(t, remote, boardRefName); moved == "" || got != moved {
+				t.Errorf("the remote's board is at %q, want B's %q", got, moved)
+			}
+			syncImagesOK(t, a, allImages(task.ImageDead))
+			if countRefs(t, remote) != 0 || countRefs(t, a) != 0 {
+				t.Error("the next sync left the image")
+			}
+		})
+	}
+}
+
+// Without atomic pushes the deletion cannot be tied to the board.
+func TestSyncDeletesNothingWithoutAtomicPush(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	runGit(t, remote, "config", "receive.advertiseAtomic", "false")
+	a := newClone(t, remote)
+	id := writeTask(t, a, "A")
+	putImages(t, a, 1)
+	res := syncImagesOK(t, a, allImages(task.ImageLive))
+	wantSent(t, res, id)
+	res = syncImagesOK(t, a, allImages(task.ImageDead))
+	if countRefs(t, remote) != 1 || countRefs(t, a) != 1 {
+		t.Errorf("the remote has %d and A %d, want both to keep the image", countRefs(t, remote), countRefs(t, a))
+	}
+	if len(res.Warnings) != 1 || !strings.HasPrefix(res.Warnings[0], "images: ") {
+		t.Errorf("warnings = %q, want one of images", res.Warnings)
+	}
+}
+
+// loseImage removes the data of an image from dir and leaves its ref.
+func loseImage(t *testing.T, dir, hash string) (object string) {
+	t.Helper()
+	object = filepath.Join(dir, ".git", "objects", hash[:2], hash[2:])
+	ok(t, os.Chmod(object, 0o644)) // Windows does not remove a read-only file
+	ok(t, os.Remove(object))
+	return object
+}
+
+// git refuses to fetch while a ref's object is missing. The ref holds nothing,
+// so it goes, and the image comes back from the remote.
+func TestSyncReceivesPastALostImage(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	hashes := putImages(t, a, 2)
+	syncImagesOK(t, a, allImages(task.ImageLive))
+	syncOK(t, b)
+	id := writeTask(t, b, "B")
+	syncOK(t, b)
+	loseImage(t, a, hashes[0])
+
+	res := syncImagesOK(t, a, allImages(task.ImageLive))
+	wantReceived(t, res, id)
+	if res.ImagesReceived != 1 || countRefs(t, a) != 2 {
+		t.Errorf("received %d images, A has %d, want 1 and 2", res.ImagesReceived, countRefs(t, a))
+	}
+	if got := runGit(t, a, "cat-file", "blob", hashes[0]); got != "picture 0" {
+		t.Errorf("the image reads %q", got)
+	}
+	if len(res.Warnings) != 1 || !strings.HasPrefix(res.Warnings[0], "images: ") {
+		t.Errorf("warnings = %q, want one of images", res.Warnings)
+	}
+}
+
+// Any other broken ref stays, and the sync fails as git does.
+func TestSyncDropsNoOtherBrokenRef(t *testing.T) {
+	t.Parallel()
+
+	lost := strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		name  string
+		spoil func(t *testing.T, dir, image string) (ref string)
+	}{
+		{"misnamed", func(t *testing.T, dir, _ string) string { return imageRefPrefix + strings.Repeat("a", 40) }},
+		{"elsewhere", func(t *testing.T, dir, _ string) string { return "refs/heads/" + lost }},
+		{"damaged object", func(t *testing.T, dir, image string) string {
+			ok(t, os.WriteFile(loseImage(t, dir, image), nil, 0o644))
+			return ""
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			remote := newRemote(t)
+			a, b := newClone(t, remote), newClone(t, remote)
+			writeTask(t, a, "A")
+			image := putImages(t, a, 1)[0]
+			syncImagesOK(t, a, allImages(task.ImageLive))
+			syncOK(t, b)
+			writeTask(t, b, "B")
+			syncOK(t, b)
+			if ref := tc.spoil(t, a, image); ref != "" {
+				file := filepath.Join(a, ".git", filepath.FromSlash(ref))
+				ok(t, os.MkdirAll(filepath.Dir(file), 0o755))
+				ok(t, os.WriteFile(file, []byte(lost+"\n"), 0o644))
+			}
+			names := func() string { return runGit(t, a, "for-each-ref", "--format=%(refname) %(objectname)") }
+			before := names()
+			_, err := Sync(a, SyncOptions{Stderr: io.Discard, ImageLives: allImages(task.ImageLive)})
+			if err == nil || !strings.HasPrefix(err.Error(), "tasker: git fetch origin: ") {
+				t.Errorf("err = %v, want git's failure to fetch", err)
+			}
+			if got := names(); got != before {
+				t.Errorf("refs are\n%s\nwant\n%s", got, before)
+			}
+		})
+	}
+}
+
 // Refs in the images' place that are no images: a commit under its own hash,
 // and a ref not named by what it points at.
 func TestSyncLeavesRefsThatAreNoImages(t *testing.T) {

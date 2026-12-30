@@ -345,9 +345,7 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 	if err != nil {
 		return SyncResult{}, false, err
 	}
-	if _, err := gitNet(ctx, s.objs.gitDir, s.io, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags",
-		"--no-recurse-submodules", "--refmap=", "--end-of-options", s.remote,
-		"+"+boardRefName+"*:refs/"+s.scratch+"/"+boardRefKey+"*"); err != nil {
+	if err := s.fetchBoard(ctx); err != nil {
 		return SyncResult{}, false, netFailed(s.remote, err)
 	}
 	remoteTip, err := optionalRef(ctx, s.objs.objects, s.scratch, boardRefKey)
@@ -387,6 +385,27 @@ func (s *syncer) round(ctx context.Context, round int) (res SyncResult, done boo
 		return s.push(ctx, local, remoteTip, tracking)
 	}
 	return s.merge(ctx, local, remoteTip)
+}
+
+// fetchBoard fetches the remote's board into the scratch namespace. An image
+// ref whose object is missing makes git refuse, so after a failure of no known
+// kind such refs are dropped and the fetch tried once more.
+func (s *syncer) fetchBoard(ctx context.Context) error {
+	fetch := func() error {
+		_, err := gitNet(ctx, s.objs.gitDir, s.io, "fetch", "--quiet", "--no-write-fetch-head", "--no-tags",
+			"--no-recurse-submodules", "--refmap=", "--end-of-options", s.remote,
+			"+"+boardRefName+"*:refs/"+s.scratch+"/"+boardRefKey+"*")
+		return err
+	}
+	err := fetch()
+	var ne *netError
+	if !errors.As(err, &ne) || ne.failure.kind != failNone || ctx.Err() != nil || s.imageLives == nil {
+		return err
+	}
+	if dropped, dropErr := s.dropLostImages(); dropErr != nil || !dropped {
+		return err // git's own reason tells more
+	}
+	return fetch()
 }
 
 // fastForward moves the board from local to the fetched remoteTip, refusing a
