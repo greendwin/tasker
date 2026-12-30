@@ -156,7 +156,8 @@ func (b *boardRef) commitParents(ctx context.Context, tree repository.Hash, pare
 // (see leftLocks), and dropped by the next try that finds it in its way, in this
 // move or a later one. UpdateRef gives up on a lock others hold
 // after a second, which busy writers can exceed on a loaded machine; move goes
-// on for lockWaitWindow. So a move can take several seconds.
+// on until the lock looks left behind (see lockWait). So a move can take many
+// seconds.
 //
 // next must be a commit this process made or had: a lock that holds it is then
 // this process's. See moveShared for others.
@@ -181,7 +182,7 @@ func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own b
 		duringMove()
 	}
 	lock := filepath.Join(b.gitDir, filepath.FromSlash(b.name())+".lock")
-	lockDeadline := time.Now().Add(lockWaitWindow)
+	others := lockWait{began: time.Now()}
 	var deadline time.Time // of the refused renames, from the first
 	for {
 		err := b.git.UpdateRef(ctx, b.ns, b.key, old, next)
@@ -189,7 +190,12 @@ func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own b
 			return nil
 		}
 		if lockHeld(err) {
-			if leftLocks.drop(lock) || time.Now().Before(lockDeadline) {
+			if leftLocks.drop(lock) {
+				continue
+			}
+			from := time.Now()
+			held, readErr := readShared(lock)
+			if !others.stale(from, time.Now(), held, readErr == nil) {
 				continue // UpdateRef paused between its own tries
 			}
 		} else if own && !dropOwnLockSoon(lock, next) { // this try had the lock
@@ -265,6 +271,32 @@ func (l *lockLeftovers) drop(lock string) bool {
 	return true
 }
 
+// lockWait tells a lock left behind from one that writers take in turn. A lock
+// holds the commit its writer moves the ref to, so another content is another
+// writer. Time alone does not tell: on a loaded Windows machine one file
+// operation can take seconds, the holder's as well as ours.
+type lockWait struct {
+	began time.Time
+	// since is when held was first read, zero while no lock is known.
+	since time.Time
+	held  string
+}
+
+// stale takes in a look at the lock, made between from and to, which read held;
+// ok is false when there was no lock to read. It reports whether to give up:
+// the same lock was there lockWaitWindow ago, or the wait took lockWaitMost.
+func (w *lockWait) stale(from, to time.Time, held string, ok bool) bool {
+	switch {
+	case !ok:
+		w.since = time.Time{}
+	case w.since.IsZero() || held != w.held:
+		w.since, w.held = to, held
+	case from.Sub(w.since) >= lockWaitWindow:
+		return true
+	}
+	return from.Sub(w.began) >= lockWaitMost
+}
+
 // lockHeld reports whether err is UpdateRef giving up on a lock file that
 // stayed. git-bug has no error value for it.
 func lockHeld(err error) bool {
@@ -272,9 +304,11 @@ func lockHeld(err error) bool {
 }
 
 const (
-	// lockWaitWindow bounds how long move waits for a lock others hold; a lock
-	// a crash left behind delays the error that names it by as much.
+	// lockWaitWindow is how long one and the same lock may stay before move
+	// takes it for left behind; the error that names it is delayed by as much.
 	lockWaitWindow = 5 * time.Second
+	// lockWaitMost bounds how long move waits while others take the lock in turn.
+	lockWaitMost = 30 * time.Second
 	// renameRetryWindow bounds how long move waits out a refused rename; a
 	// reader holds the ref for microseconds, so running out means it stays
 	// refused (a read-only ref, say).
