@@ -84,6 +84,7 @@ come back.
   the same as before; only faint tints on the edges of zoomed letters differ.
 - Whichever is smaller is stored, the shrunk image or the given file **(call)**.
 - `--original` stores the file as it is.
+- An animated PNG is stored as given, like a GIF, within the same limits.
 - Accepted: PNG, JPEG and GIF, recognised by content, not by name **(call)**. Anything else
   is refused with the list of what is accepted.
 - What would be stored may be at most 1 MB, `--original` too; a larger one is refused with

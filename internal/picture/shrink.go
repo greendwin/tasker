@@ -21,6 +21,10 @@ const (
 	flatShare = 2000
 )
 
+// maxTally is the most colours counted at once while looking for flat ones. It
+// has to be above flatShare, or a flat colour could be pushed out.
+const maxTally = 2 * flatShare
+
 // shrink re-encodes an image as a PNG with at most maxColours colours. There is
 // no dithering: it blurs text and makes the file larger.
 func shrink(data []byte) ([]byte, error) {
@@ -121,24 +125,15 @@ func classOf(alpha uint8) alphaClass {
 // shades, such as a panel and the page around it, would share a histogram cell
 // and come out as one, so these keep a palette entry of their own.
 func flatColours(pix []uint8) []color.NRGBA {
-	// Only pixels equal to their left neighbour count: a flat area is made of
-	// them, and a photo, with its millions of colours, has few.
-	counts := make(map[color.NRGBA]int)
-	last, run := at(pix, 0), 0
-	flush := func() {
-		if run > 0 {
-			counts[last] += run
+	candidates := make(tally)
+	eachRun(pix, candidates.add)
+	// The tally only says which colours can be flat; now count those exactly.
+	counts := make(map[color.NRGBA]int, len(candidates))
+	eachRun(pix, func(c color.NRGBA, n int) {
+		if _, ok := candidates[c]; ok {
+			counts[c] += n
 		}
-	}
-	for i := 1; i < len(pix)/4; i++ {
-		if c := at(pix, i); c == last {
-			run++
-		} else {
-			flush()
-			last, run = c, 0
-		}
-	}
-	flush()
+	})
 
 	var flat []color.NRGBA
 	for c, n := range counts {
@@ -150,6 +145,57 @@ func flatColours(pix []uint8) []color.NRGBA {
 		return cmp.Or(cmp.Compare(counts[b], counts[a]), cmp.Compare(packed(a), packed(b)))
 	})
 	return flat[:min(len(flat), maxFlat)]
+}
+
+// eachRun calls f for each run of one colour, with the number of its pixels
+// that equal their left neighbour. A flat area is made of such pixels, and a
+// photo, with its millions of colours, has few.
+func eachRun(pix []uint8, f func(c color.NRGBA, n int)) {
+	last, run := at(pix, 0), 0
+	for i := 1; i < len(pix)/4; i++ {
+		c := at(pix, i)
+		if c == last {
+			run++
+			continue
+		}
+		if run > 0 {
+			f(last, run)
+		}
+		last, run = c, 0
+	}
+	if run > 0 {
+		f(last, run)
+	}
+}
+
+// tally finds the common colours without holding all of them, since a crafted
+// image can have a new colour every two pixels (the Misra-Gries method). Any
+// colour that makes up more than one pixel in maxTally of those added stays in
+// it; the counts are too low once something was pushed out.
+type tally map[color.NRGBA]int
+
+func (t tally) add(c color.NRGBA, n int) {
+	if _, ok := t[c]; ok || len(t) < maxTally {
+		t[c] += n
+		return
+	}
+	// Full: take the same from every colour, the new one included, until one of
+	// them is gone.
+	least := n
+	for _, have := range t {
+		if least == 1 {
+			break
+		}
+		least = min(least, have)
+	}
+	for have := range t {
+		if t[have] -= least; t[have] == 0 {
+			delete(t, have)
+		}
+	}
+	if n > least {
+		t[c] = n - least
+	}
 }
 
 // at returns pixel i. The colour of an invisible pixel does not matter, so all

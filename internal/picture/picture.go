@@ -11,6 +11,7 @@ import (
 	_ "image/gif" // registered for image.DecodeConfig
 	_ "image/jpeg"
 	_ "image/png"
+	"iter"
 )
 
 // Format is an image format that can be attached.
@@ -43,6 +44,10 @@ const (
 	MaxStored = 1 << 20
 	// MaxPixels keeps a small file from unpacking into gigabytes.
 	MaxPixels = 50_000_000
+	// maxScans is the most passes over the pixels a JPEG may ask for. A pass can
+	// take a few bytes and still walk the whole image; progressive photos have
+	// about 10.
+	maxScans = 32
 )
 
 // ErrUnknownFormat is returned for data that is not an image of an accepted
@@ -82,12 +87,18 @@ func Prepare(data []byte, name string, original bool) (Prepared, error) {
 	if err != nil {
 		return Prepared{}, damaged(err)
 	}
+	if cfg.Width < 1 || cfg.Height < 1 {
+		return Prepared{}, fmt.Errorf("tasker: the image is %dx%d; it has no pixels", cfg.Width, cfg.Height)
+	}
 	if int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
 		return Prepared{}, fmt.Errorf("tasker: the image is %dx%d; the limit is %d megapixels",
 			cfg.Width, cfg.Height, MaxPixels/1_000_000)
 	}
 
 	if !original && shrinkable(data, format) {
+		if n := scans(data, format); n > maxScans {
+			return Prepared{}, fmt.Errorf("tasker: the JPEG has %d scans; the limit is %d", n, maxScans)
+		}
 		small, err := shrink(data)
 		if err != nil {
 			return Prepared{}, damaged(err)
@@ -113,30 +124,96 @@ func damaged(err error) error {
 }
 
 // shrinkable is false for a GIF, which has at most 256 colours already and may
-// be animated, and for a photo that would lose its rotation with its EXIF data.
+// be animated, for an animated PNG, and for a photo that would lose its rotation
+// with its EXIF data.
 func shrinkable(data []byte, format Format) bool {
-	return format == PNG || format == JPEG && !rotated(data)
+	switch format {
+	case PNG:
+		return !animatedPNG(data)
+	case JPEG:
+		return !rotated(data)
+	}
+	return false
+}
+
+// animatedPNG looks for the chunk that announces an animation; it has to come
+// before the pixels.
+func animatedPNG(data []byte) bool {
+	const signature, around = 8, 12 // a chunk has a length, a type and a checksum around its data
+	for rest := data[min(signature, len(data)):]; len(rest) >= around; {
+		size := uint64(binary.BigEndian.Uint32(rest)) + around
+		switch string(rest[4:8]) {
+		case "acTL":
+			return true
+		case "IDAT":
+			return false
+		}
+		if size > uint64(len(rest)) {
+			return false
+		}
+		rest = rest[size:]
+	}
+	return false
+}
+
+// JPEG markers.
+const (
+	restart0    = 0xd0
+	restart7    = 0xd7
+	endOfImage  = 0xd9
+	startOfScan = 0xda
+	app1        = 0xe1
+)
+
+// segments yields the marker and the content of each segment of a JPEG. It
+// steps the way image/jpeg does: what follows the header of a scan is skipped
+// up to the next marker, so no scan that would be decoded is missed, and
+// lookalikes inside a segment or behind the end do not count.
+func segments(data []byte) iter.Seq2[byte, []byte] {
+	return func(yield func(byte, []byte) bool) {
+		for i := 2; i+1 < len(data); {
+			marker := data[i+1]
+			switch {
+			case data[i] != 0xff, marker == 0xff: // pixels, or padding
+				i++
+				continue
+			case marker == 0, restart0 <= marker && marker <= restart7:
+				i += 2
+				continue
+			case marker == endOfImage || i+4 > len(data):
+				return
+			}
+			size := int(binary.BigEndian.Uint16(data[i+2:]))
+			end := i + 2 + size
+			if size < 2 || end > len(data) || !yield(marker, data[i+4:end]) {
+				return
+			}
+			i = end
+		}
+	}
+}
+
+func scans(data []byte, format Format) int {
+	n := 0
+	if format == JPEG {
+		for marker := range segments(data) {
+			if marker == startOfScan {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // rotated reports whether a JPEG asks its viewer to turn or mirror it.
 func rotated(data []byte) bool {
-	const (
-		app1        = 0xe1
-		startOfScan = 0xda
-	)
-	for rest := data[min(2, len(data)):]; len(rest) >= 4 && rest[0] == 0xff; {
-		if rest[1] == 0xff { // padding before a marker
-			rest = rest[1:]
-			continue
-		}
-		size := 2 + int(binary.BigEndian.Uint16(rest[2:]))
-		if rest[1] == startOfScan || size > len(rest) {
+	for marker, content := range segments(data) {
+		if marker == startOfScan {
 			return false
 		}
-		if exif, ok := bytes.CutPrefix(rest[4:max(size, 4)], []byte("Exif\x00\x00")); ok && rest[1] == app1 {
+		if exif, ok := bytes.CutPrefix(content, []byte("Exif\x00\x00")); ok && marker == app1 {
 			return orientation(exif) > 1
 		}
-		rest = rest[size:]
 	}
 	return false
 }
