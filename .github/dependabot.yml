@@ -1,0 +1,12 @@
+# Keeps the actions that the workflows pin by commit up to date: one pull
+# request a month with all updates, which change the commit and its version
+# comment. Go modules are updated by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
