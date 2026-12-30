@@ -123,11 +123,15 @@ come back.
 
 ## Sync
 
-- Order: receive and merge the board, send the live images the remote lacks, send the board,
-  fetch the live images missing here, delete what is no longer live. Images go before the
+- Order: receive and merge the board, send the images its tickets name and the remote lacks, send
+  the board, fetch the live images missing here, delete what is no longer live. Images go before the
   board so that a received ticket does not name an image nobody has sent.
 - The image steps also run when the boards are already equal.
-- Only live images are sent, so a clone with old refs does not bring deleted ones back.
+- Only images that a ticket on the board names now are sent, those of tickets closed less than 14
+  days ago included: an image removed, replaced or undone, or whose ticket was deleted, before it
+  was ever synced does not leave this machine. The 14 days go on deciding when a ref is deleted,
+  here and on the remote. A clone with old refs does not bring deleted ones back.
+  (changed after the final review)
 - An image step that fails is a warning in the sync's result, and the board syncs all the
   same; the next sync tries again. Ctrl+C stops it like the rest of the sync.
 - The output says how many images were sent and received, only when there were any **(call)**.

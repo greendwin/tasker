@@ -31,7 +31,7 @@ func wantLife(t *testing.T, dir, hash string, now time.Time, want task.ImageLife
 	ok(t, err)
 	got, listed := lives[hash]
 	if !listed || got != want {
-		names := map[task.ImageLife]string{task.ImageUnknown: "unknown", task.ImageLive: "live", task.ImageDead: "dead"}
+		names := map[task.ImageLife]string{task.ImageUnknown: "unknown", task.ImageLive: "live", task.ImageSpare: "spare", task.ImageDead: "dead"}
 		t.Errorf("%+.1f days from now: %s (listed %v), want %s", time.Until(now).Hours()/24, names[got], listed, names[want])
 	}
 }
@@ -81,42 +81,43 @@ func TestImageLives(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		do   func(t *testing.T, r *Repo, id, label string)
-		late task.ImageLife // at +15 days; at +13 every one is live
+		mid  task.ImageLife // at +13 days
+		late task.ImageLife // at +15 days
 	}{
 		{"open", func(t *testing.T, r *Repo, id, label string) {
 			ok(t, r.SetLabels(id, []string{label}, nil))
-		}, task.ImageLive},
+		}, task.ImageLive, task.ImageLive},
 		{"in review", func(t *testing.T, r *Repo, id, label string) {
 			ok(t, r.SetLabels(id, []string{label, "t:status:in-review"}, nil))
-		}, task.ImageLive},
+		}, task.ImageLive, task.ImageLive},
 		{"closed", func(t *testing.T, r *Repo, id, label string) {
 			ok(t, r.SetLabels(id, []string{label}, nil))
 			ok(t, r.SetClosed(id, true))
-		}, task.ImageDead},
+		}, task.ImageLive, task.ImageDead},
 		{"cancelled", func(t *testing.T, r *Repo, id, label string) {
 			ok(t, r.SetLabels(id, []string{label, "t:status:cancelled"}, nil))
 			ok(t, r.SetClosed(id, true))
-		}, task.ImageDead},
+		}, task.ImageLive, task.ImageDead},
 		{"reopened", func(t *testing.T, r *Repo, id, label string) {
 			ok(t, r.SetLabels(id, []string{label}, nil))
 			ok(t, r.SetClosed(id, true))
 			ok(t, r.SetClosed(id, false))
-		}, task.ImageLive},
+		}, task.ImageLive, task.ImageLive},
 		{"label removed", func(t *testing.T, r *Repo, id, label string) {
 			ok(t, r.SetLabels(id, []string{label}, nil))
 			ok(t, r.SetLabels(id, nil, []string{label}))
-		}, task.ImageDead},
+		}, task.ImageSpare, task.ImageDead},
 		{"attached to a closed task", func(t *testing.T, r *Repo, id, label string) {
 			closeAt(t, r, id, time.Now().Add(-10*day))
 			ok(t, r.SetLabels(id, []string{label}, nil))
-		}, task.ImageDead},
+		}, task.ImageLive, task.ImageDead},
 		{"task deleted", func(t *testing.T, r *Repo, id, label string) {
 			ok(t, r.SetLabels(id, []string{label}, nil))
 			ok(t, r.Remove(id))
-		}, task.ImageDead},
+		}, task.ImageSpare, task.ImageDead},
 		{"broken record on an open task", func(t *testing.T, r *Repo, id, label string) {
 			ok(t, r.SetLabels(id, []string{label + "%zz"}, nil))
-		}, task.ImageLive},
+		}, task.ImageLive, task.ImageLive},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -124,7 +125,7 @@ func TestImageLives(t *testing.T) {
 			r := openJournal(t, dir)
 			hash := storeImage(t, r, "picture")
 			tc.do(t, r, create(t, r, "A"), imageLabel(hash))
-			wantLife(t, dir, hash, time.Now().Add(13*day), task.ImageLive)
+			wantLife(t, dir, hash, time.Now().Add(13*day), tc.mid)
 			wantLife(t, dir, hash, time.Now().Add(15*day), tc.late)
 		})
 	}
@@ -244,13 +245,16 @@ func TestImageLivesWithAnUnreadableTask(t *testing.T) {
 			t.Parallel()
 			dir := testrepo.New(t)
 			r := openJournal(t, dir)
-			hash := storeImage(t, r, "picture")
-			a, other := create(t, r, "A", imageLabel(hash)), create(t, r, "Other")
+			hash, others := storeImage(t, r, "picture"), storeImage(t, r, "another")
+			a, other := create(t, r, "A", imageLabel(hash)), create(t, r, "Other", imageLabel(others))
 			ok(t, r.SetClosed(a, true))
 			wantLife(t, dir, hash, time.Now().Add(15*day), task.ImageDead)
 			spoil(t, dir, other)
 			wantLife(t, dir, hash, time.Now().Add(13*day), task.ImageLive)
 			wantLife(t, dir, hash, time.Now().Add(15*day), task.ImageUnknown)
+			// Named by the unreadable task alone: neither sent nor deleted.
+			wantLife(t, dir, others, time.Now(), task.ImageSpare)
+			wantLife(t, dir, others, time.Now().Add(15*day), task.ImageUnknown)
 		})
 	}
 }
@@ -275,7 +279,7 @@ func TestImageLivesByTheLatestCommit(t *testing.T) {
 	c = commitAt(t, dir, attached, now.Add(-1*day), c)
 	c = commitAt(t, dir, removed, now.Add(-30*day), c)
 	runGit(t, dir, "update-ref", boardRefName, c)
-	wantLife(t, dir, hash, now, task.ImageLive)
+	wantLife(t, dir, hash, now, task.ImageSpare)
 	wantLife(t, dir, hash, now.Add(14*day), task.ImageDead)
 }
 

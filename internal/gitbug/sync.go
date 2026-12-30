@@ -46,8 +46,9 @@ type SyncOptions struct {
 	// merge. An error from it becomes a warning. It is not called for a merge
 	// that failed, a fast-forward or a plain push.
 	AfterMerge func() error
-	// ImageLives, when set, makes the sync carry images too, and says which of
-	// them are in use on the board as it is when called. It is never called
+	// ImageLives, when set, makes the sync carry images too, and says of each
+	// where it stands on the board as it is when called: live ones are sent,
+	// live and spare ones fetched, dead ones deleted. It is never called
 	// with an empty list. nil skips the image steps.
 	ImageLives func(hashes []string) (map[string]task.ImageLife, error)
 }
@@ -443,7 +444,7 @@ func (s *syncer) push(ctx context.Context, local, remoteTip, tracking repository
 	return s.send(ctx, local, tracking, SyncResult{Sent: changed, Landed: true})
 }
 
-// send pushes the images in use and then local to the remote, records sent in
+// send pushes the images the board names and then local to the remote, records sent in
 // the sync's result once git accepts it, and then sets the tracking ref from
 // tracking to local.
 func (s *syncer) send(ctx context.Context, local, tracking repository.Hash, sent SyncResult) (SyncResult, bool, error) {

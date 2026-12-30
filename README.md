@@ -328,8 +328,9 @@ remove those tasks on one side and sync again; a task this tasker cannot read
 needs a newer tasker on this side. The next sync merges only what is left.
 
 **A screenshot synced to a public repository is public, and removing it does not take it
-back.** Sync also sends and fetches the images still in use, those of open tasks and of tasks
-closed less than two weeks ago, and deletes the others (see [Images](#images)).
+back.** Sync also sends the images of open tasks and of tasks closed less than two weeks ago,
+fetches those missing here, and deletes the ones no longer in use (see [Images](#images)).
+An image removed before it was ever synced is not sent.
 
 A remote that has no board yet may still hold tickets of git-bug, or of tasker
 0.5 or older. When this board lacks any of them, sync sends nothing and exits 1:
@@ -423,7 +424,7 @@ and exits with `tasker: interrupted after the sync finished`.
 
 Attach a screenshot to a task, for whoever fixes the issue, a person or an agent.
 **A screenshot synced to a public repository is public, and removing it does not take it
-back.** Anyone who fetched it keeps it; look before you attach.
+back.** Anyone who fetched it keeps it; look before you sync.
 
 ```
 tasker attach d9                          # the image in the clipboard
@@ -448,8 +449,9 @@ attaches it. See [the TUI](#the-tui).
 - The clipboard is read with PowerShell on Windows and WSL, `osascript` on macOS, and
   `wl-paste` or `xclip` on Linux. Over SSH it is the remote machine's clipboard: attach a
   file there.
-- `tasker sync` sends and fetches the images still in use, those of open tasks and of tasks
-  closed less than two weeks ago. An image is deleted, here and on the remote, two weeks
+- `tasker sync` sends and fetches the images of open tasks and of tasks closed less than two
+  weeks ago. Removing an image, replacing it or undoing its attach before it was ever synced
+  keeps it off the remote. An image is deleted, here and on the remote, two weeks
   after its task is closed or the image removed or replaced; reopening the task within that
   keeps it. The task keeps its record and shows `removed`. The remote frees the space on its
   own schedule. Without a remote, attaching an image deletes the local ones no longer in use.

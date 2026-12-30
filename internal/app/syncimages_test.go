@@ -173,6 +173,102 @@ func TestSyncDeletesDeadImages(t *testing.T) {
 	}
 }
 
+// What was taken off a ticket before it was ever synced never leaves this
+// machine, though its data stays here for an undo.
+func TestSyncKeepsBackWhatNoTicketNames(t *testing.T) {
+	t.Parallel()
+
+	for name, takeOff := range map[string]func(t *testing.T, a *app.App, id string){
+		"removed": func(t *testing.T, a *app.App, id string) { removeImages(t, a, id, 1) },
+		"replaced": func(t *testing.T, a *app.App, id string) {
+			replaceImage(t, a, id, 1, testPicture(t, "other.png", 2))
+		},
+		"deleted": func(t *testing.T, a *app.App, id string) {
+			if _, err := a.Delete(id, false); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			remote, a, _ := syncPair(t)
+			id, hash := taskWithImage(t, a, testPicture(t, "a.png", 1))
+			withApp(t, a, func(x *app.App) { takeOff(t, x, id) })
+			sent := 0
+			if name == "replaced" {
+				sent = 1
+			}
+			syncMoves(t, a, sent, 0)
+			wantHeld(t, "the remote", remote, hash, false)
+			wantHeld(t, "A", a, hash, true)
+			syncMoves(t, a, 0, 0) // on equal boards too
+			wantHeld(t, "the remote", remote, hash, false)
+			wantHeld(t, "A", a, hash, true)
+		})
+	}
+}
+
+func TestSyncAfterUndoingAnAttach(t *testing.T) {
+	t.Parallel()
+
+	remote, a, _ := syncPair(t)
+	var hash string
+	withApp(t, a, func(x *app.App) {
+		id := mustCreate(t, x, "Task", "")
+		step := act(t, x, func() error {
+			hash = attach(t, x, id, testPicture(t, "a.png", 1))[0].Hash
+			return nil
+		})
+		revert(t, x, step)
+	})
+	syncMoves(t, a, 0, 0)
+	wantHeld(t, "the remote", remote, hash, false)
+	wantHeld(t, "A", a, hash, true)
+}
+
+func TestSyncAfterUndoingARemoval(t *testing.T) {
+	t.Parallel()
+
+	remote, a, _ := syncPair(t)
+	id, hash := taskWithImage(t, a, testPicture(t, "a.png", 1))
+	withApp(t, a, func(x *app.App) {
+		step := act(t, x, func() error { removeImages(t, x, id, 1); return nil })
+		syncMoves(t, a, 0, 0)
+		revert(t, x, step)
+	})
+	syncMoves(t, a, 1, 0)
+	wantHeld(t, "the remote", remote, hash, true)
+}
+
+// Serial: it moves the time images age by.
+func TestSyncSendsTheImagesOfAJustClosedTicket(t *testing.T) {
+	remote, a, _ := syncPair(t)
+	id, hash := taskWithImage(t, a, testPicture(t, "a.png", 1))
+	closeTask(t, a, id)
+	app.SetImageNowForTest(t, time.Now().Add(imageDay))
+	syncMoves(t, a, 1, 0)
+	wantHeld(t, "the remote", remote, hash, true)
+}
+
+// An image the remote has already stays there for its two weeks once it is off
+// its ticket, and a clone without it still gets it, for an undo. Serial: it
+// moves the time images age by.
+func TestSyncKeepsASentImageForItsTwoWeeks(t *testing.T) {
+	remote, a, b := syncPair(t)
+	id, hash := taskWithImage(t, a, testPicture(t, "a.png", 1))
+	syncMoves(t, a, 1, 0)
+	withApp(t, a, func(x *app.App) { removeImages(t, x, id, 1) })
+	app.SetImageNowForTest(t, time.Now().Add(13*imageDay))
+	syncMoves(t, a, 0, 0)
+	syncMoves(t, b, 0, 1)
+	wantHeld(t, "the remote", remote, hash, true)
+	wantHeld(t, "A", a, hash, true)
+	app.SetImageNowForTest(t, time.Now().Add(15*imageDay))
+	syncMoves(t, a, 0, 0)
+	wantHeld(t, "the remote", remote, hash, false)
+	wantHeld(t, "A", a, hash, false)
+}
+
 // Another clone may be about to send the board that names the image.
 func TestSyncLeavesUnknownImages(t *testing.T) {
 	t.Parallel()

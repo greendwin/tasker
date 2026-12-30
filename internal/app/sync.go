@@ -35,7 +35,7 @@ func healBoard(dir string) (err error) {
 	return err
 }
 
-// imageLives opens the board on dir and says which of the images are in use. It
+// imageLives opens the board on dir and says where each of the images stands. It
 // needs no App: the answer comes from the repository alone.
 func imageLives(dir string, hashes []string) (lives map[string]task.ImageLife, err error) {
 	r, err := gitbug.Open(dir)

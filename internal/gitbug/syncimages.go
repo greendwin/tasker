@@ -1,7 +1,7 @@
-// This file is the image steps of tasker sync. The images in use that the
-// remote lacks go before the board; once the board is in line, those missing
-// here are fetched, and those no longer in use are deleted on the remote and
-// here. A step that fails is a warning, and the next sync tries again.
+// This file is the image steps of tasker sync. The images that tickets of the
+// board name and the remote lacks go before the board; once the board is in
+// line, those missing here are fetched, and those no longer in use are deleted
+// on the remote and here. A step that fails is a warning, and the next sync tries again.
 package gitbug
 
 import (
@@ -48,7 +48,7 @@ func (s *syncer) warnImages(text string) {
 	}
 }
 
-// sendImages sends the images in use before the board that names them goes.
+// sendImages sends the images the board names before the board goes.
 func (s *syncer) sendImages(ctx context.Context) error {
 	s.triedImages = true
 	held, err := imageRefs(s.objs.gitDir)
@@ -138,9 +138,9 @@ func (s *syncer) listRemoteImages(ctx context.Context) (current bool, err error)
 	return board != "" && board == s.remoteBoard.String(), nil
 }
 
-// withLife is those of hashes that lives gives life, sorted.
-func withLife(hashes map[string]bool, lives map[string]task.ImageLife, life task.ImageLife) []string {
-	return slices.DeleteFunc(slices.Sorted(maps.Keys(hashes)), func(h string) bool { return lives[h] != life })
+// withLife is those of hashes that lives gives one of life, sorted.
+func withLife(hashes map[string]bool, lives map[string]task.ImageLife, life ...task.ImageLife) []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(hashes)), func(h string) bool { return !slices.Contains(life, lives[h]) })
 }
 
 // stillDead asks again which of hashes are dead. It comes right before their
@@ -156,7 +156,8 @@ func (s *syncer) stillDead(hashes []string) ([]string, error) {
 	return slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return lives[h] != task.ImageDead }), nil
 }
 
-// pushImages sends the live ones of held that the remote lacks.
+// pushImages sends the live ones of held that the remote lacks. A spare one is
+// not sent: whoever took it off its ticket before a sync did not publish it.
 func (s *syncer) pushImages(ctx context.Context, held map[string]bool, lives map[string]task.ImageLife) error {
 	if s.remoteImages == nil {
 		return nil // not known: the failure to list them is said already
@@ -314,10 +315,11 @@ func (r *refusals) err(what string) error {
 	return fmt.Errorf("tasker: %s%s: %s", what, counted(r.n, "image", "images"), strings.Join(r.reasons, "; "))
 }
 
-// fetchImages fetches the live images of the remote that are missing here.
+// fetchImages fetches the images of the remote that are missing here and live,
+// or spare: an undo here may want one.
 func (s *syncer) fetchImages(ctx context.Context, lives map[string]task.ImageLife) error {
-	live := withLife(s.remoteImages, lives, task.ImageLive)
-	if len(live) == 0 {
+	kept := withLife(s.remoteImages, lives, task.ImageLive, task.ImageSpare)
+	if len(kept) == 0 {
 		return nil
 	}
 	// git fetch overwrites a ref at a blob even without force, so any ref of
@@ -326,7 +328,7 @@ func (s *syncer) fetchImages(ctx context.Context, lives map[string]task.ImageLif
 	if err != nil {
 		return err
 	}
-	missing, err := s.withoutOthers(slices.DeleteFunc(live, func(h string) bool { return taken[h] }))
+	missing, err := s.withoutOthers(slices.DeleteFunc(kept, func(h string) bool { return taken[h] }))
 	if err != nil {
 		return err
 	}

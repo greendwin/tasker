@@ -47,6 +47,10 @@ type ImageLife int
 const (
 	ImageUnknown ImageLife = iota
 	ImageLive
+	// ImageSpare is an image no ticket on the board names, in use less than
+	// ImageKept ago: an undo may want it back. It stays where it is, but is
+	// not sent anywhere.
+	ImageSpare
 	ImageDead
 )
 
