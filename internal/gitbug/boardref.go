@@ -60,6 +60,11 @@ type boardRef struct {
 	configDir string
 	// ns and key name the ref: refs/<ns>/<key>.
 	ns, key string
+
+	// lastTip and lastTree are the board commit read last and its tree, under
+	// tipMu: a commit never changes, so tip reads each only once.
+	tipMu             sync.Mutex
+	lastTip, lastTree repository.Hash
 }
 
 // openBoardRef prepares board commits and ref moves on refs/tasker/data. gitDir
@@ -88,11 +93,16 @@ func (b *boardRef) tip(ctx context.Context) (commit, tree repository.Hash, err e
 	if err != nil {
 		return "", "", fmt.Errorf("tasker: %s: %w", b.name(), err)
 	}
-	c, err := b.git.ReadCommit(ctx, commit)
-	if err != nil {
-		return "", "", fmt.Errorf("tasker: %s: %w", b.name(), err)
+	b.tipMu.Lock()
+	defer b.tipMu.Unlock()
+	if commit != b.lastTip {
+		c, err := b.git.ReadCommit(ctx, commit)
+		if err != nil {
+			return "", "", fmt.Errorf("tasker: %s: %w", b.name(), err)
+		}
+		b.lastTip, b.lastTree = commit, c.TreeHash
 	}
-	return commit, c.TreeHash, nil
+	return commit, b.lastTree, nil
 }
 
 // commit stores a board commit authored and committed by who on tree. An

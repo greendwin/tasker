@@ -28,6 +28,7 @@ var errBoardBusy = errors.New("tasker: the board kept changing during this write
 type boardStorage struct {
 	objects *repository.GoGitRepo
 	ref     *boardRef
+	heads   *headCache
 
 	// mu guards cur, the open command scope, nil outside one (see scope.go).
 	mu  sync.Mutex
@@ -46,7 +47,7 @@ type boardStorage struct {
 var _ repository.RepoData = (*boardStorage)(nil)
 
 func newBoardStorage(objects *repository.GoGitRepo, ref *boardRef) *boardStorage {
-	s := &boardStorage{objects: objects, ref: ref}
+	s := &boardStorage{objects: objects, ref: ref, heads: newHeadCache(objects, ref.name())}
 	// A tip that cannot be read stays "", which matches no board: a reader
 	// then loads it again.
 	s.loaded, _, _ = ref.tip(context.Background())
@@ -88,14 +89,7 @@ func (s *boardStorage) StoreTree(ctx context.Context, mapping []repository.TreeE
 
 // ReadTree reads a node's data tree, or any other tree as it is.
 func (s *boardStorage) ReadTree(ctx context.Context, hash repository.Hash) ([]repository.TreeEntry, error) {
-	n, ok, err := readNode(ctx, s.objects, hash)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return s.objects.ReadTree(ctx, hash)
-	}
-	return s.objects.ReadTree(ctx, n.Data)
+	return readDataTree(ctx, s.objects, hash)
 }
 
 func (s *boardStorage) StoreCommit(ctx context.Context, treeHash repository.Hash, parents ...repository.Hash) (repository.Hash, error) {
@@ -181,7 +175,7 @@ func (s *boardStorage) ListRefs(ctx context.Context, namespace string) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	heads, err := boardHeads(ctx, s.objects, s.ref.name(), root, namespace)
+	heads, err := s.heads.list(ctx, root, namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +187,7 @@ func (s *boardStorage) ResolveRef(ctx context.Context, namespace string, key str
 	if err != nil {
 		return "", err
 	}
-	head, err := boardHead(ctx, s.objects, s.ref.name(), root, namespace, key)
+	head, err := s.heads.head(ctx, root, namespace, key)
 	if err != nil {
 		return "", err
 	}
@@ -207,7 +201,7 @@ func (s *boardStorage) ResolveRef(ctx context.Context, namespace string, key str
 // as one board commit.
 func (s *boardStorage) UpdateRef(ctx context.Context, namespace string, key string, old repository.Hash, commit repository.Hash) error {
 	return s.writeBoard(ctx, fixedMessage(boardMessage(namespace, key)), func(root repository.Hash) (repository.Hash, bool, error) {
-		head, err := boardHead(ctx, s.objects, s.ref.name(), root, namespace, key)
+		head, err := s.heads.head(ctx, root, namespace, key)
 		if err != nil {
 			return "", false, err
 		}
@@ -231,7 +225,7 @@ func (s *boardStorage) RemoveRef(ctx context.Context, namespace string, key stri
 // repository.ErrRefChanged when it is not.
 func (s *boardStorage) removeRefAt(ctx context.Context, namespace, key string, old repository.Hash) error {
 	return s.writeBoard(ctx, fixedMessage(boardMessage(namespace, key)), func(root repository.Hash) (repository.Hash, bool, error) {
-		head, err := boardHead(ctx, s.objects, s.ref.name(), root, namespace, key)
+		head, err := s.heads.head(ctx, root, namespace, key)
 		if err != nil {
 			return "", false, err
 		}

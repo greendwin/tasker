@@ -99,44 +99,7 @@ func setEntry(entries []repository.TreeEntry, e repository.TreeEntry) []reposito
 
 // boardHeads lists the heads of one namespace; root "" (no board) gives an empty map.
 func boardHeads(ctx context.Context, s objectStore, ref string, root repository.Hash, ns string) (map[string]repository.Hash, error) {
-	heads := map[string]repository.Hash{}
-	if root == "" {
-		return heads, nil
-	}
-	rootEntries, err := s.ReadTree(ctx, root)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: %s: %w", ref, err)
-	}
-	i := indexOf(rootEntries, ns)
-	if i < 0 {
-		return heads, nil
-	}
-	shards, err := s.ReadTree(ctx, rootEntries[i].Hash)
-	if err != nil {
-		return nil, fmt.Errorf("tasker: %s: namespace %s: %w", ref, ns, err)
-	}
-	for _, shard := range shards {
-		folders, err := s.ReadTree(ctx, shard.Hash)
-		if err != nil {
-			return nil, fmt.Errorf("tasker: %s: shard %s/%s: %w", ref, ns, shard.Name, err)
-		}
-		for _, folder := range folders {
-			files, err := s.ReadTree(ctx, folder.Hash)
-			if err != nil {
-				return nil, entityErr(ref, ns, folder.Name, err)
-			}
-			j := indexOf(files, boardHeadName)
-			if j < 0 {
-				return nil, entityErr(ref, ns, folder.Name, errors.New("no head"))
-			}
-			head, err := readHead(ctx, s, ref, files[j].Hash, ns, folder.Name)
-			if err != nil {
-				return nil, err
-			}
-			heads[folder.Name] = head
-		}
-	}
-	return heads, nil
+	return newHeadCache(s, ref).list(ctx, root, ns)
 }
 
 // boardHead is the head of ns/key in the board tree root, "" when absent

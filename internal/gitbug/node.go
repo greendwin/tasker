@@ -81,6 +81,27 @@ func readNode(ctx context.Context, s objectStore, h repository.Hash) (n node, ok
 	if err != nil {
 		return node{}, false, err
 	}
+	return parseNode(ctx, s, h, entries)
+}
+
+// readDataTree reads a node's data tree, or any other tree as it is.
+func readDataTree(ctx context.Context, s objectStore, h repository.Hash) ([]repository.TreeEntry, error) {
+	entries, err := s.ReadTree(ctx, h)
+	if err != nil {
+		return nil, err
+	}
+	n, ok, err := parseNode(ctx, s, h, entries)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return entries, nil
+	}
+	return s.ReadTree(ctx, n.Data)
+}
+
+// parseNode is readNode for the tree h, whose entries are read already.
+func parseNode(ctx context.Context, s objectStore, h repository.Hash, entries []repository.TreeEntry) (n node, ok bool, err error) {
 	byName := make(map[string]repository.TreeEntry, len(entries))
 	for _, e := range entries {
 		byName[e.Name] = e
