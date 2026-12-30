@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -153,6 +154,7 @@ func (h host) pastedImage(ctx context.Context, p string) string {
 	case windows != (h.goos == "windows"), !windows && !strings.HasPrefix(p, "/"):
 		return ""
 	}
+	p = filepath.FromSlash(p) // an address has slashes on Windows too
 	if !holdsImage(p) {
 		return ""
 	}
