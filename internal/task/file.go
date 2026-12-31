@@ -191,9 +191,9 @@ func isFileHash(s string) bool {
 
 // FileNumbered is the file of the ticket with number n.
 func (t *Task) FileNumbered(n int) (File, bool) {
-	for _, im := range t.Files {
-		if im.Number == n {
-			return im, true
+	for _, f := range t.Files {
+		if f.Number == n {
+			return f, true
 		}
 	}
 	return File{}, false
@@ -220,9 +220,9 @@ func resolveFileDuplicates(b *Board, id string, raw []string) {
 	t := b.Tasks[id]
 	byNumber := map[int][]File{}
 	highest := 0
-	for _, im := range t.Files {
-		byNumber[im.Number] = append(byNumber[im.Number], im)
-		highest = max(highest, im.Number)
+	for _, f := range t.Files {
+		byNumber[f.Number] = append(byNumber[f.Number], f)
+		highest = max(highest, f.Number)
 	}
 	var losers []File
 	for _, group := range byNumber {
@@ -254,8 +254,8 @@ func resolveFileDuplicates(b *Board, id string, raw []string) {
 		r.Remove = append(r.Remove, storedLabel(raw, old))
 		r.Add = append(r.Add, fresh.Label())
 		moved = append(moved, "#"+strconv.Itoa(old.Number)+" to #"+strconv.Itoa(highest))
-		for i, im := range t.Files {
-			if im == old {
+		for i, f := range t.Files {
+			if f == old {
 				t.Files[i] = fresh
 				break
 			}
@@ -266,14 +266,14 @@ func resolveFileDuplicates(b *Board, id string, raw []string) {
 	sortFiles(t.Files)
 }
 
-// storedLabel is the label in raw that reads as im, or im's own label.
-func storedLabel(raw []string, im File) string {
+// storedLabel is the label in raw that reads as f, or f's own label.
+func storedLabel(raw []string, f File) string {
 	for _, l := range raw {
-		if got, ok := ParseFile(l); ok && got == im {
+		if got, ok := ParseFile(l); ok && got == f {
 			return l
 		}
 	}
-	return im.Label()
+	return f.Label()
 }
 
 func sortFiles(ims []File) {

@@ -254,11 +254,11 @@ func (p *revertPlan) planFields(c task.TaskChange, s task.Snapshot) {
 func (p *revertPlan) planFiles(f *fieldWrite, c task.TaskChange) {
 	numbers := map[int]bool{}
 	for _, l := range slices.Concat(c.FilesAdded, c.FilesRemoved) {
-		if im, ok := task.ParseFile(l); ok {
-			numbers[im.Number] = true
+		if file, ok := task.ParseFile(l); ok {
+			numbers[file.Number] = true
 		}
 	}
-	now := storedFiles(f.now, func(im task.File) bool { return numbers[im.Number] })
+	now := storedFiles(f.now, func(file task.File) bool { return numbers[file.Number] })
 	switch {
 	case slices.Equal(now, c.FilesRemoved): // as before, or c changed none
 	case slices.Equal(now, c.FilesAdded):
@@ -274,7 +274,7 @@ func (p *revertPlan) planFiles(f *fieldWrite, c task.TaskChange) {
 func storedFiles(s task.Snapshot, keep func(task.File) bool) []string {
 	var labels []string
 	for _, l := range s.Labels {
-		if im, ok := task.ParseFile(l); ok && keep(im) {
+		if file, ok := task.ParseFile(l); ok && keep(file) {
 			labels = append(labels, l)
 		}
 	}

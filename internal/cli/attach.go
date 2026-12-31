@@ -224,9 +224,9 @@ func attachRun(e *env, a *app.App, id string, files []attachment.Prepared, repla
 	return printFilesChanged(e, a, named, "attach", noun+strings.Join(which, ", ")+" attached", err)
 }
 
-func replaceRun(e *env, a *app.App, named *task.Task, number int, img attachment.Prepared) (render.Summary, error) {
+func replaceRun(e *env, a *app.App, named *task.Task, number int, p attachment.Prepared) (render.Summary, error) {
 	old, _ := named.FileNumbered(number)
-	got, changed, err := a.ReplaceFile(named.ID, number, img)
+	got, changed, err := a.ReplaceFile(named.ID, number, p)
 	if err != nil && !changed {
 		return render.Summary{}, err
 	}

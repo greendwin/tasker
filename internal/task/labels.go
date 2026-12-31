@@ -128,8 +128,8 @@ func ParseLabels(raw []string) Meta {
 			set(&m.From, FromPrefix, strings.TrimPrefix(label, FromPrefix))
 		case strings.HasPrefix(label, FilePrefix):
 			// Every record counts, so none is Dropped; a broken one is hidden.
-			if im, ok := ParseFile(label); ok {
-				m.Files = append(m.Files, im)
+			if f, ok := ParseFile(label); ok {
+				m.Files = append(m.Files, f)
 			}
 		case strings.HasPrefix(label, CleanedPrefix):
 			if mark, ok := ParseCleaned(label); ok {

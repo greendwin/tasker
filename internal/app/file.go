@@ -30,9 +30,9 @@ func (e *NoFileError) Error() string {
 // AttachFiles puts files on a task, in one write, and returns their records.
 // Each gets a number the task never used before. An error with records means
 // that the files are on the task and something after that failed.
-func (a *App) AttachFiles(ref string, imgs []attachment.Prepared) ([]task.File, error) {
+func (a *App) AttachFiles(ref string, prepared []attachment.Prepared) ([]task.File, error) {
 	t, err := a.fileTask(ref)
-	if err != nil || len(imgs) == 0 {
+	if err != nil || len(prepared) == 0 {
 		return nil, err
 	}
 	past, err := a.pastFiles(t)
@@ -43,12 +43,12 @@ func (a *App) AttachFiles(ref string, imgs []attachment.Prepared) ([]task.File, 
 	for _, f := range past.Files {
 		last = max(last, f.Number)
 	}
-	if last > task.MaxFileNumber-len(imgs) {
+	if last > task.MaxFileNumber-len(prepared) {
 		return nil, fmt.Errorf("tasker: %s has no file numbers left", render.HeaderRef(t))
 	}
-	records := make([]task.File, len(imgs))
-	for i, img := range imgs {
-		if records[i], err = a.storeFile(past, img, last+1+i, img.Name); err != nil {
+	records := make([]task.File, len(prepared))
+	for i, p := range prepared {
+		if records[i], err = a.storeFile(past, p, last+1+i, p.Name); err != nil {
 			return nil, err
 		}
 		past.Files = append(past.Files, records[i]) // the next may have the same content
@@ -57,11 +57,11 @@ func (a *App) AttachFiles(ref string, imgs []attachment.Prepared) ([]task.File, 
 }
 
 // ReplaceFile puts a file in place of the one with that number. It keeps the
-// name too, unless img has one. changed says whether the board changed. The
+// name too, unless p has one. changed says whether the board changed. The
 // same content under the same name changes nothing, unless the record was
 // cleaned up: then it is written anew. A record with an error is as in
 // AttachFiles.
-func (a *App) ReplaceFile(ref string, number int, img attachment.Prepared) (f task.File, changed bool, err error) {
+func (a *App) ReplaceFile(ref string, number int, p attachment.Prepared) (f task.File, changed bool, err error) {
 	t, err := a.fileTask(ref)
 	if err != nil {
 		return task.File{}, false, err
@@ -70,15 +70,15 @@ func (a *App) ReplaceFile(ref string, number int, img attachment.Prepared) (f ta
 	if err != nil {
 		return task.File{}, false, err
 	}
-	name := img.Name
+	name := p.Name
 	if name == "" {
-		name = attachment.SafeName(old[0].Name, img.Format)
+		name = attachment.SafeName(old[0].Name, p.Format)
 	}
 	past, err := a.pastFiles(t)
 	if err != nil {
 		return task.File{}, false, err
 	}
-	record, err := a.storeFile(past, img, number, name)
+	record, err := a.storeFile(past, p, number, name)
 	if err != nil {
 		return task.File{}, false, err
 	}
@@ -164,22 +164,22 @@ func (a *App) Files(ref string, numbers []int) ([]task.FileContent, []task.Missi
 	var files []task.FileContent
 	var missing []task.MissingFile
 	used := map[string]bool{}
-	for _, im := range pick {
+	for _, f := range pick {
 		// Its data may be here all the same, held by a later record of it.
-		if when, ok := t.CleanedAt(im); ok {
-			missing = append(missing, task.MissingFile{File: im, State: task.FileCleaned, Cleaned: when})
+		if when, ok := t.CleanedAt(f); ok {
+			missing = append(missing, task.MissingFile{File: f, State: task.FileCleaned, Cleaned: when})
 			continue
 		}
-		data, format, state := a.readFile(im)
+		data, format, state := a.readFile(f)
 		if state != task.FileHere {
-			missing = append(missing, task.MissingFile{File: im, State: state})
+			missing = append(missing, task.MissingFile{File: f, State: state})
 			continue
 		}
-		name := attachment.SafeName(im.Name, format)
+		name := attachment.SafeName(f.Name, format)
 		if name == "" {
-			name = unnamedFile(t, im.Number, format)
+			name = unnamedFile(t, f.Number, format)
 		}
-		files = append(files, task.FileContent{File: im, Name: uniqueName(name, used), Data: data, Format: string(format)})
+		files = append(files, task.FileContent{File: f, Name: uniqueName(name, used), Data: data, Format: string(format)})
 	}
 	return files, missing, nil
 }
@@ -270,18 +270,18 @@ func (a *App) pastFiles(t *task.Task) (*task.Task, error) {
 
 // storeFile stores the data of a file and returns the record for it on the task
 // that pastFiles gave.
-func (a *App) storeFile(past *task.Task, img attachment.Prepared, number int, name string) (task.File, error) {
+func (a *App) storeFile(past *task.Task, p attachment.Prepared, number int, name string) (task.File, error) {
 	// Without an author the label write would fail, and leave a ref that no
 	// board names and so nothing deletes.
 	if _, err := a.repo.Identity(); err != nil {
 		return task.File{}, err
 	}
-	hash, err := a.repo.StoreFile(img.Data)
+	hash, err := a.repo.StoreFile(p.Data)
 	if err != nil {
 		return task.File{}, err
 	}
 	record := task.File{
-		Number: number, Hash: hash, Bytes: len(img.Data), Format: string(img.Format), Width: img.Width, Height: img.Height,
+		Number: number, Hash: hash, Bytes: len(p.Data), Format: string(p.Format), Width: p.Width, Height: p.Height,
 		Added: past.NextAdded(hash, a.now()), Name: name,
 	}
 	if _, ok := task.ParseFile(record.Label()); !ok {
@@ -296,8 +296,8 @@ func (a *App) storeFile(past *task.Task, img attachment.Prepared, number int, na
 // the task, whatever fails after that.
 func (a *App) labelFiles(id string, records []task.File, remove []string) ([]task.File, error) {
 	add := make([]string, len(records))
-	for i, im := range records {
-		add[i] = im.Label()
+	for i, f := range records {
+		add[i] = f.Label()
 	}
 	write := func() error { return a.repo.SetLabels(id, add, remove) }
 	if a.fileLabelsHook != nil {
@@ -311,9 +311,9 @@ func (a *App) labelFiles(id string, records []task.File, remove []string) ([]tas
 	// A file attached before may have been cleaned up, and another process may
 	// have deleted it before the label said it is in use again.
 	var holdErr error
-	for _, im := range records {
-		if err := a.repo.HoldFile(im.Hash); err != nil && holdErr == nil {
-			holdErr = fmt.Errorf("tasker: file %d is on the task, but its data may be lost: %w", im.Number, readBackCause{err})
+	for _, f := range records {
+		if err := a.repo.HoldFile(f.Hash); err != nil && holdErr == nil {
+			holdErr = fmt.Errorf("tasker: file %d is on the task, but its data may be lost: %w", f.Number, readBackCause{err})
 		}
 	}
 	return records, errors.Join(holdErr, a.reloadAfterWrite())
@@ -328,7 +328,7 @@ func (a *App) storedFileLabels(id string, files []task.File) []string {
 			continue
 		}
 		for _, l := range s.Labels {
-			if im, ok := task.ParseFile(l); ok && slices.Contains(files, im) {
+			if f, ok := task.ParseFile(l); ok && slices.Contains(files, f) {
 				labels = append(labels, l)
 			}
 		}
@@ -381,12 +381,12 @@ func (a *App) readFile(f task.File) (data []byte, format picture.Format, state t
 func pickFiles(t *task.Task, numbers []int) ([]task.File, error) {
 	var picked []task.File
 	for i, n := range numbers {
-		im, ok := t.FileNumbered(n)
+		f, ok := t.FileNumbered(n)
 		if !ok {
 			return nil, &NoFileError{Ref: render.HeaderRef(t), Number: n}
 		}
 		if !slices.Contains(numbers[:i], n) {
-			picked = append(picked, im)
+			picked = append(picked, f)
 		}
 	}
 	return picked, nil

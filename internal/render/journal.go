@@ -224,8 +224,8 @@ func journalFiles(c task.TaskChange) []string {
 	byNumber := func(labels []string) map[int]task.File {
 		files := map[int]task.File{}
 		for _, l := range labels {
-			if im, ok := task.ParseFile(l); ok {
-				files[im.Number] = im
+			if f, ok := task.ParseFile(l); ok {
+				files[f.Number] = f
 			}
 		}
 		return files
@@ -235,12 +235,12 @@ func journalFiles(c task.TaskChange) []string {
 	for n := range removed {
 		did[n] = []string{"removed"}
 	}
-	for n, im := range added {
+	for n, f := range added {
 		old, had := removed[n]
 		switch {
 		case !had:
 			did[n] = []string{"added"}
-		case old.Hash == im.Hash && old.Name != im.Name:
+		case old.Hash == f.Hash && old.Name != f.Name:
 			did[n] = []string{"renamed"}
 		default:
 			did[n] = []string{"replaced"}

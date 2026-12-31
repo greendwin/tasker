@@ -139,12 +139,12 @@ func (e *env) completeFileNumbers(cmd *cobra.Command, args []string, toComplete 
 		return nil, noFileNames
 	}
 	var out []cobra.Completion
-	for _, im := range t.Files {
-		n := strconv.Itoa(im.Number)
+	for _, f := range t.Files {
+		n := strconv.Itoa(f.Number)
 		if !strings.HasPrefix(n, toComplete) || slices.Contains(args[1:], n) {
 			continue
 		}
-		if name := render.StripControl(im.Name); name != "" {
+		if name := render.StripControl(f.Name); name != "" {
 			n = describe(n, name)
 		}
 		out = append(out, n)

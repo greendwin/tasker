@@ -76,8 +76,8 @@ func viewFiles(a *app.App, in filesArgs) (*mcp.CallToolResult, error) {
 
 	numbers := in.Numbers
 	if len(numbers) == 0 {
-		for _, im := range t.Files {
-			numbers = append(numbers, im.Number)
+		for _, f := range t.Files {
+			numbers = append(numbers, f.Number)
 		}
 	}
 	res := &mcp.CallToolResult{}
@@ -92,19 +92,19 @@ func viewFiles(a *app.App, in filesArgs) (*mcp.CallToolResult, error) {
 			res.Content = append(res.Content, fileParts(f, taskRef(t), &room)...)
 			continue
 		}
-		im, _ := t.FileNumbered(n)
-		res.Content = append(res.Content, &mcp.TextContent{Text: fmt.Sprintf("%s: %s", fileHeading(im), reasons[n])})
+		f, _ := t.FileNumbered(n)
+		res.Content = append(res.Content, &mcp.TextContent{Text: fmt.Sprintf("%s: %s", fileHeading(f), reasons[n])})
 	}
 	return res, nil
 }
 
 // fileHeading is the line before a file. The name is the board's and may
 // hold anything, so it is made safe to stay on its line.
-func fileHeading(im task.File) string {
-	if name := render.StripControl(im.Name); name != "" {
-		return fmt.Sprintf("file %d: %s", im.Number, name)
+func fileHeading(f task.File) string {
+	if name := render.StripControl(f.Name); name != "" {
+		return fmt.Sprintf("file %d: %s", f.Number, name)
 	}
-	return fmt.Sprintf("file %d", im.Number)
+	return fmt.Sprintf("file %d", f.Number)
 }
 
 // imageMIME is the media type of the picture by its content, never by a name

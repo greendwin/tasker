@@ -153,11 +153,11 @@ func listFiles(e *env, a *app.App, t *task.Task, numbers []int) error {
 	if len(numbers) > 0 {
 		files = nil
 		for _, n := range numbers {
-			im, ok := t.FileNumbered(n)
+			f, ok := t.FileNumbered(n)
 			if !ok {
 				return &app.NoFileError{Ref: render.HeaderRef(t), Number: n}
 			}
-			files = append(files, im)
+			files = append(files, f)
 		}
 	}
 	if len(files) == 0 {
@@ -197,8 +197,8 @@ func removeRun(e *env, a *app.App, id string, numbers []int) (render.Summary, er
 		return render.Summary{}, err
 	}
 	which := make([]string, len(removed))
-	for i, im := range removed {
-		which[i] = strconv.Itoa(im.Number)
+	for i, f := range removed {
+		which[i] = strconv.Itoa(f.Number)
 	}
 	noun, verb := "file ", "remove file"
 	if len(which) > 1 {

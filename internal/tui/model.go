@@ -69,7 +69,7 @@ type Source interface {
 	Files(ref string, numbers []int) ([]task.FileContent, []task.MissingFile, error)
 	// FileState is where a file stands. Which files are held here is
 	// remembered until Reload or RefreshFiles.
-	FileState(img task.File) task.FileState
+	FileState(f task.File) task.FileState
 	// RefreshFiles forgets which files are held here.
 	RefreshFiles()
 	// NewCategory creates a category and returns it.
