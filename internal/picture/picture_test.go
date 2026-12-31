@@ -80,13 +80,13 @@ func animation(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-// withOrientation puts an EXIF block with that orientation into a JPEG.
-func withOrientation(jpg []byte, order binary.AppendByteOrder, orientation uint16) []byte {
+// exifBlock is an EXIF block that names only the orientation.
+func exifBlock(order binary.AppendByteOrder, orientation uint16) []byte {
 	mark := "II"
 	if order.String() == "BigEndian" {
 		mark = "MM"
 	}
-	exif := []byte("Exif\x00\x00" + mark)
+	exif := []byte(mark)
 	exif = order.AppendUint16(exif, 42)
 	exif = order.AppendUint32(exif, 8)
 	exif = order.AppendUint16(exif, 1)
@@ -96,6 +96,12 @@ func withOrientation(jpg []byte, order binary.AppendByteOrder, orientation uint1
 	exif = order.AppendUint16(exif, orientation)
 	exif = order.AppendUint16(exif, 0)
 	exif = order.AppendUint32(exif, 0)
+	return exif
+}
+
+// withOrientation puts an EXIF block with that orientation into a JPEG.
+func withOrientation(jpg []byte, order binary.AppendByteOrder, orientation uint16) []byte {
+	exif := append([]byte("Exif\x00\x00"), exifBlock(order, orientation)...)
 
 	out := []byte{0xff, 0xd8, 0xff, 0xe1}
 	out = binary.BigEndian.AppendUint16(out, uint16(len(exif)+2))

@@ -135,34 +135,56 @@ func unreadable(err error) error {
 }
 
 // shrinkable is false for a GIF, which has at most 256 colours already and may
-// be animated, for an animated PNG, and for a photo that would lose its rotation
-// with its EXIF data.
+// be animated, for an animated PNG, and for an image that would lose its
+// rotation with its EXIF data.
 func shrinkable(data []byte, format Format) bool {
 	switch format {
 	case PNG:
-		return !animatedPNG(data)
+		return !animatedPNG(data) && !rotatedPNG(data)
 	case JPEG:
 		return !rotated(data)
 	}
 	return false
 }
 
+// chunks yields the type and the content of each chunk of a PNG, up to the
+// first that is cut off.
+func chunks(data []byte) iter.Seq2[string, []byte] {
+	const signature, before, after = 8, 8, 4 // a length and a type, and a checksum
+	return func(yield func(string, []byte) bool) {
+		for rest := data[min(signature, len(data)):]; len(rest) >= before+after; {
+			size := uint64(binary.BigEndian.Uint32(rest))
+			if size+before+after > uint64(len(rest)) {
+				// Cut off, yet its type counts.
+				yield(string(rest[4:before]), nil)
+				return
+			}
+			if !yield(string(rest[4:before]), rest[before:before+size]) {
+				return
+			}
+			rest = rest[before+size+after:]
+		}
+	}
+}
+
 // animatedPNG looks for the chunk that announces an animation; it has to come
 // before the pixels.
 func animatedPNG(data []byte) bool {
-	const signature, around = 8, 12 // a chunk has a length, a type and a checksum around its data
-	for rest := data[min(signature, len(data)):]; len(rest) >= around; {
-		size := uint64(binary.BigEndian.Uint32(rest)) + around
-		switch string(rest[4:8]) {
-		case "acTL":
-			return true
-		case "IDAT":
-			return false
+	for kind := range chunks(data) {
+		if kind == "acTL" || kind == "IDAT" {
+			return kind == "acTL"
 		}
-		if size > uint64(len(rest)) {
-			return false
+	}
+	return false
+}
+
+// rotatedPNG reports whether a PNG asks its viewer to turn or mirror it. Its
+// EXIF chunk may come before the pixels or after them.
+func rotatedPNG(data []byte) bool {
+	for kind, content := range chunks(data) {
+		if kind == "eXIf" {
+			return orientation(content) > 1
 		}
-		rest = rest[size:]
 	}
 	return false
 }

@@ -39,7 +39,7 @@ func newAttachCmd(e *env) *cobra.Command {
 			"one step, or none.\n\n" +
 			"A PNG or JPEG is stored as a PNG with at most 256 colours, in its own size in\n" +
 			"pixels, unless that is no smaller; what is stored may take up to 1 MB. A GIF, an\n" +
-			"animated PNG, a JPEG that carries a rotation, and anything given with --original\n" +
+			"animated PNG, an image that carries a rotation, and anything given with --original\n" +
 			"are stored as the file is. Any other file is stored as it is, and may take up to\n" +
 			"5 MB.\n\n" +
 			"--replace with the same content and name changes nothing.\n\n" +

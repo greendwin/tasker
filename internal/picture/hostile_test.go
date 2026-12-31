@@ -146,6 +146,25 @@ func TestPrepareLeavesAnimatedPNGsAlone(t *testing.T) {
 	}
 }
 
+// A viewer turns a PNG by its eXIf chunk, which may also come after the pixels.
+func TestPrepareLeavesRotatedPNGsAlone(t *testing.T) {
+	t.Parallel()
+	still := encodePNG(t, noise(200, 100))
+	const end = 12 // the last chunk, which is empty
+	for _, order := range []binary.AppendByteOrder{binary.BigEndian, binary.LittleEndian} {
+		turned := pngChunk("eXIf", exifBlock(order, 6)...)
+		behind := bytes.Join([][]byte{still[:len(still)-end], turned, still[len(still)-end:]}, nil)
+		for name, data := range map[string][]byte{"before": withChunk(still, turned), "behind": behind} {
+			if p := prepare(t, data, false); !bytes.Equal(p.Data, data) || p.Format != PNG {
+				t.Errorf("%v, %s the pixels: a rotated PNG became %d bytes from %d", order, name, len(p.Data), len(data))
+			}
+		}
+		if p := prepare(t, withChunk(still, pngChunk("eXIf", exifBlock(order, 1)...)), false); len(p.Data) >= len(still) {
+			t.Errorf("%v: an upright PNG was not shrunk", order)
+		}
+	}
+}
+
 func TestAnimatedSurvivesDamage(t *testing.T) {
 	t.Parallel()
 	data := encodePNG(t, gradient(8, 8))

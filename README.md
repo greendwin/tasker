@@ -457,8 +457,8 @@ terminal attaches them. See [the TUI](#the-tui).
 
 - An image is a PNG, JPEG or GIF, told by its content. A PNG or JPEG is stored
   as a PNG with at most 256 colours, at its own pixel size, unless that is no
-  smaller, and what is stored may be at most 1 MB. A GIF, an animated PNG, a
-  JPEG that carries a rotation, and anything given with `--original` are stored
+  smaller, and what is stored may be at most 1 MB. A GIF, an animated PNG, an
+  image that carries a rotation, and anything given with `--original` are stored
   as the file is. An image that cannot be read is stored as a file.
 - Any other regular file is stored as it is, at most 5 MB, an empty one too. A
   folder, a device or a pipe is refused.
