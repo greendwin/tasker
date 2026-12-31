@@ -470,7 +470,8 @@ terminal attaches them. See [the TUI](#the-tui).
   (Explorer, Finder, a Linux file manager) are attached, else the image; text is
   not. Over SSH it is the remote machine's clipboard: give the files to
   `tasker attach` there. Files copied, pasted or dragged together may take 100
-  MB in all.
+  MB in all. So far this is tried on Windows through WSL only: if it fails on a
+  macOS or Linux desktop, use `tasker attach <ref> <file>`.
 - `tasker sync` sends the files that tasks name, and fetches those missing here,
   whatever the status of the task. Nothing deletes a file by itself, not even
   after a task is done. Removing a file takes it off the task only; it stays
