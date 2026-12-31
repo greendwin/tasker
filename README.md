@@ -837,7 +837,7 @@ View:
 | `A` | show every closed task, like `list --all`, or hide them all |
 | `F5` | sync the board with the default remote (see [Sharing the board](#sharing-the-board)) |
 | `?` | list every key |
-| `q` `ctrl+c` | quit |
+| `q` `ctrl+c` | quit; while the clipboard or a paste is still read, the first press only says so |
 
 The mouse wheel moves the cursor a line at a time, or in move mode the
 placeholder; over the detail panel it scrolls the panel. Clicks do nothing. To

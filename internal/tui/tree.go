@@ -261,6 +261,8 @@ func (m *Model) statusBar() string {
 	right, rw := m.statusRight()
 	left := max(m.width-len(gutterPlain), 0) // cells
 	switch {
+	case m.mode == modeConfirm && m.leaving != "":
+		return m.behindGutter(ansi.Truncate(right, left, "…"))
 	case m.mode == modeConfirm:
 		return m.behindGutter(m.questionBar(left))
 	case m.mode == modePrompt && m.msg != "":

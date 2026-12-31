@@ -136,6 +136,35 @@ func (m *Model) overMsg() bool {
 	return slices.ContainsFunc(m.files.pastes, func(r fileRead) bool { return r.said == m.msg && m.isSlow(r) })
 }
 
+// unreadFiles is what a quit says of the files it would lose, "" for none. What
+// is read and only waits for a question is not lost (see handle).
+func (m *Model) unreadFiles() string {
+	clipboard, pastes := m.files.clipboard, m.files.pastes
+	for _, msg := range m.late {
+		switch msg.(type) {
+		case clipboardMsg:
+			clipboard = clipboard[1:]
+		case pastedMsg:
+			pastes = pastes[1:]
+		}
+	}
+	switch {
+	case slices.ContainsFunc(clipboard, m.awaited):
+		return "still reading the clipboard; again to quit without it"
+	case slices.ContainsFunc(pastes, m.awaited):
+		return "still reading the pasted files; again to quit without them"
+	}
+	return ""
+}
+
+// stay takes back what quit said, as what is being read has changed.
+func (m *Model) stay() {
+	if m.leaving != "" && m.msg == m.leaving {
+		m.clearMsg()
+	}
+	m.leaving = ""
+}
+
 // reading reports whether something for e is not read yet.
 func (m *Model) reading(e *inlineEdit) bool {
 	for _, reads := range [][]fileRead{m.files.clipboard, m.files.pastes} {
@@ -195,6 +224,7 @@ func (m *Model) readClipboard() tea.Cmd {
 
 // clipboardRead passes on what was just read and starts the next read.
 func (m *Model) clipboardRead(msg clipboardMsg) tea.Cmd {
+	m.stay()
 	r := m.files.clipboard[0]
 	m.files.clipboard = m.files.clipboard[1:]
 	return tea.Batch(m.filesRead(r, msg.files, msg.err), m.readClipboard())
@@ -258,6 +288,7 @@ func (m *Model) readPaste() tea.Cmd {
 
 // pasteRead passes on what a paste turned out to be and looks at the next.
 func (m *Model) pasteRead(msg pastedMsg) tea.Cmd {
+	m.stay()
 	r := m.files.pastes[0]
 	m.files.pastes = m.files.pastes[1:]
 	// A terminal on another machine pastes the path of a file that is there.

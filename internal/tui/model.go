@@ -149,6 +149,9 @@ type Model struct {
 
 	// quitting is set once the user asked to quit; see Run.
 	quitting bool
+	// leaving is what the bar said to a quit while files were read, "" once
+	// that no longer holds: the next quit then asks again.
+	leaving string
 
 	// all is A, --all: closed tasks shown, pending markers open.
 	all bool
@@ -286,6 +289,7 @@ func (m *Model) handle(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	if m.mode == modeConfirm && writesLate(msg) {
 		m.late = append(m.late, msg)
+		m.stay()
 	} else {
 		cmd = m.update(msg)
 	}
@@ -350,6 +354,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			// capital, and most never report the release.
 			m.shift = false
 		}
+		if k := msg.String(); k != "q" && k != "ctrl+c" {
+			m.leaving = ""
+		}
 		m.dropResult()
 		if m.mode == modePrompt {
 			m.clearMsg()
@@ -363,6 +370,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.MouseWheelMsg:
 		return m.wheel(msg)
 	case tea.PasteMsg:
+		m.stay()
 		switch m.mode {
 		case modePrompt:
 			p := m.prompt
@@ -417,8 +425,14 @@ func (m *Model) View() tea.View {
 	return v
 }
 
-// quit ends the TUI because the user asked to.
+// quit ends the TUI because the user asked to. While files are still read, which
+// would be lost, the first time only says so.
 func (m *Model) quit() tea.Cmd {
+	if text := m.unreadFiles(); text != "" && m.leaving == "" {
+		m.leaving = text
+		m.setStatus(text, true)
+		return nil
+	}
 	m.quitting = true
 	return tea.Quit
 }
@@ -432,7 +446,7 @@ func (m *Model) key(k string) tea.Cmd {
 	if m.mode == modeKeys {
 		switch k {
 		case "esc", "?", "q":
-			m.mode = modeNormal
+			m.mode, m.leaving = modeNormal, ""
 		case "ctrl+c":
 			return m.quit()
 		}

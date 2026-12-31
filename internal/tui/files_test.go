@@ -1475,3 +1475,94 @@ func otherFile(number int, name string) task.File {
 
 // adRef is how the bar names the task ad7.
 func adRef(r *fileRig) string { return render.HeaderRef(r.src.Board().Tasks[idAD7]) }
+
+const (
+	stillClipboard = "still reading the clipboard; again to quit without it"
+	stillPaste     = "still reading the pasted files; again to quit without them"
+)
+
+func TestQuitWaitsForTheFiles(t *testing.T) {
+	t.Parallel()
+	for name, start := range map[string]struct {
+		keys []string // that lead to the mode the quit is pressed in
+		quit string
+	}{
+		"q":          {nil, "q"},
+		"ctrl+c":     {nil, "ctrl+c"},
+		"key window": {[]string{"?"}, "ctrl+c"},
+		"move":       {[]string{"m"}, "q"},
+		"question":   {[]string{"D"}, "ctrl+c"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newFileRig(t)
+			cursorTo(t, r.Model, idAB1, "")
+			send(r.Model, "p")
+			send(r.Model, start.keys...)
+			mode := r.mode
+			if send(r.Model, start.quit); r.quitting {
+				t.Fatal("the first press quit")
+			}
+			if s := statusLine(r.Model); !strings.Contains(s, stillClipboard) {
+				t.Errorf("bar = %q", s)
+			}
+			if r.mode != mode {
+				t.Errorf("mode = %v, want %v still", r.mode, mode)
+			}
+			if send(r.Model, start.quit); !r.quitting {
+				t.Error("the second press did not quit")
+			}
+		})
+	}
+}
+
+func TestQuitWaitsForAPaste(t *testing.T) {
+	t.Parallel()
+	r := newFileRig(t)
+	r.pasted = map[string][]string{onePath: {"a.png"}}
+	cursorTo(t, r.Model, idAB1, "")
+	r.paste(onePath)
+	send(r.Model, "q")
+	if r.quitting {
+		t.Fatal("the first press quit")
+	}
+	r.wantRight(t, stillPaste)
+}
+
+func TestQuitAsksAgain(t *testing.T) {
+	t.Parallel()
+	// Another key takes the first press back.
+	r := newFileRig(t)
+	cursorTo(t, r.Model, idAB1, "")
+	cmd := send(r.Model, "p")
+	send(r.Model, "q", "j", "q")
+	if r.quitting {
+		t.Error("quit on a press of its own")
+	}
+	// Once the files are on the task, one press is enough, and the bar
+	// no longer says that they are read.
+	r.drain(cmd)
+	r.wantRight(t, "image 1 attached to ab1/1ab1000")
+	if send(r.Model, "q"); !r.quitting {
+		t.Error("did not quit with nothing left to read")
+	}
+
+	// So does a file asked for after it.
+	r = newFileRig(t)
+	r.pasted = map[string][]string{onePath: {"a.png"}}
+	cursorTo(t, r.Model, idAB1, "")
+	cmd = send(r.Model, "p")
+	send(r.Model, "q")
+	r.drain(cmd)
+	r.paste(onePath)
+	if send(r.Model, "q"); r.quitting {
+		t.Error("quit without the paste, which was not asked about")
+	}
+
+	// A row that closed waits for nothing.
+	r = newCreateRig(t)
+	send(r.Model, "ctrl+v", "esc", "esc")
+	if send(r.Model, "q"); !r.quitting {
+		t.Errorf("did not quit in mode %v", r.mode)
+	}
+}
