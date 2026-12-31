@@ -44,7 +44,7 @@ func TestShiftHints(t *testing.T) {
 		"closed shown": {standardBoard, func(t *testing.T, m *Model) {
 			send(m, "A")
 			cursorTo(t, m, idAB1, "")
-		}, "C new subtask  E editor  L labels  M move under  J K order  S review  R reset  A hide closed  ? keys"},
+		}, "[ALL]  C new subtask  E editor  L labels  M move under  J K order  S review  R reset  A hide closed  ? keys"},
 	} {
 		m := sized(New(source(c.b(t)), Options{}), 200, 30)
 		c.at(t, m)

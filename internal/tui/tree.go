@@ -37,9 +37,9 @@ func hintLine(st render.Styles, hints []hint) string {
 	return strings.Join(parts, hintSep)
 }
 
-// badge names the mode on the left of the status bar: MOVE, EDIT, or the
-// filter and the mark count, and nothing in normal mode without either (see
-// drawBadge).
+// badge names the mode on the left of the status bar: MOVE, EDIT, or what the
+// tree shows (ALL for the closed tasks too, the filter) and the mark count, and
+// nothing in normal mode without any (see drawBadge).
 func (m *Model) badge() (string, int) {
 	var text string
 	style := m.styles().Mark
@@ -50,6 +50,9 @@ func (m *Model) badge() (string, int) {
 		text, style = "EDIT", m.styles().Review
 	default:
 		var parts []string
+		if m.all {
+			parts = append(parts, "ALL")
+		}
 		if m.filter.on() {
 			parts = append(parts, m.filter.name())
 		}

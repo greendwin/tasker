@@ -884,8 +884,8 @@ category; below `(uncategorized)`, no category. A refusal is shown and the mode
 stays, so another place can be picked.
 
 The status bar names the
-mode on its left (`EDIT`, `MOVE`, or the filter and the number of marks) and lists the keys
-of the row under the cursor.
+mode on its left (`EDIT`, `MOVE`, or `ALL` while `A` shows the closed tasks,
+the filter and the number of marks) and lists the keys of the row under the cursor.
 
 In a prompt, in the edit box and on a new row, `enter` accepts and `esc` cancels. When the
 text changed (the filter prompt aside), the first `esc` or `ctrl+c` keeps it and the status bar reads

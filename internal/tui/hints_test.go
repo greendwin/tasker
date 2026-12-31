@@ -29,7 +29,7 @@ func TestHintsSayReset(t *testing.T) {
 		cursorTo(t, m, idAB1, "")
 		return statusLine(m)
 	}
-	if got := bar(task.StatusInProgress); !strings.HasPrefix(got, "s reset  ") || strings.Contains(got, "back to") {
+	if got := bar(task.StatusInProgress); !strings.HasPrefix(got, "[ALL]  s reset  ") || strings.Contains(got, "back to") {
 		t.Errorf("in progress: status bar = %q", got)
 	}
 	if got := bar(task.StatusDone); !strings.Contains(got, "d reset") || strings.Contains(got, "d done") || strings.Contains(got, "back to") {
@@ -121,6 +121,30 @@ func TestNoBadgeInNormalMode(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	if got := statusLine(m); strings.HasPrefix(got, "[") {
 		t.Errorf("status bar = %q", got)
+	}
+}
+
+// With closed tasks shown by A the tree looks like any other, so the bar says it.
+func TestBadgeWhileAllAreShown(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
+	for _, step := range []struct {
+		keys []string
+		want string
+	}{
+		{[]string{"A"}, "[ALL]  "},
+		{[]string{"space"}, "[ALL · 1 MARKED]"},
+		{[]string{"f2"}, "[ALL · ACTIVE"},
+		{[]string{"esc", "esc"}, "[ALL]  "},
+	} {
+		send(m, step.keys...)
+		if got := statusLine(m); !strings.HasPrefix(got, step.want) {
+			t.Errorf("after %v: status bar = %q, want %q first", step.keys, got, step.want)
+		}
+	}
+	send(m, "A")
+	if got := statusLine(m); strings.HasPrefix(got, "[") {
+		t.Errorf("A again: status bar = %q, want no badge", got)
 	}
 }
 
