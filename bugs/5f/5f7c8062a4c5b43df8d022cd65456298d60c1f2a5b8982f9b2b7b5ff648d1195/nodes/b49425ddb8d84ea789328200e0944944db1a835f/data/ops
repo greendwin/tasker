@@ -1,0 +1,1 @@
+{"author":{"id":"87fa3255b55ca85a6a1f021b6c8d6511f29e3649f60e6de1b062b2c2f097635a"},"ops":[{"type":3,"timestamp":1798730594,"nonce":"V8LJ/TI/EV5jJFLq7rn8aC8SeRI=","message":"4803ce8a fix: a status question previews with dim boxes, not as if done (s4/5f7c806)\ne9de9c9b fix: the preview's status boxes are gray, whatever the status (s4/5f7c806)","files":null}]}
