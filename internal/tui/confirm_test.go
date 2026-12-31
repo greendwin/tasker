@@ -507,3 +507,33 @@ func TestQuestionLeavesATaskThatHasTheStatus(t *testing.T) {
 		}
 	}
 }
+
+// A parent that a filter draws dimmed is drawn like any other row while the
+// question would change it: its box is gray, so it is the row that stands out.
+func TestQuestionLightsTheDimmedParentsItWouldChange(t *testing.T) {
+	t.Parallel()
+	for _, color := range []bool{false, true} {
+		m, _, _ := questionModel(t, Options{Color: color})
+		send(m, "d")
+		want := m.lines[m.lineOf(idAE2)].Text
+		send(m, "esc", "/")
+		send(m, strings.Split(m.src.Board().Tasks[idAF9].Title, "")...)
+		send(m, "enter")
+		cursorTo(t, m, idAE2, "")
+		dimmed := m.lines[m.lineOf(idAE2)]
+		if !dimmed.Dim {
+			t.Fatal("the parent is not dimmed by the filter")
+		}
+		send(m, "d")
+		if l := m.lines[m.lineOf(idAE2)]; l.Text != want || !l.Dim {
+			t.Errorf("color %v: row = %q, dim %v, want %q, still no match", color, l.Text, l.Dim, want)
+		}
+		if color && !strings.HasPrefix(m.lines[m.lineOf(idAB1)].Text, "\x1b[2m") {
+			t.Errorf("row = %q, want a parent it leaves alone dimmed", m.lines[m.lineOf(idAB1)].Text)
+		}
+		send(m, "esc")
+		if l := m.lines[m.lineOf(idAE2)]; l.Text != dimmed.Text {
+			t.Errorf("color %v: after esc the row is %q, want %q", color, l.Text, dimmed.Text)
+		}
+	}
+}

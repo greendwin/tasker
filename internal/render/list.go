@@ -82,7 +82,7 @@ type Line struct {
 	// none. The box ends one column before TitleAt.
 	Preview int
 	// Dim marks a row drawn only to place a match beneath it (see
-	// Visibility.Match).
+	// Visibility.Match), also when Visibility.As has it drawn undimmed.
 	Dim bool
 }
 
@@ -103,8 +103,9 @@ type Visibility struct {
 	// they change no count.
 	Kept map[string]bool
 	// As previews another status of tasks, by id: a task that does not have
-	// it yet gets its status box, dimmed even with colour off. The rest of the
-	// row, which rows are drawn and every count stay those of the real status.
+	// it yet gets its status box, dimmed even with colour off, and its row is
+	// not dimmed for Match. The rest of the row, which rows are drawn and every
+	// count stay those of the real status.
 	As map[string]task.Status
 	// Match, when set, narrows the tree to the tasks it accepts among those
 	// the other fields show. Their ancestors are drawn dimmed, categories
@@ -311,23 +312,25 @@ func (l listing) appendTree(out []Line, t *task.Task, cat string, level int, st 
 		return out
 	}
 	dim := l.match != nil && !l.match(t)
+	as, asked := l.as[t.ID]
+	asked = asked && as != t.Status && t.Unreadable == nil
+	faded := dim && !asked // the gray box would not show in a gray row
 	text, at, preview := "", 2*level, 0
 	rst := st
-	if dim {
+	if faded {
 		rst = NewStyles(false) // one dim style over the whole row
 	}
 	if t.Unreadable != nil {
 		text = stubRow(t, level, l.annotations(t, rst), rst)
 	} else {
 		box := statusBox(t.Status, l.showPending, rst)
-		if as, ok := l.as[t.ID]; ok && as != t.Status {
-			// A dim row is faint as a whole with colour on.
-			box = previewBox(as, !dim || !l.color)
+		if asked {
+			box = previewBox(as)
 			preview = max(utf8.RuneCountInString(box.plain)-1, 0)
 		}
 		text, at = rowWith(t, box, Ref(t), true, level, l.starts[t.ID], l.annotations(t, rst), rst)
 	}
-	if dim {
+	if faded {
 		text = st.Count(text)
 	}
 	out = append(out, Line{TaskID: t.ID, Cat: cat, Text: text, TitleAt: at, Preview: preview, Dim: dim})
@@ -615,11 +618,10 @@ func statusBox(status task.Status, showPending bool, s Styles) box {
 }
 
 // previewBox is the box of a status a task does not have yet: statusBox's in
-// gray, faint without a colour, whatever the status. With faint false it is
-// plain.
-func previewBox(status task.Status, faint bool) box {
+// gray, faint without a colour, whatever the status.
+func previewBox(status task.Status) box {
 	b := statusBox(status, true, NewStyles(false))
-	if faint && b.plain != "" {
+	if b.plain != "" {
 		b.styled = faintOn + strings.TrimSuffix(b.plain, " ") + faintOff + " "
 	}
 	return b
