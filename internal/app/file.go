@@ -39,21 +39,39 @@ func (a *App) AttachFiles(ref string, prepared []attachment.Prepared) ([]task.Fi
 	if err != nil {
 		return nil, err
 	}
-	last := 0
-	for _, f := range past.Files {
-		last = max(last, f.Number)
-	}
-	if last > task.MaxFileNumber-len(prepared) {
+	numbers := freeNumbers(past.Files, len(prepared))
+	if len(numbers) < len(prepared) {
 		return nil, fmt.Errorf("tasker: %s has no file numbers left", render.HeaderRef(t))
 	}
 	records := make([]task.File, len(prepared))
 	for i, p := range prepared {
-		if records[i], err = a.storeFile(past, p, last+1+i, p.Name); err != nil {
+		if records[i], err = a.storeFile(past, p, numbers[i], p.Name); err != nil {
 			return nil, err
 		}
 		past.Files = append(past.Files, records[i]) // the next may have the same content
 	}
 	return a.labelFiles(t.ID, records, nil)
+}
+
+// freeNumbers is n numbers for new files, fewer when there are none left: those
+// after the highest that the task ever used, and past the limit the lowest ones it
+// never used. A number is not given again, as a comment may still name it.
+func freeNumbers(past []task.File, n int) []int {
+	used, last := map[int]bool{}, 0
+	for _, f := range past {
+		used[f.Number] = true
+		last = max(last, f.Number)
+	}
+	var free []int
+	for i := last + 1; len(free) < n && i <= task.MaxFileNumber; i++ {
+		free = append(free, i)
+	}
+	for i := 1; len(free) < n && i < last; i++ {
+		if !used[i] {
+			free = append(free, i)
+		}
+	}
+	return free
 }
 
 // ReplaceFile puts a file in place of the one with that number. It keeps the

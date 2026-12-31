@@ -186,7 +186,7 @@ func TestAttachRefusedStoresNothing(t *testing.T) {
 }
 
 // A number above the cap would not parse, so the file would be lost.
-func TestAttachRefusesNumbersPastTheCap(t *testing.T) {
+func TestAttachNumbersPastTheCap(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
@@ -194,19 +194,19 @@ func TestAttachRefusesNumbersPastTheCap(t *testing.T) {
 	withApp(t, dir, func(a *app.App) { id = mustCreate(t, a, "Task", "") })
 	setRawLabels(t, dir, id, []string{strangeFile(task.MaxFileNumber-1, strings.Repeat("a", 40), "far.png").Label()}, nil)
 	withApp(t, dir, func(a *app.App) {
-		tip := boardTip(t, dir)
 		one, two := testPicture(t, "a.png", 1), testPicture(t, "b.png", 2)
-		if _, err := a.AttachFiles(id, []attachment.Prepared{one, two}); err == nil {
-			t.Error("two files attached, room for one")
-		}
-		if got := boardTip(t, dir); got != tip {
-			t.Error("a refused attach wrote to the board")
-		}
 		if got := attach(t, a, id, one); got[0].Number != task.MaxFileNumber {
 			t.Errorf("number %d, want the highest", got[0].Number)
 		}
-		if _, err := a.AttachFiles(id, []attachment.Prepared{two}); err == nil {
-			t.Error("attached past the highest number")
+		// Past the highest come the lowest that the task never used.
+		if got := attach(t, a, id, two); got[0].Number != 1 {
+			t.Errorf("number %d, want 1", got[0].Number)
+		}
+		if _, err := a.RemoveFiles(id, []int{1}); err != nil {
+			t.Fatal(err)
+		}
+		if got := attach(t, a, id, testPicture(t, "c.png", 3), testPicture(t, "d.png", 4)); got[0].Number != 2 || got[1].Number != 3 {
+			t.Errorf("numbers %d and %d, want 2 and 3", got[0].Number, got[1].Number)
 		}
 	})
 }
