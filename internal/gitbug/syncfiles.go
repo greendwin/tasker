@@ -232,7 +232,8 @@ func failedHere(err error) bool {
 }
 
 // pushChunk sends the files in one push and returns the lines of those the
-// remote refused.
+// remote refused. A remote with several addresses to push to names a file once
+// for each: it has landed only when none refused it.
 func (s *syncer) pushChunk(ctx context.Context, hashes []string) (refused []string, err error) {
 	if len(hashes) == 0 {
 		return nil, nil
@@ -244,20 +245,29 @@ func (s *syncer) pushChunk(ctx context.Context, hashes []string) (refused []stri
 		s.unsentFiles[h] = true // until it is known to be there
 	}
 	out, err := s.pushRefs(ctx, nil, refspecs)
-	sent := 0
+	landed := map[string]bool{} // and whether it is new there
 	for line := range strings.Lines(out) {
 		if isNew := strings.HasPrefix(line, "*"); isNew || strings.HasPrefix(line, "=") {
 			hash, _, _ := strings.Cut(line[1:], ":")
 			hash = strings.TrimSpace(hash)
-			s.remoteFiles[hash] = true
-			delete(s.unsentFiles, hash)
-			if isNew {
-				sent++
-			}
+			landed[hash] = landed[hash] || isNew
+		}
+	}
+	refused = slices.Collect(strings.Lines(pushRefusals(out)))
+	for _, line := range refused {
+		hash, _, _ := strings.Cut(line[1:], ":")
+		delete(landed, strings.TrimSpace(hash))
+	}
+	sent := 0
+	for hash, isNew := range landed {
+		s.remoteFiles[hash] = true
+		delete(s.unsentFiles, hash)
+		if isNew {
+			sent++
 		}
 	}
 	s.add(SyncResult{FilesSent: sent})
-	return slices.Collect(strings.Lines(pushRefusals(out))), err
+	return refused, err
 }
 
 // withoutDamaged reads each of hashes, files that did not land, and returns
@@ -451,13 +461,22 @@ const staleRef = "stale info"
 type refusals struct {
 	n       int
 	reasons []string
+	seen    map[string]bool // the refspecs
 }
 
-// add takes lines of pushRefusals: "!", the refspec and the reason, by tabs.
+// add takes lines of pushRefusals: "!", the refspec and the reason, by tabs. A
+// file refused at several addresses of a remote counts once.
 func (r *refusals) add(lines []string) {
 	for _, line := range lines {
-		r.n++
-		reason := strings.TrimSpace(line[strings.LastIndexByte(line, '\t')+1:])
+		last := strings.LastIndexByte(line, '\t')
+		if refspec := line[:last+1]; !r.seen[refspec] {
+			if r.seen == nil {
+				r.seen = map[string]bool{}
+			}
+			r.seen[refspec] = true
+			r.n++
+		}
+		reason := strings.TrimSpace(line[last+1:])
 		if !slices.Contains(r.reasons, reason) {
 			r.reasons = append(r.reasons, reason)
 		}

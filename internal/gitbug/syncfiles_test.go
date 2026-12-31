@@ -1465,3 +1465,32 @@ func TestSyncTellsHowToMendAPackWithoutItsIndex(t *testing.T) {
 		t.Errorf("warnings = %q, want one with %q", res.Warnings, want)
 	}
 }
+
+// A remote with two addresses to push to gets a file twice, and it counts once.
+func TestSyncCountsAFileOnceForTwoPushURLs(t *testing.T) {
+	t.Parallel()
+
+	for _, refuses := range []bool{false, true} {
+		t.Run(fmt.Sprint("refuses ", refuses), func(t *testing.T) {
+			t.Parallel()
+			remote, second := newRemote(t), newRemote(t)
+			a := newClone(t, remote)
+			runGit(t, a, "remote", "set-url", "--push", "origin", remote)
+			runGit(t, a, "remote", "set-url", "--add", "--push", "origin", second)
+			writeTask(t, a, "A")
+			putFiles(t, a, 2)
+			hook := "#!/bin/sh\ncase $1 in refs/tasker/files/*) exit 1;; esac\n"
+			sent, warnings := 2, []string(nil)
+			if refuses {
+				sent, warnings = 0, []string{"files: origin refused 2 files: [remote rejected] (hook declined)"}
+				for _, r := range []string{remote, second} {
+					ok(t, os.MkdirAll(filepath.Join(r, "hooks"), 0o755))
+					ok(t, os.WriteFile(filepath.Join(r, "hooks", "update"), []byte(hook), 0o755))
+				}
+			}
+			if res := syncFilesOK(t, a, allWanted); res.FilesSent != sent || !slices.Equal(res.Warnings, warnings) {
+				t.Errorf("sent %d files, want %d; warnings %q", res.FilesSent, sent, res.Warnings)
+			}
+		})
+	}
+}
