@@ -1,17 +1,18 @@
 ---
 name: setup-tasker
-description: Use when setting tasker up in a repository, or right after `npx skills add greendwin/tasker` - checks that the installed tasker is current and says how to install or update it, imports old git-bug and superpowers data with tasker upgrade, offers to import a hand-written task list such as TODO.md, writes the tasker block into CLAUDE.md, and lists the commands that register the MCP server and keep the board out of git log --all aliases. Safe to re-run.
+description: Use when setting tasker up in a repository, or right after `npx skills add greendwin/tasker` - checks that the installed tasker is current and says how to install or update it, imports old git-bug and superpowers data with tasker upgrade, offers to move superpowers specs and plans out of git onto their tasks, offers to import a hand-written task list such as TODO.md, writes the tasker block into CLAUDE.md, and lists the commands that register the MCP server and keep the board out of git log --all aliases. Safe to re-run.
 ---
 
 # Setup tasker
 
 Bring this repository to a working tasker: a current binary, old data on the board, the
-tasker block in CLAUDE.md, and the commands that register the MCP server and leave the
-board out of log aliases. Re-running it on a repository that is already set up changes
-nothing.
+tasker block in CLAUDE.md, specs and plans on their tasks, and the commands that register the
+MCP server and leave the board out of log aliases. Re-running it on a repository that is
+already set up changes nothing.
 
-**What it changes.** The board and the block in CLAUDE.md or AGENTS.md; on a yes also a rule
-beside that block and the repository's `.mcp.json`.
+**What it changes.** The board, the block in CLAUDE.md or AGENTS.md, and a line in `.gitignore`;
+on a yes also a rule beside that block, the repository's `.mcp.json`, and the superpowers specs
+and plans, which move from git to the board.
 The skill changes nothing outside this repository: installing, uninstalling, registering the MCP server for the user and git aliases
 are the user's to do. Print those commands, exact and ready to paste. Never `sudo`.
 
@@ -54,10 +55,10 @@ cannot be installed next to it, so print it ahead of the install below.
 https://github.com/greendwin/tasker#installing, which covers systems without Go (macOS needs
 Go: there is no macOS binary).
 
-- **Missing, mcp-tasker, or below 0.6.0:** the later steps need it. Print the commands, ask
+- **Missing, mcp-tasker, or below 0.12.0:** the later steps need it. Print the commands, ask
   the user to say when they are done, and wait. Then start this step again. If they would
   rather not, stop here and report; nothing has been changed.
-- **Outdated, but 0.6.0 or later:** put the command under needs-you and go on.
+- **Outdated, but 0.12.0 or later:** put the command under needs-you and go on.
 
 **On PATH?** When the user has installed tasker but it is not the first one on PATH, find
 its folder: `go env GOBIN` when that prints one, else `$(go env GOPATH)/bin`, for
@@ -73,8 +74,7 @@ unpacked as the README says.
 
 Until the new tasker is first on PATH, run the later steps with its full path.
 
-**Shell completion.** Only with tasker 0.10.0 or later, or a build from a checkout: older ones
-have no `--install`. When the user's shell is bash or zsh and its startup file
+**Shell completion.** When the user's shell is bash or zsh and its startup file
 (`~/.bashrc`, or `.zshrc` in `$ZDOTDIR` or the home folder) has no
 `# >>> tasker completion >>>` line, put `tasker completion <shell> --install` under
 needs-you.
@@ -101,6 +101,7 @@ Look for each, and say what `tasker upgrade` does with it:
 - **superpowers files:** `docs/superpowers/specs/` or `docs/superpowers/plans/` hold
   files outside `done/`. upgrade makes stories and plan tasks for the ones no task cites,
   and labels open tasks that cite one. It asks nothing and changes no file.
+  The files themselves move in [the section below](#superpowers-specs-and-plans).
 - **`.tasker/`:** mcp-tasker's files. upgrade imports them once, asks nothing and leaves
   `.tasker/` in place. Tell the user to keep the printed old-id table (old ids are not
   refs), and to delete `.tasker/` in a commit of their own after looking at the result.
@@ -112,6 +113,61 @@ If there are git-bug tickets, `.tasker/` or superpowers files, run `tasker upgra
 `tasker upgrade --move` (just `tasker upgrade` without git-bug tickets) and show its
 report. For git-bug tickets it gives their number, not their text. It only adds what is not
 on the board yet, so a re-run is safe.
+
+### Superpowers specs and plans
+
+Specs and plans are kept as files on their tasks; `docs/superpowers/` holds working copies
+that git ignores. Do this after the upgrade, which gives a task to each file outside `done/`.
+
+**Ignore the folder**, also when the repository has none yet, since the block of step 4 relies
+on it: `git check-ignore -q --no-index docs/superpowers/specs/x.md` succeeds → in place. Else
+append the line `docs/superpowers/` to the `.gitignore` at the repository root, ending its last
+line first and keeping its line endings.
+
+**Find the files.** Every `.md` file in `docs/superpowers/specs/`, `docs/superpowers/plans/` and
+their `done/` folders, whether tracked, untracked or ignored. `git ls-files docs/superpowers`
+lists the tracked ones. A file that git does not track and whose task already holds the same
+bytes is in place. None left: say "in place" and ask nothing.
+
+**Match each to one task**, the first of these that fits:
+
+1. the task whose description has the bare line `Spec: <name>.md` or `Plan: <name>.md`; of
+   several, an open one before a closed one, then the oldest;
+2. only lines with a `§` section: the story above the tasks that cite it; of several stories,
+   by the same order;
+3. no task cites it: a story on the same topic, and a plan goes where its spec goes;
+4. else one new story, `early specs and plans`, for all that are left.
+
+`tasker list --all` and `tasker view` show the descriptions, those of closed tasks too. For a
+file no task cites, the task it goes to also gets the bare `Spec:` or `Plan:` line at the end of
+its description; without it the next `tasker upgrade` makes a second task for the file. No
+other description changes.
+
+**Ask.** Show the list, file → task, with the uncertain matches marked, the lines to be added and
+the new story. Say that the files leave git, and that `tasker sync` sends them to the remote,
+where a public repository shows them to everyone. The user may change matches.
+Move nothing without a yes. On a no, the old files stay in git and where they are, and new specs and plans
+go to the board all the same.
+
+**Attach.** Look at `tasker files <alias/id>` first: when the task has a file of that name with
+other content, the task's may be the newer one, so leave both as they are and report it. Else
+`tasker attach <alias/id> <path> --update`. The file goes as it is on disk, with any
+uncommitted changes. Attaching to a closed task does not reopen it.
+
+**Check.** Save each file from its task to a temporary folder outside the repository
+(`tasker files <alias/id> <number> --save <folder>/`) and compare it with the one on disk,
+byte for byte. One that differs or cannot be saved stays in git, and is reported.
+
+**Take out of git** only what passed the check:
+
+- a tracked file under `done/`, or on a closed task: `git rm -f <path>`, which deletes it here
+  too. `-f` is for uncommitted changes, which are on the task by now;
+- any other tracked file: `git rm --cached <path>`, which leaves the working copy.
+
+Never delete an untracked file: name those in the report.
+
+Under needs-you: commit `.gitignore` and the removals; and when the story
+`early specs and plans` was made, `tasker done <alias/id>`, as its work was finished long ago.
 
 ### Hand-written task lists
 
@@ -267,5 +323,5 @@ Sum the steps up in three lines - found, changed, needs-you - then list everythi
 put under needs-you, the commands together in one block in the order to run them: updating
 tasker, the PATH line and the completion command from step 1, the MCP server from step 3, the
 aliases from step 5. Then what is not a command: restarting Claude Code so the MCP server
-loads, committing the file the block went into, or sharing the board
-(`tasker sync`).
+loads, committing the file the block went into, `.gitignore` and the specs and plans that left
+git, or sharing the board (`tasker sync`).

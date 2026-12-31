@@ -59,11 +59,16 @@ npx skills add greendwin/tasker
 
 installs three agent skills: `setup-tasker`, `prepare-plan` and `finalize-plan`. Then run
 `/setup-tasker` in Claude Code, in the repository. It checks that tasker is there and current,
-runs `tasker upgrade`, and writes a `<!-- tasker:begin -->` block into CLAUDE.md that tells
-agents how this repository uses the board. It changes nothing outside the repository: it
+runs `tasker upgrade`, makes git ignore `docs/superpowers/`, and writes a
+`<!-- tasker:begin -->` block into CLAUDE.md that tells agents how this repository uses the board. It changes nothing outside the repository: it
 prints the commands that install or update tasker, register the MCP server and keep the
 board's commits out of your `git log --all` aliases, for you to run. Re-running it changes
-nothing. It needs tasker 0.6.0 or later.
+nothing. It needs tasker 0.12.0 or later.
+
+Superpowers specs and plans belong on the board, as files on their tasks. When the repository
+has some, it shows which file goes to which task and, on a yes, attaches them, checks each
+against its copy on the board and takes them out of git. After a `tasker sync` they are on the
+remote, as public as the repository.
 
 When the repository keeps its tasks in a hand-written list, such as a `TODO.md`, it shows the
 open items as a tree of tasks and creates them on a yes. The file stays as it is: delete it

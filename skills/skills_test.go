@@ -342,3 +342,19 @@ func TestSpecsLiveOnTheBoard(t *testing.T) {
 		}
 	}
 }
+
+// setup-tasker takes specs and plans out of git only once their bytes are on
+// the board, and only on a yes.
+func TestSpecMigrationRules(t *testing.T) {
+	skill := read(t, "setup-tasker/SKILL.md")
+	for _, want := range []string{"### Superpowers specs and plans", "Move nothing without a yes",
+		"byte for byte", "Never delete an untracked file", "git check-ignore", "git rm --cached",
+		"--update", "below 0.12.0"} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("setup-tasker/SKILL.md does not say %q", want)
+		}
+	}
+	if strings.Contains(skill, "0.6.0") {
+		t.Error("setup-tasker/SKILL.md still names 0.6.0 as the oldest tasker")
+	}
+}
