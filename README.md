@@ -426,7 +426,8 @@ and exits with `tasker: interrupted after the sync finished`.
 
 Attach any file to a task: a screenshot, a log, a spec, for whoever works on it, a person
 or an agent. **A file synced to a public repository is public, and removing it does not take
-it back.** Anyone who fetched it keeps it; look before you sync.
+it back.** Anyone who fetched it keeps it; look before you sync. `tasker cleanup --unused` deletes a
+removed file from the remote, but not from copies already made.
 
 ```
 tasker attach d9                          # the clipboard: copied files, or else an image
@@ -454,7 +455,7 @@ See [the TUI](#the-tui).
   device or a pipe is refused.
 - A file keeps the name it has, cleaned of folders, control characters and a leading dot
   (`.env.example` becomes `env.example`); `--name` and `--rename` give another, and a
-  file that is not an image keeps its ending. Without a name it is `<alias>-<id>-<number>`.
+  file that is not an image keeps its ending. Without a name it is `<alias>-<id>-<number>` and the image's ending, or `.bin`.
 - `--name` and `--replace` need exactly one file. `--replace <n>` puts the file in place of
   number `<n>`, which keeps its number and name; the same content and name changes nothing.
 - `--save` writes to the current folder, or to the folder or file name given, and refuses to
@@ -463,8 +464,8 @@ See [the TUI](#the-tui).
 - The clipboard is read with PowerShell on Windows and WSL, `osascript` on macOS, and
   `wl-paste` or `xclip` on Linux. Files copied in a file manager (Explorer, Finder, a
   Linux file manager) are attached, else the image; text is not. Over SSH it is the
-  remote machine's clipboard: give the files to `tasker attach` there. Files copied
-  together may take 100 MB in all.
+  remote machine's clipboard: give the files to `tasker attach` there. Files copied,
+  pasted or dragged together may take 100 MB in all.
 - `tasker sync` sends the files that tasks name, and fetches those missing here, whatever the
   status of the task. Nothing deletes a file by itself, not even after a task is done. Removing
   a file takes it off the task only; it stays here and on the remote until
@@ -491,12 +492,13 @@ Largest
   df042c1  overlap.png    9 KB  l3/af9e2c1  open
 ```
 
-Sizes are what git takes on disk, compressed. The type is the ending of the name, `none` without
+With a remote, the report adds `(on this machine)`, and a cleanup ends with `To delete them on the
+remote too: tasker sync`. Sizes are what git takes on disk, compressed. The type is the ending of the name, `none` without
 one. The ten largest files are listed, with the hash to give to the commands below.
 
 | command | what it cleans up |
 | --- | --- |
-| `tasker cleanup <hash>...` | these files, on every task that names them, open ones too; 4 characters of a hash are enough |
+| `tasker cleanup <hash>...` | these files, on every task that names them, open ones too; 4 characters of a hash are enough; a file that no task has goes as with `--unused` |
 | `tasker cleanup --closed [<n>d] --type png,log` | files of these types that only closed tasks have; with `<n>d`, only tasks closed and files attached more than `<n>` days ago; `--type all` is every type |
 | `tasker cleanup --unused [--type png,log]` | files that no task has: removed from a task, or of a deleted one |
 
@@ -519,11 +521,13 @@ To delete them on the remote too:
 ```
 
 - The task keeps the record, with its number and name, and shows `cleaned up <date>`.
-- A file also on an open task stays under `--closed`, and so do all files while the board has
+- Under `--closed`, a file also on an open task stays, and so does one that is under a name of
+  another type on some task; so do all files while the board has
   a task this tasker cannot read: it might name them. The command says what stayed and why.
-- The first two forms free the remote at the next `tasker sync`, and other clones at theirs.
-- `--unused` needs the board on the remote to be the same as here (run `tasker sync` first), and
-  deletes the files there at once, and here. Another clone keeps its copy until it runs
+- Files on tasks, by hash or with `--closed`, are freed on the remote at the next `tasker sync`,
+  and in other clones at theirs.
+- `--unused`, and a hash of a file that no task has, need the board on the remote to be the
+  same as here (run `tasker sync` first), and delete the files there at once, and here. Another clone keeps its copy until it runs
   `tasker cleanup --unused` too. A file that no commit of the board ever named stays on the
   remote, and is listed.
 - git gives the space back at a later `git gc`; a host does it on its own schedule. The board's
@@ -885,8 +889,8 @@ Files. The clipboard is read in the background, and the bar says `reading the cl
 A paste in the tree of the paths of existing files, or files dragged onto the terminal, attaches
 them to the task under the cursor; any other paste is ignored there.
 While you type the title of a new task, `ctrl+v` or `alt+v` holds what the clipboard has (`1 file,
-added on enter`, or `1 image`; `p` is a letter there), `enter` creates the task with it and `esc`
-drops it; renaming a task refuses it. A paste or a drag while a title is typed is held too when
+added on enter`, or `1 image, added on enter`; `p` is a letter there), `enter` creates the task
+with it and `esc` drops it; renaming a task refuses it. A paste or a drag while a title is typed is held too when
 all of it is absolute paths of existing files, and is text otherwise. `u` takes an attach back.
 Over SSH the clipboard is the remote machine's: use `tasker attach <ref> <file>` there.
 
