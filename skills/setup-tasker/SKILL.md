@@ -128,8 +128,8 @@ line first and keeping its line endings.
 their `done/` folders, whether tracked, untracked or ignored. `git ls-files docs/superpowers`
 lists the tracked ones. A file that git does not track and whose task already holds the same
 bytes is in place. When its task holds other content under that name, it is a working copy
-that was edited here or is out of date: report it and do not ask. None left: say "in place"
-and ask nothing.
+that was edited here or is out of date: report it and do not ask. A file that `tasker files`
+shows as cleaned up is not held by its task. None left: say "in place" and ask nothing.
 
 **Match each to one task**, the first of these that fits:
 
@@ -153,9 +153,9 @@ Move nothing without a yes. On a no, the old files stay in git and where they ar
 go to the board all the same.
 
 **Attach.** Look at `tasker files <alias/id>` first: when the task has a file of that name with
-other content, the task's may be the newer one, so leave both as they are and report it. Else
-`tasker attach <alias/id> <path> --update`. The file goes as it is on disk, with any
-uncommitted changes. Attaching to a closed task does not reopen it.
+other content, the task's may be the newer one, so leave both as they are and report it. Else,
+and when the task's was cleaned up, `tasker attach <alias/id> <path> --update`. The file goes
+as it is on disk, with any uncommitted changes. Attaching to a closed task does not reopen it.
 
 **Check.** Save each file from its task to a temporary folder outside the repository
 (`tasker files <alias/id> <number> --save <folder>/`) and compare it with the one on disk,

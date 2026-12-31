@@ -377,7 +377,7 @@ func TestSpecMigrationRules(t *testing.T) {
 
 	skill := read(t, "setup-tasker/SKILL.md")
 	for _, want := range []string{"### Superpowers specs and plans", "Move nothing without a yes",
-		"byte for byte", "Never delete an untracked file", "git check-ignore", "git rm --cached",
+		"byte for byte", "shows as cleaned up", "Never delete an untracked file", "git check-ignore", "git rm --cached",
 		"--update", "below 0.12.0",
 		"git rm --cached -f", "report it and do not ask"} {
 		if !strings.Contains(skill, want) {
