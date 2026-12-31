@@ -141,8 +141,11 @@ func fileParts(f task.FileContent, ref string, room *int) []mcp.Content {
 	*room -= n
 	if n < len(f.Data) {
 		*room = 0
-		parts = append(parts, &mcp.TextContent{
-			Text: fmt.Sprintf("%s not shown; %s", picture.Size(len(f.Data)-n), save)})
+		what := picture.Size(len(f.Data)-n) + " not shown"
+		if cutsLine(f.Data, n) {
+			what += ", and the last line above is cut"
+		}
+		parts = append(parts, &mcp.TextContent{Text: what + "; " + save})
 	}
 	return parts
 }
@@ -150,6 +153,13 @@ func fileParts(f task.FileContent, ref string, room *int) []mcp.Content {
 // isText reports whether the whole content is valid UTF-8 without a NUL byte.
 func isText(data []byte) bool {
 	return utf8.Valid(data) && bytes.IndexByte(data, 0) < 0
+}
+
+// cutsLine reports whether the first n bytes of data end inside a line, with a
+// part of it on either side.
+func cutsLine(data []byte, n int) bool {
+	rest := bytes.TrimPrefix(data[n:], []byte("\r"))
+	return n > 0 && data[n-1] != '\n' && !bytes.HasPrefix(rest, []byte("\n"))
 }
 
 // cutText is how many leading bytes of the valid UTF-8 text to give out of

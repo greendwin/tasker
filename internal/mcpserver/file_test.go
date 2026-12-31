@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -498,6 +499,38 @@ func TestViewFilesCutsText(t *testing.T) {
 	}
 	if got := textOf(t, res, 6); got != "1 KB not shown; tasker files "+ref(tk)+" 3 --save" {
 		t.Errorf("part 6 = %q", got)
+	}
+}
+
+// What a client reads from a text that did not fit.
+func TestFilePartsOfACutText(t *testing.T) {
+	t.Parallel()
+
+	const save = "; tasker files b3 1 --save"
+	for _, c := range []struct {
+		name, data, text, note string // text "" is no text part, note "" no note
+		room                   int
+	}{
+		{"exactly the room", strings.Repeat("a", 64<<10), strings.Repeat("a", 64<<10), "", 64 << 10},
+		{"at a line end", "aaaa\nbbbb\n", "aaaa\n", "1 KB not shown" + save, 6},
+		{"in a line", "aaaabbbb", "aaaa", "1 KB not shown, and the last line above is cut" + save, 4},
+		{"right before a line end", "aaaa\nb", "aaaa", "1 KB not shown" + save, 4},
+		{"CRLF", "aaa\r\nbbbb\r\n", "aaa\r\n", "1 KB not shown" + save, 7},
+		{"before CRLF", "aaaa\r\nb", "aaaa", "1 KB not shown" + save, 4},
+		{"within CRLF", "aaaa\r\nb", "aaaa\r", "1 KB not shown" + save, 5},
+		{"less room than a character", "é", "", "1 KB not shown" + save, 1},
+		{"no room", "a", "", "1 KB not shown" + save, 0},
+	} {
+		room := c.room
+		parts := fileParts(task.FileContent{File: task.File{Number: 1, Name: "a.txt"}, Data: []byte(c.data)}, "b3", &room)
+		var got []string
+		for _, p := range parts[1:] {
+			got = append(got, p.(*mcp.TextContent).Text)
+		}
+		want := slices.DeleteFunc([]string{c.text, c.note}, func(s string) bool { return s == "" })
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: parts = %.200q, want %.200q", c.name, got, want)
+		}
 	}
 }
 
