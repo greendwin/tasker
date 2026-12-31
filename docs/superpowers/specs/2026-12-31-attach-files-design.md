@@ -130,9 +130,12 @@ Files:
   clipboard is not attached; the message says that it holds text.
   - Windows and WSL: the file drop list; its Windows paths are read through WSL's mounts.
   - macOS: the file URLs. Linux: `text/uri-list`.
-  - Not tried yet on any system. If one of them cannot do it, it stays with images, and
-    `tasker attach` covers files.
-- A paste in the normal mode that is only paths of existing files attaches them.
+  - Tried by the user on WSL with files copied in Explorer: works. macOS and Linux are not tried.
+    If one of them cannot do it, it stays with images, and `tasker attach` covers files.
+  - From a terminal on another machine, a copied file arrives only as its path there, so it cannot
+    be attached; a dragged one works where the terminal sends it over (herdr does).
+- A paste in the normal mode that is only paths of existing files attaches them. Paths of no file
+  here get a hint to drag the file instead.
 - A paste while a title is typed is an attachment only when all of it is **absolute** paths of
   existing regular files; otherwise it is text **(call)**.
 - `o` opens the ticket's images. If it has other files, the bar says how many were not opened and

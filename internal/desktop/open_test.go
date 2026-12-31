@@ -58,10 +58,9 @@ func TestOpenFiles(t *testing.T) {
 		{"windows", "windows", false, []string{"rundll32"}, func(p string) [][]string {
 			return [][]string{{"rundll32", "url.dll,FileProtocolHandler", p}}
 		}},
-		{"wslview", "linux", true, []string{"wslview", "explorer.exe", "xdg-open"}, func(p string) [][]string {
-			return [][]string{{"wslview", p}}
-		}},
-		{"explorer", "linux", true, []string{"explorer.exe", "xdg-open"}, func(p string) [][]string {
+		// wslview needs WSL_DISTRO_NAME, which a session that a service started
+		// lacks, and fails unseen.
+		{"explorer, not wslview", "linux", true, []string{"wslview", "explorer.exe", "xdg-open"}, func(p string) [][]string {
 			return [][]string{{"wslpath", "-w", p}, {"explorer.exe", windowsPath(p)}}
 		}},
 		{"explorer by its full path", "linux", true, []string{explorer}, func(p string) [][]string {

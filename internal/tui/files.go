@@ -73,6 +73,7 @@ const pasteDelay = 150 * time.Millisecond
 const (
 	finishTitle  = "finish the title first, then ctrl+v"
 	readingPaste = "reading the pasted files…"
+	notHere      = "no such file on this machine; try to drag it here"
 )
 
 // fileText is the bar's text while something runs or files are held, "" while
@@ -198,8 +199,8 @@ func (m *Model) clipboardRead(msg clipboardMsg) tea.Cmd {
 	return tea.Batch(m.filesRead(r, msg.files, msg.err), m.readClipboard())
 }
 
-// pasteOnTask attaches the files a paste names to the cursor's task. Any other
-// paste does nothing.
+// pasteOnTask attaches the files a paste names to the cursor's task. Paths of
+// no files here are reported; any other paste does nothing.
 func (m *Model) pasteOnTask(text string) tea.Cmd {
 	t := m.src.Board().Tasks[m.cursorLine().TaskID]
 	if t == nil || !m.mayBeFiles(text) {
@@ -269,6 +270,9 @@ func (m *Model) pasteRead(msg pastedMsg) tea.Cmd {
 		cmd = m.filesRead(r, msg.files, msg.err)
 	} else if r.row != nil {
 		cmd = m.finishEdit(r.row)
+	} else if m.msg == r.said {
+		// A terminal on another machine pastes the path of a file that is there.
+		m.setStatus(notHere, true)
 	}
 	return tea.Batch(cmd, m.readPaste())
 }

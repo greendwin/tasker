@@ -985,13 +985,15 @@ func TestPasteAttaches(t *testing.T) {
 	cursorTo(t, r.Model, idAB1, "")
 	r.setStatus("undid: something", false)
 	bar := statusLine(r.Model)
-	r.drain(r.paste(noFile))
-	if r.paste("some text") != nil || len(r.checks) != 1 {
-		t.Errorf("looked at %q, want the path alone", r.checks)
+	if r.paste("some text") != nil || len(r.checks) != 0 {
+		t.Errorf("looked at %q, want nothing", r.checks)
 	}
 	if got := statusLine(r.Model); got != bar {
 		t.Errorf("bar = %q, was %q", got, bar)
 	}
+	// A terminal on another machine pastes the path of a file that is there.
+	r.drain(r.paste(noFile))
+	r.wantRight(t, notHere)
 	r.wantCalls(t)
 
 	cmd := r.paste(onePath)
@@ -1043,13 +1045,14 @@ func TestSlowPasteShows(t *testing.T) {
 		name string
 		rig  func(t *testing.T) *fileRig
 		done string
+		text string // the bar after a paste of no file, "" for what it was
 	}{
 		{"on a task", func(t *testing.T) *fileRig {
 			r := newFileRig(t)
 			r.pasted = map[string][]string{onePath: {"a.png"}}
 			cursorTo(t, r.Model, idAB1, "")
 			return r
-		}, "image 1 attached to ab1/1ab1000"},
+		}, "image 1 attached to ab1/1ab1000", notHere},
 		// The message there is cannot hide it, as no key was pressed.
 		{"under a message", func(t *testing.T) *fileRig {
 			r := newFileRig(t)
@@ -1057,13 +1060,17 @@ func TestSlowPasteShows(t *testing.T) {
 			cursorTo(t, r.Model, idAB1, "")
 			r.setStatus("undid: something", false)
 			return r
-		}, "image 1 attached to ab1/1ab1000"},
-		{"on a new task", newCreateRig, "1 image, added on enter"},
+		}, "image 1 attached to ab1/1ab1000", notHere},
+		{"on a new task", newCreateRig, "1 image, added on enter", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r := c.rig(t)
 			before := r.right()
+			after := before
+			if c.text != "" {
+				after = c.text
+			}
 			read, tick := r.slowPaste(t, onePath)
 			r.wantRight(t, before)
 			r.at = r.at.Add(pasteDelay - 1)
@@ -1074,21 +1081,21 @@ func TestSlowPasteShows(t *testing.T) {
 			r.drain(read)
 			r.wantRight(t, c.done)
 
-			// Text leaves the bar as it was, whenever its tick comes.
+			// So it is with no file, whenever its tick comes.
 			r = c.rig(t)
 			read, tick = r.slowPaste(t, noFile)
 			r.at = r.at.Add(pasteDelay)
 			r.drain(tick)
 			r.wantRight(t, readingPaste)
 			r.drain(read)
-			r.wantRight(t, before)
+			r.wantRight(t, after)
 
 			r = c.rig(t)
 			read, tick = r.slowPaste(t, noFile)
 			r.drain(read)
 			r.at = r.at.Add(pasteDelay)
 			r.drain(tick)
-			r.wantRight(t, before)
+			r.wantRight(t, after)
 		})
 	}
 }

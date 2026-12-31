@@ -84,9 +84,8 @@ func (h host) viewer() (func(path string) error, error) {
 	case h.goos == "darwin":
 		return with("open")
 	case h.wsl:
-		if view, err := with("wslview"); err == nil {
-			return view, nil
-		}
+		// Not wslview: it makes the path from WSL_DISTRO_NAME, which a session
+		// that a service started lacks, and fails unseen.
 		view, err := with("explorer.exe")
 		if err != nil {
 			view, err = with(wslExplorer)

@@ -895,16 +895,18 @@ fails, it stays open with the text and the status bar shows the error, so
 `backspace` / `delete`, `ctrl+w` (the word before the cursor), `ctrl+k` (to the
 end) and `ctrl+u` (the whole line); a paste goes in at the cursor.
 
-Files. The clipboard is read in the background, and the bar says
-`reading the clipboard…`. A paste in the tree of the paths of existing files, or
-files dragged onto the terminal, attaches them to the task under the cursor; any
-other paste is ignored there. While you type the title of a new task, `ctrl+v`
-or `alt+v` holds what the clipboard has (`1 file, added on enter`, or
-`1 image, added on enter`; `p` is a letter there), `enter` creates the task with
-it and `esc` drops it; renaming a task refuses it. A paste or a drag while a
-title is typed is held too when all of it is absolute paths of existing files,
-and is text otherwise. `u` takes an attach back. Over SSH the clipboard is the
-remote machine's: use `tasker attach <ref> <file>` there.
+Files. The clipboard is read in the background, and the bar says `reading the
+clipboard…`. A paste in the tree of the paths of existing files, or files
+dragged onto the terminal, attaches them to the task under the cursor; a path
+with no file here gets a hint, and any other paste is ignored there. While you
+type the title of a new task, `ctrl+v` or `alt+v` holds what the clipboard has
+(`1 file, added on enter`, or `1 image, added on enter`; `p` is a letter there),
+`enter` creates the task with it and `esc` drops it; renaming a task refuses it.
+A paste or a drag while a title is typed is held too when all of it is absolute
+paths of existing files, and is text otherwise. `u` takes an attach back. Over
+SSH the clipboard is the remote machine's, and a pasted path must name a file
+there: drag the file onto the terminal if it sends dragged files over, or use
+`tasker attach <ref> <file>` there.
 
 The detail panel is what `tasker view` prints for the task under the cursor.
 It sits beside the tree, or replaces it in a window narrower than 60 columns.
