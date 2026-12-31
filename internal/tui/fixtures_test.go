@@ -46,9 +46,7 @@ type fakeSource struct {
 
 	// createdID is the task Create returns: it is looked up on the board the
 	// write advances to, so it exists there as after a real write.
-	// reclaimedFrom is what Create reports as having lost its alias.
-	createdID     string
-	reclaimedFrom *task.Task
+	createdID string
 
 	// pulled is the ancestors Create and Move report as pulled back.
 	pulled []*task.Task
@@ -188,12 +186,12 @@ func (s *fakeSource) refuseStub(refs ...string) error {
 	return nil
 }
 
-func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Task, *task.Task, []*task.Task, error) {
+func (s *fakeSource) Create(title, parentRef, description, cat string) (*task.Task, []*task.Task, error) {
 	err := s.write(fmt.Sprintf("Create %q parent=%q cat=%q desc=%q", title, parentRef, cat, description))
 	if err != nil {
-		return s.createdOnFail, s.reclaimedFrom, s.pulled, err
+		return s.createdOnFail, s.pulled, err
 	}
-	return s.Board().Tasks[s.createdID], s.reclaimedFrom, s.pulled, nil
+	return s.Board().Tasks[s.createdID], s.pulled, nil
 }
 
 // SetStatuses refuses as app does: without force, a target with a descendant

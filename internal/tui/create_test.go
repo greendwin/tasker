@@ -289,20 +289,6 @@ func TestCreateErrorShows(t *testing.T) {
 	}
 }
 
-func TestReclaimedAliasIsANotice(t *testing.T) {
-	src := afterCreate(t, newSpec("", ""))
-	src.reclaimedFrom = &task.Task{ID: idCJ5, Alias: "old"}
-	m := sized(New(src, Options{}), 100, 14)
-	send(m, "c", "t", "enter")
-	if row := statusRow(m); !strings.Contains(row, "alias nw1 reclaimed from closed old") {
-		t.Errorf("status row = %q", row)
-	}
-	send(m, "j")
-	if row := statusRow(m); strings.Contains(row, "reclaimed") {
-		t.Errorf("notice survived a key: %q", row)
-	}
-}
-
 func TestEditTitlePrefills(t *testing.T) {
 	src := source(standardBoard(t))
 	m := sized(New(src, Options{}), 80, 14)

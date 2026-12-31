@@ -42,9 +42,9 @@ type Source interface {
 	// write.
 	Revert(step task.Step, over int) (*task.Reverted, error)
 
-	// Create makes a task, as tasker new/add does. reclaimedFrom is the task
-	// that lost an alias the new task took, or nil.
-	Create(title, parentRef, description, cat string) (created, reclaimedFrom *task.Task, pulled []*task.Task, err error)
+	// Create makes a task, as tasker new/add does. pulled is the ancestors that
+	// were closed or in review and went back to match.
+	Create(title, parentRef, description, cat string) (created *task.Task, pulled []*task.Task, err error)
 	// SetStatuses changes the status of refs in one plan, returning the
 	// tasks it wrote, including those it pulled or carried along.
 	SetStatuses(refs []string, s task.Status, force bool) ([]*task.Task, error)

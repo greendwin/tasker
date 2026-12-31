@@ -10,12 +10,11 @@ import (
 // *app.Creation, so that package tui need not know the type.
 type tuiSource struct{ *app.App }
 
-// Create wraps app.Create, returning the new task and the task that lost an
-// alias to it, if any.
-func (s tuiSource) Create(title, parentRef, description, cat string) (created, reclaimedFrom *task.Task, pulled []*task.Task, err error) {
+// Create wraps app.Create, leaving out which task lost its alias to the new one.
+func (s tuiSource) Create(title, parentRef, description, cat string) (created *task.Task, pulled []*task.Task, err error) {
 	c, err := s.App.Create(title, parentRef, description, cat)
 	if c == nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	return c.Task, c.ReclaimedFrom, c.Pulled, err
+	return c.Task, c.Pulled, err
 }

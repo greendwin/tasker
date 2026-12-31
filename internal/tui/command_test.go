@@ -205,18 +205,12 @@ func TestFailedCreateReportsPulledBackAncestors(t *testing.T) {
 }
 
 func TestNoticeIsAppendedAfterAWarning(t *testing.T) {
-	src := newCommandSource(t)
-	src.commandWarning = "w"
-	src.reclaimedFrom = &task.Task{ID: idCJ5, Alias: "old"}
-	m := sized(New(src, Options{}), 100, 16)
-	cursorTo(t, m, idZZ1, "")
-	send(m, "c", "t", "enter")
-	want := "w · alias nw1 reclaimed from closed " + render.Ref(src.reclaimedFrom)
-	if m.msg != want {
-		t.Errorf("status = %q, want %q", m.msg, want)
-	}
-	if !m.msgWarn {
-		t.Error("the warning lost its style")
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 100, 16)
+	m.setStatus("w", true)
+	m.setNotice("n")
+	if want := "w · n"; m.msg != want || !m.msgWarn {
+		t.Errorf("status = %q, warn %v, want %q as a warning", m.msg, m.msgWarn, want)
 	}
 }
 
@@ -285,23 +279,6 @@ func TestOrderReadBackFailureListsWhatLanded(t *testing.T) {
 	cursorTo(t, m, idAD7, "")
 	send(m, "J")
 	wantLanded(t, m, src, idAD7)
-}
-
-func TestCreateReadBackFailureStillSaysTheAliasWasReclaimed(t *testing.T) {
-	src := newCommandSource(t)
-	src.createdOnFail = &task.Task{ID: idNW1, Alias: "nw1", Title: "t"}
-	src.reclaimedFrom = &task.Task{ID: idCJ5, Alias: ""}
-	src.writeErr = errReadBack
-	m := sized(New(src, Options{}), 200, 16)
-	cursorTo(t, m, idAD7, "")
-	send(m, "C", "t", "enter")
-	if !strings.Contains(m.msg, "disk full") || !strings.Contains(m.msg, "landed: ") {
-		t.Errorf("status = %q, want the error and what landed", m.msg)
-	}
-	want := "alias nw1 reclaimed from closed " + render.Ref(src.reclaimedFrom)
-	if !strings.HasSuffix(m.msg, " · "+want) {
-		t.Errorf("status = %q, want it to end with %q", m.msg, want)
-	}
 }
 
 func TestCreateReadBackFailureListsTheCreatedTask(t *testing.T) {

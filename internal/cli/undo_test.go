@@ -62,7 +62,7 @@ func newUndoBoardOver(t *testing.T, open func(dir string) (*app.App, error)) *un
 	})
 	s := tuiSource{a}
 	create := func(title, parent, cat string) string {
-		created, _, _, err := s.Create(title, parent, "about "+title, cat)
+		created, _, err := s.Create(title, parent, "about "+title, cat)
 		if err != nil {
 			t.Fatal(err)
 		}

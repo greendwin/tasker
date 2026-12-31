@@ -34,7 +34,7 @@ func TestTUISourceWritesThroughApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, _, _, err := s.Create("story", "", "", "backend")
+	created, _, err := s.Create("story", "", "", "backend")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,11 +69,11 @@ func TestTUIClosesAParentMarkedWithItsSubtasks(t *testing.T) {
 		}
 	}()
 	s := tuiSource{a}
-	parent, _, _, err := s.Create("parent", "", "", "")
+	parent, _, err := s.Create("parent", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, _, _, err := s.Create("child", parent.ID, "", "")
+	child, _, err := s.Create("child", parent.ID, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,19 +111,19 @@ func TestTUIMoveBatchIsOneBoardCommit(t *testing.T) {
 		}
 	}()
 	s := tuiSource{a}
-	story, _, _, err := s.Create("Story", "", "", "")
+	story, _, err := s.Create("Story", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, _, _, err := s.Create("Parent", story.ID, "", "")
+	p, _, err := s.Create("Parent", story.ID, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	x, _, _, err := s.Create("A", story.ID, "", "")
+	x, _, err := s.Create("A", story.ID, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	y, _, _, err := s.Create("B", story.ID, "", "")
+	y, _, err := s.Create("B", story.ID, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

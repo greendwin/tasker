@@ -187,12 +187,12 @@ func (m *Model) createLine(gutter string, w int) string {
 	return reverseOn + pad(row, w) + reverseOff
 }
 
-// createResult is what a create write returned: the task made, the closed
-// task its alias came from, the ancestors pulled back, and the error.
+// createResult is what a create write returned: the task made, the
+// ancestors pulled back, and the error.
 type createResult struct {
-	created, reclaimed *task.Task
-	pulled             []*task.Task
-	err                error
+	created *task.Task
+	pulled  []*task.Task
+	err     error
 
 	// files is what the task was to get and attached those it got. With
 	// attachErr the task was made and only that failed; with err and no
@@ -212,7 +212,7 @@ func (m *Model) writeCreate(parentRef, cat, title, description string, files []a
 			target = "under " + render.HeaderRef(p)
 		}
 		var err error
-		r.created, r.reclaimed, r.pulled, err = m.src.Create(title, parentRef, description, cat)
+		r.created, r.pulled, err = m.src.Create(title, parentRef, description, cat)
 		summary := render.Summary{Verb: "new", Words: []string{strconv.Quote(title)}}
 		if r.created != nil {
 			summary.Named, summary.Words, summary.Target = []*task.Task{r.created}, []string{strconv.Quote(r.created.Title)}, target
@@ -250,9 +250,9 @@ func notAttached(files []attachment.Prepared) string {
 
 // showCreate puts the cursor on the task a create made. The board has
 // reloaded by then; a folded category is unfolded first so that the new task
-// has a line to stand on. A reclaimed alias is a notice, not an error.
+// has a line to stand on.
 func (m *Model) showCreate(r createResult) {
-	created, reclaimed, pulled, err := r.created, r.reclaimed, r.pulled, r.err
+	created, pulled, err := r.created, r.pulled, r.err
 	if created != nil && m.filter.on() {
 		m.keepInFilter(created.ID)
 	}
@@ -266,10 +266,6 @@ func (m *Model) showCreate(r createResult) {
 			}
 		}
 		m.appendRefs("pulled back", pulled)
-		if created != nil && reclaimed != nil {
-			// The alias was taken though the board could not be read back.
-			m.setNotice(reclaimedNotice(created, reclaimed))
-		}
 		return
 	}
 	if created != nil {
@@ -285,14 +281,6 @@ func (m *Model) showCreate(r createResult) {
 		m.setError(r.attachErr)
 		m.appendMsg(r.filesText())
 	}
-	if created != nil && reclaimed != nil {
-		m.setNotice(reclaimedNotice(created, reclaimed))
-	}
-}
-
-// reclaimedNotice says which closed task the new task's alias came from.
-func reclaimedNotice(created, reclaimed *task.Task) string {
-	return "alias " + created.Alias + " reclaimed from closed " + render.Ref(reclaimed)
 }
 
 // rootCat is the group key of the root story that id belongs to: a stub
