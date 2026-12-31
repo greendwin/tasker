@@ -408,26 +408,25 @@ func TestAQuestionAboutOtherSubtasksWaitsAgain(t *testing.T) {
 	wantCalls(t, src)
 }
 
-// dimBox is a status box as a question previews it: faint, whatever the
-// colour.
+// dimBox is a status box as a question previews it: gray, whatever the
+// status.
 func dimBox(text string) string { return "\x1b[2m" + text + "\x1b[22m" }
 
 // While a question is open only the box of a row it would change is new, and
 // dim: the title stays as the task's real status draws it.
 func TestQuestionDimsTheBoxesItWouldChange(t *testing.T) {
 	t.Parallel()
-	st := render.NewStyles(true)
 	for key, want := range map[string]string{
-		"d": dimBox(st.Done("[x]")) + " ",
+		"d": dimBox("[x]") + " ",
 		"x": dimBox("[x]") + " ",
-		"S": dimBox(st.Progress("[~]")) + " " + dimBox(st.Command("**review**")) + " ",
+		"S": dimBox("[~] **review**") + " ",
 	} {
 		m, _, _ := questionModel(t, Options{Color: true})
 		send(m, key)
 		seen := 0
 		for _, l := range m.lines {
 			if l.TaskID != idAE2 && l.TaskID != idAF9 {
-				if strings.Contains(l.Text, "\x1b[2m\x1b") {
+				if strings.Contains(l.Text, "\x1b[2m[") {
 					t.Errorf("%s: %q is dimmed", key, l.Text)
 				}
 				continue

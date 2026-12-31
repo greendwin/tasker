@@ -322,7 +322,7 @@ func (l listing) appendTree(out []Line, t *task.Task, cat string, level int, st 
 		box := statusBox(t.Status, l.showPending, rst)
 		if as, ok := l.as[t.ID]; ok && as != t.Status {
 			// A dim row is faint as a whole with colour on.
-			box = previewBox(as, !dim || !l.color, rst)
+			box = previewBox(as, !dim || !l.color)
 			preview = max(utf8.RuneCountInString(box.plain)-1, 0)
 		}
 		text, at = rowWith(t, box, Ref(t), true, level, l.starts[t.ID], l.annotations(t, rst), rst)
@@ -614,18 +614,15 @@ func statusBox(status task.Status, showPending bool, s Styles) box {
 	return b
 }
 
-// previewBox is the box of a status a task does not have yet: statusBox's,
-// made faint if faint is set, and without the bold and the strike-through that
-// would compete with it.
-func previewBox(status task.Status, faint bool, s Styles) box {
-	s.Cancelled, s.Review = plain, s.Command // Command is Review's cyan, not bold
-	if faint {
-		for _, style := range []*func(string) string{&s.Pending, &s.Progress, &s.Done, &s.Cancelled, &s.Review} {
-			inner := *style
-			*style = func(text string) string { return faintOn + inner(text) + faintOff }
-		}
+// previewBox is the box of a status a task does not have yet: statusBox's in
+// gray, faint without a colour, whatever the status. With faint false it is
+// plain.
+func previewBox(status task.Status, faint bool) box {
+	b := statusBox(status, true, NewStyles(false))
+	if faint && b.plain != "" {
+		b.styled = faintOn + strings.TrimSuffix(b.plain, " ") + faintOff + " "
 	}
-	return statusBox(status, true, s)
+	return b
 }
 
 // Faint on and off. It is not a colour, so a preview has it with colour
