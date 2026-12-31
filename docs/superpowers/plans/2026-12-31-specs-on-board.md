@@ -33,7 +33,7 @@
 
 ---
 
-### Task 1: `tasker attach --update`
+### Task 1: `tasker attach --update` (x8/6c558e5)
 
 **Files:**
 - Modify: `internal/cli/attach.go`
@@ -106,7 +106,7 @@ Expected: PASS
 
 - [ ] **Step 6: Commit** `feat: tasker attach --update replaces the file of the same name`
 
-### Task 2: The block, the model, `/prepare-plan` and `/finalize-plan`
+### Task 2: The block, the model, `/prepare-plan` and `/finalize-plan` (d3/fcecbc0)
 
 **Files:**
 - Modify: `skills/setup-tasker/tasker-block.md`, `CLAUDE.md`
@@ -207,7 +207,7 @@ When to update the board:
 
 - [ ] **Step 9: Commit** `feat: skills keep specs and plans on their tickets`
 
-### Task 3: `/setup-tasker` ignores the folder and migrates
+### Task 3: `/setup-tasker` ignores the folder and migrates (k3/71da86c)
 
 **Files:**
 - Modify: `skills/setup-tasker/SKILL.md`
@@ -259,7 +259,7 @@ func TestSpecMigrationRules(t *testing.T) {
 
 - [ ] **Step 7: Commit** `feat: setup-tasker moves superpowers specs and plans onto the board`
 
-### Task 4: Try the skills on a throwaway repository
+### Task 4: Try the skills on a throwaway repository (o6/93ccb7c)
 
 **Files:**
 - Modify: whichever skill the trial shows to be unclear.
@@ -280,7 +280,7 @@ func TestSpecMigrationRules(t *testing.T) {
 
 - [ ] **Step 5: Fix what was unclear,** repeat the failing step, run `go test ./skills -count=1`, commit `fix: skills for specs on the board, after a trial`. Nothing to fix: no commit, and say so.
 
-### Task 5: Move this repository's specs and plans
+### Task 5: Move this repository's specs and plans (q2/b152733)
 
 **Files:**
 - Modify: `.gitignore`
