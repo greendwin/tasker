@@ -368,9 +368,9 @@ func attachedText(added []task.File, ref string) string {
 	return fmt.Sprintf("%s %s attached to %s", noun(len(added), allImages(added, task.File.IsImage)), strings.Join(numbers, ", "), ref)
 }
 
-// openFiles opens the images of the cursor's task that are here. The bar names
-// the images that are not here, and counts the other files, which no viewer
-// takes.
+// openFiles opens the images of the cursor's task that are here. The bar counts
+// the other files that are here, which no viewer takes, and names those that are
+// not here, other files only when they were not cleaned up.
 func (m *Model) openFiles() tea.Cmd {
 	open := m.opts.OpenImages
 	t := m.src.Board().Tasks[m.cursorLine().TaskID]
@@ -401,11 +401,8 @@ func (m *Model) openFiles() tea.Cmd {
 		}
 	}
 	for _, f := range missing {
-		switch {
-		case f.File.IsImage():
+		if f.File.IsImage() || f.State != task.FileCleaned {
 			lost = append(lost, f)
-		case f.State != task.FileCleaned:
-			others++
 		}
 	}
 	m.files.said = ""
@@ -423,7 +420,7 @@ func (m *Model) openFiles() tea.Cmd {
 }
 
 // notOpened is what the bar says of the files that are not opened: the count of
-// the other files, then the images that are not here, in width cells if it can.
+// the other files, then those that are not here, in width cells if it can.
 func notOpened(ref string, others int, lost []task.MissingFile, width int) string {
 	var said string
 	if others > 0 {
@@ -448,7 +445,7 @@ func (m *Model) filesOpened(msg openedMsg) {
 	}
 }
 
-// missingFiles names each image that is not here, with the reason, in width
+// missingFiles names each of the files missing, with the reason, in width
 // cells if it can: a long name is cut, or left out, before a reason is.
 func missingFiles(missing []task.MissingFile, width int) string {
 	longest := 0
@@ -463,7 +460,7 @@ func missingFiles(missing []task.MissingFile, width int) string {
 		said := make([]string, len(missing))
 		for i, f := range missing {
 			name := ansi.Truncate(render.StripControl(f.File.Name), most, "…")
-			which := strings.TrimSpace(fmt.Sprintf("image %d %s", f.File.Number, name))
+			which := strings.TrimSpace(fmt.Sprintf("%s %d %s", noun(1, f.File.IsImage()), f.File.Number, name))
 			said[i] = which + ": " + render.MissingReason(f)
 		}
 		if s := strings.Join(said, msgSep); most == 0 || ansi.StringWidth(s) <= width {

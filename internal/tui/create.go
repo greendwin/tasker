@@ -76,24 +76,29 @@ func (m *Model) createSpot(child bool) (row newRow, refuse func()) {
 // files go on the new task; the bar says when they did not, as the row that
 // held them has closed by then. It is nil when the editor could not start.
 func (m *Model) createInEditor(parentID, cat, title string, files []attachment.Prepared) tea.Cmd {
-	lost := func() {
-		if len(files) > 0 {
+	// lost follows the message why, which another one may have kept off the bar.
+	lost := func(why string) {
+		switch {
+		case len(files) == 0:
+		case m.msg == why:
 			m.appendMsg(notAttached(files))
+		default:
+			m.reportFiles(notAttached(files), true)
 		}
 	}
 	return m.editExternally(editor.TaskText(title, ""), func(text string) {
 		title, _, description := editor.ParseTaskText(text)
 		if title == "" {
 			m.setStatus(createEmpty, false)
-			lost()
+			lost(createEmpty)
 			return
 		}
 		r := m.writeCreate(parentID, cat, title, description, files)
 		m.showCreate(r)
 		if r.created == nil {
-			lost()
+			lost(m.msg) // the error, which no other message keeps off
 		}
-	}, lost)
+	}, func() { lost(m.msg) })
 }
 
 // createAfter is the line the create row is drawn after: the last line of

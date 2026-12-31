@@ -932,6 +932,24 @@ func TestCreateInEditorLosesFiles(t *testing.T) {
 	}
 }
 
+// A message that has nothing to do with the files does not get them appended.
+func TestLostFilesAreAMessageOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	r := newCreateRig(t)
+	f := &fakeEditor{saved: "\n"}
+	r.opts.Editor, r.exec = []string{"ed"}, f.exec
+	r.drain(send(r.Model, "ctrl+v"))
+	edit := send(r.Model, "ctrl+e")
+	r.setStatus("a repair failed", true)
+	r.drain(edit)
+	r.wantRight(t, "a repair failed")
+	send(r.Model, "j")
+	r.wantRight(t, "1 image not attached")
+	if !r.warned() {
+		t.Error("not shown as a warning")
+	}
+}
+
 // The temporary file can be gone when the editor returns.
 func TestCreateInEditorLosesItsFile(t *testing.T) {
 	t.Parallel()
@@ -1396,7 +1414,8 @@ func TestOpenWithOtherFiles(t *testing.T) {
 		t.Error("not shown as a warning")
 	}
 
-	// Plural, and a missing image named after the count.
+	// Plural, and what is not here named after the count: there is no use in
+	// --save for it.
 	log2 := otherFile(4, "b.log")
 	away := testFile(5, "gone.png")
 	r = newFileRig(t)
@@ -1407,7 +1426,20 @@ func TestOpenWithOtherFiles(t *testing.T) {
 	r.wantRight(t, "2 other files not opened; tasker files "+ref+" --save · image 5 gone.png: "+
 		render.MissingReason(task.MissingFile{State: task.FileAway}))
 
-	// The names of the others stay out; only cleaned files are not counted.
+	gone, huge := otherFile(6, "gone.log"), otherFile(7, "huge.log")
+	r = newFileRig(t)
+	r.src.away = map[string]task.FileState{gone.Hash: task.FileAway, huge.Hash: task.FileTooLarge}
+	r.withFiles(t, image, gone, huge)
+	cmd = send(r.Model, "o")
+	said := "file 6 gone.log: " + render.MissingReason(task.MissingFile{State: task.FileAway}) +
+		" · file 7 huge.log: " + render.MissingReason(task.MissingFile{State: task.FileTooLarge})
+	r.wantRight(t, said)
+	r.drain(cmd)
+	if len(r.opened) != 1 {
+		t.Errorf("opened %+v, want the image", r.opened)
+	}
+
+	// The names of the others stay out, and a cleaned one is not mentioned.
 	r = newFileRig(t)
 	r.src.away = map[string]task.FileState{log.Hash: task.FileCleaned}
 	r.withFiles(t, log)

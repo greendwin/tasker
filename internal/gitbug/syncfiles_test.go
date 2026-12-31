@@ -636,9 +636,9 @@ func TestSyncThatFailsTellsOfDroppedFileRefs(t *testing.T) {
 	if err == nil {
 		t.Fatal("the sync went past the other broken ref")
 	}
-	if !strings.HasPrefix(err.Error(), "tasker: git fetch origin: ") ||
-		!strings.Contains(err.Error(), "; files: the data of 1 file was missing here") {
-		t.Errorf("error = %q, want git's reason and the file", err)
+	files, git, found := strings.Cut(err.Error(), "; git fetch origin: ")
+	if !found || !strings.HasPrefix(files, "tasker: files: the data of 1 file was missing here") || git == "" {
+		t.Errorf("error = %q, want the file and then git's reason", err)
 	}
 	if countRefs(t, a) != 0 {
 		t.Error("the ref of the lost file is still there")
