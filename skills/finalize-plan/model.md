@@ -45,8 +45,10 @@ holds working copies.
   instead and compare the two:
   - the same: go on;
   - different, by edits made in this session: attach the local copy;
-  - different otherwise: the task's copy wins, saved over the local one with `--force`;
-  - unclear whose edits they are: show the difference and ask the user.
+  - different otherwise: the task's copy may be newer, or the user edited the local one by
+    hand, and git has no copy of it. So never overwrite it unasked: show the difference and
+    ask which one to keep. The task's is saved over the local one with `--force`; the local
+    one is attached.
 - Never commit them, and never force them past the ignore rule. Nothing moves when the
   work is finished: the status of the task says so.
 - The files reach other machines with `tasker sync`, which the user runs. In a public

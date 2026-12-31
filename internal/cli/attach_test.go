@@ -463,3 +463,17 @@ func TestAttachUpdateCleaned(t *testing.T) {
 	mustRun(t, dir, "files", a, "1", "--save", saved)
 	wantRegular(t, saved, []byte("one"))
 }
+
+// A file without a name on the ticket, such as a pasted picture, is not the
+// earlier copy of a file whose own name cleans to nothing.
+func TestAttachUpdateNameless(t *testing.T) {
+	t.Parallel()
+
+	dir, files := testrepo.New(t), t.TempDir()
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	doc := writeFile(t, []byte("one"), files, "\u200b")
+	mustRun(t, dir, "attach", a, doc)
+
+	wantRefused(t, dir, []string{"attach", a, doc, "--update"}, "--update needs a name", "--name")
+	mustRun(t, dir, "attach", a, doc, "--update", "--name", "b.md")
+}

@@ -349,12 +349,25 @@ func TestSpecMigrationRules(t *testing.T) {
 	skill := read(t, "setup-tasker/SKILL.md")
 	for _, want := range []string{"### Superpowers specs and plans", "Move nothing without a yes",
 		"byte for byte", "Never delete an untracked file", "git check-ignore", "git rm --cached",
-		"--update", "below 0.12.0"} {
+		"--update", "below 0.12.0",
+		"git rm --cached -f", "report it and do not ask"} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("setup-tasker/SKILL.md does not say %q", want)
 		}
 	}
 	if strings.Contains(skill, "0.6.0") {
 		t.Error("setup-tasker/SKILL.md still names 0.6.0 as the oldest tasker")
+	}
+}
+
+// A working copy is in no git history, so an edit the ticket does not have is
+// kept before the ticket's copy goes over it.
+func TestLocalEditsAreKept(t *testing.T) {
+	t.Parallel()
+
+	for _, f := range []string{"prepare-plan/model.md", "finalize-plan/model.md"} {
+		if !strings.Contains(read(t, f), "never overwrite it unasked") {
+			t.Errorf("%s lets the ticket's copy replace local edits unasked", f)
+		}
 	}
 }

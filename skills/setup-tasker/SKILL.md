@@ -127,7 +127,9 @@ line first and keeping its line endings.
 **Find the files.** Every `.md` file in `docs/superpowers/specs/`, `docs/superpowers/plans/` and
 their `done/` folders, whether tracked, untracked or ignored. `git ls-files docs/superpowers`
 lists the tracked ones. A file that git does not track and whose task already holds the same
-bytes is in place. None left: say "in place" and ask nothing.
+bytes is in place. When its task holds other content under that name, it is a working copy
+that was edited here or is out of date: report it and do not ask. None left: say "in place"
+and ask nothing.
 
 **Match each to one task**, the first of these that fits:
 
@@ -163,7 +165,7 @@ byte for byte. One that differs or cannot be saved stays in git, and is reported
 
 - a tracked file under `done/`, or on a closed task: `git rm -f <path>`, which deletes it here
   too. `-f` is for uncommitted changes, which are on the task by now;
-- any other tracked file: `git rm --cached <path>`, which leaves the working copy.
+- any other tracked file: `git rm --cached -f <path>`, which leaves the working copy.
 
 Never delete an untracked file: name those in the report.
 

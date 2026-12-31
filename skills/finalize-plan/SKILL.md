@@ -144,7 +144,8 @@ do not run `tasker done`; when the merge lands, give the done command from step 
 
 ## Common mistakes
 
-- Attaching a stale working copy over a newer file on the ticket.
+- Attaching a stale working copy over a newer file on the ticket, or saving the ticket's over
+  edits the user made here.
 - Leaving out work merged earlier, by looking only at the branch's commits.
 - Dropping a finding because it seems minor - file it; cancelling is the user's call.
 - Filing a follow-up as a new root story when a finished story fits it.

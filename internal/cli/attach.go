@@ -243,6 +243,9 @@ func attachRun(e *env, a *app.App, id string, files []attachment.Prepared, repla
 
 // updateRun puts p in place of the task's file of its name, or attaches it.
 func updateRun(e *env, a *app.App, id string, p attachment.Prepared) (render.Summary, error) {
+	if p.Name == "" {
+		return render.Summary{}, errors.New("tasker: --update needs a name to look for: give one with --name")
+	}
 	named, err := a.Board().Resolve(id)
 	if err != nil {
 		return render.Summary{}, err
