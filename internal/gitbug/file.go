@@ -56,7 +56,7 @@ func (r *Repo) HoldFile(hash string) error {
 		return nil
 	}
 	// It may be there already.
-	if held, err := fileRefs(gitDir); err != nil || held[hash] {
+	if held, _, err := fileRefs(gitDir); err != nil || held[hash] {
 		return err
 	}
 	return gitFailed("update-ref "+ref, code, stderr)
@@ -103,7 +103,11 @@ func (r *Repo) ReadFileData(hash string, limit int64) ([]byte, error) {
 }
 
 // FileRefs is the files held here: the size in bytes of each, by its hash.
-func (r *Repo) FileRefs() (map[string]int64, error) { return fileRefSizes(r.board.ref.gitDir) }
+// One whose data git does not find is not among them.
+func (r *Repo) FileRefs() (map[string]int64, error) {
+	held, _, err := fileRefSizes(r.board.ref.gitDir)
+	return held, err
+}
 
 // DropFiles deletes the refs of the files, those that are held here. git
 // frees the space itself, at a later gc. board is the commit of the board by
@@ -180,43 +184,50 @@ func (r *Repo) HasRemote() (bool, error) {
 	return len(remotesWithURL(cfg)) > 0, nil
 }
 
-// fileRefs is the hashes of the files held in gitDir.
-func fileRefs(gitDir string) (map[string]bool, error) {
-	sizes, err := fileRefSizes(gitDir)
+// fileRefs is the hashes of the files held in gitDir. broken is whether there
+// are refs besides whose object git does not find: those files are left out.
+func fileRefs(gitDir string) (held map[string]bool, broken bool, err error) {
+	sizes, broken, err := fileRefSizes(gitDir)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	held := make(map[string]bool, len(sizes))
+	held = make(map[string]bool, len(sizes))
 	for h := range sizes {
 		held[h] = true
 	}
-	return held, nil
+	return held, broken, nil
 }
 
 // fileRefSizes is the size of each file held in gitDir. A ref not named by the
-// blob it points at is not tasker's and is left out.
-func fileRefSizes(gitDir string) (map[string]int64, error) {
-	code, out, stderr, err := gitExit(gitDir, "for-each-ref", "--format=%(objectname) %(objecttype) %(refname) %(objectsize)", fileRefPrefix)
+// blob it points at is not tasker's and is left out. broken is as in fileRefs.
+// The refs are listed before their objects are asked for: git lists none at all
+// with their sizes when it does not find one.
+func fileRefSizes(gitDir string) (held map[string]int64, broken bool, err error) {
+	named, err := lenientFileRefs(gitDir)
+	if err != nil || len(named) == 0 {
+		return nil, false, err
+	}
+	out, err := gitRun(gitDir, strings.Join(named, "\n")+"\n", "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
 	if err != nil {
-		return nil, fmt.Errorf("tasker: %w", err)
+		return nil, false, fmt.Errorf("tasker: %w", err)
 	}
-	if code != 0 {
-		return nil, gitFailed("for-each-ref "+fileRefPrefix, code, stderr)
-	}
-	held := map[string]int64{}
+	held = map[string]int64{}
 	for line := range strings.Lines(out) {
 		f := strings.Fields(line)
-		if len(f) == 4 && f[1] == "blob" && isFullHash(f[0]) && f[2] == fileRefPrefix+f[0] {
-			if held[f[0]], err = strconv.ParseInt(f[3], 10, 64); err != nil {
-				return nil, fmt.Errorf("tasker: the size of a file: %w", err)
+		switch {
+		case len(f) == 2 && f[1] == "missing":
+			broken = true
+		case len(f) == 3 && f[1] == "blob":
+			if held[f[0]], err = strconv.ParseInt(f[2], 10, 64); err != nil {
+				return nil, false, fmt.Errorf("tasker: the size of a file: %w", err)
 			}
 		}
 	}
-	return held, nil
+	return held, broken, nil
 }
 
 // dropFileRefs deletes the refs of hashes that fileRefs lists, all or none, and
-// those whose object is lost, which fileRefs fails on. It fails, and deletes
+// those whose object is lost, which fileRefs leaves out. It fails, and deletes
 // none, when the board is not at the commit board by then.
 func dropFileRefs(gitDir string, hashes []string, board string) error {
 	if len(hashes) == 0 {

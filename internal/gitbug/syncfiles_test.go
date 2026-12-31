@@ -771,7 +771,7 @@ func TestSyncSendsTheBoardPastABrokenFileRef(t *testing.T) {
 	ok(t, os.WriteFile(ref, []byte(lost+"\n"), 0o644))
 	res := syncFilesOK(t, a, allWanted)
 	wantSent(t, res, id)
-	if len(res.Warnings) != 1 || !strings.HasPrefix(res.Warnings[0], "files: ") || !strings.Contains(res.Warnings[0], "missing object") {
+	if len(res.Warnings) != 1 || !strings.HasPrefix(res.Warnings[0], "files: the data of 1 file was missing here") {
 		t.Errorf("warnings = %q, want one of files", res.Warnings)
 	}
 }
@@ -1292,4 +1292,123 @@ func TestSyncKeepsItsCopyWhenTheRemoteIsLost(t *testing.T) {
 	syncBoard(t, s.a)
 	syncBoard(t, s.b)
 	s.want(t, "synced again", false)
+}
+
+// damageFile cuts the object of a file short. git still finds it, and fails
+// only when it reads all of it.
+func damageFile(t *testing.T, dir, hash string) {
+	t.Helper()
+	file := objectFile(dir, hash)
+	data, err := os.ReadFile(file)
+	ok(t, err)
+	ok(t, os.Chmod(file, 0o644))
+	ok(t, os.WriteFile(file, data[:len(data)-8], 0o644))
+}
+
+// A file that was never sent and is damaged here holds no other file back,
+// and the remote is not blamed for it.
+func TestSyncSendsPastADamagedFile(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	var bad, good, id string
+	change(t, a, func(r *Repo) {
+		bad, good = storeFile(t, r, strings.Repeat("bad picture ", 50)), storeFile(t, r, "good picture")
+		id = create(t, r, "A", "t:alias:k2", fileLabel(1, good, addedAt, "good.png"), fileLabel(2, bad, addedAt, "bad.png"))
+	})
+	damageFile(t, a, bad)
+	uses := func() (uses task.FileUses, err error) {
+		change(t, a, func(r *Repo) { uses, err = r.FileUses() })
+		return uses, err
+	}
+
+	res := syncFilesOK(t, a, uses)
+	if res.FilesSent != 1 || refOf(t, remote, fileRefPrefix+good) == "" {
+		t.Errorf("sent %d files, want the good one", res.FilesSent)
+	}
+	want := "files: file 2 of k2/" + id[:7] + " is damaged here and was not sent: attach it again (" + bad + ")"
+	if !slices.Equal(res.Warnings, []string{want}) {
+		t.Errorf("warnings = %q\nwant %q", res.Warnings, want)
+	}
+
+	// Attached again it is written anew, and goes.
+	change(t, a, func(r *Repo) { storeFile(t, r, strings.Repeat("bad picture ", 50)) })
+	if res := syncFilesOK(t, a, uses); res.FilesSent != 1 || len(res.Warnings) != 0 {
+		t.Errorf("sent %d files, want 1; warnings %q", res.FilesSent, res.Warnings)
+	}
+}
+
+// One file out of reach is named, and the others are sent, fetched and deleted.
+func TestSyncMovesOtherFilesPastOneOutOfReach(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a, b := newClone(t, remote), newClone(t, remote)
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	hashes := putFiles(t, a, 3)
+	runGit(t, a, "push", "-q", "origin", hashes[2]+":"+fileRefPrefix+hashes[2])
+	syncOK(t, b)
+	fromB := runGitIn(t, b, "of B", "hash-object", "-w", "--stdin")
+	runGit(t, b, "push", "-q", "origin", fromB+":"+fileRefPrefix+fromB)
+	reach := unreadable(t, packFile(t, a, filepath.Join(a, ".git", "objects"), hashes[0])+".pack")
+
+	res := syncFilesOK(t, a, usesOf(map[string]bool{hashes[0]: true, hashes[1]: true, fromB: true}, map[string]bool{hashes[2]: true}))
+	if res.FilesSent != 1 || res.FilesReceived != 1 || refOf(t, remote, fileRefPrefix+hashes[2]) != "" {
+		t.Errorf("sent %d and received %d files, want 1 and 1; the remote has the cleaned file: %v",
+			res.FilesSent, res.FilesReceived, refOf(t, remote, fileRefPrefix+hashes[2]) != "")
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], hashes[0]+" is out of reach: ") {
+		t.Errorf("warnings = %q, want one that names the file", res.Warnings)
+	}
+	reach()
+	if got := refOf(t, a, fileRefPrefix+hashes[0]); got != hashes[0] {
+		t.Errorf("the file's ref is at %q, want %q", got, hashes[0])
+	}
+}
+
+// Files the remote does not let go of keep no other from being deleted, and
+// only they are counted.
+func TestSyncDeletesPastRefusedFiles(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	writeTask(t, a, "A")
+	hashes := putFiles(t, a, 6)
+	syncFilesOK(t, a, allWanted)
+	hook := "#!/bin/sh\ncase $1 in *" + hashes[1] + "|*" + hashes[4] + ") exit 1;; esac\n"
+	ok(t, os.MkdirAll(filepath.Join(remote, "hooks"), 0o755))
+	ok(t, os.WriteFile(filepath.Join(remote, "hooks", "update"), []byte(hook), 0o755))
+
+	res := syncFilesOK(t, a, allCleaned)
+	if n := countRefs(t, remote); n != 2 {
+		t.Errorf("the remote has %d files, want the 2 it refused to delete", n)
+	}
+	if want := []string{"files: origin refused to delete 2 files: [remote rejected] (hook declined)"}; !slices.Equal(res.Warnings, want) {
+		t.Errorf("warnings = %q, want %q", res.Warnings, want)
+	}
+	if n := countRefs(t, a); n != 0 {
+		t.Errorf("A has %d files, want none", n)
+	}
+}
+
+// A remote that refuses every deletion is asked once.
+func TestSyncOffersRefusedDeletionsOnce(t *testing.T) {
+	t.Parallel()
+
+	remote := newRemote(t)
+	a := newClone(t, remote)
+	writeTask(t, a, "A")
+	putFiles(t, a, 3)
+	syncFilesOK(t, a, allWanted)
+	ok(t, os.MkdirAll(filepath.Join(remote, "hooks"), 0o755))
+	ok(t, os.WriteFile(filepath.Join(remote, "hooks", "pre-receive"), []byte("#!/bin/sh\necho x >> asked\nexit 1\n"), 0o755))
+	res := syncFilesOK(t, a, allCleaned)
+	asked, err := os.ReadFile(filepath.Join(remote, "asked"))
+	ok(t, err)
+	if n := strings.Count(string(asked), "x"); n != 1 || len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "delete 3 files") {
+		t.Errorf("asked %d times, want once; warnings %q", n, res.Warnings)
+	}
 }

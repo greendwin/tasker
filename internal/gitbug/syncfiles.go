@@ -61,7 +61,7 @@ func (s *syncer) warnFiles(text string) {
 
 // sendFiles sends the files the board names before the board goes.
 func (s *syncer) sendFiles(ctx context.Context) error {
-	held, err := fileRefs(s.objs.gitDir)
+	held, err := s.heldFiles()
 	if err != nil || len(held) == 0 {
 		return err
 	}
@@ -81,6 +81,17 @@ func (s *syncer) sendFiles(ctx context.Context) error {
 	return s.pushFiles(ctx, held, uses)
 }
 
+// heldFiles is the files held here. Refs without their data are seen to first,
+// and the warnings tell of them; those files are not in the list.
+func (s *syncer) heldFiles() (map[string]bool, error) {
+	held, broken, err := fileRefs(s.objs.gitDir)
+	if err != nil || !broken {
+		return held, err
+	}
+	_, _, err = s.mendFiles()
+	return held, err
+}
+
 // finishFiles runs the file steps that follow the board's last round.
 func (s *syncer) finishFiles(ctx context.Context) error {
 	var held map[string]bool
@@ -88,7 +99,7 @@ func (s *syncer) finishFiles(ctx context.Context) error {
 	var current bool
 	for _, step := range []func(context.Context) error{
 		func(context.Context) (err error) {
-			held, err = fileRefs(s.objs.gitDir)
+			held, err = s.heldFiles()
 			return err
 		},
 		func(ctx context.Context) (err error) {
@@ -185,7 +196,9 @@ func (s *syncer) boardPublished(ctx context.Context) (bool, error) {
 
 // pushFiles sends the wanted ones of held that the remote lacks. One that no
 // ticket names is not sent: whoever took it off its ticket before a sync did not
-// publish it. One that did not land is not offered again in this sync.
+// publish it. One that did not land is not offered again in this sync. One that
+// cannot be read here fails all that go with it, so the others go once more
+// without it.
 func (s *syncer) pushFiles(ctx context.Context, held map[string]bool, uses task.FileUses) error {
 	if s.remoteFiles == nil {
 		return nil // not known: the failure to list them is said already
@@ -193,32 +206,98 @@ func (s *syncer) pushFiles(ctx context.Context, held map[string]bool, uses task.
 	send := slices.DeleteFunc(filesIn(held, uses.Wanted), func(h string) bool { return s.remoteFiles[h] || s.unsentFiles[h] })
 	var refused refusals
 	for hashes := range slices.Chunk(send, maxFileRefspecs) {
-		var refspecs []string
-		for _, h := range hashes {
-			// Without force git leaves a ref there that is something else.
-			refspecs = append(refspecs, h+":"+fileRefPrefix+h)
-			s.unsentFiles[h] = true // until it is known to be there
-		}
-		out, err := s.pushRefs(ctx, nil, refspecs)
-		refused.add(slices.Collect(strings.Lines(pushRefusals(out))))
-		sent := 0
-		for line := range strings.Lines(out) {
-			if isNew := strings.HasPrefix(line, "*"); isNew || strings.HasPrefix(line, "=") {
-				hash, _, _ := strings.Cut(line[1:], ":")
-				hash = strings.TrimSpace(hash)
-				s.remoteFiles[hash] = true
-				delete(s.unsentFiles, hash)
-				if isNew {
-					sent++
-				}
+		lines, err := s.pushChunk(ctx, hashes)
+		if ctx.Err() == nil && (err == nil && len(lines) > 0 || failedHere(err)) {
+			good, badErr := s.withoutDamaged(slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return s.remoteFiles[h] }), uses)
+			if badErr != nil {
+				return badErr
+			}
+			if good != nil {
+				lines, err = s.pushChunk(ctx, good)
 			}
 		}
-		s.add(SyncResult{FilesSent: sent})
+		refused.add(lines)
 		if err != nil {
 			return err
 		}
 	}
 	return refused.err(s.remote + " refused ")
+}
+
+// failedHere reports whether err may be git's failure to read what it sends:
+// not one to reach the remote.
+func failedHere(err error) bool {
+	ne, ok := errors.AsType[*netError](err)
+	return ok && ne.failure.kind == failNone
+}
+
+// pushChunk sends the files in one push and returns the lines of those the
+// remote refused.
+func (s *syncer) pushChunk(ctx context.Context, hashes []string) (refused []string, err error) {
+	if len(hashes) == 0 {
+		return nil, nil
+	}
+	var refspecs []string
+	for _, h := range hashes {
+		// Without force git leaves a ref there that is something else.
+		refspecs = append(refspecs, h+":"+fileRefPrefix+h)
+		s.unsentFiles[h] = true // until it is known to be there
+	}
+	out, err := s.pushRefs(ctx, nil, refspecs)
+	sent := 0
+	for line := range strings.Lines(out) {
+		if isNew := strings.HasPrefix(line, "*"); isNew || strings.HasPrefix(line, "=") {
+			hash, _, _ := strings.Cut(line[1:], ":")
+			hash = strings.TrimSpace(hash)
+			s.remoteFiles[hash] = true
+			delete(s.unsentFiles, hash)
+			if isNew {
+				sent++
+			}
+		}
+	}
+	s.add(SyncResult{FilesSent: sent})
+	return slices.Collect(strings.Lines(pushRefusals(out))), err
+}
+
+// withoutDamaged reads each of hashes, files that did not land, and returns
+// those that can be read, nil when all can. A damaged object is set aside and
+// its ref goes, so that attaching the file again writes it anew. The rest stay
+// as they are, and a warning names each file.
+func (s *syncer) withoutDamaged(hashes []string, uses task.FileUses) (good []string, err error) {
+	gitDir := s.objs.gitDir
+	good = []string{}
+	var drop strings.Builder
+	for _, h := range hashes {
+		aside := setDamagedAside(gitDir, h)
+		// A pack may have it as well.
+		code, _, complaint, err := gitExit(gitDir, "cat-file", "blob", h)
+		if err != nil {
+			return nil, fmt.Errorf("tasker: %w", err)
+		}
+		name := "file " + h
+		if on := uses.On[h]; on != "" {
+			name = on
+		}
+		switch {
+		case code == 0:
+			good = append(good, h)
+		case aside:
+			drop.WriteString("option no-deref\ndelete " + fileRefPrefix + h + " " + h + "\n")
+			s.warnFiles(name + " is damaged here and was not sent: attach it again (" + h + ")")
+		default:
+			s.warnFiles(name + " cannot be read here and was not sent (" + h + "): " + strings.TrimSpace(complaint))
+		}
+	}
+	if drop.Len() > 0 {
+		if err := updateRefs(gitDir, drop.String()); err != nil {
+			return nil, fmt.Errorf("tasker: deleting refs of damaged files: %w", err)
+		}
+	}
+	if len(good) == len(hashes) {
+		return nil, nil
+	}
+	return good, nil
 }
 
 // deleteFiles deletes the files that are still cleaned up, on the remote and
@@ -243,7 +322,7 @@ func (s *syncer) deleteFiles(ctx context.Context, held map[string]bool, uses tas
 		if len(cleaned) == 0 {
 			continue
 		}
-		moved, err := s.deleteOnRemote(ctx, cleaned, &refused)
+		moved, err := s.deletePastRefused(ctx, cleaned, &refused)
 		if err != nil {
 			return err
 		}
@@ -268,11 +347,39 @@ func (s *syncer) deleteFiles(ctx context.Context, held map[string]bool, uses tas
 	return refused.err(s.remote + " refused to delete ")
 }
 
+// maxDeletePushes bounds how often one batch of deletions is pushed again
+// without what the remote refused. A remote may name one refused file at a time.
+const maxDeletePushes = 10
+
+// deletePastRefused is deleteOnRemote for files that need not go together: those
+// the remote refuses are added to refused, and the others are pushed without them.
+func (s *syncer) deletePastRefused(ctx context.Context, hashes []string, refused *refusals) (moved bool, err error) {
+	for range maxDeletePushes {
+		moved, own, others, err := s.deleteOnRemote(ctx, hashes)
+		if err != nil || moved {
+			return moved, err
+		}
+		if len(own) == 0 {
+			own, others = others, nil // no telling which one it is
+		}
+		refused.add(own)
+		if len(others) == 0 {
+			return false, nil
+		}
+		hashes = slices.DeleteFunc(slices.Clone(hashes), func(h string) bool {
+			return !slices.ContainsFunc(others, func(line string) bool { return strings.Contains(line, ":"+fileRefPrefix+h+"\t") })
+		})
+	}
+	return false, nil
+}
+
 // deleteOnRemote deletes the files on the remote in one atomic push that also
 // expects the remote's board where this sync left it; moved is whether it is
 // elsewhere, and then nothing was deleted. The board itself cannot move by it:
-// the push names the very commit it expects there.
-func (s *syncer) deleteOnRemote(ctx context.Context, hashes []string, refused *refusals) (moved bool, err error) {
+// the push names the very commit it expects there. Nothing is deleted either when
+// the remote refuses any: own is the lines of pushRefusals of the files refused
+// for their own sake, others of those that only went along.
+func (s *syncer) deleteOnRemote(ctx context.Context, hashes []string) (moved bool, own, others []string, err error) {
 	board := s.remoteBoard.String()
 	options := []string{"--atomic", "--force-with-lease=" + boardRefName + ":" + board}
 	refspecs := []string{board + ":" + boardRefName}
@@ -283,18 +390,21 @@ func (s *syncer) deleteOnRemote(ctx context.Context, hashes []string, refused *r
 	}
 	out, err := s.pushRefs(ctx, options, refspecs)
 	if err != nil {
-		return false, err
+		return false, nil, nil, err
 	}
-	var files []string
 	for line := range strings.Lines(pushRefusals(out)) {
-		if !strings.Contains(line, ":"+boardRefName+"\t") {
-			files = append(files, line)
-		} else if strings.Contains(line, staleRef) {
-			return true, nil
+		switch {
+		case strings.Contains(line, ":"+boardRefName+"\t"):
+			if strings.Contains(line, staleRef) {
+				return true, nil, nil, nil
+			}
+		case strings.Contains(line, "(atomic "): // atomic push failure, atomic transaction failed
+			others = append(others, line)
+		default:
+			own = append(own, line)
 		}
 	}
-	refused.add(files)
-	return false, nil
+	return false, own, others, nil
 }
 
 // deleteHere deletes the refs here of those of hashes that are still cleaned up.
@@ -378,13 +488,22 @@ func (s *syncer) fetchFiles(ctx context.Context, uses task.FileUses) error {
 	if err != nil {
 		return err
 	}
+	io := s.io
+	var past []string
+	if s.outOfReach {
+		// As in fetching the board: git fetches nothing past a ref it cannot
+		// follow, and a gc might take what it does not find for garbage.
+		io.SkipBrokenRefs = true
+		past = []string{"--no-auto-gc"}
+	}
 	for hashes := range slices.Chunk(missing, maxFileRefspecs) {
 		args := []string{"fetch", "--quiet", "--no-write-fetch-head", "--no-tags",
-			"--no-recurse-submodules", "--refmap=", "--end-of-options", s.remote}
+			"--no-recurse-submodules", "--refmap="}
+		args = append(append(args, past...), "--end-of-options", s.remote)
 		for _, h := range hashes {
 			args = append(args, fileRefPrefix+h+":"+fileRefPrefix+h)
 		}
-		_, fetchErr := gitNet(ctx, s.objs.gitDir, s.io, args...)
+		_, fetchErr := gitNet(ctx, s.objs.gitDir, io, args...)
 		// A fetch that failed may have landed some.
 		received, err := s.keepFetched(hashes)
 		s.add(SyncResult{FilesReceived: received})
@@ -533,6 +652,7 @@ func (s *syncer) mendFiles() (mended, outOfReach bool, err error) {
 			return false, false, fmt.Errorf("tasker: deleting refs of lost files: %w", err)
 		}
 	}
+	s.outOfReach = len(unread) > 0
 	said := len(s.res.Warnings)
 	defer func() { s.mended = append(s.mended, s.res.Warnings[said:]...) }()
 	again := "; sync fetches what is still in use and on " + s.remote

@@ -96,14 +96,16 @@ func DeleteRemoteFiles(dir string, rf RemoteFiles, hashes []string, o SyncOption
 			if ctx.Err() != nil {
 				return ErrSyncInterrupted
 			}
-			var refused refusals
-			moved, err = s.deleteOnRemote(ctx, chunk, &refused)
+			var own, others []string
+			moved, own, others, err = s.deleteOnRemote(ctx, chunk)
 			if err != nil {
 				if ctx.Err() != nil {
 					err = ErrSyncInterrupted
 				}
 				return fmt.Errorf("%w; %s may have deleted some of the files", err, s.remote)
 			}
+			var refused refusals
+			refused.add(append(own, others...))
 			if slices.ContainsFunc(refused.reasons, func(r string) bool { return strings.Contains(r, staleRef) }) {
 				return fmt.Errorf("tasker: the files on %s changed meanwhile: run it again", s.remote)
 			}

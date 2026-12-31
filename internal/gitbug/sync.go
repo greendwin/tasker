@@ -338,6 +338,8 @@ type syncer struct {
 	remoteFiles map[string]bool
 	// unsentFiles is the files offered to the remote that did not land.
 	unsentFiles map[string]bool
+	// outOfReach is whether mendFiles left refs whose data git cannot reach.
+	outOfReach bool
 	// hooks is SyncOptions.hooks.
 	hooks syncHooks
 }

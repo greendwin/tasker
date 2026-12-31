@@ -104,12 +104,14 @@ type FileUses struct {
 	// Settled is false while a ticket cannot be read: it might name any file.
 	// Nothing may be deleted then.
 	Settled bool
+	// On says where a wanted file is, for a message: "file 2 of k2/1a2b3c4".
+	On map[string]string
 }
 
 // UsesOf reads the uses off the tickets of a board; unreadable is how many
 // more it has.
 func UsesOf(snaps []Snapshot, unreadable int) FileUses {
-	uses := FileUses{Wanted: map[string]bool{}, Cleaned: map[string]bool{}, Settled: unreadable == 0}
+	uses := FileUses{Wanted: map[string]bool{}, Cleaned: map[string]bool{}, On: map[string]string{}, Settled: unreadable == 0}
 	var broken []string // file records that do not parse
 	for _, s := range snaps {
 		m := ParseLabels(s.Labels)
@@ -119,6 +121,9 @@ func UsesOf(snaps []Snapshot, unreadable int) FileUses {
 				uses.Cleaned[f.Hash] = true
 			} else {
 				uses.Wanted[f.Hash] = true
+				if uses.On[f.Hash] == "" {
+					uses.On[f.Hash] = "file " + strconv.Itoa(f.Number) + " of " + aliasID(m.Alias, s.ID)
+				}
 			}
 		}
 		for _, l := range s.Labels {
@@ -138,4 +143,12 @@ func UsesOf(snaps []Snapshot, unreadable int) FileUses {
 		}
 	}
 	return uses
+}
+
+// aliasID names a task as alias/id, or by its id alone without an alias.
+func aliasID(alias, id string) string {
+	if alias == "" {
+		return shortID(id)
+	}
+	return alias + "/" + shortID(id)
 }
