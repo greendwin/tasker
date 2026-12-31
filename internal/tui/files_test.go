@@ -1072,6 +1072,8 @@ func TestPasteOfNoFileHint(t *testing.T) {
 	r.drain(r.paste(onePath))
 	r.drain(r.paste(noFile))
 	r.wantRight(t, attached+msgSep+notHere)
+	r.drain(r.paste(noFile))
+	r.wantRight(t, attached+msgSep+notHere)
 
 	// A prompt opened meanwhile stays in view, and the hint waits for its end.
 	r = rig(t)

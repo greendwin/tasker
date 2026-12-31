@@ -164,18 +164,23 @@ func (h host) pastedFile(ctx context.Context, p string) (file string, notHere bo
 		if p, err = h.linuxPath(ctx, p); err != nil {
 			return "", false
 		}
-	case !windows && (!strings.HasPrefix(p, "/") || path.Dir(path.Clean(p)) == "/" && !isFile(p)):
-		return "", false // with nothing but the root before it, "/fix" is a word
+	case !windows && !strings.HasPrefix(p, "/"):
+		return "", false
 	case windows != (h.goos == "windows"):
-		return "", true
+		// Not looked at: to Windows, //server is a network path.
+		return "", windows || !inRoot(p)
 	}
 	p = filepath.FromSlash(p) // an address has slashes on Windows too
 	if !isFile(p) {
 		_, err := os.Stat(p)
-		return "", errors.Is(err, fs.ErrNotExist)
+		return "", errors.Is(err, fs.ErrNotExist) && !inRoot(p)
 	}
 	return p, false
 }
+
+// inRoot reports whether p has nothing but the root before its name. With no
+// file there it is a word such as "/fix", or a comment.
+func inRoot(p string) bool { return path.Dir(path.Clean(p)) == "/" }
 
 func isFile(p string) bool {
 	info, err := os.Stat(p)

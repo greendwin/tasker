@@ -99,6 +99,22 @@ func TestPastedFiles(t *testing.T) {
 	}
 }
 
+// To Windows //x is a path to the server x, which a look would sign in to. The
+// path here is one of this machine that is written alike.
+func TestPasteLooksAtNoServer(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "windows" {
+		t.Skip("no path names a server")
+	}
+	text := "//./" + pastedFile(t, t.TempDir(), "a.png", pngData)
+	if !isFile(text) {
+		t.Fatalf("%q is no file, which proves nothing", text)
+	}
+	if got, err := pasteHost(t).pastedFiles(t.Context(), text); got != nil || err != nil {
+		t.Errorf("%q was looked at: %q, %v", text, got, err)
+	}
+}
+
 func TestPastedFilesWSL(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

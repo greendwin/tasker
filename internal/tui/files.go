@@ -273,7 +273,7 @@ func (m *Model) pasteRead(msg pastedMsg) tea.Cmd {
 		cmd = m.filesRead(r, msg.files, msg.err)
 	} else if r.row != nil {
 		cmd = m.finishEdit(r.row)
-	} else if elsewhere {
+	} else if elsewhere && !(m.resultUnread() && strings.HasSuffix(m.sync.result.Text, notHere)) {
 		m.reportFiles(notHere, true)
 	}
 	return tea.Batch(cmd, m.readPaste())
