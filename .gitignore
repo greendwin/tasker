@@ -8,3 +8,6 @@
 
 # goreleaser
 dist/
+
+# specs and plans live on the board
+docs/superpowers/
