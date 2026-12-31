@@ -178,3 +178,111 @@ func TestDeleteRemoteFilesRefused(t *testing.T) {
 		t.Errorf("out of reach: %v", err)
 	}
 }
+
+// deletionHook installs a hook in the bare repository remote. body runs once,
+// at the first push that deletes a file.
+func deletionHook(t *testing.T, remote, name, body string) {
+	t.Helper()
+	hook := filepath.Join(remote, "hooks", name)
+	ok(t, os.MkdirAll(filepath.Dir(hook), 0o755))
+	script := "#!/bin/sh\nwhile read old new ref; do\n" +
+		"case \"$new$ref\" in 0000000*refs/tasker/files/*) [ -e done ] || { : >done; " + body + "; } || exit 1;; esac\ndone\n"
+	ok(t, os.WriteFile(hook, []byte(script), 0o755))
+}
+
+// moveDuringPush makes the next push that deletes files on remote find the
+// board there at next, after git has compared it.
+func moveDuringPush(t *testing.T, remote, next string) {
+	t.Helper()
+	deletionHook(t, remote, "pre-receive", "git update-ref "+boardRefName+" "+next)
+}
+
+// loseRemoteAfterPush makes the remote unreadable once a push has deleted files.
+func loseRemoteAfterPush(t *testing.T, remote string) {
+	t.Helper()
+	deletionHook(t, remote, "post-receive", "mv HEAD HEAD-away")
+}
+
+// A board that lands there during the push, or one that cannot be looked at
+// after it, is told together with what went.
+func TestDeleteRemoteFilesLooksAgainAfterThePush(t *testing.T) {
+	t.Parallel()
+
+	t.Run("moved", func(t *testing.T) {
+		t.Parallel()
+
+		dir, remote, rf, hashes := remoteWithFiles(t, 2)
+		b := newClone(t, remote)
+		syncFilesOK(t, b, nil)
+		writeTask(t, b, "B")
+		runGit(t, b, "push", "origin", boardRefName+":refs/heads/next")
+		moveDuringPush(t, remote, refOf(t, b, boardRefName))
+		deleted, moved, err := DeleteRemoteFiles(dir, rf, hashes, quiet)
+		if err != nil || !moved || !slices.Equal(deleted, hashes) || countRefs(t, remote) != 0 {
+			t.Errorf("deleted %q, moved %v, %v; %d there", deleted, moved, err, countRefs(t, remote))
+		}
+	})
+	t.Run("out of reach", func(t *testing.T) {
+		t.Parallel()
+
+		dir, remote, rf, hashes := remoteWithFiles(t, 2)
+		loseRemoteAfterPush(t, remote)
+		deleted, moved, err := DeleteRemoteFiles(dir, rf, hashes, quiet)
+		if err == nil || !strings.HasSuffix(err.Error(), "; the board on origin may have changed: run tasker sync first") || moved || !slices.Equal(deleted, hashes) {
+			t.Errorf("deleted %q, moved %v, %v", deleted, moved, err)
+		}
+	})
+}
+
+// What an earlier push deleted is told when a later one does not land.
+func TestDeleteRemoteFilesStopsBetweenPushes(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		push  int // the push that change comes right before
+		do    func(t *testing.T, dir, remote string)
+		moved bool
+		want  string
+	}{
+		{name: "refused", push: 2, do: func(t *testing.T, _, remote string) { refuseAllPushes(t, remote) }, want: "origin refused to delete 2 files"},
+		{name: "the board there moved", push: 2, moved: true, do: func(t *testing.T, _, remote string) {
+			b := newClone(t, remote)
+			syncFilesOK(t, b, nil)
+			writeTask(t, b, "B")
+			syncFilesOK(t, b, nil)
+		}},
+		{name: "the board here moved", push: 1, do: func(t *testing.T, dir, _ string) { writeTask(t, dir, "B") }, want: ErrBoardMoved.Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir, remote, rf, hashes := remoteWithFiles(t, maxFileRefspecs+2)
+			o, pushes := quiet, 0
+			o.hooks.deleting = func() {
+				if pushes++; pushes == tc.push {
+					tc.do(t, dir, remote)
+				}
+			}
+			deleted, moved, err := DeleteRemoteFiles(dir, rf, hashes, o)
+			if !slices.Equal(deleted, hashes[:maxFileRefspecs]) || countRefs(t, remote) != 2 {
+				t.Errorf("%d deleted, %d there; want the first %d gone", len(deleted), countRefs(t, remote), maxFileRefspecs)
+			}
+			if moved != tc.moved || (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("moved %v, %v; want %q", moved, err, tc.want)
+			}
+		})
+	}
+}
+
+// Another clone was faster with one of the files.
+func TestDeleteRemoteFilesGoneAlready(t *testing.T) {
+	t.Parallel()
+
+	dir, remote, rf, hashes := remoteWithFiles(t, 2)
+	runGit(t, remote, "update-ref", "-d", fileRefPrefix+hashes[0])
+	deleted, moved, err := DeleteRemoteFiles(dir, rf, hashes, quiet)
+	if err == nil || err.Error() != "tasker: the files on origin changed meanwhile: run it again" || moved || len(deleted) != 0 || countRefs(t, remote) != 1 {
+		t.Errorf("deleted %q, moved %v, %v", deleted, moved, err)
+	}
+}

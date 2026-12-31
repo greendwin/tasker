@@ -49,6 +49,8 @@ type App struct {
 	// closedAt replaces when a ticket was closed. Tests only.
 	cleanupWrite func()
 	closedAt     func(id string) (at time.Time, ok bool, err error)
+	// closeHook, when set, wraps Close. Tests only.
+	closeHook func(next func() error) error
 	// scope is which command scope Command has open, scopeNone outside one.
 	scope scopeKind
 	// lastStep is what LastStep returns.
@@ -137,6 +139,9 @@ func (a *App) LetGo() { a.repo.LetGo() }
 
 // Close releases the repository.
 func (a *App) Close() error {
+	if a.closeHook != nil {
+		return a.closeHook(a.repo.Close)
+	}
 	return a.repo.Close()
 }
 

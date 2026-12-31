@@ -232,11 +232,12 @@ func deleteUnused(e *env, stdin io.Reader, p task.CleanupPlan) (n int, err error
 		gone, err = app.DeleteUnused(e.dir, e.open, p, o)
 		return err
 	})
-	if err == nil {
+	// Without a file gone here the error says what went on the remote.
+	if err == nil || len(gone.Here) > 0 {
 		fmt.Fprint(e.stdout, render.UnusedDone(p.Remote, gone.Remote, gone.Here, gone.Left))
-		if sig != nil {
-			err = errors.New("tasker: interrupted after the files on no task were deleted")
-		}
+	}
+	if err == nil && sig != nil {
+		err = errors.New("tasker: interrupted after the files on no task were deleted")
 	}
 	if sig != nil {
 		err = &exitStatusError{code: interrupt.ExitStatus(sig), err: err}

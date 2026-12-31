@@ -11,6 +11,7 @@ import (
 	"github.com/greendwin/tasker/internal/attachment"
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
+	"github.com/greendwin/tasker/internal/testrepo"
 )
 
 func attachNote(t *testing.T, a *app.App, id, data string) task.File {
@@ -129,5 +130,34 @@ func TestCleanupStillHereAndInterrupted(t *testing.T) {
 	var st *exitStatusError
 	if !errors.As(err, &st) || !strings.Contains(err.Error(), "but still here") || !strings.Contains(err.Error(), "interrupted") {
 		t.Errorf("error = %v, want both", err)
+	}
+}
+
+// What was deleted is said also when ending fails after it.
+func TestCleanupUnusedSaysWhatWentThenTheError(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	e, out := testEnv(dir, nil)
+	var f task.File
+	if err := withApp(e, func(a *app.App) error {
+		id := mustCreate(t, a, "One", "").ID
+		f = attachNote(t, a, id, "data")
+		_, err := a.RemoveFiles(id, []int{1})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.onOpen = func(a *app.App) {
+		a.SetCleanupWriteForTest(func() { // so not while it plans
+			a.SetCloseForTest(func(next func() error) error { return errors.Join(next(), errors.New("tasker: cannot close")) })
+		})
+	}
+	err := runCleanup(e, strings.NewReader(""), task.CleanupChoice{Unused: true}, true)
+	if err == nil || strings.Contains(gitIn(t, dir, "", "for-each-ref"), f.Hash) {
+		t.Fatalf("error = %v, want one after the file went", err)
+	}
+	if !strings.HasSuffix(out.String(), "\nDeleted 1 file here, 0.1 MB\n") {
+		t.Errorf("stdout:\n%s", out)
 	}
 }

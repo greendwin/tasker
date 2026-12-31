@@ -72,6 +72,7 @@ func (r *Repo) FileHistory(hashes []string) (map[string]task.File, error) {
 	code, out, stderr, err := gitExit(r.board.ref.gitDir, "--no-replace-objects", "-c", "log.diffMerges=separate",
 		"log", "-m", "--root", "-p", "-U0", "--text", "--topo-order", "--no-color", "--no-renames", "--no-follow",
 		"--no-relative", "--no-textconv", "--no-ext-diff", "--no-show-signature", "--no-notes", "--no-mailmap",
+		"-O/dev/null", // git for Windows knows that name too
 		"--format=%x00%P", "-G"+task.FilePrefix, tip, "--")
 	if err != nil {
 		return nil, fmt.Errorf("tasker: searching the board for files: %w", err)

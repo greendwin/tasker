@@ -237,6 +237,7 @@ func TestFileHistory(t *testing.T) {
 		"color.ui": "always", "color.diff": "always", "diff.external": "false", "diff.renames": "copies", "log.showSignature": "true",
 		"core.pager": "false", "log.mailmap": "true", "log.diffMerges": "off", "log.showRoot": "false", "diff.relative": "true",
 		"diff.x.textconv": "false", "diff.x.binary": "true", "diff.noprefix": "true", "diff.context": "0", "format.pretty": "oneline", "log.follow": "true",
+		"diff.orderFile": filepath.Join(t.TempDir(), "missing"),
 	} {
 		runGit(t, dir, "config", key, value)
 	}

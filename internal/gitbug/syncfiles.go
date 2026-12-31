@@ -224,7 +224,9 @@ func (s *syncer) pushFiles(ctx context.Context, held map[string]bool, uses task.
 // deleteFiles deletes the files that are still cleaned up, on the remote and
 // then here. Another clone may start to use one at any time, and only the remote's
 // board tells: each deletion follows a look at it, and none does once it has
-// moved on. The next sync decides then.
+// moved on. The next sync decides then. A push compares that board only with what
+// the remote lists as it starts, so the copies here wait for one more look after
+// the last push: they may be needed there again.
 func (s *syncer) deleteFiles(ctx context.Context, held map[string]bool, uses task.FileUses) error {
 	onRemote, err := s.withoutOthers(filesIn(s.remoteFiles, uses.Cleaned))
 	if err != nil {
@@ -232,6 +234,7 @@ func (s *syncer) deleteFiles(ctx context.Context, held map[string]bool, uses tas
 	}
 	onlyHere := slices.DeleteFunc(filesIn(held, uses.Cleaned), func(h string) bool { return s.remoteFiles[h] })
 	var refused refusals
+	var pushed []string
 	for chunk := range slices.Chunk(onRemote, maxFileRefspecs) {
 		cleaned, err := s.stillCleaned(ctx, chunk)
 		if err != nil {
@@ -247,17 +250,17 @@ func (s *syncer) deleteFiles(ctx context.Context, held map[string]bool, uses tas
 		if moved {
 			return refused.err(s.remote + " refused to delete ")
 		}
-		if err := s.deleteHere(ctx, slices.DeleteFunc(cleaned, func(h string) bool { return !held[h] })); err != nil {
-			return err
-		}
+		pushed = append(pushed, cleaned...)
 	}
-	if len(onlyHere) > 0 {
+	here := append(slices.DeleteFunc(slices.Clone(pushed), func(h string) bool { return !held[h] }), onlyHere...)
+	if len(here) > 0 {
 		current, err := s.listRemoteFiles(ctx)
-		if err != nil {
+		if err != nil && (len(pushed) == 0 || ctx.Err() != nil) {
 			return err
 		}
+		// Past a deletion there a failure only keeps the copies here.
 		if current {
-			if err := s.deleteHere(ctx, onlyHere); err != nil {
+			if err := s.deleteHere(ctx, here); err != nil {
 				return err
 			}
 		}
@@ -286,7 +289,7 @@ func (s *syncer) deleteOnRemote(ctx context.Context, hashes []string, refused *r
 	for line := range strings.Lines(pushRefusals(out)) {
 		if !strings.Contains(line, ":"+boardRefName+"\t") {
 			files = append(files, line)
-		} else if strings.Contains(line, "stale info") {
+		} else if strings.Contains(line, staleRef) {
 			return true, nil
 		}
 	}
@@ -330,6 +333,9 @@ func (s *syncer) pushRefs(ctx context.Context, options, refspecs []string) (stri
 	}
 	return out, nil
 }
+
+// staleRef is git's reason for a ref that is not what a lease expects.
+const staleRef = "stale info"
 
 // refusals is the refs a remote refused: how many, and the different reasons.
 type refusals struct {

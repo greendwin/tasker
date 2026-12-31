@@ -518,3 +518,41 @@ func TestUnusedSearchesOnce(t *testing.T) {
 		t.Errorf("%d searches, want one:\n%s", n, trace)
 	}
 }
+
+// b names the file again, and its board lands on the remote while a deletes
+// the file there. Whatever a held stays, and its next sync sends it; b is not
+// heard of again.
+func TestUnusedBoardMovesDuringThePush(t *testing.T) {
+	t.Parallel()
+
+	for _, here := range []bool{true, false} {
+		t.Run(map[bool]string{true: "also here", false: "only there"}[here], func(t *testing.T) {
+			t.Parallel()
+
+			remote, a, b, _, hash := unusedPair(t)
+			if !here {
+				a = testrepo.New(t)
+				gitIn(t, a, "remote", "add", "origin", remote)
+				syncApp(t, a)
+			}
+			p := planUnused(t, a, unusedChoice)
+			syncApp(t, b)
+			withApp(t, b, func(x *app.App) {
+				attach(t, x, mustCreate(t, x, "New", ""), prepared(t, []byte("data"), "again.log"))
+			})
+			gitIn(t, b, "push", "origin", "refs/tasker/data:refs/heads/next")
+			next := strings.TrimSpace(gitOutIn(t, b, "rev-parse", "refs/tasker/data"))
+			writeHook(t, remote, "pre-receive", "[ -e once ] || git update-ref refs/tasker/data "+next+" || exit 1\n: >once\n")
+
+			gone, err := deleteUnused(a, p)
+			want := "tasker: the board on origin changed meanwhile: run tasker sync first; 1 file was deleted on origin, but nothing here"
+			if err == nil || err.Error() != want || len(gone.Remote) != 1 || len(gone.Here) != 0 {
+				t.Errorf("gone = %+v, %v", gone, err)
+			}
+			wantHeld(t, "a", a, hash, here)
+			wantHeld(t, "remote", remote, hash, false)
+			syncApp(t, a)
+			wantHeld(t, "remote after a's sync", remote, hash, here)
+		})
+	}
+}

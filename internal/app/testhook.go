@@ -58,6 +58,9 @@ func (a *App) SetCleanupScanForTest(f func()) { a.cleanupScan = f }
 // checked and before the marks are written. Tests only: nil removes it.
 func (a *App) SetCleanupWriteForTest(f func()) { a.cleanupWrite = f }
 
+// SetCloseForTest wraps Close, so a test can make it fail. Tests only.
+func (a *App) SetCloseForTest(f func(next func() error) error) { a.closeHook = f }
+
 // SetClosedAtForTest replaces how PlanCleanup and Cleanup learn when a ticket
 // was closed. Tests only: nil restores the ticket's own history.
 func (a *App) SetClosedAtForTest(f func(id string) (at time.Time, ok bool, err error)) {

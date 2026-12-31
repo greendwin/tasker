@@ -1248,3 +1248,48 @@ func TestFileUses(t *testing.T) {
 	r.duringFileUses = nil
 	uses("read again", true, false, true)
 }
+
+// A board that lands on the remote while the push deletes there may use the
+// file again: this clone keeps its copy, and its next sync sends it.
+func TestSyncKeepsItsCopyWhenTheBoardThereMoves(t *testing.T) {
+	t.Parallel()
+
+	s := sharedFile(t)
+	s.mark(t, s.a)
+	syncBoardWith(t, s.a, syncHooks{pushed: sync.OnceFunc(func() {
+		// B uses the file again on top of the board just sent, and is not
+		// heard of afterwards.
+		runGit(t, s.b, "fetch", "--no-write-fetch-head", "origin", "+"+boardRefName+":"+boardRefName)
+		change(t, s.b, func(r *Repo) {
+			ok(t, r.SetLabels(s.id, []string{fileLabel(2, s.hash, addedAt+9, "again.png")}, nil))
+		})
+		runGit(t, s.b, "push", "origin", boardRefName+":refs/heads/next")
+		moveDuringPush(t, s.remote, refOf(t, s.b, boardRefName))
+	})})
+	if refOf(t, s.remote, boardRefName) != refOf(t, s.b, boardRefName) || refOf(t, s.remote, fileRefPrefix+s.hash) != "" {
+		t.Fatal("the board there did not move during the deletion")
+	}
+	if refOf(t, s.a, fileRefPrefix+s.hash) == "" {
+		t.Error("A deleted its copy")
+	}
+	syncBoard(t, s.a)
+	s.want(t, "synced again", true)
+}
+
+// The deletion there went well, so that the remote is out of reach after it
+// is no warning. The copy here goes with a later sync.
+func TestSyncKeepsItsCopyWhenTheRemoteIsLost(t *testing.T) {
+	t.Parallel()
+
+	s := sharedFile(t)
+	s.mark(t, s.a)
+	loseRemoteAfterPush(t, s.remote)
+	syncBoard(t, s.a)
+	ok(t, os.Rename(filepath.Join(s.remote, "HEAD-away"), filepath.Join(s.remote, "HEAD")))
+	if refOf(t, s.remote, fileRefPrefix+s.hash) != "" || refOf(t, s.a, fileRefPrefix+s.hash) == "" {
+		t.Error("want the file gone there and still here")
+	}
+	syncBoard(t, s.a)
+	syncBoard(t, s.b)
+	s.want(t, "synced again", false)
+}

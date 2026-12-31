@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/git-bug/git-bug/repository"
 )
@@ -57,11 +58,11 @@ func ListRemoteFiles(dir string, o SyncOptions) (rf RemoteFiles, err error) {
 // and the one here are both at rf.Board. moved is that the remote's was not;
 // it is ErrBoardMoved when the one here was not. With no hashes it only looks
 // at the boards. Files go by the hundred: deleted is those that went before
-// it stopped.
+// it stopped, also beside moved or an error.
 //
 // git compares the remote's board with what the remote lists as a push starts.
-// One that lands there after that, and names a file again, is not seen: the
-// clone that sent it still holds the file, and its next sync sends it.
+// One that lands there after that may name a file again, so the board is looked
+// at once more after the last push. The caller keeps its copies when it moved.
 func DeleteRemoteFiles(dir string, rf RemoteFiles, hashes []string, o SyncOptions) (deleted []string, moved bool, err error) {
 	err = withSyncer(dir, o, func(ctx context.Context, s *syncer) error {
 		s.remote, s.remoteBoard = rf.Remote, repository.Hash(rf.Board)
@@ -103,11 +104,22 @@ func DeleteRemoteFiles(dir string, rf RemoteFiles, hashes []string, o SyncOption
 				}
 				return fmt.Errorf("%w; %s may have deleted some of the files", err, s.remote)
 			}
+			if slices.ContainsFunc(refused.reasons, func(r string) bool { return strings.Contains(r, staleRef) }) {
+				return fmt.Errorf("tasker: the files on %s changed meanwhile: run it again", s.remote)
+			}
 			if err := refused.err(s.remote + " refused to delete "); err != nil || moved {
 				return err
 			}
 			deleted = append(deleted, chunk...)
 		}
+		current, err := s.listRemoteFiles(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				err = ErrSyncInterrupted
+			}
+			return fmt.Errorf("%w; the board on %s may have changed: run tasker sync first", err, s.remote)
+		}
+		moved = !current
 		return nil
 	})
 	return deleted, moved, err
