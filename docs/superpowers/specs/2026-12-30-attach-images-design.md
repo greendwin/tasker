@@ -1,5 +1,7 @@
 # Images on a ticket
 
+Void: "Freeing the space", the two weeks everywhere, and live and spare images; see `2026-12-31-attach-files-design.md`.
+
 Task: `d7/ee24358`. Approved by the user on 2026-12-30.
 
 Changed by `2026-12-31-attach-files-design.md`: images become files, and nothing is deleted after two
