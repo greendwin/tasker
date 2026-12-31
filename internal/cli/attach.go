@@ -66,6 +66,9 @@ func runAttach(ctx context.Context, e *env, ref string, given []string, f attach
 	if err := f.allow(len(given)); err != nil {
 		return err
 	}
+	if f.name != "" && attachment.SafeName(f.name, "") == "" {
+		return fmt.Errorf("tasker: %q cannot be the name of a file", f.name)
+	}
 	a, err := e.open()
 	if err != nil {
 		return err
@@ -99,9 +102,6 @@ func runAttach(ctx context.Context, e *env, ref string, given []string, f attach
 		if prepared, err = e.prepareClipboard(ctx, f); err != nil {
 			return err
 		}
-	}
-	if f.name != "" && prepared[0].Name == "" {
-		return fmt.Errorf("tasker: %q cannot be the name of a file", f.name)
 	}
 	return e.command(a, func() (render.Summary, error) { return attachRun(e, a, t.ID, prepared, f.replace) })
 }

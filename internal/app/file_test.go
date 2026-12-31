@@ -910,6 +910,11 @@ func TestFilesLeavesOutWhatIsTooLarge(t *testing.T) {
 	}
 	setRawLabels(t, dir, id, []string{strangeFile(1, fits, "a.png").Label(), strangeFile(2, large, "b.png").Label()}, nil)
 	withApp(t, dir, func(a *app.App) {
+		for i, want := range []task.FileState{task.FileHere, task.FileTooLarge} {
+			if f := a.Board().Tasks[id].Files[i]; a.FileState(f) != want {
+				t.Errorf("file %d is listed as %v, want %v", f.Number, a.FileState(f), want)
+			}
+		}
 		trace := gitTrace(t, func() {
 			files, missing, err := a.Files(id, nil)
 			if err != nil || len(files) != 1 || files[0].File.Number != 1 {

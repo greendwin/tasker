@@ -128,15 +128,20 @@ func startupFile(shell string) (string, error) {
 	if dir := os.Getenv("ZDOTDIR"); shell == "zsh" && dir != "" {
 		return filepath.Join(dir, ".zshrc"), nil
 	}
-	// HOME first, as the shells do: on Windows, UserHomeDir does not read it.
-	home := os.Getenv("HOME")
-	if home == "" {
-		var err error
-		if home, err = os.UserHomeDir(); err != nil {
-			return "", err
-		}
+	home, err := homeDir()
+	if err != nil {
+		return "", err
 	}
 	return filepath.Join(home, "."+shell+"rc"), nil
+}
+
+// homeDir is the user's home folder: HOME first, as the shells do. On Windows,
+// UserHomeDir does not read it.
+func homeDir() (string, error) {
+	if home := os.Getenv("HOME"); home != "" {
+		return home, nil
+	}
+	return os.UserHomeDir()
 }
 
 // completionBlock is what --install writes, markers included. Each shell's

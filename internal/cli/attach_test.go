@@ -183,6 +183,8 @@ func TestAttachRefuses(t *testing.T) {
 	wantRefused(t, dir, []string{"attach", a, bulky}, "5.1 MB", "5 MB")
 	wantRefused(t, dir, []string{"attach", a, huge}, "50.1 MB", "50 MB")
 	wantRefused(t, dir, []string{"attach", a, shot, "--name", ".."}, `".."`)
+	// Before the file is looked at.
+	wantRefused(t, dir, []string{"attach", a, filepath.Join(dir, "gone.png"), "--name", ".."}, `".."`)
 	wantRefused(t, dir, []string{"attach", a, shot, "--replace", "1"}, "has no file 1")
 	wantRefused(t, dir, []string{"attach", a, shot, "--replace", "0"}, "has no file 0")
 }

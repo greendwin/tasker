@@ -102,8 +102,8 @@ func (r *Repo) ReadFileData(hash string, limit int64) ([]byte, error) {
 	return []byte(out), nil
 }
 
-// FileRefs is the hashes of the files held here.
-func (r *Repo) FileRefs() (map[string]bool, error) { return fileRefs(r.board.ref.gitDir) }
+// FileRefs is the files held here: the size in bytes of each, by its hash.
+func (r *Repo) FileRefs() (map[string]int64, error) { return fileRefSizes(r.board.ref.gitDir) }
 
 // DropFiles deletes the refs of the files, those that are held here. git
 // frees the space itself, at a later gc. board is the commit of the board by
@@ -180,21 +180,36 @@ func (r *Repo) HasRemote() (bool, error) {
 	return len(remotesWithURL(cfg)) > 0, nil
 }
 
-// fileRefs is the hashes of the files held in gitDir. A ref not named by the
-// blob it points at is not tasker's and is left out.
+// fileRefs is the hashes of the files held in gitDir.
 func fileRefs(gitDir string) (map[string]bool, error) {
-	code, out, stderr, err := gitExit(gitDir, "for-each-ref", "--format=%(objectname) %(objecttype) %(refname)", fileRefPrefix)
+	sizes, err := fileRefSizes(gitDir)
+	if err != nil {
+		return nil, err
+	}
+	held := make(map[string]bool, len(sizes))
+	for h := range sizes {
+		held[h] = true
+	}
+	return held, nil
+}
+
+// fileRefSizes is the size of each file held in gitDir. A ref not named by the
+// blob it points at is not tasker's and is left out.
+func fileRefSizes(gitDir string) (map[string]int64, error) {
+	code, out, stderr, err := gitExit(gitDir, "for-each-ref", "--format=%(objectname) %(objecttype) %(refname) %(objectsize)", fileRefPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("tasker: %w", err)
 	}
 	if code != 0 {
 		return nil, gitFailed("for-each-ref "+fileRefPrefix, code, stderr)
 	}
-	held := map[string]bool{}
+	held := map[string]int64{}
 	for line := range strings.Lines(out) {
 		f := strings.Fields(line)
-		if len(f) == 3 && f[1] == "blob" && isFullHash(f[0]) && f[2] == fileRefPrefix+f[0] {
-			held[f[0]] = true
+		if len(f) == 4 && f[1] == "blob" && isFullHash(f[0]) && f[2] == fileRefPrefix+f[0] {
+			if held[f[0]], err = strconv.ParseInt(f[3], 10, 64); err != nil {
+				return nil, fmt.Errorf("tasker: the size of a file: %w", err)
+			}
 		}
 	}
 	return held, nil

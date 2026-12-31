@@ -87,6 +87,9 @@ func runFiles(e *env, ref string, args []string, f filesFlags) (err error) {
 		}
 		f.savePath = paths[0]
 	}
+	if f.savePath, err = expandHome(f.savePath); err != nil {
+		return err
+	}
 	switch {
 	case f.force && !f.save:
 		return errForceNeedsSave
@@ -129,6 +132,20 @@ func runFiles(e *env, ref string, args []string, f filesFlags) (err error) {
 		return withFiles(e, a, t, numbers, func(files []task.FileContent, _ bool) error { return openImages(e, files) })
 	}
 	return listFiles(e, a, t, numbers)
+}
+
+// expandHome puts the home folder in place of a leading ~, which the shell
+// leaves in --save=~/x and in quotes.
+func expandHome(path string) (string, error) {
+	rest, ok := strings.CutPrefix(path, "~")
+	if !ok || rest != "" && !os.IsPathSeparator(rest[0]) {
+		return path, nil
+	}
+	home, err := homeDir()
+	if err != nil {
+		return "", fmt.Errorf("tasker: %s: %w", path, err)
+	}
+	return home + rest, nil // not Join, which drops the slash that asks for a folder
 }
 
 // fileArgs tells the numbers among the arguments after the ref from the rest,

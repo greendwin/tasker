@@ -40,7 +40,7 @@ type App struct {
 	fileNow func() time.Time
 	// heldFiles is the files held here, nil until asked for, and heldAt when
 	// they were listed; RefreshFiles forgets both.
-	heldFiles map[string]bool
+	heldFiles map[string]int64
 	heldAt    time.Time
 	// cleanupScan, when set, is called after CleanupReport read the files held
 	// here and before it reads the board: SetCleanupScanForTest's seam.

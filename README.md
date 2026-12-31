@@ -461,8 +461,8 @@ terminal attaches them. See [the TUI](#the-tui).
 - `--name` and `--replace` need exactly one file. `--replace <n>` puts the file
   in place of number `<n>`, which keeps its number and name; the same content
   and name changes nothing.
-- `--save` writes to the current folder, or to the folder or file name given,
-  and refuses to overwrite without `--force`. A saved file is never executable.
+- `--save` writes to the current folder, or to the folder or file name given
+  (a leading `~` is your home folder), and refuses to overwrite without `--force`. A saved file is never executable.
   `--open` opens images only; for any other file it says
   `not an image; use --save` and exits 1.
 - The clipboard is read with PowerShell on Windows and WSL, `osascript` on

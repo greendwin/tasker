@@ -194,10 +194,15 @@ func (a *App) FileState(f task.File) task.FileState {
 	switch {
 	case a.cleanedUp(f):
 		return task.FileCleaned
-	case a.heldByNow(f.Hash):
-		return task.FileHere
 	}
-	return task.FileAway // also when it cannot be told: this state promises nothing
+	size, held := a.heldByNow(f.Hash)
+	switch {
+	case !held:
+		return task.FileAway // also when it cannot be told: this state promises nothing
+	case size > maxStored(f):
+		return task.FileTooLarge
+	}
+	return task.FileHere
 }
 
 // cleanedUp reports whether the file was cleaned up on every task that has this
@@ -218,17 +223,27 @@ func (a *App) cleanedUp(f task.File) bool {
 // is not on it.
 const filesListed = 5 * time.Second
 
-// heldByNow reports whether a file is held here. A sync in another process
+// maxStored is the most bytes the file of a record is read with.
+func maxStored(f task.File) int64 {
+	if f.IsImage() {
+		return picture.MaxStored
+	}
+	return attachment.MaxFile
+}
+
+// heldByNow is the size of a file, and whether it is held here. A sync in another process
 // fetches one without moving the board, so for a file that is not on the list
 // it is made again once it is old; most asks start no git.
-func (a *App) heldByNow(hash string) bool {
-	if now := a.now(); !a.heldFiles[hash] && (a.heldAt.IsZero() || now.Sub(a.heldAt) >= filesListed) {
+func (a *App) heldByNow(hash string) (size int64, held bool) {
+	_, held = a.heldFiles[hash]
+	if now := a.now(); !held && (a.heldAt.IsZero() || now.Sub(a.heldAt) >= filesListed) {
 		a.heldAt = now // after a failure too
 		if held, err := a.repo.FileRefs(); err == nil {
 			a.heldFiles = held
 		}
 	}
-	return a.heldFiles[hash]
+	size, held = a.heldFiles[hash]
+	return size, held
 }
 
 // now is the time files are added at and listed by.
@@ -340,7 +355,7 @@ func (a *App) storedFileLabels(id string, files []task.File) []string {
 }
 
 // filesHeld is the files held here, remembered until RefreshFiles.
-func (a *App) filesHeld() (map[string]bool, error) {
+func (a *App) filesHeld() (map[string]int64, error) {
 	if a.heldFiles == nil {
 		held, err := a.repo.FileRefs()
 		if err != nil {
@@ -359,14 +374,10 @@ func (a *App) filesHeld() (map[string]bool, error) {
 // read out.
 func (a *App) readFile(f task.File) (data []byte, format picture.Format, state task.FileState) {
 	held, err := a.filesHeld()
-	if err != nil || !held[f.Hash] {
+	if _, here := held[f.Hash]; err != nil || !here {
 		return nil, "", task.FileAway
 	}
-	limit := int64(attachment.MaxFile)
-	if f.IsImage() {
-		limit = picture.MaxStored
-	}
-	data, err = a.repo.ReadFileData(f.Hash, limit)
+	data, err = a.repo.ReadFileData(f.Hash, maxStored(f))
 	if errors.Is(err, gitbug.ErrFileTooLarge) {
 		return nil, "", task.FileTooLarge
 	}

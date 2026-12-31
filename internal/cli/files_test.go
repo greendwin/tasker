@@ -483,3 +483,21 @@ func TestFilesSaveBeforeTheTask(t *testing.T) {
 		t.Errorf("stderr = %q, want %q", errOut, want)
 	}
 }
+
+// No shell expands the ~ of --save='~/x' or of --save=~/x. Serial: it sets the
+// environment.
+func TestFilesSaveInTheHomeFolder(t *testing.T) {
+	dir, a := withFiles(t, "a.png")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	mustRun(t, dir, "files", a, "--save=~/new/")
+	wantSavedFiles(t, filepath.Join(home, "new"), "a.png")
+	mustRun(t, dir, "files", a, "--save", "~/b.png")
+	mustRun(t, dir, "files", a, "--save=~")
+	wantSavedFiles(t, home, "a.png", "b.png", "new")
+	// Another user's home is not looked for, and ./~ is a folder of that name.
+	mustRun(t, dir, "files", a, "--save=~b/")
+	wantSavedFiles(t, filepath.Join(dir, "~b"), "a.png")
+	mustRun(t, dir, "files", a, "--save=./~/")
+	wantSavedFiles(t, filepath.Join(dir, "~"), "a.png")
+}
