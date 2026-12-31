@@ -1,13 +1,28 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// wheelBurst is how soon after a notch another event the same way still belongs
+// to it.
+const wheelBurst = 10 * time.Millisecond
+
+// notch is the last notch of the wheel, as the key it stands for.
+type notch struct {
+	key string
+	at  time.Time
+}
 
 // panelNotch is how many lines one notch of the wheel scrolls the panel.
 const panelNotch = 3
 
 // wheel applies one notch of the mouse wheel. Over the detail panel it scrolls
 // the panel, else it is the up or down key: it moves the cursor, or in move
-// mode the placeholder. In the other modes it does nothing.
+// mode the placeholder. In the other modes it does nothing. Some terminals send
+// several events at once for a notch; only the first of them counts.
 func (m *Model) wheel(msg tea.MouseWheelMsg) tea.Cmd {
 	k := ""
 	switch msg.Button {
@@ -19,6 +34,11 @@ func (m *Model) wheel(msg tea.MouseWheelMsg) tea.Cmd {
 	if k == "" || m.mode != modeNormal && m.mode != modeMove {
 		return nil
 	}
+	if k == m.notch.key && m.now().Sub(m.notch.at) < wheelBurst {
+		return nil
+	}
+	// From when it is done: the rest of the burst waits for that.
+	defer func() { m.notch = notch{k, m.now()} }()
 	m.dropResult()
 	if m.mode == modeNormal && m.overPanel(msg.X) {
 		m.clearMsg()

@@ -3,13 +3,18 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 )
 
-// wheel turns the wheel by one notch per button, with the pointer at x, y.
+// wheel turns the wheel by one notch per button, with the pointer at x, y. The
+// notches are far enough apart to count one by one.
 func wheel(m *Model, x, y int, buttons ...tea.MouseButton) {
+	at := m.now()
+	m.now = func() time.Time { return at }
 	for _, b := range buttons {
+		at = at.Add(wheelBurst)
 		m.Update(tea.MouseWheelMsg{X: x, Y: y, Button: b})
 	}
 }
@@ -42,6 +47,43 @@ func TestWheelMovesTheCursorOneLine(t *testing.T) {
 	wheel(m, 5, 5, tea.MouseWheelLeft, tea.MouseWheelRight)
 	if m.cursor != from-1 {
 		t.Errorf("sideways: cursor %d, want %d", m.cursor, from-1)
+	}
+}
+
+// Some terminals send three events at once for one notch.
+func TestWheelEventsAtOnceAreOneNotch(t *testing.T) {
+	t.Parallel()
+	specs := standardSpecs()
+	specs[2].desc = strings.TrimSpace(strings.Repeat("line\n", 60))
+	m := sized(New(source(board(t, specs...)), Options{}), 80, 14)
+	at := time.Unix(1000, 0)
+	m.now = func() time.Time { return at }
+	cursorTo(t, m, idAD7, "")
+	from := m.cursor
+	turn := func(x int, b tea.MouseButton) {
+		for range 3 {
+			m.Update(tea.MouseWheelMsg{X: x, Y: 3, Button: b})
+			at = at.Add(time.Millisecond)
+		}
+	}
+	turn(5, tea.MouseWheelDown)
+	if m.cursor != from+1 {
+		t.Errorf("one notch: cursor %d, want %d", m.cursor, from+1)
+	}
+	turn(5, tea.MouseWheelUp) // the other way counts at once
+	if m.cursor != from {
+		t.Errorf("one notch back: cursor %d, want %d", m.cursor, from)
+	}
+	at = at.Add(wheelBurst)
+	turn(5, tea.MouseWheelUp)
+	if m.cursor != from-1 {
+		t.Errorf("the next notch: cursor %d, want %d", m.cursor, from-1)
+	}
+	cursorTo(t, m, idAD7, "")
+	send(m, "tab")
+	turn(48, tea.MouseWheelDown)
+	if m.detailTop != panelNotch {
+		t.Errorf("over the panel: detailTop %d, want %d", m.detailTop, panelNotch)
 	}
 }
 

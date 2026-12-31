@@ -147,6 +147,8 @@ type Model struct {
 
 	width, height int
 
+	// notch is the last notch of the wheel that counted.
+	notch notch
 	// quitting is set once the user asked to quit; see Run.
 	quitting bool
 	// leaving is what the bar said to a quit while files were read, "" once
