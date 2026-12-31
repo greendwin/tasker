@@ -2,6 +2,9 @@ package gitbug
 
 import (
 	"bytes"
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -228,5 +231,23 @@ func TestHasRemote(t *testing.T) {
 	runGit(t, dir, "remote", "add", "up", t.TempDir())
 	if has, err := r.HasRemote(); err != nil || !has {
 		t.Errorf("HasRemote = %v, %v; want true", has, err)
+	}
+}
+
+// One file whose data is lost does not hide the others from what lists them,
+// such as cleanup.
+func TestFileRefsPastALostFile(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	r := openJournal(t, dir)
+	good := storeFile(t, r, "good")
+	runGit(t, dir, "pack-refs", "--all")
+	lost := strings.Repeat("b", 40)
+	ok(t, os.MkdirAll(filepath.Join(dir, ".git", "refs", "tasker", "files"), 0o755))
+	ok(t, os.WriteFile(filepath.Join(dir, ".git", "refs", "tasker", "files", lost), []byte(lost+"\n"), 0o644))
+	refs, err := r.FileRefs()
+	if err != nil || !maps.Equal(refs, map[string]int64{good: int64(len("good"))}) {
+		t.Errorf("refs = %v, %v; want the good file alone", refs, err)
 	}
 }
