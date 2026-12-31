@@ -360,7 +360,7 @@ func CleanupSkipped(s task.CleanupSkipped) string {
 		why string
 	}{
 		{s.Shared, "on an open task too, or under a name of another type"},
-		{s.TooLate, "closed or attached too lately"},
+		{s.TooLate, "closed or attached too recently"},
 		{s.Unknown, "when their tasks were closed is not known"},
 		{s.Unparsed, "also in a record this tasker cannot read"},
 		{s.Nameless, "on no task, and their type is not known"},

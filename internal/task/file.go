@@ -82,7 +82,9 @@ func (f File) IsImage() bool { return f.Format != "" }
 const maxTime int64 = 1 << 40
 
 // ParseFile reads a record. Labels come from other people's boards, so it
-// refuses anything that is not exactly what Label writes.
+// refuses a label whose fields do not read as what Label writes, but it takes
+// any escaping of the name that decodes, not only Label's own: storedLabel
+// finds the label as stored by what it reads as.
 func ParseFile(label string) (File, bool) {
 	rest, ok := strings.CutPrefix(label, FilePrefix)
 	if !ok {

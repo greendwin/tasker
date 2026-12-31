@@ -7,6 +7,7 @@ import (
 	"flag"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -466,6 +467,40 @@ func TestRunCommandCancelled(t *testing.T) {
 	_, exit, err := runCommand(ctx, self, "-test.run=^TestSleepHelper$", "sleep")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("runCommand = exit %d, %v; want the context's error", exit, err)
+	}
+}
+
+// A killed tool may leave a child that holds the output pipe: the limit still
+// holds.
+func TestRunCommandCancelledWithAChildHoldingThePipe(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, _, err = runCommand(ctx, sh, "-c", "sleep 5 & sleep 5")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("runCommand error = %v; want the context's error", err)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("runCommand took %v for a limit of 200ms", took)
+	}
+}
+
+// A tool that ends well and leaves a child in the background, as wl-copy does,
+// still gives its output.
+func TestRunCommandKeepsTheOutputOfAToolWithAChildLeft(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	out, exit, err := runCommand(context.Background(), sh, "-c", "sleep 5 & echo hi")
+	if err != nil || exit != 0 || string(out) != "hi\n" {
+		t.Errorf("runCommand = %q, exit %d, %v; want hi, 0, nil", out, exit, err)
 	}
 }
 

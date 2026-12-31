@@ -199,7 +199,7 @@ func TestCleanupSkipped(t *testing.T) {
 	t.Parallel()
 
 	want := `1 file stays: on an open task too, or under a name of another type
-2 files stay: closed or attached too lately
+2 files stay: closed or attached too recently
 3 files stay: when their tasks were closed is not known
 1 file stays: also in a record this tasker cannot read
 2 files stay: on no task, and their type is not known

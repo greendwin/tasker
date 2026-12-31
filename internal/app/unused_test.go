@@ -468,7 +468,7 @@ func TestUnusedGoneFromTheRemoteAlone(t *testing.T) {
 	remote, a, _, _, hash := unusedPair(t)
 	p := planUnused(t, a, unusedChoice)
 	gone, err := app.DeleteUnused(a, func() (*app.App, error) { return nil, errors.New("tasker: no board today") }, p, gitbug.SyncOptions{Stderr: io.Discard})
-	if err == nil || err.Error() != "tasker: no board today; 1 file was deleted on origin, but nothing here" || len(gone.Remote) != 1 {
+	if err == nil || err.Error() != "tasker: no board today; 1 file was deleted on origin, but nothing here: run tasker cleanup --unused again to finish (it needs the same board here as on origin: run tasker sync first if it says they differ)" || len(gone.Remote) != 1 {
 		t.Errorf("gone = %+v, %v", gone, err)
 	}
 	wantHeld(t, "a", a, hash, true)
@@ -545,7 +545,7 @@ func TestUnusedBoardMovesDuringThePush(t *testing.T) {
 			writeHook(t, remote, "pre-receive", "[ -e once ] || git update-ref refs/tasker/data "+next+" || exit 1\n: >once\n")
 
 			gone, err := deleteUnused(a, p)
-			want := "tasker: the board on origin changed meanwhile: run tasker sync first; 1 file was deleted on origin, but nothing here"
+			want := "tasker: the board on origin changed meanwhile: run tasker sync first; 1 file was deleted on origin, but nothing here: run tasker cleanup --unused again to finish (it needs the same board here as on origin: run tasker sync first if it says they differ)"
 			if err == nil || err.Error() != want || len(gone.Remote) != 1 || len(gone.Here) != 0 {
 				t.Errorf("gone = %+v, %v", gone, err)
 			}

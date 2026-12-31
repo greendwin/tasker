@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/greendwin/tasker/internal/render"
@@ -372,9 +373,14 @@ func runCommand(ctx context.Context, argv ...string) ([]byte, int, error) {
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Stdout = &out
+	// A child the tool leaves must not hold us on its pipe past the limit.
+	cmd.WaitDelay = time.Second
 	err := cmd.Run()
 	if err != nil && ctx.Err() != nil {
 		return nil, 0, ctx.Err()
+	}
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // the tool ended well; a child it left kept the pipe open
 	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {

@@ -91,6 +91,9 @@ func (a *App) ReplaceFile(ref string, number int, p attachment.Prepared) (f task
 	}
 	written, err := a.labelFiles(t.ID, []task.File{record}, a.storedFileLabels(t.ID, old))
 	if len(written) == 0 {
+		if err == nil { // labelFiles gives no records without an error; not "already that"
+			err = errors.New("tasker: the file was not written")
+		}
 		return task.File{}, false, err
 	}
 	return written[0], true, err

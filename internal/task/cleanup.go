@@ -58,7 +58,7 @@ type CleanupPlan struct {
 // CleanupSkipped counts the files on closed tickets that stay, by reason.
 type CleanupSkipped struct {
 	Shared   int // on an open ticket as well, or under a name of another type
-	TooLate  int // closed or attached too lately
+	TooLate  int // closed or attached too recently
 	Unknown  int // when a ticket was closed is not known
 	Unparsed int // in a record this tasker cannot read as well
 	Nameless int // on no ticket, and of a type that is not known

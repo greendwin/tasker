@@ -71,7 +71,7 @@ func (s *Server) registerRead() {
 		Name: "view_tasks",
 		Description: "Show tasks in full, one block per ref, apart by a `---` line. A block is " +
 			"`# <alias>/<id>: <title>`, then `status:`, `parent:` (a subtask), `category:` (a categorised story) " +
-			"and `labels:` lines, the description, an `## Files` section with a line for each file of the task, " +
+			"and `labels:` lines, the description, a `## Files` section with a line for each file of the task, " +
 			"a `## Subtasks` section of compact lines and a `## Comments` section of `<author>, <date>:` and the body; empty sections are left out. " +
 			"A ref that names no task gives a block `# <ref>: <reason>`, and a task that cannot be read " +
 			"`# <id>: <why>`. When a task has files, look at them with view_files before starting on it. " +

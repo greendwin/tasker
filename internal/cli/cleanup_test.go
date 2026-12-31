@@ -270,7 +270,7 @@ func TestCleanupFlags(t *testing.T) {
 			}
 		}
 		out := mustRun(t, dir, "cleanup", "--closed", "30d", "--type", "PNG,.log")
-		if out != "Nothing to clean up.\n2 files stay: closed or attached too lately\n" {
+		if out != "Nothing to clean up.\n2 files stay: closed or attached too recently\n" {
 			t.Errorf("a young task:\n%s", out)
 		}
 		if out := mustRun(t, dir, "cleanup", "--closed", "--type", "docx"); out != "Nothing to clean up.\n" {

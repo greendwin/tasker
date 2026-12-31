@@ -169,7 +169,10 @@ func notDeletedHere(err error, remote string, there []task.CleanupFile) error {
 	if len(there) == 1 {
 		verb = "was"
 	}
-	return fmt.Errorf("%w; %s %s deleted on %s, but nothing here", err, render.FileCount(len(there)), verb, remote)
+	// A rerun plans from the boards as they are: it works when the board here is
+	// the one on the remote.
+	return fmt.Errorf("%w; %s %s deleted on %s, but nothing here: run tasker cleanup --unused again to finish (it needs the same board here as on %s: run tasker sync first if it says they differ)",
+		err, render.FileCount(len(there)), verb, remote, remote)
 }
 
 // dropUnused deletes the refs here of p.Unused, but for those that a ticket

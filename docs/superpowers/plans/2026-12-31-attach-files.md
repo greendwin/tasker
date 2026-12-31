@@ -453,7 +453,7 @@ func (a *App) Cleanup(p task.CleanupPlan) (left []task.CleanupFile, err error)
   - `TestPlanCleanupByHash`: 4 characters find it, open tickets too; 3 characters, an unknown and an
     ambiguous one are errors that name it, with a good one beside them; a cleaned one → `already cleaned up`.
   - `TestPlanCleanupClosed`: shared with an open ticket → skipped; shared with a ticket that marks it →
-    taken; shared with a ticket closed too lately → skipped; `OlderThan` counts from the latest of closing,
+    taken; shared with a ticket closed too recently → skipped; `OlderThan` counts from the latest of closing,
     done becoming cancelled, and the attaching; a closing that cannot be found → skipped.
   - `TestCleanupMarks`: one mark per record of the content on that ticket, `Added` as in the record, `When`
     now; three tickets → one board commit, one journal step; the refs are gone.
