@@ -231,9 +231,9 @@ func maxStored(f task.File) int64 {
 	return attachment.MaxFile
 }
 
-// heldByNow is the size of a file, and whether it is held here. A sync in another process
-// fetches one without moving the board, so for a file that is not on the list
-// it is made again once it is old; most asks start no git.
+// heldByNow is the size of a file, and whether it is held here. A sync in
+// another process fetches one without moving the board, so for a file that is
+// not on the list it is made again once it is old; most asks start no git.
 func (a *App) heldByNow(hash string) (size int64, held bool) {
 	_, held = a.heldFiles[hash]
 	if now := a.now(); !held && (a.heldAt.IsZero() || now.Sub(a.heldAt) >= filesListed) {

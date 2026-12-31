@@ -813,9 +813,10 @@ func StripControlMultiline(s string) string {
 
 // invisible reports whether r is a format character (Unicode Cf) that prints
 // nothing and only acts on the text around it: bidi controls, zero-width marks,
-// tags. The line and paragraph separators, U+2028 and U+2029, count as such. The two joiners, U+200C and U+200D, are not among them, since scripts
-// and emoji sequences are written with them, nor are the Arabic number signs,
-// which do print.
+// tags. The line and paragraph separators, U+2028 and U+2029, count as such.
+// The two joiners, U+200C and U+200D, are not among them, since scripts and
+// emoji sequences are written with them, nor are the Arabic number signs, which
+// do print.
 func invisible(r rune) bool {
 	return r == 0x2028 || r == 0x2029 || unicode.Is(unicode.Cf, r) && r != 0x200c && r != 0x200d &&
 		!unicode.Is(unicode.Prepended_Concatenation_Mark, r)

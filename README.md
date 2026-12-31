@@ -462,7 +462,8 @@ terminal attaches them. See [the TUI](#the-tui).
   in place of number `<n>`, which keeps its number and name; the same content
   and name changes nothing.
 - `--save` writes to the current folder, or to the folder or file name given
-  (a leading `~` is your home folder), and refuses to overwrite without `--force`. A saved file is never executable.
+  (a leading `~` is your home folder), and refuses to overwrite without
+  `--force`. A saved file is never executable.
   `--open` opens images only; for any other file it says
   `not an image; use --save` and exits 1.
 - The clipboard is read with PowerShell on Windows and WSL, `osascript` on
@@ -501,10 +502,11 @@ Largest
 With a remote, the report adds `(on this machine)`. A cleanup of files on tasks
 ends with `To delete them on the remote too: tasker sync`; `--unused` prints no
 such line, as it deletes on the remote itself. When the hashes given name files
-of both kinds, the line is `To delete the files of tasks on the remote too:
-tasker sync`. Sizes are what git takes on disk,
-compressed. The type is the ending of the name, `none` without one. The ten
-largest files are listed, with the hash to give to the commands below.
+of both kinds, the line is
+`To delete the files of tasks on the remote too: tasker sync`. Sizes are what
+git takes on disk, compressed. The type is the ending of the name, `none`
+without one. The ten largest files are listed, with the hash to give to the
+commands below.
 
 | command | what it cleans up |
 | --- | --- |
@@ -885,9 +887,9 @@ keeping the marks. Below a category header it means the first story of that
 category; below `(uncategorized)`, no category. A refusal is shown and the mode
 stays, so another place can be picked.
 
-The status bar names the
-mode on its left (`EDIT`, `MOVE`, or `ALL` while `A` shows the closed tasks,
-the filter and the number of marks) and lists the keys of the row under the cursor.
+The status bar names the mode on its left (`EDIT`, `MOVE`, or `ALL` while `A`
+shows the closed tasks, the filter and the number of marks) and lists the keys of
+the row under the cursor.
 
 In a prompt, in the edit box and on a new row, `enter` accepts and `esc` cancels. When the
 text changed (the filter prompt aside), the first `esc` or `ctrl+c` keeps it and the status bar reads
