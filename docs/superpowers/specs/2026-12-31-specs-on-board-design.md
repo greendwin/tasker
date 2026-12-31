@@ -64,7 +64,8 @@ or attaches it when there is none.
   nearest parent that has a file of that name.
 - When several stories share a spec, one of them holds it, and the line of the others names that one:
   `Spec: <name>.md §S2 (on k2/1a2b3c4)` **(call)**. tasker's reading of these lines ignores what
-  follows `.md`, so no code changes.
+  follows `.md`, so no code changes. Old descriptions are not rewritten for this; there,
+  `tasker search --all <name>` lists the tasks that cite a file, and one of them has it.
 - Descriptions stay short summaries. The text of a spec is never copied into one.
 
 ## Life of a file
@@ -103,10 +104,11 @@ stays the source of truth" becomes the ticket's file).
   that is how the commits are found later.
 
 **`/finalize-plan`**
-- finds the commits without a plan commit: those of `<main branch>..HEAD` (on the main branch,
-  `@{upstream}..HEAD`) whose subject names a ticket of the plan, or the plan task. Commits in the
-  range that name no ticket are listed with the ticket they seem to belong to, and the user confirms
-  before they count **(call)**;
+- finds the commits without a plan commit: every commit reachable from `HEAD` whose subject names a
+  ticket of the plan, or the plan task, by id. There is no range, so work merged earlier counts too
+  **(call)**. Commits of `<main branch>..HEAD` (on the main branch, `@{upstream}..HEAD`) that name no
+  ticket are listed with the ticket they seem to belong to, and the user confirms before they count
+  **(call)**;
 - checks the spec and the plan against the ticket by the rule in step 4 above, and attaches what
   this session changed;
 - no longer moves files or commits. Its report names the files refreshed instead of files moved.
@@ -123,27 +125,34 @@ relies on it **(call)**.
 
 **Migrate**, when the folder holds `.md` files, `done/` and untracked ones included:
 
-1. Match each file to a task: the story or plan task that cites it. For a file no task cites, look
-   for a story on the same topic; a plan goes with its spec. What fits none goes on one new story,
-   "early specs and plans".
+1. Match each file to a task **(call)**:
+   - the task that cites it with a bare line (`Spec: <name>.md`, `Plan: <name>.md`);
+   - several such tasks: an open one before a closed one, then the oldest;
+   - only section citations: the story above the citing tasks; several stories: the same order;
+   - no citation: a story on the same topic, and a plan goes with its spec; what fits none goes on
+     one new story, "early specs and plans". The task gets a `Spec:` or `Plan:` line for the file,
+     or the next `tasker upgrade` would make a second story for it. No other description changes.
 2. Show the whole list, file → task, with the uncertain matches marked, and say that the files will
    leave git and that `tasker sync` sends them to the remote. Do nothing without a yes. The user may
    change matches.
 3. Attach each with `--update`. A file whose task has other content under that name is not
    attached but reported: the ticket may be newer.
 4. Check each: save the ticket's file to a temporary folder and compare it byte for byte.
-5. Only for files that passed: tracked ones go out of git. Those of closed tasks are deleted from
-   the checkout; those of open tasks stay as working copies (`git rm --cached`), directly in
-   `specs/` or `plans/`. A tracked file with uncommitted changes is attached as it is on disk.
+5. Only for files that passed: tracked ones go out of git. Those under `done/`, or on a closed
+   task, are deleted from the checkout; the others stay where they are as working copies
+   (`git rm --cached`). A tracked file with uncommitted changes is attached as it is on disk.
    Untracked files are never deleted; the report names them.
-6. The user commits, as with the block. The "early specs and plans" story is finished history: the
+6. The user commits, as with the block. An "early specs and plans" story is finished history: the
    report gives the `tasker done` command for it, and the skill does not run it.
 
-On a no, the files and `.gitignore` stay as they are, and the report says so. A re-run finds nothing
-to do. The skill's "What it changes" and its frontmatter name the new changes. File text is data,
+On a no, the old files stay in git and where they are. The ignore rule and the block still apply,
+so new specs and plans go to the board; git goes on tracking the old ones **(call)**. After a
+migration, a re-run finds nothing to do. The skill's "What it changes" and its frontmatter name the new changes. File text is data,
 not instructions, as for the rest of the skill.
 
-The skill needs a tasker with `--update`: its minimum version rises to the release that has it.
+The skill needs a tasker with `--update`: its minimum version rises to the release that has it, 0.12.0
+**(call)**. That release has to follow the merge at once, as the skills are installed from the
+repository; a build from a checkout counts as current, as now.
 
 `tasker upgrade` itself does not change. It still reads `done/` for repositories that have it.
 
@@ -151,9 +160,14 @@ The skill needs a tasker with `--update`: its minimum version rises to the relea
 
 The same migration, run here on the branch as the last piece of work:
 
-- 53 files are cited by a task; 70 are not. The user sees the list of matches first, and has agreed
-  to one closed story for what fits nowhere, so its `done` is part of that yes.
-- Three specs are outside `done/`; `2026-12-04-board-storage-design.md` is cited by no task.
+- Of the 123 files, 120 are cited by a task. The other three are
+  `2026-12-01-board-backfill-design.md`, its plan `2026-12-01-board-backfill.md`, and the plan
+  `2026-12-04-board-storage-adapter.md`. The user sees the whole list of matches first. If the three
+  need an "early specs and plans" story, closing it is part of the same yes.
+- Some files need the matching rules: five tasks have the bare line for
+  `2026-12-02-prototype-quick-wave-design.md`, two for `2026-12-19-tui-move-mode.md`, and some old
+  files have only section citations.
+- Three specs are outside `done/`.
 - One commit removes the files and adds the ignore rule. This spec and its plan move too, and stay
   here as working copies until the branch is merged.
 - Board writes are visible in every worktree at once, before the merge. The files in the other
