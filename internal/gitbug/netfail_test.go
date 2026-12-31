@@ -255,6 +255,8 @@ func syncFails(t *testing.T, url string, o SyncOptions) (error, string) {
 func TestSyncFailureLines(t *testing.T) {
 	t.Setenv("GIT_TERMINAL_PROMPT", "0")
 	t.Setenv("GIT_ASKPASS", "")
+	unauthorized, notFound, broken := statusServer(t, http.StatusUnauthorized), statusServer(t, http.StatusNotFound), statusServer(t, http.StatusInternalServerError)
+	// Last: a server started after it could be given the port that was closed.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -268,8 +270,8 @@ func TestSyncFailureLines(t *testing.T) {
 	for _, c := range []struct{ name, url, want string }{
 		{"missing path", filepath.Join(t.TempDir(), "missing"), "tasker: origin was not found, or you have no access to it"},
 		{"closed port", closed, refused},
-		{"http 401", statusServer(t, http.StatusUnauthorized), "tasker: origin refused your credentials"},
-		{"http 404", statusServer(t, http.StatusNotFound), "tasker: origin was not found, or you have no access to it"},
+		{"http 401", unauthorized, "tasker: origin refused your credentials"},
+		{"http 404", notFound, "tasker: origin was not found, or you have no access to it"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			err, stderr := syncFails(t, c.url, SyncOptions{})
@@ -286,7 +288,7 @@ func TestSyncFailureLines(t *testing.T) {
 		})
 	}
 	t.Run("http 500", func(t *testing.T) {
-		err, stderr := syncFails(t, statusServer(t, http.StatusInternalServerError), SyncOptions{})
+		err, stderr := syncFails(t, broken, SyncOptions{})
 		if err.Error() != "tasker: git fetch origin: exited 128" {
 			t.Errorf("err = %q, want git's exit code", err)
 		}
