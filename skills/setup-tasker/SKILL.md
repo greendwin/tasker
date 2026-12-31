@@ -140,8 +140,9 @@ bytes is in place. None left: say "in place" and ask nothing.
 
 `tasker list --all` and `tasker view` show the descriptions, those of closed tasks too. For a
 file no task cites, the task it goes to also gets the bare `Spec:` or `Plan:` line at the end of
-its description; without it the next `tasker upgrade` makes a second task for the file. No
-other description changes.
+its description; without it the next `tasker upgrade` makes a second task for the file. When
+that task is open, it also gets the label upgrade would give it, `tasker label <alias/id> --add
+spec` (`plan` for a `Plan:` line). No other description changes.
 
 **Ask.** Show the list, file → task, with the uncertain matches marked, the lines to be added and
 the new story. Say that the files leave git, and that `tasker sync` sends them to the remote,
