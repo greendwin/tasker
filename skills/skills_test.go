@@ -42,6 +42,8 @@ func read(t *testing.T, rel string) string {
 // Every skill folder has a SKILL.md whose frontmatter names the folder and
 // gives a description.
 func TestSkillFrontmatter(t *testing.T) {
+	t.Parallel()
+
 	dirs := skillDirs(t)
 	for _, want := range []string{"prepare-plan", "finalize-plan", "setup-tasker"} {
 		if !slices.Contains(dirs, want) {
@@ -86,6 +88,8 @@ func frontmatter(t *testing.T, dir string) []string {
 // so the skills CLI leaves it out unless INSTALL_INTERNAL_SKILLS=1 or
 // --skill names it.
 func TestRepoSkillsAreInternal(t *testing.T) {
+	t.Parallel()
+
 	dirs, err := filepath.Glob(filepath.Join("..", ".claude", "skills", "*", "SKILL.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -107,6 +111,8 @@ var mdLink = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 // A skill links only inside its own folder: npx skills add --skill installs
 // one folder alone.
 func TestSkillLinksStayInTheirFolder(t *testing.T) {
+	t.Parallel()
+
 	for _, dir := range skillDirs(t) {
 		files, err := filepath.Glob(filepath.Join(dir, "*.md"))
 		if err != nil {
@@ -137,6 +143,8 @@ func TestSkillLinksStayInTheirFolder(t *testing.T) {
 
 // prepare-plan and finalize-plan share one model, kept as identical copies.
 func TestModelCopiesMatch(t *testing.T) {
+	t.Parallel()
+
 	prepare, finalize := read(t, "prepare-plan/model.md"), read(t, "finalize-plan/model.md")
 	if strings.TrimSpace(prepare) == "" {
 		t.Error("prepare-plan/model.md is empty")
@@ -183,6 +191,8 @@ func blockOf(text string) (string, bool) {
 }
 
 func TestBlockOf(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range []struct {
 		name, text, want string
 		ok               bool
@@ -205,6 +215,8 @@ func TestBlockOf(t *testing.T) {
 // The block file is exactly one block: begin on its first line, end on its
 // last, and the three triggers in between.
 func TestTaskerBlockFile(t *testing.T) {
+	t.Parallel()
+
 	text := read(t, "setup-tasker/tasker-block.md")
 	if got, ok := blockOf(text); !ok || got != strings.TrimSuffix(text, "\n") {
 		t.Errorf("tasker-block.md is not exactly one block (ok=%v)", ok)
@@ -224,6 +236,8 @@ func TestTaskerBlockFile(t *testing.T) {
 // The README tells how to download a release by GoReleaser's names; they
 // change only together.
 func TestDownloadNamesMatchGoreleaser(t *testing.T) {
+	t.Parallel()
+
 	cfg := read(t, "../.goreleaser.yaml")
 	for _, want := range []string{
 		"project_name: tasker",
@@ -248,6 +262,8 @@ func TestDownloadNamesMatchGoreleaser(t *testing.T) {
 // says whether it is outdated. A skill that fetches a binary is what skills.sh's
 // audit warns about (W012).
 func TestSetupTaskerDownloadsNothing(t *testing.T) {
+	t.Parallel()
+
 	skill := read(t, "setup-tasker/SKILL.md")
 	for _, bad := range []string{"curl", "wget", "Invoke-WebRequest", "releases/download", "releases/latest", "checksums.txt"} {
 		if strings.Contains(skill, bad) {
@@ -267,6 +283,8 @@ func TestSetupTaskerDownloadsNothing(t *testing.T) {
 // nothing (checked on git 2.33), and `refs/tasker/*` also covers the
 // tracking ref refs/tasker/remotes/<remote>/data.
 func TestLogViewsExcludeTheBoard(t *testing.T) {
+	t.Parallel()
+
 	skill := read(t, "setup-tasker/SKILL.md")
 	for _, want := range []string{"## 5. Log views", "--exclude=refs/tasker/*", "alias.lga"} {
 		if !strings.Contains(skill, want) {
@@ -281,6 +299,8 @@ func TestLogViewsExcludeTheBoard(t *testing.T) {
 // setup-tasker's import of a hand-written list leaves the file alone, asks
 // first, and marks each story with the line a re-run finds it by.
 func TestTaskListImportRules(t *testing.T) {
+	t.Parallel()
+
 	skill := read(t, "setup-tasker/SKILL.md")
 	for _, want := range []string{"### Hand-written task lists", "`Imported from: <path in the repository>`",
 		"Import nothing without a yes", "Never edit or delete the file"} {
@@ -294,6 +314,8 @@ func TestTaskListImportRules(t *testing.T) {
 // Windows 11): run at a checkout that holds a built tasker.exe, a plain
 // `where.exe tasker` names that file first. `$PATH:tasker` searches PATH alone.
 func TestFindTaskerSearchesPathOnly(t *testing.T) {
+	t.Parallel()
+
 	skill := read(t, "setup-tasker/SKILL.md")
 	if !strings.Contains(skill, "where.exe '$PATH:tasker'") {
 		t.Errorf("setup-tasker/SKILL.md does not name where.exe '$PATH:tasker'")
@@ -306,6 +328,8 @@ func TestFindTaskerSearchesPathOnly(t *testing.T) {
 // This repository teaches what it ships: its CLAUDE.md block is the skill's
 // block, byte for byte (Slice 5).
 func TestThisRepositoryCarriesTheBlock(t *testing.T) {
+	t.Parallel()
+
 	got, ok := blockOf(read(t, "../CLAUDE.md"))
 	if !ok {
 		t.Fatal("CLAUDE.md has no single tasker block")
@@ -317,6 +341,7 @@ func TestThisRepositoryCarriesTheBlock(t *testing.T) {
 
 // A Windows checkout (core.autocrlf) gives the skills CRLF line endings;
 // read hands every test LF text all the same.
+// Serial: it changes the working directory.
 func TestReadNormalizesLineEndings(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("crlf.md", []byte("---\r\nname: x\r\n---\r\n"), 0o644); err != nil {
@@ -330,6 +355,8 @@ func TestReadNormalizesLineEndings(t *testing.T) {
 // Specs and plans are files on their tasks: no skill commits them or moves
 // them to done/, and all name the command that puts them there.
 func TestSpecsLiveOnTheBoard(t *testing.T) {
+	t.Parallel()
+
 	for _, f := range []string{"prepare-plan/SKILL.md", "prepare-plan/model.md", "finalize-plan/SKILL.md", "setup-tasker/tasker-block.md"} {
 		text := read(t, f)
 		if !strings.Contains(text, "--update") {
@@ -346,6 +373,8 @@ func TestSpecsLiveOnTheBoard(t *testing.T) {
 // setup-tasker takes specs and plans out of git only once their bytes are on
 // the board, and only on a yes.
 func TestSpecMigrationRules(t *testing.T) {
+	t.Parallel()
+
 	skill := read(t, "setup-tasker/SKILL.md")
 	for _, want := range []string{"### Superpowers specs and plans", "Move nothing without a yes",
 		"byte for byte", "Never delete an untracked file", "git check-ignore", "git rm --cached",
