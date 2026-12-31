@@ -23,6 +23,7 @@ const (
 // CleanupReport is what tasker cleanup says alone: what takes the space, and
 // which files could go. Files not on this machine are only counted.
 func CleanupReport(r task.CleanupReport, o Options) string {
+	st := NewStyles(o.Color)
 	var here []task.CleanupFile
 	away := 0
 	for _, f := range r.Files {
@@ -46,9 +47,9 @@ func CleanupReport(r task.CleanupReport, o Options) string {
 	for _, s := range sizes {
 		width = max(width, len(s))
 	}
-	fmt.Fprintf(&out, "Board history   %*s   cannot be freed\n", width, sizes[0])
+	fmt.Fprintf(&out, "%s   %*s   %s\n", st.Section("Board history"), width, sizes[0], st.Count("cannot be freed"))
 	if len(here) > 0 {
-		fmt.Fprintf(&out, "Files           %*s   %s\n", width, sizes[1], FileCount(len(here)))
+		fmt.Fprintf(&out, "%s           %*s   %s\n", st.Section("Files"), width, sizes[1], st.Count(FileCount(len(here))))
 	}
 
 	if len(r.Files) == 0 && len(r.Unused) == 0 {
@@ -56,20 +57,21 @@ func CleanupReport(r task.CleanupReport, o Options) string {
 	}
 	if len(here) > 0 {
 		out.WriteString("\n")
-		writeCleanupTypes(&out, here)
+		writeCleanupTypes(&out, here, st)
 	}
 	if len(r.Unused) > 0 {
 		var size int64
 		for _, f := range r.Unused {
 			size += f.Size
 		}
-		line := fmt.Sprintf("On no task   %s, %s   tasker cleanup --unused", FileCount(len(r.Unused)), picture.SizeMB(size))
+		line := fmt.Sprintf("%s   %s, %s   %s", st.Section("On no task"), FileCount(len(r.Unused)), picture.SizeMB(size),
+			st.Command("tasker cleanup --unused"))
 		if r.HasRemote {
-			line += " (on this machine)"
+			line += st.Count(" (on this machine)")
 		}
 		out.WriteString("\n" + line + "\n")
 		if r.Unreadable > 0 {
-			fmt.Fprintf(&out, "%s this tasker cannot read might name them\n", taskCount(r.Unreadable))
+			out.WriteString(st.Warn(taskCount(r.Unreadable)+" this tasker cannot read might name them") + "\n")
 		}
 	}
 	if away > 0 {
@@ -77,18 +79,18 @@ func CleanupReport(r task.CleanupReport, o Options) string {
 		if away == 1 {
 			verb = "is"
 		}
-		fmt.Fprintf(&out, "\n%s %s not on this machine\n", FileCount(away), verb)
+		out.WriteString("\n" + st.Count(fmt.Sprintf("%s %s not on this machine", FileCount(away), verb)) + "\n")
 	}
 	if r.Leftover > 0 {
 		verb := "are"
 		if r.Leftover == 1 {
 			verb = "is"
 		}
-		fmt.Fprintf(&out, "\n%s cleaned up %s still here; the next cleanup or sync frees them\n", FileCount(r.Leftover), verb)
+		out.WriteString("\n" + st.Count(fmt.Sprintf("%s cleaned up %s still here; the next cleanup or sync frees them", FileCount(r.Leftover), verb)) + "\n")
 	}
 	if len(here) > 0 {
-		out.WriteString("\nLargest\n")
-		writeLargest(&out, here[:min(len(here), largestShown)], hashLengths(r.Files, r.Unused))
+		out.WriteString("\n" + st.Section("Largest") + "\n")
+		writeLargest(&out, here[:min(len(here), largestShown)], hashLengths(r.Files, r.Unused), st)
 	}
 	return out.String()
 }
@@ -102,7 +104,7 @@ func FileCount(n int) string {
 }
 
 // writeCleanupTypes writes the table of types, the largest first.
-func writeCleanupTypes(out *strings.Builder, files []task.CleanupFile) {
+func writeCleanupTypes(out *strings.Builder, files []task.CleanupFile, st Styles) {
 	type row struct {
 		typ                 string
 		n, closed           int
@@ -145,9 +147,13 @@ func writeCleanupTypes(out *strings.Builder, files []task.CleanupFile) {
 		countW = max(countW, len(fmt.Sprint(r.n)))
 		sizeW = max(sizeW, len(r.sizeText))
 	}
-	fmt.Fprintf(out, "  %-*s  %*s   %*s   on closed tasks\n", typeW, "type", countW, "files", sizeW, "size")
+	out.WriteString("  " + st.Count(fmt.Sprintf("%-*s  %*s   %*s   on closed tasks", typeW, "type", countW, "files", sizeW, "size")) + "\n")
 	for _, r := range rows {
-		fmt.Fprintf(out, "  %s  %*d   %*s   %s\n", r.typ+strings.Repeat(" ", typeW-ansi.StringWidth(r.typ)), countW, r.n, sizeW, r.sizeText, r.closedStr)
+		closed := st.Done // what a cleanup could free
+		if r.closed == 0 {
+			closed = st.Count
+		}
+		fmt.Fprintf(out, "  %s  %*d   %*s   %s\n", padRight(r.typ, typeW, st.Cat), countW, r.n, sizeW, r.sizeText, closed(r.closedStr))
 	}
 }
 
@@ -184,31 +190,39 @@ func hashLengths(lists ...[]task.CleanupFile) map[string]int {
 
 // writeLargest lists files, a line each: hash, name, size, the first ticket
 // naming it with how many more, and whether it is closed.
-func writeLargest(out *strings.Builder, files []task.CleanupFile, hashLens map[string]int) {
-	type row struct{ hash, name, size, ticket, state string }
+func writeLargest(out *strings.Builder, files []task.CleanupFile, hashLens map[string]int, st Styles) {
+	type row struct{ hash, name, size, ticket, styledTicket, state string }
 	rows := make([]row, len(files))
 	var hashW, nameW, sizeW, ticketW int
 	for i, f := range files {
-		r := row{hash: f.Hash[:min(len(f.Hash), hashLens[f.Hash])], size: picture.Size(int(f.Size)), state: "open"}
+		r := row{hash: f.Hash[:min(len(f.Hash), hashLens[f.Hash])], size: picture.Size(int(f.Size)), state: st.Progress("open")}
 		r.name = ansi.Truncate(StripControl(f.Name), cleanupNameWidth, "…")
 		if len(f.Tickets) > 0 {
 			r.ticket = HeaderRef(f.Tickets[0])
+			r.styledTicket = styleRef(f.Tickets[0], r.ticket, 0, st)
 			if n := len(f.Tickets) - 1; n > 0 {
-				r.ticket += fmt.Sprintf(" +%d", n)
+				more := fmt.Sprintf(" +%d", n)
+				r.ticket += more
+				r.styledTicket += st.Count(more)
 			}
 		}
 		if f.Closed {
-			r.state = "done"
+			r.state = st.Done("done")
 		}
 		rows[i] = r
 		hashW, nameW = max(hashW, len(r.hash)), max(nameW, ansi.StringWidth(r.name))
 		sizeW, ticketW = max(sizeW, len(r.size)), max(ticketW, ansi.StringWidth(r.ticket))
 	}
 	for _, r := range rows {
-		fmt.Fprintf(out, "  %-*s  %s  %*s  %s  %s\n", hashW, r.hash,
-			r.name+strings.Repeat(" ", nameW-ansi.StringWidth(r.name)), sizeW, r.size,
-			r.ticket+strings.Repeat(" ", ticketW-ansi.StringWidth(r.ticket)), r.state)
+		fmt.Fprintf(out, "  %s  %s  %*s  %s  %s\n", padRight(r.hash, hashW, st.Command),
+			padRight(r.name, nameW, plain), sizeW, r.size,
+			r.styledTicket+strings.Repeat(" ", ticketW-ansi.StringWidth(r.ticket)), r.state)
 	}
+}
+
+// padRight is s painted by paint and filled up to width cells.
+func padRight(s string, width int, paint func(string) string) string {
+	return paint(s) + strings.Repeat(" ", max(width-ansi.StringWidth(s), 0))
 }
 
 // CleanupPlan lists the files that a cleanup is about to delete, all of them,
@@ -233,36 +247,36 @@ func CleanupPlan(p task.CleanupPlan, o Options) string {
 	}
 	var out strings.Builder
 	for i, f := range files {
-		fmt.Fprintf(&out, "  %-*s  %s  %*s  ", hashW, f.Hash[:lens[f.Hash]],
-			names[i]+strings.Repeat(" ", nameW-ansi.StringWidth(names[i])), sizeW, sizes[i])
+		fmt.Fprintf(&out, "  %s  %s  %*s  ", padRight(f.Hash[:lens[f.Hash]], hashW, st.Command),
+			padRight(names[i], nameW, plain), sizeW, sizes[i])
 		if i >= len(p.Files) {
-			out.WriteString("on no task, " + unusedPlace(f, p.Remote) + "\n")
+			out.WriteString(st.Count("on no task, "+unusedPlace(f, p.Remote)) + "\n")
 			continue
 		}
 		tickets := make([]string, len(f.Tickets))
 		for j, t := range f.Tickets {
-			tickets[j] = HeaderRef(t)
+			tickets[j] = styleRef(t, HeaderRef(t), 0, st)
 			if !t.Status.Closed() {
 				tickets[j] += " " + st.Warn("(open)")
 			}
 		}
 		out.WriteString(strings.Join(tickets, ", "))
 		if !f.Here {
-			out.WriteString("  not on this machine")
+			out.WriteString(st.Count("  not on this machine"))
 		}
 		out.WriteString("\n")
 		for _, name := range otherNames(f) {
-			fmt.Fprintf(&out, "  %*s  also named %s\n", hashW, "", name)
+			fmt.Fprintf(&out, "  %*s  %s\n", hashW, "", st.Count("also named "+name))
 		}
 	}
-	fmt.Fprintf(&out, "\n%s, %s\n", FileCount(len(files)), picture.SizeMB(total))
+	fmt.Fprintf(&out, "\n%s\n", st.Section(FileCount(len(files))+", "+picture.SizeMB(total)))
 	switch {
 	case away == 1:
 		out.WriteString("1 file is not on this machine; its size is as it was attached\n")
 	case away > 1:
 		fmt.Fprintf(&out, "%s are not on this machine; their sizes are as they were attached\n", FileCount(away))
 	}
-	out.WriteString("This cannot be undone.\n")
+	out.WriteString(st.Warn("This cannot be undone.") + "\n")
 	return out.String()
 }
 

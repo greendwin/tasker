@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
 )
@@ -159,6 +161,36 @@ func TestCleanupReportDetails(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("report lacks %q:\n%s", want, got)
 		}
+	}
+}
+
+// Colour changes no character of the report, so its columns stay aligned.
+func TestCleanupReportColour(t *testing.T) {
+	t.Parallel()
+
+	r := specCleanup()
+	r.Files[2].Name = "日本.png" // wide characters
+	r.HasRemote, r.Leftover, r.Unreadable = true, 1, 1
+	r.Files = append(r.Files, task.CleanupFile{Hash: strings.Repeat("e", 40), Name: "away.log", Type: "log", Size: -1})
+	plain, got := render.CleanupReport(r, render.Options{}), render.CleanupReport(r, render.Options{Color: true})
+	if ansi.Strip(got) != plain {
+		t.Errorf("without its colours it is\n%s\nwant\n%s", ansi.Strip(got), plain)
+	}
+	st := render.NewStyles(true)
+	for _, want := range []string{
+		st.Section("Board history"), st.Section("Largest"), st.Count("cannot be freed"),
+		st.Command("tasker cleanup --unused"), st.Ref("y") + st.RefDigit("1") + st.RefRest("/527a4fb"),
+		st.Done("done"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report lacks %q:\n%q", want, got)
+		}
+	}
+
+	p := task.CleanupPlan{Files: r.Files, Unused: r.Unused, Remote: "origin"}
+	plain, got = render.CleanupPlan(p, render.Options{}), render.CleanupPlan(p, render.Options{Color: true})
+	if ansi.Strip(got) != plain || !strings.Contains(got, st.Warn("This cannot be undone.")) {
+		t.Errorf("the plan in colour is\n%q\nwant\n%s", got, plain)
 	}
 }
 
