@@ -1412,3 +1412,56 @@ func TestSyncOffersRefusedDeletionsOnce(t *testing.T) {
 		t.Errorf("asked %d times, want once; warnings %q", n, res.Warnings)
 	}
 }
+
+// A link that leads nowhere hides what was behind it: that is no word that the
+// file is gone.
+func TestSyncKeepsAFileBehindADanglingLink(t *testing.T) {
+	t.Parallel()
+
+	for name, folder := range map[string]func(objects, file string) string{
+		"packs":         func(objects, _ string) string { return filepath.Join(objects, "pack") },
+		"loose objects": func(objects, file string) string { return filepath.Join(objects, file[:2]) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			remote := newRemote(t)
+			a := newClone(t, remote)
+			writeTask(t, a, "A")
+			syncOK(t, a)
+			file := putFiles(t, a, 1)[0]
+			objects := filepath.Join(a, ".git", "objects")
+			if name == "packs" {
+				packFile(t, a, objects, file)
+			}
+			link := folder(objects, file)
+			away := filepath.Join(t.TempDir(), "away")
+			ok(t, os.Rename(link, away))
+			if err := os.Symlink(away+"-not-mounted", link); err != nil {
+				t.Skip("no links here: ", err)
+			}
+			res := syncFilesOK(t, a, allWanted)
+			if got := refOf(t, a, fileRefPrefix+file); got != file {
+				t.Errorf("the file's ref is at %q, want %q", got, file)
+			}
+			if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], file+" is out of reach: ") {
+				t.Errorf("warnings = %q, want one that names the file", res.Warnings)
+			}
+		})
+	}
+}
+
+// What to do about a pack that lost its index is said.
+func TestSyncTellsHowToMendAPackWithoutItsIndex(t *testing.T) {
+	t.Parallel()
+
+	a := newClone(t, newRemote(t))
+	writeTask(t, a, "A")
+	syncOK(t, a)
+	pack := packFile(t, a, filepath.Join(a, ".git", "objects"), putFiles(t, a, 1)[0])
+	ok(t, os.Rename(pack+".idx", pack+".away"))
+	res := syncFilesOK(t, a, allWanted)
+	if want := "has no index; git index-pack makes it"; len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], filepath.Base(pack)+".pack "+want) {
+		t.Errorf("warnings = %q, want one with %q", res.Warnings, want)
+	}
+}

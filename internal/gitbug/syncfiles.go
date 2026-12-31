@@ -719,9 +719,11 @@ func objectStores(gitDir string) ([]string, error) {
 // alternatesOf reads which other folders the object folder dir borrows from. A
 // path that git quotes is taken as it stands, and then is not found.
 func alternatesOf(dir string) ([]string, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "info", "alternates"))
+	info := filepath.Join(dir, "info")
+	file := filepath.Join(info, "alternates")
+	data, err := os.ReadFile(file)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, cmp.Or(noLink(info), noLink(file))
 	}
 	if err != nil {
 		return nil, err
@@ -744,7 +746,7 @@ func alternatesOf(dir string) ([]string, error) {
 func packsReadable(dir string) error {
 	files, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return noLink(dir)
 	}
 	if err != nil {
 		return err
@@ -758,10 +760,28 @@ func packsReadable(dir string) error {
 			return err
 		}
 		if isPack {
-			if err := readable(filepath.Join(dir, name+".idx")); err != nil {
+			err := readable(filepath.Join(dir, name+".idx"))
+			if errors.Is(err, os.ErrNotExist) {
+				return errors.New(filepath.Join(dir, f.Name()) + " has no index; git index-pack makes it")
+			}
+			if err != nil {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// noLink is an error when path is a link that leads nowhere: what it leads to
+// may only be away, such as on a disk that is not mounted.
+func noLink(path string) error {
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return errors.New(path + " is a link that leads nowhere")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return nil
 }
@@ -782,10 +802,14 @@ func readable(file string) error {
 // looseGone is an error unless each of stores surely has no file of the object.
 func looseGone(stores []string, hash string) error {
 	for _, dir := range stores {
-		file := filepath.Join(dir, hash[:2], hash[2:])
+		folder := filepath.Join(dir, hash[:2])
+		file := filepath.Join(folder, hash[2:])
 		if _, err := os.Lstat(file); err == nil {
 			return errors.New(file + " is there, but git does not find it")
 		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err := noLink(folder); err != nil {
 			return err
 		}
 	}
