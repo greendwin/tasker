@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.1 — 2027-01-01
+
+- **Fixed:** one bad file no longer holds back the others in `tasker sync`: a damaged file, one whose data is lost, or one the remote refuses to delete is left out, and the rest are sent, fetched and deleted. The warning about a damaged file names its task, and attaching the file again mends it.
+- **Fixed:** `tasker sync` no longer takes a file for lost when its data is only out of reach, such as behind a link to a disk that is not mounted.
+- **Fixed:** `tasker sync` counts a file once when the remote has several push URLs, and as sent only when all of them took it.
+- **Fixed:** a PNG that carries a rotation is stored as it is, like such a JPEG, instead of losing the rotation.
+- **Fixed:** a task whose highest file number is at the limit still takes new files: they get the numbers it never used.
+- **Fixed:** TUI: when a sync with `F5` fails, the status bar also says which files it mended.
+- **Fixed:** `/setup-tasker` attaches a spec or plan again when the task's copy was cleaned up.
+
 ## 0.12.0 — 2026-12-31
 
 - **New:** files on a task: `tasker attach <ref> [<file>...]` attaches any files, or without one what the clipboard holds (copied files, or an image), and `tasker files <ref>` lists, saves, opens, renames and removes them. Images are shrunk to at most 256 colours; other files may be up to 5 MB. `tasker sync` sends and fetches them: **in a public repository they are public**.
