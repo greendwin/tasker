@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.12.0 — 2026-12-31
+
+- **New:** files on a task: `tasker attach <ref> [<file>...]` attaches any files, or without one what the clipboard holds (copied files, or an image), and `tasker files <ref>` lists, saves, opens, renames and removes them. Images are shrunk to at most 256 colours; other files may be up to 5 MB. `tasker sync` sends and fetches them: **in a public repository they are public**.
+- **New:** `tasker attach <ref> <file> --update` replaces the task's file of the same name, or attaches it when there is none; the same content changes nothing, so it is safe to repeat.
+- **New:** TUI: `p`, `ctrl+v` or `alt+v` attaches what the clipboard holds, dragged files are attached too, also to a task being created, and `o` opens the images. Quitting while files are still being read asks for a second press.
+- **New:** MCP: `view_tasks` lists the files of a task and `view_files` reads them, images as pictures.
+- **New:** `tasker cleanup` shows what takes the space of the board and deletes files: by hash, by type from closed tasks (`--closed --type png,log`), or those no task has (`--unused`), on the remote too. Files are never deleted by themselves.
+- **New:** superpowers specs and plans live on the board, as files on their tasks, and no longer in git: `/setup-tasker` makes git ignore `docs/superpowers/` and offers to move the files a repository already has, `/prepare-plan` attaches the spec and the plan, and `/finalize-plan` keeps them current and finds the commits by the ticket in their subject. Nothing moves to `done/` any more. The skills need tasker 0.12.0.
+- **Changed:** TUI: while a question about closing or reviewing subtasks is open, the rows keep their look and only their status boxes show the new status, in gray.
+- **Changed:** TUI: the status bar says `ALL` while `A` shows the closed tasks, no longer says that an alias was reclaimed, and the `?` window names a newer version without how to get it: `tasker version` says that.
+- **Changed:** repairs of many tasks at once, as after `tasker upgrade`, land as one change of the board and are faster, and so is reading a large board that changed little.
+- `/prepare-plan` and `/finalize-plan` report open tasks outside the story that relate to the work. `/setup-tasker` asks whether to copy or move git-bug tickets as long as some wait for an import.
+- **Fixed:** a board that could not be read for a moment, as when another program has it open on Windows, was taken for an empty one, and a new task could replace it whole. tasker now waits up to a second and then reports an error.
+- **Fixed:** a write beside busy tasker processes waits as long as they take turns, up to 30 seconds, instead of giving up after 5, and a change of many tasks no longer fails beside a process that keeps writing.
+- **Fixed:** TUI: a notch of the mouse wheel counts once in terminals that send three events for it.
+- **Fixed:** Unicode line and paragraph separators in task texts are not printed to the terminal.
+
 ## 0.11.2 — 2026-12-30
 
 - **Changed:** TUI: a notch of the mouse wheel moves the cursor one line, not three, and over the detail panel it scrolls the panel. To select text with the mouse, hold `Shift` while dragging (in some terminals another key, such as `Option` in iTerm2).
