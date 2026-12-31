@@ -500,7 +500,9 @@ Largest
 
 With a remote, the report adds `(on this machine)`. A cleanup of files on tasks
 ends with `To delete them on the remote too: tasker sync`; `--unused` prints no
-such line, as it deletes on the remote itself. Sizes are what git takes on disk,
+such line, as it deletes on the remote itself. When the hashes given name files
+of both kinds, the line is `To delete the files of tasks on the remote too:
+tasker sync`. Sizes are what git takes on disk,
 compressed. The type is the ending of the name, `none` without one. The ten
 largest files are listed, with the hash to give to the commands below.
 

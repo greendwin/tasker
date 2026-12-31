@@ -199,20 +199,41 @@ func (m *Model) holdFile(e *inlineEdit) tea.Cmd {
 }
 
 func (m *Model) askClipboard(r fileRead) tea.Cmd {
-	m.files.clipboard = append(m.files.clipboard, r)
-	if len(m.files.clipboard) > 1 {
-		return nil // clipboardRead goes on with it
-	}
-	return m.readClipboard()
+	return m.queueRead(&m.files.clipboard, r, m.readClipboard)
 }
 
-// readClipboard starts the first read that is still awaited.
-func (m *Model) readClipboard() tea.Cmd {
-	reads := &m.files.clipboard
+// queueRead puts r last in reads. Unless one of them is being read already, which goes
+// on with r, it starts the first by next.
+func (m *Model) queueRead(reads *[]fileRead, r fileRead, next func() tea.Cmd) tea.Cmd {
+	*reads = append(*reads, r)
+	if len(*reads) > 1 {
+		return nil
+	}
+	return next()
+}
+
+// nextRead drops the reads that are no longer awaited from the front and gives
+// the first that is; ok is false when there is none.
+func (m *Model) nextRead(reads *[]fileRead) (r fileRead, ok bool) {
 	for len(*reads) > 0 && !m.awaited((*reads)[0]) {
 		*reads = (*reads)[1:]
 	}
 	if len(*reads) == 0 {
+		return fileRead{}, false
+	}
+	return (*reads)[0], true
+}
+
+// taken takes the read that has just ended off reads.
+func taken(reads *[]fileRead) fileRead {
+	r := (*reads)[0]
+	*reads = (*reads)[1:]
+	return r
+}
+
+// readClipboard starts the first read of the clipboard that is still awaited.
+func (m *Model) readClipboard() tea.Cmd {
+	if _, ok := m.nextRead(&m.files.clipboard); !ok {
 		return nil
 	}
 	read := m.opts.ReadClipboard
@@ -225,8 +246,7 @@ func (m *Model) readClipboard() tea.Cmd {
 // clipboardRead passes on what was just read and starts the next read.
 func (m *Model) clipboardRead(msg clipboardMsg) tea.Cmd {
 	m.stay()
-	r := m.files.clipboard[0]
-	m.files.clipboard = m.files.clipboard[1:]
+	r := taken(&m.files.clipboard)
 	return tea.Batch(m.filesRead(r, msg.files, msg.err), m.readClipboard())
 }
 
@@ -262,26 +282,18 @@ func (m *Model) mayBeFiles(text string) bool {
 
 func (m *Model) askPaste(r fileRead) tea.Cmd {
 	r.asked = m.now()
-	m.files.pastes = append(m.files.pastes, r)
-	var read tea.Cmd
-	if len(m.files.pastes) == 1 { // else pasteRead goes on with it
-		read = m.readPaste()
-	}
-	return tea.Batch(read, m.tick(pasteDelay, func(time.Time) tea.Msg { return wakeMsg{} }))
+	return tea.Batch(m.queueRead(&m.files.pastes, r, m.readPaste), m.tick(pasteDelay, func(time.Time) tea.Msg { return wakeMsg{} }))
 }
 
 // readPaste starts the first look at a paste that is still awaited.
 func (m *Model) readPaste() tea.Cmd {
-	reads := &m.files.pastes
-	for len(*reads) > 0 && !m.awaited((*reads)[0]) {
-		*reads = (*reads)[1:]
-	}
-	if len(*reads) == 0 {
+	r, ok := m.nextRead(&m.files.pastes)
+	if !ok {
 		return nil
 	}
-	read, text := m.opts.ReadPasted, (*reads)[0].text
+	read := m.opts.ReadPasted
 	return func() tea.Msg {
-		files, err := read(text)
+		files, err := read(r.text)
 		return pastedMsg{files, err}
 	}
 }
@@ -289,8 +301,7 @@ func (m *Model) readPaste() tea.Cmd {
 // pasteRead passes on what a paste turned out to be and looks at the next.
 func (m *Model) pasteRead(msg pastedMsg) tea.Cmd {
 	m.stay()
-	r := m.files.pastes[0]
-	m.files.pastes = m.files.pastes[1:]
+	r := taken(&m.files.pastes)
 	// A terminal on another machine pastes the path of a file that is there.
 	elsewhere := errors.Is(msg.err, desktop.ErrNotHere)
 	isFiles := len(msg.files) > 0 || msg.err != nil && !elsewhere

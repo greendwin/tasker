@@ -1,5 +1,5 @@
-// Package picture recognises images and makes screenshots small enough to keep in
-// git.
+// Package picture recognises images and makes screenshots small enough to keep
+// in git.
 package picture
 
 import (

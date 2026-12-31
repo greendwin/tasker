@@ -278,6 +278,6 @@ func storedLabel(raw []string, f File) string {
 	return f.Label()
 }
 
-func sortFiles(ims []File) {
-	sort.SliceStable(ims, func(i, j int) bool { return ims[i].Number < ims[j].Number })
+func sortFiles(files []File) {
+	sort.SliceStable(files, func(i, j int) bool { return files[i].Number < files[j].Number })
 }
