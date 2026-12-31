@@ -77,8 +77,8 @@ func (m *Model) toggled(s task.Status) task.Status {
 // applyStatus sets every target's status in one call, so the source judges
 // the whole batch at once. A close or a review that would also move subtasks
 // which are not targets asks once for the whole batch, for k, the key pressed,
-// to answer, and then writes with force. Until then the tree draws them all as
-// they would be.
+// to answer, and then writes with force. Until then the tree previews
+// their new status in dimmed boxes.
 func (m *Model) applyStatus(s task.Status, k string) {
 	targets := m.targets()
 	if len(targets) == 0 || m.refuseStubs(targets...) {

@@ -78,6 +78,9 @@ type Line struct {
 	// starts, or a header's name after its disclosure glyph: an overlay
 	// (an edit box, a placeholder) cuts the row there.
 	TitleAt int
+	// Preview is the width of the status box drawn for Visibility.As, 0 for
+	// none. The box ends one column before TitleAt.
+	Preview int
 	// Dim marks a row drawn only to place a match beneath it (see
 	// Visibility.Match).
 	Dim bool
@@ -99,8 +102,9 @@ type Visibility struct {
 	// Kept names tasks drawn whatever their status, with their ancestors;
 	// they change no count.
 	Kept map[string]bool
-	// As draws tasks as if they had another status, by id. It changes neither
-	// which tasks are drawn nor any count.
+	// As previews another status of tasks, by id: a task that does not have
+	// it yet gets its status box, dimmed even with colour off. The rest of the
+	// row, which rows are drawn and every count stay those of the real status.
 	As map[string]task.Status
 	// Match, when set, narrows the tree to the tasks it accepts among those
 	// the other fields show. Their ancestors are drawn dimmed, categories
@@ -209,6 +213,8 @@ type listing struct {
 	match func(*task.Task) bool
 	// as is Visibility.As.
 	as map[string]task.Status
+	// color is Options.Color.
+	color bool
 
 	starts map[string]int
 }
@@ -246,7 +252,7 @@ func (l listing) lines(o Options) []Line {
 		}
 	}
 
-	l.starts = uniqueStarts(l.b, o)
+	l.starts, l.color = uniqueStarts(l.b, o), o.Color
 	var out []Line
 	for _, g := range groups {
 		level, folded := 0, l.folded[g.cat]
@@ -305,12 +311,7 @@ func (l listing) appendTree(out []Line, t *task.Task, cat string, level int, st 
 		return out
 	}
 	dim := l.match != nil && !l.match(t)
-	if status, ok := l.as[t.ID]; ok {
-		drawn := *t
-		drawn.Status = status
-		t = &drawn
-	}
-	text, at := "", 2*level
+	text, at, preview := "", 2*level, 0
 	rst := st
 	if dim {
 		rst = NewStyles(false) // one dim style over the whole row
@@ -318,12 +319,18 @@ func (l listing) appendTree(out []Line, t *task.Task, cat string, level int, st 
 	if t.Unreadable != nil {
 		text = stubRow(t, level, l.annotations(t, rst), rst)
 	} else {
-		text, at = row(t, Ref(t), true, level, l.starts[t.ID], l.showPending, l.annotations(t, rst), rst)
+		box := statusBox(t.Status, l.showPending, rst)
+		if as, ok := l.as[t.ID]; ok && as != t.Status {
+			// A dim row is faint as a whole with colour on.
+			box = previewBox(as, !dim || !l.color, rst)
+			preview = max(utf8.RuneCountInString(box.plain)-1, 0)
+		}
+		text, at = rowWith(t, box, Ref(t), true, level, l.starts[t.ID], l.annotations(t, rst), rst)
 	}
 	if dim {
 		text = st.Count(text)
 	}
-	out = append(out, Line{TaskID: t.ID, Cat: cat, Text: text, TitleAt: at, Dim: dim})
+	out = append(out, Line{TaskID: t.ID, Cat: cat, Text: text, TitleAt: at, Preview: preview, Dim: dim})
 	for _, c := range subtasks(l.b, t) {
 		out = l.appendTree(out, c, cat, level+1, st)
 	}
@@ -574,16 +581,69 @@ func Row(t *task.Task, level int, start int, showPending bool, annots []string, 
 // its own "Labels:" line. Everything else about the line is the same. It
 // also returns the column the title starts at.
 func row(t *task.Task, r string, withLabels bool, level int, start int, showPending bool, annots []string, s Styles) (string, int) {
+	return rowWith(t, statusBox(t.Status, showPending, s), r, withLabels, level, start, annots, s)
+}
+
+// box is what a row says of a status before its title, "[~] **review** " at
+// its longest, plain and styled. It ends with a space unless it is empty.
+type box struct{ plain, styled string }
+
+func (b *box) add(text string, style func(string) string) {
+	b.plain += text + " "
+	b.styled += style(text) + " "
+}
+
+// statusBox is the box of a task in status.
+func statusBox(status task.Status, showPending bool, s Styles) box {
+	style := s.Pending
+	switch status {
+	case task.StatusInProgress, task.StatusInReview:
+		style = s.Progress
+	case task.StatusDone:
+		style = s.Done
+	case task.StatusCancelled:
+		style = s.Cancelled
+	}
+	var b box
+	if mark := marker(status, showPending); mark != "" {
+		b.add(mark, style)
+	}
+	if status == task.StatusInReview {
+		b.add(reviewTag, s.Review)
+	}
+	return b
+}
+
+// previewBox is the box of a status a task does not have yet: statusBox's,
+// made faint if faint is set, and without the bold and the strike-through that
+// would compete with it.
+func previewBox(status task.Status, faint bool, s Styles) box {
+	s.Cancelled, s.Review = plain, s.Command // Command is Review's cyan, not bold
+	if faint {
+		for _, style := range []*func(string) string{&s.Pending, &s.Progress, &s.Done, &s.Cancelled, &s.Review} {
+			inner := *style
+			*style = func(text string) string { return faintOn + inner(text) + faintOff }
+		}
+	}
+	return statusBox(status, true, s)
+}
+
+// Faint on and off. It is not a colour, so a preview has it with colour
+// disabled too.
+const (
+	faintOn  = "\x1b[2m"
+	faintOff = "\x1b[22m"
+)
+
+// rowWith is row with bx as its status box.
+func rowWith(t *task.Task, bx box, r string, withLabels bool, level int, start int, annots []string, s Styles) (string, int) {
 	ref := styleRef(t, r, start, s)
 	titleStyle := plain
-	markStyle := s.Pending
 	switch t.Status {
-	case task.StatusInProgress, task.StatusInReview:
-		markStyle = s.Progress
 	case task.StatusDone:
-		markStyle, titleStyle = s.Done, s.Done
+		titleStyle = s.Done
 	case task.StatusCancelled:
-		ref, markStyle, titleStyle = s.Cancelled(r), s.Cancelled, s.Cancelled
+		ref, titleStyle = s.Cancelled(r), s.Cancelled
 	}
 
 	var plainText, styled strings.Builder
@@ -598,15 +658,7 @@ func row(t *task.Task, r string, withLabels bool, level int, start int, showPend
 	add(r, ref)
 	add(": ", ": ")
 
-	if mark := marker(t.Status, showPending); mark != "" {
-		add(mark, markStyle(mark))
-		add(" ", " ")
-	}
-
-	if t.Status == task.StatusInReview {
-		add(reviewTag, s.Review(reviewTag))
-		add(" ", " ")
-	}
+	add(bx.plain, bx.styled)
 
 	titleAt := utf8.RuneCountInString(plainText.String())
 	title := StripControl(t.Title)

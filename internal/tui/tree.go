@@ -222,13 +222,32 @@ func (m *Model) treeLines(w int) []string {
 		} else if m.edit != nil && m.edit.create == nil && idx == m.editLine() {
 			out[i] = m.inlineRow(idx, gutter, w)
 		} else if idx == m.cursor && !m.creating() {
-			row := ansi.Truncate(gutter+ansi.Truncate(m.plain[idx].Text, rw, "…"), w, "")
-			out[i] = reverseOn + pad(row, w) + reverseOff
+			out[i] = m.cursorRow(idx, gutter, w)
 		} else {
 			out[i] = ansi.Truncate(gutter+ansi.Truncate(m.lines[idx].Text, rw, "…"), w, "")
 		}
 	}
 	return out
+}
+
+// cursorRow is the cursor's row, w cells wide, in reverse video. A box that
+// previews a status is left out of the bar and drawn as in any other row, as
+// terminals differ in what they make of faint text in reverse video.
+func (m *Model) cursorRow(idx int, gutter string, w int) string {
+	rw := max(w-ansi.StringWidth(gutter), 0)
+	cut := func(l render.Line) string {
+		return pad(ansi.Truncate(gutter+ansi.Truncate(l.Text, rw, "…"), w, ""), w)
+	}
+	line := m.plain[idx]
+	if line.Preview == 0 {
+		return reverseOn + cut(line) + reverseOff
+	}
+	bar := ansi.Strip(cut(line))
+	to := min(ansi.StringWidth(gutter)+line.TitleAt-1, w)
+	from := min(to, ansi.StringWidth(gutter)+line.TitleAt-1-line.Preview)
+	return reverseOn + ansi.Cut(bar, 0, from) + reverseOff +
+		ansi.Cut(cut(m.lines[idx]), from, to) +
+		reverseOn + ansi.Cut(bar, to, w) + reverseOff
 }
 
 // statusBar is the bottom line: the key hints on the left, behind the tree's

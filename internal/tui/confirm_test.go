@@ -407,3 +407,104 @@ func TestAQuestionAboutOtherSubtasksWaitsAgain(t *testing.T) {
 	send(m, "d")
 	wantCalls(t, src)
 }
+
+// dimBox is a status box as a question previews it: faint, whatever the
+// colour.
+func dimBox(text string) string { return "\x1b[2m" + text + "\x1b[22m" }
+
+// While a question is open only the box of a row it would change is new, and
+// dim: the title stays as the task's real status draws it.
+func TestQuestionDimsTheBoxesItWouldChange(t *testing.T) {
+	t.Parallel()
+	st := render.NewStyles(true)
+	for key, want := range map[string]string{
+		"d": dimBox(st.Done("[x]")) + " ",
+		"x": dimBox("[x]") + " ",
+		"S": dimBox(st.Progress("[~]")) + " " + dimBox(st.Command("**review**")) + " ",
+	} {
+		m, _, _ := questionModel(t, Options{Color: true})
+		send(m, key)
+		seen := 0
+		for _, l := range m.lines {
+			if l.TaskID != idAE2 && l.TaskID != idAF9 {
+				if strings.Contains(l.Text, "\x1b[2m\x1b") {
+					t.Errorf("%s: %q is dimmed", key, l.Text)
+				}
+				continue
+			}
+			seen++
+			title := m.src.Board().Tasks[l.TaskID].Title
+			if !strings.Contains(l.Text, want+title) {
+				t.Errorf("%s: row = %q, want %q in it", key, l.Text, want+title)
+			}
+		}
+		if seen != 2 {
+			t.Errorf("%s: %d affected rows, want 2", key, seen)
+		}
+	}
+}
+
+func TestQuestionDimsTheBoxesWithoutColour(t *testing.T) {
+	t.Parallel()
+	m, _, _ := questionModel(t, Options{})
+	send(m, "d")
+	for _, l := range m.lines {
+		if l.TaskID == idAF9 && !strings.Contains(l.Text, dimBox("[x]")) {
+			t.Errorf("row = %q, want a dim box", l.Text)
+		}
+	}
+}
+
+// The box of the cursor row is outside its reverse video, so that it looks as
+// in any other row.
+func TestQuestionCutsTheBoxOutOfTheCursorRow(t *testing.T) {
+	t.Parallel()
+	for _, color := range []bool{false, true} {
+		for _, width := range []int{80, 14, 11, 5} {
+			m, _, _ := questionModel(t, Options{Color: color})
+			sized(m, width, 14)
+			before := ansi.Strip(m.treeLines(width)[m.cursor-m.top])
+			send(m, "d")
+			row := m.treeLines(width)[m.cursor-m.top]
+			if got := ansi.StringWidth(row); got != width-1 || ansi.StringWidth(before) != got {
+				t.Errorf("width %d: the row is %d cells: %q", width, got, row)
+			}
+			if width < 80 {
+				continue
+			}
+			head, tail, ok := strings.Cut(row, "[x]")
+			if !ok || strings.LastIndex(head, reverseOff) < strings.LastIndex(head, reverseOn) {
+				t.Errorf("row = %q, want the box outside of reverse video", row)
+			}
+			if !strings.Contains(head, "\x1b[2m") || !strings.Contains(tail, reverseOn+" ") {
+				t.Errorf("row = %q, want a dim box and the bar to go on", row)
+			}
+		}
+	}
+}
+
+// A marked task that has the status already is not changed, so its box is not
+// dimmed.
+func TestQuestionLeavesATaskThatHasTheStatus(t *testing.T) {
+	t.Parallel()
+	specs := standardSpecs()
+	for i := range specs {
+		if specs[i].id == idZZ1 {
+			specs[i].status = task.StatusInReview
+		}
+	}
+	m := sized(New(source(board(t, specs...)), Options{Color: true}), 80, 14)
+	cursorTo(t, m, idZZ1, "")
+	before := m.cursorLine().Text
+	send(m, "space")
+	cursorTo(t, m, idAE2, "")
+	send(m, "space", "S")
+	if m.mode != modeConfirm {
+		t.Fatal("no question")
+	}
+	for _, l := range m.lines {
+		if l.TaskID == idZZ1 && l.Text != before {
+			t.Errorf("row = %q, want it as before: %q", l.Text, before)
+		}
+	}
+}
