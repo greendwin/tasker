@@ -106,6 +106,7 @@ func TestStripControlDropsInvisibleCharacters(t *testing.T) {
 		"\U0001F468\u200d\U0001F4BB code":      "\U0001F468\u200d\U0001F4BB code",
 		"\u0645\u06cc\u200c\u062e":             "\u0645\u06cc\u200c\u062e",
 		"\u06dd1":                              "\u06dd1",
+		"line\u2028separator\u2029s":           "lineseparators",
 	} {
 		if got := render.StripControl(in); got != want {
 			t.Errorf("StripControl(%+q) = %+q, want %+q", in, got, want)
