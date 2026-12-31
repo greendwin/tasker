@@ -44,9 +44,12 @@ func (e *env) readTUIClipboard() ([]attachment.Prepared, error) {
 var herdrPaste = regexp.MustCompile(`^herdr-paste-[0-9]+\.[A-Za-z0-9]+$`)
 
 // readPasted is the files a paste names as tasker attach stores them: all of
-// them, or the first error.
+// them, or the first error, which is desktop.ErrNotHere for paths of no files.
 func readPasted(text string) ([]attachment.Prepared, error) {
-	paths := desktop.PastedFiles(text)
+	paths, err := desktop.PastedFiles(text)
+	if err != nil {
+		return nil, err
+	}
 	files, err := prepareFiles(paths, attachFlags{})
 	for i := range files {
 		if herdrPaste.MatchString(filepath.Base(paths[i])) {

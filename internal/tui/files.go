@@ -5,6 +5,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -259,20 +260,21 @@ func (m *Model) readPaste() tea.Cmd {
 func (m *Model) pasteRead(msg pastedMsg) tea.Cmd {
 	r := m.files.pastes[0]
 	m.files.pastes = m.files.pastes[1:]
-	isFiles := len(msg.files) > 0 || msg.err != nil
+	// A terminal on another machine pastes the path of a file that is there.
+	elsewhere := errors.Is(msg.err, desktop.ErrNotHere)
+	isFiles := len(msg.files) > 0 || msg.err != nil && !elsewhere
 	var cmd tea.Cmd
 	if r.row != nil {
 		r.row.settle(r.step, !isFiles)
-	} else if isFiles && m.msg == r.said {
+	} else if (isFiles || elsewhere) && m.msg == r.said {
 		m.clearMsg() // as the key that attaches does
 	}
 	if isFiles {
 		cmd = m.filesRead(r, msg.files, msg.err)
 	} else if r.row != nil {
 		cmd = m.finishEdit(r.row)
-	} else if m.msg == r.said {
-		// A terminal on another machine pastes the path of a file that is there.
-		m.setStatus(notHere, true)
+	} else if elsewhere {
+		m.reportFiles(notHere, true)
 	}
 	return tea.Batch(cmd, m.readPaste())
 }

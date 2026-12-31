@@ -2,8 +2,11 @@ package desktop
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -17,6 +20,10 @@ const maxPaste = 64 << 10
 // typed after it waits for the answer.
 const pasteWait = 5 * time.Second
 
+// ErrNotHere is a paste of nothing but full paths at which this machine has
+// nothing, as a terminal on another machine pastes its files.
+var ErrNotHere = errors.New("tasker: no such file on this machine")
+
 // MayBeFiles reports whether a paste could be paths of files, judged by the
 // text alone, so that any other paste need not wait for PastedFiles. Terminals
 // paste a dragged file with its full path; a relative one is just text.
@@ -25,37 +32,46 @@ func MayBeFiles(text string) bool { return len(pastedLines(text)) > 0 }
 // PastedFiles is the files a paste names, as a terminal pastes files
 // dragged onto it: bare, quoted, escaped or as file:// addresses, on one line or
 // several. It is nil unless the whole text is full paths of regular files that
-// exist.
-func PastedFiles(text string) []string {
+// exist; the only error is ErrNotHere.
+func PastedFiles(text string) ([]string, error) {
 	if !MayBeFiles(text) {
-		return nil
+		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), pasteWait)
 	defer cancel()
 	return system().pastedFiles(ctx, text)
 }
 
-func (h host) pastedFiles(ctx context.Context, text string) []string {
+func (h host) pastedFiles(ctx context.Context, text string) ([]string, error) {
 	var files []string
+	gone := false
 	for _, line := range pastedLines(text) {
 		// Some terminals quote nothing, so a whole line may be one path.
-		if path := h.pastedFile(ctx, line); path != "" {
+		if path, _ := h.pastedFile(ctx, line); path != "" {
 			files = append(files, path)
 			continue
 		}
 		words, ok := h.splitWords(line)
 		if !ok {
-			return nil
+			return nil, nil
 		}
 		for _, w := range words {
-			path := h.pastedFile(ctx, w)
-			if path == "" {
-				return nil
+			path, notHere := h.pastedFile(ctx, w)
+			if path != "" {
+				files = append(files, path)
+			} else if !notHere {
+				return nil, nil
 			}
-			files = append(files, path)
+			gone = gone || notHere
 		}
 	}
-	return files
+	switch {
+	case !gone:
+		return files, nil
+	case len(files) > 0:
+		return nil, nil
+	}
+	return nil, ErrNotHere
 }
 
 // pastedLines is the lines of a paste that are not blank, nil unless each
@@ -129,13 +145,14 @@ func (h host) splitWords(line string) (words []string, ok bool) {
 }
 
 // pastedFile is the path on this system of the regular file that p names, "" if
-// it names none.
-func (h host) pastedFile(ctx context.Context, p string) string {
+// it names none. notHere is that p is a full path with nothing at it; it is
+// false for a folder and when the look failed.
+func (h host) pastedFile(ctx context.Context, p string) (file string, notHere bool) {
 	if strings.HasPrefix(p, "file://") {
 		var ok bool
 		var err error
 		if p, ok, err = h.addressPath(p); !ok || err != nil {
-			return ""
+			return "", err == nil // it names another machine
 		}
 		if windowsPath(p[1:]) {
 			p = p[1:]
@@ -145,16 +162,24 @@ func (h host) pastedFile(ctx context.Context, p string) string {
 	case windows && h.wsl:
 		var err error
 		if p, err = h.linuxPath(ctx, p); err != nil {
-			return ""
+			return "", false
 		}
-	case windows != (h.goos == "windows"), !windows && !strings.HasPrefix(p, "/"):
-		return ""
+	case !windows && (!strings.HasPrefix(p, "/") || path.Dir(path.Clean(p)) == "/" && !isFile(p)):
+		return "", false // with nothing but the root before it, "/fix" is a word
+	case windows != (h.goos == "windows"):
+		return "", true
 	}
 	p = filepath.FromSlash(p) // an address has slashes on Windows too
-	if info, err := os.Stat(p); err != nil || !info.Mode().IsRegular() {
-		return ""
+	if !isFile(p) {
+		_, err := os.Stat(p)
+		return "", errors.Is(err, fs.ErrNotExist)
 	}
-	return p
+	return p, false
+}
+
+func isFile(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.Mode().IsRegular()
 }
 
 // addressPath is the full path that a file: address names, with its % codes

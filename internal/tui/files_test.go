@@ -58,6 +58,9 @@ func newFileRig(t *testing.T) *fileRig {
 	}
 	r.opts.ReadPasted = func(text string) ([]attachment.Prepared, error) {
 		r.checks = append(r.checks, text)
+		if text == noFile {
+			return nil, desktop.ErrNotHere
+		}
 		var imgs []attachment.Prepared
 		for _, name := range r.pasted[text] {
 			imgs = append(imgs, prepared(name))
@@ -995,6 +998,8 @@ func TestPasteAttaches(t *testing.T) {
 	r.drain(r.paste(noFile))
 	r.wantRight(t, notHere)
 	r.wantCalls(t)
+	r.at = r.at.Add(resultStays)
+	send(r.Model, "j", "k")
 
 	cmd := r.paste(onePath)
 	send(r.Model, "j")
@@ -1037,6 +1042,48 @@ func (r *fileRig) slowPaste(t *testing.T, text string) (read, tick tea.Cmd) {
 		t.Fatalf("the paste started %T, want a read and a tick", batch)
 	}
 	return batch[0], batch[1]
+}
+
+func TestPasteOfNoFileHint(t *testing.T) {
+	t.Parallel()
+	rig := func(t *testing.T) *fileRig {
+		r := newFileRig(t)
+		r.pasted = map[string][]string{onePath: {"a.png"}}
+		cursorTo(t, r.Model, idAB1, "")
+		return r
+	}
+	const attached = "image 1 attached to ab1/1ab1000"
+
+	r := rig(t)
+	before := r.right()
+	r.drain(r.paste("/x/a folder")) // looked at, and no path of a missing file
+	r.wantRight(t, before)
+
+	r = rig(t)
+	r.setError(errors.New("disk full"))
+	r.drain(r.paste(noFile))
+	r.wantRight(t, notHere)
+
+	r = rig(t)
+	r.drain(r.paste(noFile))
+	r.drain(r.paste(onePath))
+	r.wantRight(t, notHere+msgSep+attached)
+	r = rig(t)
+	r.drain(r.paste(onePath))
+	r.drain(r.paste(noFile))
+	r.wantRight(t, attached+msgSep+notHere)
+
+	// A prompt opened meanwhile stays in view, and the hint waits for its end.
+	r = rig(t)
+	cmd := r.paste(noFile)
+	send(r.Model, "/", "a")
+	bar := statusLine(r.Model)
+	r.drain(cmd)
+	if got := statusLine(r.Model); got != bar {
+		t.Errorf("bar = %q, was %q", got, bar)
+	}
+	send(r.Model, "esc")
+	r.wantRight(t, notHere)
 }
 
 func TestSlowPasteShows(t *testing.T) {

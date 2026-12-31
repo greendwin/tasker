@@ -127,7 +127,8 @@ type Options struct {
 	// ended.
 	ReadClipboard func() ([]attachment.Prepared, error)
 	// ReadPasted is the files a paste names, ready to attach; nil, nil when the
-	// paste is not files. nil leaves every paste as text. It is called as
+	// paste is not files, desktop.ErrNotHere when it is paths of files that this
+	// machine does not have. nil leaves every paste as text. It is called as
 	// ReadClipboard is, and may run beside it.
 	ReadPasted func(text string) ([]attachment.Prepared, error)
 	// OpenImages shows images in the system's viewer; nil switches that off. It

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -47,6 +48,7 @@ func TestPastedFiles(t *testing.T) {
 	for _, c := range []struct {
 		name, text string
 		want       []string
+		notHere    bool
 		posix      bool // a backslash escapes, which it does not on Windows
 	}{
 		{name: "bare", text: a, want: []string{a}},
@@ -66,9 +68,16 @@ func TestPastedFiles(t *testing.T) {
 
 		{name: "address with this host", text: strings.Replace(uri(b), "file://", "file://desk", 1), want: []string{b}},
 
-		{name: "another host", text: strings.Replace(uri(b), "file://", "file://example.com", 1)},
+		{name: "another host", text: strings.Replace(uri(b), "file://", "file://example.com", 1), notHere: true},
 		{name: "broken address", text: "file:///%zz.png"},
-		{name: "missing file", text: a + "x"},
+		{name: "missing file", text: a + "x", notHere: true},
+		{name: "two missing", text: "'" + b + "x' " + a + "x\n" + a + "y", notHere: true},
+		{name: "one of two missing", text: a + " " + a + "x"},
+		{name: "folder and missing", text: a + "x\n" + dir},
+		{name: "missing with prose", text: a + ":12: some error"},
+		{name: "a comment", text: "// a comment"},
+		{name: "a C comment", text: "/* c */"},
+		{name: "a command", text: "/compact"},
 		{name: "folder", text: dir},
 		{name: "file and folder", text: text + "\n" + dir},
 		{name: "prose", text: "fix the login"},
@@ -83,8 +92,9 @@ func TestPastedFiles(t *testing.T) {
 		if c.posix && runtime.GOOS == "windows" {
 			continue
 		}
-		if got := pasteHost(t).pastedFiles(t.Context(), c.text); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %q gives %q, want %q", c.name, c.text, got, c.want)
+		got, err := pasteHost(t).pastedFiles(t.Context(), c.text)
+		if !slices.Equal(got, c.want) || err != nil && err != ErrNotHere || (err != nil) != c.notHere {
+			t.Errorf("%s: %q gives %q, %v; want %q, not here %v", c.name, c.text, got, err, c.want, c.notHere)
 		}
 	}
 }
@@ -111,8 +121,9 @@ func TestPastedFilesWSL(t *testing.T) {
 		`\\server\share\a.png`:           nil, // looking would sign in there
 		a:                                {a},
 	} {
-		if got := h.pastedFiles(t.Context(), text); !slices.Equal(got, want) {
-			t.Errorf("%q gives %q, want %q", text, got, want)
+		got, err := h.pastedFiles(t.Context(), text)
+		if !slices.Equal(got, want) || (err == ErrNotHere) != (text == `C:\x\none.png`) {
+			t.Errorf("%q gives %q, %v; want %q", text, got, err, want)
 		}
 	}
 	for _, c := range *calls {
@@ -124,10 +135,15 @@ func TestPastedFilesWSL(t *testing.T) {
 		t.Errorf("the path was not handed over as it is: %q", *calls)
 	}
 
+	h.run = func(context.Context, ...string) ([]byte, int, error) { return nil, 1, nil }
+	if got, err := h.pastedFiles(t.Context(), `C:\x\a.png`); got != nil || err != nil {
+		t.Errorf("without an answer of wslpath: %q, %v", got, err)
+	}
+
 	h.run = nil // which would panic
 	h.wsl = false
-	if got := h.pastedFiles(t.Context(), `C:\x\a.png`); got != nil {
-		t.Errorf("a Windows path on Linux gives %q", got)
+	if got, err := h.pastedFiles(t.Context(), `C:\x\a.png`); got != nil || err != ErrNotHere {
+		t.Errorf("a Windows path on Linux gives %q, %v", got, err)
 	}
 }
 
