@@ -22,7 +22,8 @@ Run the Go build from this checkout — `go run ./cmd/tasker <command>` — not 
 
 - Open stories for unbuilt specs go in the category their work belongs to, by the rule
   above; closed history stories for finished work get no category.
-- Do not copy the full spec text in; the file stays the source of truth.
+- Do not copy the full spec text into a description; the file on the ticket is the source of
+  truth.
 
 ## Testing
 
@@ -69,8 +70,7 @@ rm -rf "$W"
 <!-- tasker:begin -->
 ## Tasks (tasker)
 
-This repository's tasks are on its tasker board (`refs/tasker/data`); use the `tasker` CLI
-or its MCP tools.
+This repository's tasks are on its board, `refs/tasker/data`: use the `tasker` CLI or MCP tools.
 
 - Name a task as `alias/id`, the way `tasker view` prints it (`y1/527a4fb`). Aliases are
   reused; every command resolves `alias/id` by the id.
@@ -78,6 +78,10 @@ or its MCP tools.
   (`docs/superpowers/plans/<file>.md`) is a subtask `plan: <slug>` under it, except that a
   plan implementing exactly one leaf subtask uses that subtask. Descriptions end with
   `Spec: <file>.md §<section>` or `Plan: <file>.md`, by file name only.
+- The spec or plan is a file on that task; `docs/superpowers` is git-ignored and holds working
+  copies: never commit them. Once the user approves one, and after every change, run
+  `tasker attach <alias/id> <path> --update`. Before using one, take the task's copy:
+  `tasker files <alias/id> <number> --save <folder>/`.
 - Labels: `spec`, the design is settled and the story is ready to plan; `plan`, the task
   carries an implementation plan and is ready to execute; none, brainstorm it first.
 - Follow-ups found while working go under the story they came from, unless this file's
@@ -87,7 +91,8 @@ or its MCP tools.
 When to update the board:
 
 - After superpowers:writing-plans saves a plan, run `/prepare-plan` on it.
-- When a plan task's commit lands, `tasker review` the tickets named in its heading.
+- End a commit's subject with its ticket, `(y1/527a4fb)`. When a plan task's commit lands,
+  `tasker review` the tickets named in its heading.
 - When a story's last open subtask goes to review, `tasker review` the story too, but only
   if all of its work is finished; tasker never does it for you. Otherwise leave it in progress.
 - Before superpowers:finishing-a-development-branch, run `/finalize-plan`.

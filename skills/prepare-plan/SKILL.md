@@ -1,13 +1,14 @@
 ---
 name: prepare-plan
-description: Use when a superpowers spec and its implementation plan are written and approved but not yet executed, and the tasker board should match them - every spec bullet needs a subtask under its story, and every subtask the plan implements needs a link to the plan and to be marked in progress. The counterpart of finalize-plan, which runs after execution.
+description: Use when a superpowers spec and its implementation plan are written and approved but not yet executed, and the tasker board should match them - every spec bullet needs a subtask under its story, and every subtask the plan implements needs a link to the plan and to be marked in progress, and the spec and the plan have to be files on their tasks. The counterpart of finalize-plan, which runs after execution.
 ---
 
 # Prepare Plan
 
 Make the board match a spec and a plan before the plan runs, so that `finalize-plan` can
-later find every task the plan touched, and mark the planned work in progress. No product
-code; the only status change is `start` (`review` and `done` belong to execution and after).
+later find every task the plan touched, put the spec and the plan on their tasks as files,
+and mark the planned work in progress. No product code, no git commit; the only status change
+is `start` (`review` and `done` belong to execution and after).
 
 Run `tasker`, or the command the repository's CLAUDE.md names for it. Pass
 `--color never` on every call. The repo's CLAUDE.md conventions for stories, categories
@@ -16,14 +17,18 @@ and descriptions apply and override anything here.
 ## The model
 
 Read [model.md](model.md) before step 1: how specs, plans and plan headings map onto
-stories, plan tasks and tickets, and how tasks are named and cite files.
+stories, plan tasks and tickets, how tasks are named and cite files, and where the files are.
 
 ## Steps
 
-**1. Read.** The plan (argument, or the one this session wrote), its `**Spec:**` line, the
-spec, the repo's CLAUDE.md (or AGENTS.md, wherever its tasker block is). Find the story: `list --all`, then `view` the story whose
-description cites the spec, and `view` each of its subtasks. No story → create one per
+**1. Read.** The plan (argument, or the one this session wrote; that local file is
+the current one, any other is taken by the model's **Files** rules), its `**Spec:**` line, the
+repo's CLAUDE.md (or AGENTS.md, wherever its tasker block is). Find the story: `list --all`,
+then `view` the story whose description cites the spec, and `view` each of its subtasks. No story → create one per
 CLAUDE.md, citing the spec, and say so.
+
+Then take the spec from the story by the model's **Files** rules. A story that does not have
+it yet gets it: `tasker attach <story> docs/superpowers/specs/<name>.md --update`.
 
 **2. Cover the spec.** Coverage is **by section, by citation**: a task covers the spec
 sections its `Spec:` line cites, and the description stays a short summary (never copy
@@ -55,6 +60,13 @@ plan implements but the board lacks → create it, then link it; a new task can 
 `Plan:` line in `add --desc` already. A missing plan task →
 `add <story> "plan: <slug>" --desc "Plan: <name>.md"`.
 
+The plan's Global Constraints must say that every commit's subject ends with the `alias/id`
+of the ticket in its task's heading, `(k2/1a2b3c4)`, or of the plan task when the heading has
+none: `finalize-plan` finds the commits by it. Add the line when it is missing.
+
+Then attach the plan to the plan task, also when no heading changed:
+`tasker attach <plan task> docs/superpowers/plans/<name>.md --update`.
+
 **4. Labels.** The story gets `spec`; each linked subtask and the plan task get `plan`
 (`label <alias/id>... --add plan`).
 
@@ -78,22 +90,21 @@ whose title comes close. Report each with what relates it and the command that w
 it (`tasker move <alias/id> --parent <story>`), or say there are none. Never move, edit or
 start one.
 
-**7. Commit** plan heading edits only (board changes are not files):
-`git add <plan file>` then `docs: link <plan name> tasks to the board`. No heading
-edits → no commit.
-
-**8. Report**, in this order:
-1. **Changes made** - each tasker command run, each file edit, the commit sha.
+**7. Report**, in this order:
+1. **Changes made** - each tasker command run, each file edit, the files
+   attached and to which task.
 2. **Coverage** - one line per spec section: `§Section → alias/id(s)` (or `→ other story y2/527a4fb`,
    or `→ not work`). Gaps that were filled are marked `(new)` or `(desc extended)`.
 3. **Plan links** - plan task `alias/id`; `Task N → alias/id list` for each plan task.
 4. **Suggestions** - things step 6 left for the user, with commands; related tasks outside
    the story, or `none`.
+5. A line that the board, with these files, is on this machine only until `tasker sync`.
+   Never run it.
 
 ## Common mistakes
 
 - Extending descriptions with spec rules until they restate the spec - cite the section
-  instead; the spec file stays the source of truth.
+  instead; the file on the story stays the source of truth.
 - Marking a section covered because a subtask's *title* is near it, while its `Spec:` line
   cites a different section.
 - Putting `Plan: <name>.md` (no `§Task N`) on several subtasks - finalize-plan then finds
@@ -102,4 +113,5 @@ edits → no commit.
 - Creating subtasks for non-goals or later stories instead of naming the story they belong to.
 - Moving categories or editing other stories without asking.
 - Starting a task in review or done, or a subtask the plan does not implement.
+- Editing the plan after attaching it without attaching it again.
 - Any status change other than `start` - `review` and `done` are finalize-plan's and the user's.

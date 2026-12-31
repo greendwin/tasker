@@ -326,3 +326,19 @@ func TestReadNormalizesLineEndings(t *testing.T) {
 		t.Errorf("read = %q, want LF line endings", got)
 	}
 }
+
+// Specs and plans are files on their tasks: no skill commits them or moves
+// them to done/, and all name the command that puts them there.
+func TestSpecsLiveOnTheBoard(t *testing.T) {
+	for _, f := range []string{"prepare-plan/SKILL.md", "prepare-plan/model.md", "finalize-plan/SKILL.md", "setup-tasker/tasker-block.md"} {
+		text := read(t, f)
+		if !strings.Contains(text, "--update") {
+			t.Errorf("%s does not name tasker attach --update", f)
+		}
+		for _, bad := range []string{"git mv", "to done/", "into `done/`", "[done/]", "docs: link", "docs: move", "git add"} {
+			if strings.Contains(text, bad) {
+				t.Errorf("%s still says %q", f, bad)
+			}
+		}
+	}
+}

@@ -1,6 +1,6 @@
 ---
 name: finalize-plan
-description: Use when a superpowers implementation plan, or a wave of tickets done without a plan file, has finished executing and its work should be handed over for manual review and merge - tasker tasks need syncing and setting to in-review, review findings need filing, and fully implemented plans and specs under docs/superpowers need moving to done/.
+description: Use when a superpowers implementation plan, or a wave of tickets done without a plan file, has finished executing and its work should be handed over for manual review and merge - tasker tasks need syncing and setting to in-review, review findings need filing, and the spec and plan on the tickets need to be current.
 ---
 
 # Finalize Plan
@@ -14,8 +14,7 @@ Run `tasker`, or the command the repository's CLAUDE.md names for it. Pass
 ## The model
 
 Read [model.md](model.md) before step 1: how specs, plans and plan headings map onto
-stories, plan tasks and tickets, and how tasks are named and cite files. Never edit a
-description or a plan file to change a path.
+stories, plan tasks and tickets, how tasks are named and cite files, and where the files are.
 
 ## Without a plan file
 
@@ -31,19 +30,30 @@ follows that plan; only without one, and with no plan named as the argument:
 - step 3: there is no plan task. The story of a ticket goes to review only when it has no
   open subtask left outside review and is not a long-lived area story;
 - step 4: "the source story" is the story of the ticket the finding came from;
-- steps 5 and 6: nothing to move, no commit;
-- steps 7 and 8: as written, without the files.
+- step 5: no file to refresh;
+- steps 6 and 7: as written, without the files.
 
 ## Steps
 
-**1. Map.** For the plan just executed (argument, or the one this session ran): read its
+**1. Map.** For the plan just executed (argument, or the one this session ran; get it by
+the model's **Files** rules): read its
 `**Spec:**` line and the repo's CLAUDE.md (or AGENTS.md, wherever its tasker block is);
 find the plan task and its story with `list --all` + `view`. Missing
 one? Create it per the repo's CLAUDE.md conventions, citing the file by name, and say so.
 
-**2. Verify.** `git log --oneline <plan's own commit>..HEAD`, where the plan's own commit is
-prepare-plan's `docs: link <plan name> tasks to the board`
-(`git log --format=%h -1 --grep 'docs: link <plan name>'`), else the commit that added the plan file. For each `### Task` and each
+**2. Verify.** Find the commits by the tickets they name, wherever they are in the history, so
+that work merged earlier counts too. For the plan task and each ticket of the plan:
+
+```sh
+git log --reverse --format='%h %s' --fixed-strings --grep '<id>' HEAD
+```
+
+Keep the commits whose subject has the id; the others only mention it. Then look at the
+branch's own commits, `git log --format='%h %s' <main branch>..HEAD` (on the main branch
+itself, `@{upstream}..HEAD`): when a subject names no ticket, show the commit with the
+ticket it seems to belong to, and count it only once the user confirms.
+
+For each `### Task` and each
 task it names, find its commits (a ticket may have several). A plan task that only
 touches the tracker (e.g. "close the tickets") needs no commit - skip it.
 
@@ -102,17 +112,14 @@ the user can cancel a task; a finding that is not filed is lost.
 - Description: `Found by: <reviewer/stage> while doing <alias/id>.` + the finding in full +
   for `decide:`, the options someone raised, or `Options: not discussed yet`.
 
-**5. Move finished files** into `done/` with `git mv` (create the folder if missing):
-- this plan, when its plan task is in review or done and every code task in it has a
-  commit;
-- this plan's spec, when its story went to review in step 3.
-Nothing else moves.
+**5. Refresh the files.** The spec on its story and the plan on its plan task must be current.
+Compare each with the working copy here by the model's **Files** rules, and attach what this
+session changed: `tasker attach <alias/id> <path> --update`. No working copy here: the task's
+copy is the only one, nothing to do. Nothing is committed and nothing moves.
 
-**6. Commit** the moves and nothing else: `docs: move finished <names> to done/`.
-
-**7. Report**, in this order:
-- Moved files (old → new), each with one line on why it counts as fully implemented.
-- Files left in place and what is still open in each.
+**6. Report**, in this order:
+- Files refreshed on their tickets (name, `alias/id`), or that both were current.
+- What is still open in the plan and in the spec, or that they are fully implemented.
 - Tasks set to review (`alias/id`), each ticket with its commit sha(s), and tickets that
   were already in review.
 - Follow-ups filed (`alias/id` (under story `alias/id`), title), plus any parent story
@@ -127,27 +134,27 @@ Nothing else moves.
   tasks and stories in review from this plan, **minus stories with open follow-ups**:
   list those as "in progress until follow-ups <alias/id list> are finished or cancelled
   and the story is reviewed again". Say which stories stay open awaiting later plans.
+- That the board, with these files, is on this machine only until `tasker sync`. Never run it.
 
-**8. Hand over the branch.** After the report, invoke `superpowers:finishing-a-development-branch`
+**7. Hand over the branch.** After the report, invoke `superpowers:finishing-a-development-branch`
 with the Skill tool and follow it to the end. Its test step runs the full suite the way the
 repo's CLAUDE.md says (every storage or mode it lists, not just its default test command).
 Whatever the user picks - a merge done in this session included - the tasks stay in review:
-do not run `tasker done`; when the merge lands, give the done command from step 7 again.
+do not run `tasker done`; when the merge lands, give the done command from step 6 again.
 
 ## Common mistakes
 
-- Moving a spec because the current plan finished, while its story still has unbuilt
-  sections.
+- Attaching a stale working copy over a newer file on the ticket.
+- Leaving out work merged earlier, by looking only at the branch's commits.
 - Dropping a finding because it seems minor - file it; cancelling is the user's call.
 - Filing a follow-up as a new root story when a finished story fits it.
 - Filing follow-ups before the step 3 `review` call - they would keep the story out of review.
 - Putting a story with open follow-ups into the `done` command, or `--force`-ing it.
 - Reviewing a story whose spec still has unbuilt sections, or using `--force` on review.
-- Writing a full path into a task, or patching paths after a move.
+- Writing a full path into a task.
 - Writing the commits into a ticket's description, or repeating a comment a rerun finds,
   as when a rebase only changed the hashes.
 - Stopping because there is no plan file, when the commit subjects name the tickets.
 - Running `tasker done` - that is the user's step after merge, even when the merge was
   option 1 of finishing-a-development-branch in this session.
-- Stopping at the report without step 8, or running the branch menu before the moves are
-  committed.
+- Stopping at the report without step 7.

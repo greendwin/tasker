@@ -72,9 +72,11 @@ replaced too, if you agree. A re-run offers only the items that are not on the b
 
 `/prepare-plan` makes the board match a superpowers spec and its implementation plan
 before the plan runs: the story, a subtask per piece of work, links from the plan's task
-headings, and the planned tasks in progress. `/finalize-plan` hands executed work over
-for review: it sets the tickets, the plan task and a finished story to review, files
-follow-ups, and moves finished files into `done/`. The CLAUDE.md block tells agents to
+headings, and the planned tasks in progress. It attaches the spec to the story and the plan
+to its task: the board holds them, and `docs/superpowers/` is git-ignored. `/finalize-plan`
+hands executed work over for review: it sets the tickets, the plan task and a finished story
+to review, files follow-ups, and checks that the spec and plan on the tickets are current.
+The CLAUDE.md block tells agents to
 run the first after writing a plan and the second before finishing a branch, and to
 `tasker review` each ticket as its commit lands.
 
