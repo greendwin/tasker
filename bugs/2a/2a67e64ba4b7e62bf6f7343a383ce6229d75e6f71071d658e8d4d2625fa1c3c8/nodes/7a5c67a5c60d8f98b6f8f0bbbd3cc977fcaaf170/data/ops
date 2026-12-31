@@ -1,0 +1,1 @@
+{"author":{"id":"87fa3255b55ca85a6a1f021b6c8d6511f29e3649f60e6de1b062b2c2f097635a"},"ops":[{"type":3,"timestamp":1798740505,"nonce":"ZUemk/Uqv94IeEgw1TQmvNdNsl4=","message":"Decided: a PNG with a rotation is stored as given, as a rotated JPEG is. The first half is fixed already: a picture Go cannot decode is stored as an ordinary file.","files":null}]}
