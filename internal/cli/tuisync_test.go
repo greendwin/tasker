@@ -56,6 +56,10 @@ func TestTUISyncLines(t *testing.T) {
 			"received 3 tasks, then: 1 task could not be merged; run tasker sync to see it", true},
 		{"old tickets", gitbug.SyncResult{}, &gitbug.OldTicketsError{Remote: "origin", Missing: 14},
 			"origin has old tickets; run tasker sync to see how to import them", true},
+		{"old tickets, files mended", gitbug.SyncResult{}, &gitbug.MendedError{Mended: []string{"files: 1 was missing"}, Err: &gitbug.OldTicketsError{Remote: "origin", Missing: 14}},
+			"origin has old tickets; run tasker sync to see how to import them · files: 1 was missing", true},
+		{"merge failed, files mended", gitbug.SyncResult{}, failed(2, gitbug.SyncResult{Warnings: []string{"files: 1 was missing"}}),
+			"2 tasks could not be merged; run tasker sync to see them · files: 1 was missing", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := &env{dir: dir, syncBoard: syncReturns(c.res, c.err)}

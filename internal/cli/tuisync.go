@@ -150,19 +150,26 @@ func tuiSyncEnd(dir string, res gitbug.SyncResult, err error) syncEnd {
 }
 
 // tuiSyncError is err as the status bar says it: where the command's error
-// has several lines, what happened and where to read them.
+// has several lines, what happened and where to read them, then what the sync
+// said of the files.
 func tuiSyncError(err error) string {
 	var merge *gitbug.MergeFailedError
 	var old *gitbug.OldTicketsError
+	var mended *gitbug.MendedError
 	switch {
 	case errors.As(err, &merge):
 		them := "them"
 		if len(merge.Failed) == 1 {
 			them = "it"
 		}
-		return strings.Replace(merge.Summary(), " from "+merge.Remote, "", 1) + "; run tasker sync to see " + them
+		text := strings.Replace(merge.Summary(), " from "+merge.Remote, "", 1) + "; run tasker sync to see " + them
+		return strings.Join(append([]string{text}, merge.Merged.Warnings...), " · ")
 	case errors.As(err, &old):
-		return old.Remote + " has old tickets; run tasker sync to see how to import them"
+		text := old.Remote + " has old tickets; run tasker sync to see how to import them"
+		if errors.As(err, &mended) {
+			text = strings.Join(append([]string{text}, mended.Mended...), " · ")
+		}
+		return text
 	}
 	return strings.TrimPrefix(err.Error(), "tasker: ")
 }

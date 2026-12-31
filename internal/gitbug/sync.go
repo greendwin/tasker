@@ -295,25 +295,26 @@ func (s *syncer) withMended(err error) error {
 	if _, ok := errors.AsType[*MergeFailedError](err); ok || len(s.mended) == 0 {
 		return err
 	}
-	return &mendedError{err: err, mended: s.mended}
+	return &MendedError{Err: err, Mended: s.mended}
 }
 
-// mendedError is a sync that failed after it mended file refs. The files come
+// MendedError is a sync that failed after it mended file refs. The files come
 // first: they are often why git failed, and its text is long.
-type mendedError struct {
-	err    error
-	mended []string
+type MendedError struct {
+	Err error
+	// Mended is the warnings about the files.
+	Mended []string
 }
 
-func (e *mendedError) Error() string {
-	sep, text := "; ", strings.TrimPrefix(e.err.Error(), "tasker: ")
+func (e *MendedError) Error() string {
+	sep, text := "; ", strings.TrimPrefix(e.Err.Error(), "tasker: ")
 	if strings.Contains(text, "\n") {
 		sep = "\n"
 	}
-	return "tasker: " + strings.Join(e.mended, "; ") + sep + text
+	return "tasker: " + strings.Join(e.Mended, "; ") + sep + text
 }
 
-func (e *mendedError) Unwrap() error { return e.err }
+func (e *MendedError) Unwrap() error { return e.Err }
 
 // syncer is one sync against one remote.
 type syncer struct {
