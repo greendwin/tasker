@@ -57,13 +57,14 @@ Running it again changes nothing; to undo it, delete the block.
 npx skills add greendwin/tasker
 ```
 
-installs three agent skills: `setup-tasker`, `prepare-plan` and `finalize-plan`. Then run
-`/setup-tasker` in Claude Code, in the repository. It checks that tasker is there and current,
-runs `tasker upgrade`, makes git ignore `docs/superpowers/`, and writes a
-`<!-- tasker:begin -->` block into CLAUDE.md that tells agents how this repository uses the board. It changes nothing outside the repository: it
-prints the commands that install or update tasker, register the MCP server and keep the
-board's commits out of your `git log --all` aliases, for you to run. Re-running it changes
-nothing. It needs tasker 0.12.0 or later.
+installs three agent skills: `setup-tasker`, `prepare-plan` and `finalize-plan`. Then
+run `/setup-tasker` in Claude Code, in the repository. It checks that tasker is there
+and current, runs `tasker upgrade`, makes git ignore `docs/superpowers/`, and writes a
+`<!-- tasker:begin -->` block into CLAUDE.md that tells agents how this repository uses
+the board. It changes nothing outside the repository: it prints the commands that
+install or update tasker, register the MCP server and keep the board's commits out of
+your `git log --all` aliases, for you to run. Re-running it changes nothing. It needs
+tasker 0.12.0 or later.
 
 Superpowers specs and plans belong on the board, as files on their tasks. When the repository
 has some, it shows which file goes to which task and, on a yes, attaches them, checks each
@@ -77,13 +78,13 @@ replaced too, if you agree. A re-run offers only the items that are not on the b
 
 `/prepare-plan` makes the board match a superpowers spec and its implementation plan
 before the plan runs: the story, a subtask per piece of work, links from the plan's task
-headings, and the planned tasks in progress. It attaches the spec to the story and the plan
-to its task: the board holds them, and `docs/superpowers/` is git-ignored. `/finalize-plan`
-hands executed work over for review: it sets the tickets, the plan task and a finished story
-to review, files follow-ups, and checks that the spec and plan on the tickets are current.
-The CLAUDE.md block tells agents to
-run the first after writing a plan and the second before finishing a branch, and to
-`tasker review` each ticket as its commit lands.
+headings, and the planned tasks in progress. It attaches the spec to the story and the
+plan to its task: the board holds them, and `docs/superpowers/` is git-ignored.
+`/finalize-plan` hands executed work over for review: it sets the tickets, the plan task
+and a finished story to review, files follow-ups, and checks that the spec and plan on
+the tickets are current. The CLAUDE.md block tells agents to run the first after writing
+a plan and the second before finishing a branch, and to `tasker review` each ticket as
+its commit lands.
 
 tasker is a single binary and takes no configuration. It reads `user.name` and
 `user.email` out of git config the first time it writes, and remembers the
