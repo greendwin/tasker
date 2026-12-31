@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"math/rand"
 	"os"
@@ -350,4 +351,115 @@ func TestReplaceWithItself(t *testing.T) {
 	if out := mustRun(t, dir, "files", a); strings.Contains(out, "not on this machine") {
 		t.Errorf("the data is still not here:\n%s", out)
 	}
+}
+
+func TestAttachUpdate(t *testing.T) {
+	t.Parallel()
+
+	dir, files := testrepo.New(t), t.TempDir()
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	mustRun(t, dir, "attach", a, writeFile(t, []byte("log"), files, "other.log"))
+	spec := writeFile(t, []byte("one"), files, "spec.md")
+
+	wantHeadline(t, mustRun(t, dir, "attach", a, spec, "--update"), "Task "+a+" file 2 attached")
+
+	before := boardSubjects(t, dir)
+	if out := mustRun(t, dir, "attach", a, spec, "--update"); !strings.Contains(out, "file 2 is already that") {
+		t.Errorf("the same content: %s", out)
+	}
+	if after := boardSubjects(t, dir); !slices.Equal(after, before) {
+		t.Errorf("the same content wrote to the board: %q", after)
+	}
+
+	writeFile(t, []byte("two"), files, "spec.md")
+	wantHeadline(t, mustRun(t, dir, "attach", a, spec, "--update"), "Task "+a+" file 2 replaced")
+	requireOneCommit(t, dir, before, "tasker: attach "+headerRef(t, dir, a))
+	wantFiles(t, dir, a, "1 other.log", "2 spec.md")
+
+	mustRun(t, dir, "attach", a, spec, "--update", "--name", "other.log")
+	wantFiles(t, dir, a, "1 other.log", "2 spec.md")
+	if got := filesOf(t, dir, a); got[0].Hash != got[1].Hash {
+		t.Error("--name did not choose the file to replace")
+	}
+}
+
+// The name that counts is the one stored: cleaned, with the image's ending.
+func TestAttachUpdateStoredName(t *testing.T) {
+	t.Parallel()
+
+	dir, files := testrepo.New(t), t.TempDir()
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	var flat bytes.Buffer // which takes less as a PNG
+	if err := jpeg.Encode(&flat, image.NewGray(image.Rect(0, 0, 200, 200)), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		writeFile(t, []byte("A=1"), files, ".env.example"),
+		writeFile(t, flat.Bytes(), files, "shot.jpg"),
+	} {
+		mustRun(t, dir, "attach", a, path, "--update")
+		mustRun(t, dir, "attach", a, path, "--update")
+	}
+	wantFiles(t, dir, a, "1 env.example", "2 shot.png")
+}
+
+func TestAttachUpdateRefuses(t *testing.T) {
+	t.Parallel()
+
+	dir, files := testrepo.New(t), t.TempDir()
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	doc := writeFile(t, []byte("one"), files, "a.md")
+	mustRun(t, dir, "attach", a, doc)
+	mustRun(t, dir, "attach", a, doc)
+
+	wantRefused(t, dir, []string{"attach", a, doc, "--update"}, "a.md", "1, 2", "--replace")
+	wantRefused(t, dir, []string{"attach", a, "--update"}, "--update needs a file")
+	wantRefused(t, dir, []string{"attach", a, doc, doc, "--update"}, "--update goes with one file")
+	wantRefused(t, dir, []string{"attach", a, doc, "--update", "--replace", "1"}, "--update and --replace do not go together")
+}
+
+func TestAttachUpdateRenamed(t *testing.T) {
+	t.Parallel()
+
+	dir, files := testrepo.New(t), t.TempDir()
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	doc := writeFile(t, []byte("one"), files, "a.md")
+	mustRun(t, dir, "attach", a, doc)
+	mustRun(t, dir, "files", a, "1", "--rename", "b.md")
+	mustRun(t, dir, "attach", a, doc, "--update")
+	wantFiles(t, dir, a, "1 b.md", "2 a.md")
+}
+
+func TestAttachUpdateClosed(t *testing.T) {
+	t.Parallel()
+
+	dir, files := testrepo.New(t), t.TempDir()
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	doc := writeFile(t, []byte("one"), files, "a.md")
+	mustRun(t, dir, "attach", a, doc)
+	mustRun(t, dir, "done", a)
+	ref := resolveTask(t, boardOf(t, dir), a).ID
+	writeFile(t, []byte("two"), files, "a.md")
+	if out := mustRun(t, dir, "attach", ref, doc, "--update"); !strings.Contains(out, "file 1 replaced") {
+		t.Errorf("a closed task: %s", out)
+	}
+	if out := mustRun(t, dir, "view", ref); !strings.Contains(out, "[x]") {
+		t.Errorf("the task was reopened:\n%s", out)
+	}
+}
+
+// A file that was cleaned up comes back, though its content is the same.
+func TestAttachUpdateCleaned(t *testing.T) {
+	t.Parallel()
+
+	dir, files := testrepo.New(t), t.TempDir()
+	a := refOf(t, mustRun(t, dir, "new", "A"), "created")
+	doc := writeFile(t, []byte("one"), files, "a.md")
+	mustRun(t, dir, "attach", a, doc)
+	mustRun(t, dir, "cleanup", filesOf(t, dir, a)[0].Hash, "--yes")
+
+	wantHeadline(t, mustRun(t, dir, "attach", a, doc, "--update"), "Task "+a+" file 1 replaced")
+	saved := filepath.Join(files, "back.md")
+	mustRun(t, dir, "files", a, "1", "--save", saved)
+	wantRegular(t, saved, []byte("one"))
 }

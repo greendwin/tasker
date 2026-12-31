@@ -24,6 +24,7 @@ type attachFlags struct {
 	name     string
 	original bool
 	replace  *int
+	update   bool
 }
 
 func newAttachCmd(e *env) *cobra.Command {
@@ -42,6 +43,9 @@ func newAttachCmd(e *env) *cobra.Command {
 			"are stored as the file is. Any other file is stored as it is, and may take up to\n" +
 			"5 MB.\n\n" +
 			"--replace with the same content and name changes nothing.\n\n" +
+			"--update puts one file in place of the task's file with the same name, or\n" +
+			"attaches it when there is none, so it can be repeated after every change. The\n" +
+			"same content changes nothing.\n\n" +
 			"tasker sync sends files along with the board: a file synced to a public\n" +
 			"repository is public. Taking it off the task does not take it back;\n" +
 			"tasker cleanup --unused does, but not from copies that were already made.",
@@ -58,6 +62,8 @@ func newAttachCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&f.original, "original", false, "do not shrink an image")
 	cmd.Flags().IntVar(&replace, "replace", 0,
 		"put the file in place of the one with this `number`; it keeps the name unless --name is given")
+	cmd.Flags().BoolVar(&f.update, "update", false,
+		"put the file in place of the task's file with the same name, or attach it when there is none")
 	completeFlag(cmd, "replace", e.completeFileNumbers)
 	return cmd
 }
@@ -65,6 +71,12 @@ func newAttachCmd(e *env) *cobra.Command {
 func runAttach(ctx context.Context, e *env, ref string, given []string, f attachFlags) (err error) {
 	if err := f.allow(len(given)); err != nil {
 		return err
+	}
+	if f.update && f.replace != nil {
+		return errors.New("tasker: --update and --replace do not go together")
+	}
+	if f.update && len(given) == 0 { // what the clipboard holds may have no name
+		return errors.New("tasker: --update needs a file")
 	}
 	if f.name != "" && attachment.SafeName(f.name, "") == "" {
 		return fmt.Errorf("tasker: %q cannot be the name of a file", f.name)
@@ -103,12 +115,17 @@ func runAttach(ctx context.Context, e *env, ref string, given []string, f attach
 			return err
 		}
 	}
+	if f.update {
+		return e.command(a, func() (render.Summary, error) { return updateRun(e, a, t.ID, prepared[0]) })
+	}
 	return e.command(a, func() (render.Summary, error) { return attachRun(e, a, t.ID, prepared, f.replace) })
 }
 
 // allow refuses the flags that need exactly one file when there are n.
 func (f attachFlags) allow(n int) error {
 	switch {
+	case n > 1 && f.update:
+		return errors.New("tasker: --update goes with one file")
 	case n > 1 && f.name != "":
 		return errors.New("tasker: --name goes with one file")
 	case n > 1 && f.replace != nil:
@@ -222,6 +239,32 @@ func attachRun(e *env, a *app.App, id string, files []attachment.Prepared, repla
 		noun = "files "
 	}
 	return printFilesChanged(e, a, named, "attach", noun+strings.Join(which, ", ")+" attached", err)
+}
+
+// updateRun puts p in place of the task's file of its name, or attaches it.
+func updateRun(e *env, a *app.App, id string, p attachment.Prepared) (render.Summary, error) {
+	named, err := a.Board().Resolve(id)
+	if err != nil {
+		return render.Summary{}, err
+	}
+	var same []int
+	for _, f := range named.Files {
+		if f.Name == p.Name {
+			same = append(same, f.Number)
+		}
+	}
+	switch len(same) {
+	case 0:
+		return attachRun(e, a, id, []attachment.Prepared{p}, nil)
+	case 1:
+		return attachRun(e, a, id, []attachment.Prepared{p}, &same[0])
+	}
+	numbers := make([]string, len(same))
+	for i, n := range same {
+		numbers[i] = strconv.Itoa(n)
+	}
+	return render.Summary{}, fmt.Errorf("tasker: %s has several files named %s: %s; choose one with --replace",
+		render.HeaderRef(named), render.StripControl(p.Name), strings.Join(numbers, ", "))
 }
 
 func replaceRun(e *env, a *app.App, named *task.Task, number int, p attachment.Prepared) (render.Summary, error) {

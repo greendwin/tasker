@@ -439,6 +439,7 @@ tasker files d9 2 --save ~/tmp            # save, to a folder or (one file) a fi
 tasker files d9 2 --open                  # open an image in the system's viewer
 tasker files d9 2 --rename login          # or --remove
 tasker attach d9 new.png --replace 2      # same number, same name
+tasker attach d9 spec.md --update         # replace the file of that name, or attach it
 ```
 
 `tasker view` and the TUI's detail panel list them as `Files:`. Numbers are
@@ -461,6 +462,12 @@ terminal attaches them. See [the TUI](#the-tui).
 - `--name` and `--replace` need exactly one file. `--replace <n>` puts the file
   in place of number `<n>`, which keeps its number and name; the same content
   and name changes nothing.
+- `--update` puts a file in place of the task's file with the same name, which
+  keeps its number, or attaches it when there is none; run it again after every
+  change. The name is the one stored, after cleaning, `--name` and an image's
+  ending; the same content changes nothing. When several files have the name it
+  refuses: choose with `--replace`. It needs exactly one file, not the
+  clipboard, and does not go with `--replace`.
 - `--save` writes to the current folder, or to the folder or file name given
   (a leading `~` is your home folder), and refuses to overwrite without
   `--force`. A saved file is never executable.
@@ -721,7 +728,7 @@ row would show.
 | `tasker list [<ref>...] [--all] [--rev] [--todo[=<scope>\|all]]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them; `--todo` (or `--todo=all`) only the tasks marked todo in any scope (`--todo=<scope>`: only `todo/<scope>`), with the tasks above them, and with `--all` the closed ones still marked; give only one of the three |
 | `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case, and a word `'#tag'` must start one of the labels; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
 | `tasker view <ref>` | print one task with its description, labels, files, subtasks and comments |
-| `tasker attach <ref> [<file>...] [--name <name>] [--original] [--replace <n>]` | attach files to a task, or what the clipboard holds without a file; several files go in one step; `--name` and `--replace` need one file; `--replace` puts it in place of file `<n>` (see [Files](#files)) |
+| `tasker attach <ref> [<file>...] [--name <name>] [--original] [--replace <n>] [--update]` | attach files to a task, or what the clipboard holds without a file; several files go in one step; `--name` and `--replace` need one file; `--replace` puts it in place of file `<n>`; `--update` puts one file in place of the one with its name, or attaches it (see [Files](#files)) |
 | `tasker files <ref> [<n>...] [--save [<path>] [--force] \| --open \| --rename <name> \| --remove]` | list the files of a task; `--save` writes them to a folder (the current one by default) or, for one file, to a file name, and refuses to overwrite without `--force`; `--open` shows the images in the viewer; `--rename` and `--remove` need numbers |
 | `tasker cleanup [<hash>... \| --closed [<n>d] --type <t> \| --unused [--type <t>]] [--yes]` | alone, show what takes the space; else list files, ask, and delete them (see [Cleaning up](#cleaning-up)) |
 | `tasker journal [<ref>...] [-n <count>] [--since <date\|age>]` | print what changed on the board, newest first, each command with the tasks it changed; the last 20, or all since a date (`2026-12-20`) or an age (`30m`, `12h`, `3d`, `2w`); `<ref>...` only the commands that touched those tasks or anything below them, and also shows what `tasker upgrade` imported for them |
