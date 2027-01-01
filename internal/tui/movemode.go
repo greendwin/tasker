@@ -91,13 +91,13 @@ func (m *Model) startMove() {
 	}
 	m.move = &moveState{movers: movers}
 	if !m.startBefore() {
-		gap, ok := m.nearestGap(m.cursor + 1)
+		gap, ok := m.gapByCursor()
 		if !ok {
 			m.move = nil
 			m.setStatus("nowhere to move to", true)
 			return
 		}
-		m.move.gap = gap
+		m.move.gap, m.move.level = gap, m.siblingLevel(gap)
 	}
 	m.mode = modeMove
 	m.noteKeeps()
@@ -120,6 +120,44 @@ func (m *Model) startBefore() bool {
 		}
 	}
 	return false
+}
+
+// gapByCursor is the useful gap to open at when no spot keeps the movers where
+// they are: right above the moving block the cursor is in, which has none right
+// below it, else the nearest one from below the cursor.
+func (m *Model) gapByCursor() (int, bool) {
+	gap := min(m.cursor+1, len(m.lines))
+	for gap > 0 && m.lineMoving(m.lines[gap-1]) {
+		gap--
+	}
+	if m.gapUseful(gap) {
+		return gap, true
+	}
+	return m.nearestGap(m.cursor + 1)
+}
+
+// siblingLevel is the level of gap that keeps the first mover under its parent,
+// or in its category; 0 when there is none.
+func (m *Model) siblingLevel(gap int) int {
+	b := m.src.Board()
+	first := b.Tasks[m.move.movers[0]]
+	if first == nil {
+		return 0
+	}
+	for l, s := range m.spots(gap) {
+		switch s.kind {
+		case spotAttach:
+			if s.anchor == first.ParentID {
+				return l
+			}
+		case spotAfter:
+			if a := b.Tasks[s.anchor]; a != nil && a.ParentID == first.ParentID &&
+				(a.ParentID != "" || a.CatToWrite() == first.CatToWrite()) {
+				return l
+			}
+		}
+	}
+	return 0
 }
 
 // firstMoving is the line of the first mover, or of the moved category's

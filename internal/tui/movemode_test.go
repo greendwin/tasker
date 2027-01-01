@@ -550,8 +550,26 @@ func TestMoveBehindAHiddenClosedSibling(t *testing.T) {
 	if !m.gapUseful(m.lineOf(idAD7)) {
 		t.Error("the gap before ad7 is not useful")
 	}
-	if m.move.gap != m.lineOf(idAE2)+1 {
-		t.Errorf("start gap %d, want %d (the first below the cursor)", m.move.gap, m.lineOf(idAE2)+1)
+	if s, _ := m.currentSpot(); m.move.gap != m.lineOf(idAD7) || s != (spot{kind: spotAttach, anchor: idAB1}) {
+		t.Errorf("start gap %d at %v, want %d (right above ad7) at first subtask of ab1", m.move.gap, s, m.lineOf(idAD7))
+	}
+}
+
+// A last row behind a hidden sibling starts in its own parent, not in the next
+// story or category below it, nor inside the row above it.
+func TestMoveStartsInTheParentBehindAHiddenSibling(t *testing.T) {
+	t.Parallel()
+	specs := []taskSpec{
+		{id: idAB1, alias: "ab1", title: "Story", ord: "a", cat: "backend"},
+		{id: idAE2, alias: "ae2", title: "Shown", parent: idAB1, ord: "a"},
+		{id: idAF9, alias: "af9", title: "Deeper", parent: idAE2, ord: "a"},
+		{id: idAC3, alias: "ac3", title: "Hidden", parent: idAB1, ord: "b", status: task.StatusDone},
+		{id: idAD7, alias: "ad7", title: "Moved", parent: idAB1, ord: "c"},
+		{id: idCJ5, alias: "cj5", title: "Next story", ord: "b", cat: "tooling"},
+	}
+	m := startMoving(t, source(board(t, specs...)), idAD7)
+	if s, _ := m.currentSpot(); m.move.gap != m.lineOf(idAD7) || s != (spot{kind: spotAfter, anchor: idAE2}) {
+		t.Errorf("start gap %d at %v, want %d at after ae2", m.move.gap, s, m.lineOf(idAD7))
 	}
 }
 
