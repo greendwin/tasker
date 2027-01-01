@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.3 — 2027-01-02
+
+- **Changed:** go-git is upgraded to 5.19.5, which fixes two faults in reading packfiles, with security updates of `golang.org/x/net` and `golang.org/x/crypto`.
+- **Fixed:** TUI: on Windows an idle window no longer wakes 100 times a second to look for keys, so it takes next to no CPU.
+- **Fixed:** Windows: when a write fails because another program still has a removed `refs/tasker/data.lock` open, the error says so and to try again later, instead of telling you to remove the file.
+
 ## 0.13.2 — 2027-01-01
 
 - **Changed:** attaching a large image takes less memory: up to about half for a PNG close to the limit of 50 megapixels. The stored image is the same.
