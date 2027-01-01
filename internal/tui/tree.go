@@ -103,6 +103,9 @@ func (m *Model) hintText(w int) string {
 	case modeKeys:
 		return hintLine(st, keysHints)
 	case modeOpen:
+		if pickBoxed(m.treeHeight()) {
+			return "" // the window has them
+		}
 		return hintLine(st, pickHints)
 	}
 	return fitHints(st, m.hintEntries(), w)

@@ -1682,6 +1682,28 @@ func TestPickImage(t *testing.T) {
 	}
 }
 
+// The window has its keys in its bottom line, so the bar leaves them to the
+// message; only where the window has no room for that line are they in the bar.
+func TestPickKeysAreShownOnce(t *testing.T) {
+	t.Parallel()
+	for height, inBar := range map[int]bool{14: false, 5: false, 4: true} {
+		r := newFileRig(t)
+		r.withFiles(t, testFile(1, "a.png"), testFile(2, "b.png"), otherFile(3, "x.log"))
+		sized(r.Model, 80, height)
+		if send(r.Model, "o"); r.mode != modeOpen {
+			t.Fatalf("height %d: mode %v", height, r.mode)
+		}
+		if bar := statusLine(r.Model); strings.Contains(bar, "enter open") != inBar ||
+			!strings.Contains(bar, "1 other file not opened") {
+			t.Errorf("height %d: bar = %q, keys in it: want %v", height, bar, inBar)
+		}
+		tree := strings.Join(r.pickLines(80, r.treeHeight()), "\n")
+		if strings.Contains(ansi.Strip(tree), "enter open") == inBar {
+			t.Errorf("height %d: window = %q, keys in it: want %v", height, tree, !inBar)
+		}
+	}
+}
+
 // Files attached together have one time: the last of them counts as the newest.
 func TestPickStartsOnTheLastOfOneTime(t *testing.T) {
 	t.Parallel()

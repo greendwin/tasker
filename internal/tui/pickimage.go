@@ -73,13 +73,17 @@ func (m *Model) viewImages(images []task.FileContent) tea.Cmd {
 	return func() tea.Msg { return openedMsg{open(images)} }
 }
 
+// pickBoxed reports whether the window has its box, and in it the keys, in h
+// lines.
+func pickBoxed(h int) bool { return h >= 4 }
+
 // pickLines is the window: a box with a row for each image, in at most w cells
 // and h lines. The rows around the cursor are kept, and the box goes when there
 // is no room for a row in it.
 func (m *Model) pickLines(w, h int) []string {
 	st := m.styles()
 	rows := m.pickRows(max(w-4, 0))
-	boxed := h >= 4
+	boxed := pickBoxed(h)
 	room := h
 	if boxed {
 		room = h - 3
