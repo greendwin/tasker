@@ -233,6 +233,28 @@ func TestTaskerBlockFile(t *testing.T) {
 	}
 }
 
+// The plan skills know superpowers and do without it: its folders are only the
+// default, named once in the model, and finalize-plan can end without its skill.
+func TestPlanSkillsDoWithoutSuperpowers(t *testing.T) {
+	t.Parallel()
+
+	for file, wants := range map[string][]string{
+		"prepare-plan/model.md":  {"**Folders.**", "docs/superpowers/specs/", "docs/superpowers/plans/", "**Plan headings.**"},
+		"prepare-plan/SKILL.md":  {"<specs>/<name>.md", "<plans>/<name>.md", "in its place"},
+		"finalize-plan/SKILL.md": {"superpowers:finishing-a-development-branch", "No such skill here", "in its place"},
+	} {
+		text := read(t, file)
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s does not say %q", file, want)
+			}
+		}
+		if strings.HasSuffix(file, "SKILL.md") && strings.Contains(text, "docs/superpowers") {
+			t.Errorf("%s names docs/superpowers: the folders are the model's <specs>/ and <plans>/", file)
+		}
+	}
+}
+
 // The README tells how to download a release by GoReleaser's names; they
 // change only together.
 func TestDownloadNamesMatchGoreleaser(t *testing.T) {

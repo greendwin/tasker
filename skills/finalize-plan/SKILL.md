@@ -1,6 +1,6 @@
 ---
 name: finalize-plan
-description: Use when a superpowers implementation plan, or a wave of tickets done without a plan file, has finished executing and its work should be handed over for manual review and merge - tasker tasks need syncing and setting to in-review, review findings need filing, and the spec and plan on the tickets need to be current.
+description: Use when an implementation plan (from superpowers or written any other way), or a wave of tickets done without a plan file, has finished executing and its work should be handed over for manual review and merge - tasker tasks need syncing and setting to in-review, review findings need filing, and the spec and plan on the tickets need to be current.
 ---
 
 # Finalize Plan
@@ -37,7 +37,8 @@ follows that plan; only without one, and with no plan named as the argument:
 
 **1. Map.** For the plan just executed (argument, or the one this session ran; get it by
 the model's **Files** rules): read its
-`**Spec:**` line and the repo's CLAUDE.md (or AGENTS.md, wherever its tasker block is);
+`**Spec:**` line (without one, the spec its story cites) and the repo's CLAUDE.md (or
+AGENTS.md, wherever its tasker block is);
 find the plan task and its story with `list --all` + `view`. Missing
 one? Create it per the repo's CLAUDE.md conventions, citing the file by name, and say so.
 
@@ -53,7 +54,8 @@ branch's own commits, `git log --format='%h %s' <main branch>..HEAD` (on the mai
 itself, `@{upstream}..HEAD`): when a subject names no ticket, show the commit with the
 ticket it seems to belong to, and count it only once the user confirms.
 
-For each `### Task` and each
+For each `### Task` (or the heading in its place, see the model's **Plan
+headings**) and each
 task it names, find its commits (a ticket may have several). A plan task that only
 touches the tracker (e.g. "close the tickets") needs no commit - skip it.
 
@@ -136,9 +138,16 @@ copy is the only one, nothing to do. Nothing is committed and nothing moves.
   and the story is reviewed again". Say which stories stay open awaiting later plans.
 - That the board, with these files, is on this machine only until `tasker sync`. Never run it.
 
-**7. Hand over the branch.** After the report, invoke `superpowers:finishing-a-development-branch`
-with the Skill tool and follow it to the end. Its test step runs the full suite the way the
+**7. Hand over the branch.** After the report, hand the branch over with the skill that the
+repo's CLAUDE.md names for it, else with `superpowers:finishing-a-development-branch`: invoke
+it with the Skill tool and follow it to the end. Its test step runs the full suite the way the
 repo's CLAUDE.md says (every storage or mode it lists, not just its default test command).
+
+No such skill here: run that full suite yourself and say how it went. When it passes, ask
+what to do with the branch: merge it into the main branch here, push it and open a pull
+request, or leave it as it is. Do only what the user picks. When it fails, show the failures
+and offer no merge. On the main branch itself there is nothing to merge: say so.
+
 Whatever the user picks - a merge done in this session included - the tasks stay in review:
 do not run `tasker done`; when the merge lands, give the done command from step 6 again.
 
@@ -157,5 +166,5 @@ do not run `tasker done`; when the merge lands, give the done command from step 
   as when a rebase only changed the hashes.
 - Stopping because there is no plan file, when the commit subjects name the tickets.
 - Running `tasker done` - that is the user's step after merge, even when the merge was
-  option 1 of finishing-a-development-branch in this session.
+  picked in step 7 of this session.
 - Stopping at the report without step 7.

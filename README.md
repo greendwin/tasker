@@ -76,10 +76,12 @@ open items as a tree of tasks and creates them on a yes. The file stays as it is
 once you have looked at the board. A rule in CLAUDE.md that sends agents to the file is
 replaced too, if you agree. A re-run offers only the items that are not on the board yet.
 
-`/prepare-plan` makes the board match a superpowers spec and its implementation plan
+`/prepare-plan` makes the board match a spec and its implementation plan
 before the plan runs: the story, a subtask per piece of work, links from the plan's task
 headings, and the planned tasks in progress. It attaches the spec to the story and the
-plan to its task: the board holds them, and `docs/superpowers/` is git-ignored.
+plan to its task: the board holds them, and `docs/superpowers/` is git-ignored. Both skills
+work with [superpowers](https://github.com/obra/superpowers) out of the box and do not need it:
+name your own folders for specs and plans in CLAUDE.md.
 `/finalize-plan` hands executed work over for review: it sets the tickets, the plan task
 and a finished story to review, files follow-ups, and checks that the spec and plan on
 the tickets are current. The CLAUDE.md block tells agents to run the first after writing
