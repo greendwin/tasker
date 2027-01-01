@@ -244,24 +244,31 @@ func (m *Model) treeLines(w int) []string {
 	return out
 }
 
-// cursorRow is the cursor's row, w cells wide, in reverse video. A box that
-// previews a status is left out of the bar and drawn as in any other row, as
-// terminals differ in what they make of faint text in reverse video.
+// Gray letters in reverse video, where the background colour paints them. It is
+// of the 256-colour palette: terminals differ in what they make of faint text
+// in reverse video.
+const (
+	barGrayOn  = "\x1b[48;5;244m"
+	barGrayOff = "\x1b[49m"
+)
+
+// cursorRow is the cursor's row, w cells wide, in reverse video. With colour on
+// a box that previews a status is gray in it.
 func (m *Model) cursorRow(idx int, gutter string, w int) string {
 	rw := max(w-ansi.StringWidth(gutter), 0)
 	cut := func(l render.Line) string {
 		return pad(ansi.Truncate(gutter+ansi.Truncate(l.Text, rw, "…"), w, ""), w)
 	}
 	line := m.plain[idx]
-	if line.Preview == 0 {
-		return reverseOn + cut(line) + reverseOff
+	bar := ansi.Strip(cut(line)) // without what makes the box faint
+	if line.Preview == 0 || !m.opts.Color {
+		return reverseOn + bar + reverseOff
 	}
-	bar := ansi.Strip(cut(line))
 	to := min(ansi.StringWidth(gutter)+line.TitleAt-1, w)
 	from := min(to, ansi.StringWidth(gutter)+line.TitleAt-1-line.Preview)
-	return reverseOn + ansi.Cut(bar, 0, from) + reverseOff +
-		ansi.Cut(cut(m.lines[idx]), from, to) +
-		reverseOn + ansi.Cut(bar, to, w) + reverseOff
+	return reverseOn + ansi.Cut(bar, 0, from) +
+		barGrayOn + ansi.Cut(bar, from, to) + barGrayOff +
+		ansi.Cut(bar, to, w) + reverseOff
 }
 
 // statusBar is the bottom line: the key hints on the left, behind the tree's

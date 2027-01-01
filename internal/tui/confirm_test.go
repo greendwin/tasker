@@ -454,9 +454,9 @@ func TestQuestionDimsTheBoxesWithoutColour(t *testing.T) {
 	}
 }
 
-// The box of the cursor row is outside its reverse video, so that it looks as
-// in any other row.
-func TestQuestionCutsTheBoxOutOfTheCursorRow(t *testing.T) {
+// The bar of the cursor row goes on through the box, which is gray in it with
+// colour on.
+func TestQuestionKeepsTheBoxInTheCursorRow(t *testing.T) {
 	t.Parallel()
 	for _, color := range []bool{false, true} {
 		for _, width := range []int{80, 14, 11, 5} {
@@ -471,12 +471,15 @@ func TestQuestionCutsTheBoxOutOfTheCursorRow(t *testing.T) {
 			if width < 80 {
 				continue
 			}
-			head, tail, ok := strings.Cut(row, "[x]")
-			if !ok || strings.LastIndex(head, reverseOff) < strings.LastIndex(head, reverseOn) {
-				t.Errorf("row = %q, want the box outside of reverse video", row)
+			if !strings.HasPrefix(row, reverseOn) || strings.Index(row, reverseOff) != len(row)-len(reverseOff) {
+				t.Errorf("row = %q, want one bar without a gap", row)
 			}
-			if !strings.Contains(head, "\x1b[2m") || !strings.Contains(tail, reverseOn+" ") {
-				t.Errorf("row = %q, want a dim box and the bar to go on", row)
+			box := "[x]"
+			if color {
+				box = "\x1b[48;5;244m[x]\x1b[49m"
+			}
+			if !strings.Contains(row, ": "+box+" ") || strings.Contains(row, "\x1b[2m") {
+				t.Errorf("row = %q, want %q in it and nothing faint", row, box)
 			}
 		}
 	}
