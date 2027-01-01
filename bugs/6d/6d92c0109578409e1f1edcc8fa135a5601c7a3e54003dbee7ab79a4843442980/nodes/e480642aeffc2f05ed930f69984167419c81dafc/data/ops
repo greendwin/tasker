@@ -1,0 +1,1 @@
+{"author":{"id":"87fa3255b55ca85a6a1f021b6c8d6511f29e3649f60e6de1b062b2c2f097635a"},"ops":[{"type":6,"timestamp":1798761772,"nonce":"EUOodGunTmlzWZ+mhLZGLw2/7gM=","target":"6d92c0109578409e1f1edcc8fa135a5601c7a3e54003dbee7ab79a4843442980","message":"commits on windows are slow;\nneed indication that tasker is in progress (some kind of spinner)","files":null}]}
