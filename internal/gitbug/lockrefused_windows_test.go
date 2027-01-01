@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -119,5 +120,41 @@ func TestMoveWaitsForALockBeingDeleted(t *testing.T) {
 	defer leftLocks.mu.Unlock()
 	if len(leftLocks.m[lock]) > 0 {
 		t.Error("the lock is remembered as this process's own")
+	}
+}
+
+// A removed lock that somebody keeps open cannot be removed by hand, so the
+// error must not ask for that. This waits for lockWaitMost: a lock that comes
+// free later than others' locks do is still worth the wait.
+func TestMoveNamesALockThatStaysBeingDeleted(t *testing.T) {
+	t.Parallel()
+	b, dir := newBoardRef(t)
+	lock := filepath.Join(dir, ".git", "refs", "tasker", "data.lock")
+	bg := context.Background()
+	tree := emptyTree(t, b)
+	c1, err := b.commit(bg, tree, "", "one", testWho)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, err := b.commit(bg, tree, c1, "two", testWho)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.move(bg, "", c1); err != nil {
+		t.Fatal(err)
+	}
+
+	release := leaveDeletePending(t, lock)
+	defer release()
+	began := time.Now()
+	err = b.move(bg, c1, c2)
+	if err == nil {
+		t.Fatal("move = nil, want an error while the lock is being deleted")
+	}
+	if took := time.Since(began); took < lockWaitMost {
+		t.Errorf("gave up after %v, want at least %v", took, lockWaitMost)
+	}
+	if got := err.Error(); !strings.Contains(got, "another program still has it open") || strings.Contains(got, "remove it") {
+		t.Errorf("move = %q, want it to name the program that has the lock open, and not to ask to remove the lock", got)
 	}
 }

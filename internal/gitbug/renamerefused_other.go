@@ -15,6 +15,9 @@ func renameRefused(error) bool { return false }
 // lockRefused is false: elsewhere a removed file is gone at once.
 func lockRefused(error) bool { return false }
 
+// beingDeleted is false: elsewhere a removed file is gone at once.
+func beingDeleted(error) bool { return false }
+
 // dropOwnLock has nothing to do: elsewhere UpdateRef can always remove its lock.
 func dropOwnLock(string, repository.Hash) error { return nil }
 

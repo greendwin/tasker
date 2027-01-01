@@ -36,6 +36,11 @@ func lockRefused(err error) bool {
 	return ok && pe.Op == "open" && strings.HasSuffix(pe.Path, ".lock") && errors.Is(pe.Err, windows.ERROR_ACCESS_DENIED)
 }
 
+// beingDeleted reports whether err is what reading a lock file gives that was
+// removed while somebody has it open: it exists, but nobody can open it, or
+// remove it, until they close it.
+func beingDeleted(err error) bool { return errors.Is(err, windows.ERROR_ACCESS_DENIED) }
+
 // dropOwnLock removes the ref lock file at path if it is one this process left
 // there while moving the ref to next, a commit no other process moves the ref
 // to meanwhile: the lock holds the new value. The error is that the file is still there, or may be.

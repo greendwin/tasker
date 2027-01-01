@@ -234,6 +234,9 @@ func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own b
 			if !others.stale(from, time.Now(), held, readErr == nil) {
 				continue // UpdateRef paused between its own tries
 			}
+			if beingDeleted(readErr) {
+				return fmt.Errorf("can't update %s: %s was removed, but another program still has it open; try again when it has let go", b.name(), lock)
+			}
 		} else if !refused && own && !dropOwnLockSoon(lock, next) { // this try had the lock
 			leftLocks.add(lock, next)
 		}
