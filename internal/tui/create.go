@@ -250,7 +250,7 @@ func (r *createResult) filesText() string {
 }
 
 func notAttached(files []attachment.Prepared) string {
-	return fmt.Sprintf("%d %s not attached", len(files), noun(len(files), allImages(files, attachment.Prepared.IsImage)))
+	return fmt.Sprintf("%d %s not attached", len(files), render.FileNoun(len(files), allImages(files, attachment.Prepared.IsImage)))
 }
 
 // showCreate puts the cursor on the task a create made. The board has

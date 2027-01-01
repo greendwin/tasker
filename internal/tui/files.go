@@ -94,26 +94,13 @@ func (m *Model) fileText() string {
 			return readingPaste
 		}
 		if n := len(e.held); n > 0 {
-			return fmt.Sprintf("%d %s, added on enter", n, noun(n, allImages(e.held, attachment.Prepared.IsImage)))
+			return fmt.Sprintf("%d %s, added on enter", n, render.FileNoun(n, allImages(e.held, attachment.Prepared.IsImage)))
 		}
 	}
 	if w.opening > 0 {
-		return fmt.Sprintf("opening %d %s…", w.opening, noun(w.opening, true))
+		return fmt.Sprintf("opening %d %s…", w.opening, render.FileNoun(w.opening, true))
 	}
 	return ""
-}
-
-// noun names n files: "image" when all of them are images, else "file", in the
-// plural unless n is 1.
-func noun(n int, images bool) string {
-	name := "file"
-	if images {
-		name = "image"
-	}
-	if n == 1 {
-		return name
-	}
-	return name + "s"
 }
 
 // allImages reports whether every one of files is an image.
@@ -352,7 +339,7 @@ func (m *Model) attach(to attachTarget, files []attachment.Prepared) {
 	warning, err := m.commandQuietly(func() (render.Summary, error) {
 		named := m.tasksByID([]string{to.id})
 		if len(named) == 0 {
-			return render.Summary{}, fmt.Errorf("%s not attached: %s left the board", noun(len(files), allImages(files, attachment.Prepared.IsImage)), ref)
+			return render.Summary{}, fmt.Errorf("%s not attached: %s left the board", render.FileNoun(len(files), allImages(files, attachment.Prepared.IsImage)), ref)
 		}
 		ref = render.HeaderRef(named[0])
 		var err error
@@ -376,7 +363,7 @@ func attachedText(added []task.File, ref string) string {
 	for i, f := range added {
 		numbers[i] = strconv.Itoa(f.Number)
 	}
-	return fmt.Sprintf("%s %s attached to %s", noun(len(added), allImages(added, task.File.IsImage)), strings.Join(numbers, ", "), ref)
+	return fmt.Sprintf("%s %s attached to %s", render.FileNoun(len(added), allImages(added, task.File.IsImage)), strings.Join(numbers, ", "), ref)
 }
 
 // openFiles opens the images of the cursor's task that are here. The bar counts
@@ -435,7 +422,7 @@ func (m *Model) openFiles() tea.Cmd {
 func notOpened(ref string, others int, lost []task.MissingFile, width int) string {
 	var said string
 	if others > 0 {
-		said = fmt.Sprintf("%d other %s not opened; tasker files %s --save", others, noun(others, false), ref)
+		said = fmt.Sprintf("%d other %s not opened; tasker files %s --save", others, render.FileNoun(others, false), ref)
 	}
 	if len(lost) == 0 {
 		return said
@@ -471,7 +458,7 @@ func missingFiles(missing []task.MissingFile, width int) string {
 		said := make([]string, len(missing))
 		for i, f := range missing {
 			name := ansi.Truncate(render.StripControl(f.File.Name), most, "…")
-			which := strings.TrimSpace(fmt.Sprintf("%s %d %s", noun(1, f.File.IsImage()), f.File.Number, name))
+			which := strings.TrimSpace(fmt.Sprintf("%s %d %s", render.FileNoun(1, f.File.IsImage()), f.File.Number, name))
 			said[i] = which + ": " + render.MissingReason(f)
 		}
 		if s := strings.Join(said, msgSep); most == 0 || ansi.StringWidth(s) <= width {

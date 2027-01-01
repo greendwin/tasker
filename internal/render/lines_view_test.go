@@ -1,8 +1,10 @@
 package render_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/greendwin/tasker/internal/render"
 	"github.com/greendwin/tasker/internal/task"
@@ -187,6 +189,47 @@ func TestStoryOf(t *testing.T) {
 	for id, want := range map[string]string{idAE2: idAB1, idAB1: idAB1, idCF1: idBH2, "nope": ""} {
 		if got := render.StoryOf(b, id); got != want {
 			t.Errorf("StoryOf(%s) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+// A row of the TUI says which files its task has; one cleaned up is gone. The
+// list says nothing of them.
+func TestLinesCountFiles(t *testing.T) {
+	file := func(n int, format string) task.File {
+		f := task.File{Number: n, Hash: strings.Repeat(strconv.Itoa(n), 40), Format: format, Bytes: 9, Added: time.Unix(5, 0)}
+		if format != "" {
+			f.Width, f.Height = 3, 2
+		}
+		return f
+	}
+	image, image2, log := file(1, "png"), file(2, "png"), file(3, "")
+	const idC = "0a00000000000000000000000000000000000001"
+	for name, c := range map[string]struct {
+		files   []task.File
+		cleaned []task.File
+		list    bool
+		want    string
+	}{
+		"none":              {want: "(+1 closed)"},
+		"an image":          {files: []task.File{image}, want: "(1 image) (+1 closed)"},
+		"images":            {files: []task.File{image, image2}, want: "(2 images) (+1 closed)"},
+		"a file":            {files: []task.File{log}, want: "(1 file) (+1 closed)"},
+		"both":              {files: []task.File{image, image2, log}, want: "(3 files) (+1 closed)"},
+		"one cleaned up":    {files: []task.File{image, log}, cleaned: []task.File{log}, want: "(1 image) (+1 closed)"},
+		"all of it cleaned": {files: []task.File{log}, cleaned: []task.File{log}, want: "(+1 closed)"},
+		"list":              {files: []task.File{image}, list: true, want: "(+1 subtask)"},
+	} {
+		b := board(t, taskSpec{id: idS1, alias: "s1", title: "Story", ord: "a"},
+			taskSpec{id: idC, alias: "c1", title: "Closed", parent: idS1, ord: "a", status: task.StatusDone})
+		b.Tasks[idS1].Files = c.files
+		for _, f := range c.cleaned {
+			b.Tasks[idS1].Cleaned = append(b.Tasks[idS1].Cleaned, task.CleanedMark{Hash: f.Hash, Added: f.Added, When: time.Unix(9, 0)})
+		}
+		l, _ := lineOf(render.Lines(b, render.Visibility{TUI: !c.list}, render.Options{}), idS1)
+		_, got, _ := strings.Cut(l.Text, "Story")
+		if got = strings.TrimSpace(got); got != c.want {
+			t.Errorf("%s: annotation = %q, want %q", name, got, c.want)
 		}
 	}
 }

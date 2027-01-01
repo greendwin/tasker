@@ -483,19 +483,24 @@ func header(g group, glyph string, tui, folded bool, st Styles) string {
 	return annotate(glyph+name, glyph+st.Cat(name), []string{st.Count(count(n))})
 }
 
-// annotations assembles a row's annotation column, already styled: the
-// subtask count or, in the TUI's tree, how many closed subtasks are hidden
-// when no other is. The highlight marker is added by markRows.
+// annotations assembles a row's annotation column, already styled: in the TUI's
+// tree the files of the task, and then the subtask count or, in that tree, how
+// many closed subtasks are hidden when no other is. The highlight marker is
+// added by markRows.
 func (l listing) annotations(t *task.Task, st Styles) []string {
+	var out []string
 	if l.tui {
+		if s := fileCount(t); s != "" {
+			out = append(out, st.Count(s))
+		}
 		if n := l.closedHidden(t); n > 0 {
-			return []string{st.Count(fmt.Sprintf("(+%d closed)", n))}
+			return append(out, st.Count(fmt.Sprintf("(+%d closed)", n)))
 		}
 	}
 	if a := subtaskCount(expandCount(l.b, t, l.vis, l.keep), st); a != "" {
-		return []string{a}
+		out = append(out, a)
 	}
-	return nil
+	return out
 }
 
 // closedHidden is how many of t's direct subtasks are not drawn, when all of

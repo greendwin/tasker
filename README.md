@@ -867,7 +867,8 @@ some terminals keep `ctrl` with the wheel for their zoom. Clicks do nothing. To
 select text with the mouse, hold `Shift` while dragging (in some terminals
 another key, such as `Option` in iTerm2).
 
-`(+3 closed)` after a title counts the closed subtasks a row hides.
+`(+3 closed)` after a title counts the closed subtasks a row hides, and
+`(2 images)` or `(1 file)` the files of the task that were not cleaned up.
 
 A category whose stories are all closed is left out, with its header; `A` brings
 it back, and so does a new open story in it. A category without stories stays.

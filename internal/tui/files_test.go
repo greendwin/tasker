@@ -1598,3 +1598,33 @@ func TestQuitAsksAgain(t *testing.T) {
 		t.Errorf("did not quit in mode %v", r.mode)
 	}
 }
+
+func TestOpenHint(t *testing.T) {
+	t.Parallel()
+	image, log := testFile(1, "a.png"), otherFile(2, "a.log")
+	bar := func(change func(*fileRig), files ...task.File) string {
+		r := newFileRig(t)
+		r.withFiles(t, files...)
+		if change != nil {
+			change(r)
+		}
+		return statusLine(r.Model)
+	}
+	const hint = "enter edit  o open  "
+	if s := bar(nil, log, image); !strings.Contains(s, hint) {
+		t.Errorf("an image: bar = %q", s)
+	}
+	for name, s := range map[string]string{
+		"no files":    bar(nil),
+		"no image":    bar(nil, log),
+		"on a header": bar(func(r *fileRig) { cursorTo(t, r.Model, "", "legacy:backend") }, image),
+		"marks":       bar(func(r *fileRig) { send(r.Model, "space") }, image),
+		"cleaned up": bar(func(r *fileRig) {
+			r.src.Board().Tasks[idAD7].Cleaned = []task.CleanedMark{{Hash: image.Hash, Added: image.Added, When: time.Unix(9, 0)}}
+		}, image),
+	} {
+		if strings.Contains(s, "o open") {
+			t.Errorf("%s: bar = %q", name, s)
+		}
+	}
+}

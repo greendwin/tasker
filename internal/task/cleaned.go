@@ -60,6 +60,18 @@ func (t *Task) CleanedAt(f File) (when time.Time, ok bool) {
 	return when, ok
 }
 
+// KeptFiles is the ticket's files that were not cleaned up. Their data need not
+// be on this machine.
+func (t *Task) KeptFiles() []File {
+	var out []File
+	for _, f := range t.Files {
+		if _, ok := t.CleanedAt(f); !ok {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // Uncleaned is the ticket's records of the content hash that no mark covers.
 func (t *Task) Uncleaned(hash string) []File {
 	var out []File

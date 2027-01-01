@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"sort"
 	"sync"
 
@@ -103,6 +104,15 @@ func onTask(word string) func(m *Model) string {
 		}
 		return unmarked(word)(m)
 	}
+}
+
+// openHint shows on a task with an image to open.
+func openHint(m *Model) string {
+	t := m.src.Board().Tasks[m.cursorLine().TaskID]
+	if m.opts.OpenImages == nil || t == nil || !slices.ContainsFunc(t.KeptFiles(), task.File.IsImage) {
+		return ""
+	}
+	return unmarked("open")(m)
 }
 
 // onTargets is a hint that shows where there is something to act on: a task
@@ -334,7 +344,7 @@ var keyTable = sync.OnceValue(func() []binding {
 			run: func(m *Model, _ string) tea.Cmd { return m.attachFile() }},
 		{keys: []string{"p"}, show: "p", joined: true, group: groupNotes, when: ctxAny,
 			run: func(m *Model, _ string) tea.Cmd { return m.attachFile() }},
-		{keys: []string{"o"}, show: "o", joined: true, group: groupNotes, when: ctxAny,
+		{keys: []string{"o"}, show: "o", joined: true, group: groupNotes, when: ctxAny, rank: 8, hint: openHint,
 			run: func(m *Model, _ string) tea.Cmd { return m.openFiles() }},
 		{keys: []string{"m"}, show: "m", win: "m M", group: groupMove, when: ctxAny, help: "move / under a parent", rank: 12,
 			hint: moveHint,

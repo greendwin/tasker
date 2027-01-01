@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -24,6 +25,30 @@ func MissingReason(m task.MissingFile) string {
 		return "larger than the 5 MB a file may take"
 	}
 	return ""
+}
+
+// FileNoun names n files: "image" when all of them are images, else "file", in
+// the plural unless n is 1.
+func FileNoun(n int, images bool) string {
+	name := "file"
+	if images {
+		name = "image"
+	}
+	if n == 1 {
+		return name
+	}
+	return name + "s"
+}
+
+// fileCount is a TUI row's "(2 images)" or "(3 files)", without those that were
+// cleaned up, or "" when t has none.
+func fileCount(t *task.Task) string {
+	files := t.KeptFiles()
+	if len(files) == 0 {
+		return ""
+	}
+	images := !slices.ContainsFunc(files, func(f task.File) bool { return !f.IsImage() })
+	return fmt.Sprintf("(%d %s)", len(files), FileNoun(len(files), images))
 }
 
 // FileLines is a line for each file of t in aligned columns: its number, name,
