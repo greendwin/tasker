@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.2 — 2027-01-01
+
+- **Changed:** attaching a large image takes less memory: up to about half for a PNG close to the limit of 50 megapixels. The stored image is the same.
+- **Fixed:** TUI: while a status question is open, the cursor row stays highlighted through the status box too, which is gray in it.
+- **Fixed:** TUI: a message shown beside the window that asks which image to open no longer cuts the keys in the status bar: the window lists them, and the bar leaves them out.
+- **Fixed:** Windows: on a disk without hard links, such as exFAT, a write beside other tasker processes waits up to a second for a lock that is still being deleted, instead of failing with access denied.
+
 ## 0.13.1 — 2027-01-01
 
 - **Changed:** TUI: `o` on a task with several images asks which one to open, starting on the newest: `enter` or `o` opens it, `a` opens all of them and `esc` closes the window. A single image still opens at once.
