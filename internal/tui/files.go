@@ -366,13 +366,13 @@ func attachedText(added []task.File, ref string) string {
 	return fmt.Sprintf("%s %s attached to %s", render.FileNoun(len(added), allImages(added, task.File.IsImage)), strings.Join(numbers, ", "), ref)
 }
 
-// openFiles opens the images of the cursor's task that are here. The bar counts
+// openFiles opens the image of the cursor's task that is here, or asks which
+// one when there are several. The bar counts
 // the other files that are here, which no viewer takes, and names those that are
 // not here, other files only when they were not cleaned up.
 func (m *Model) openFiles() tea.Cmd {
-	open := m.opts.OpenImages
 	t := m.src.Board().Tasks[m.cursorLine().TaskID]
-	if open == nil || t == nil || m.refuseStubs(t) {
+	if m.opts.OpenImages == nil || t == nil || m.refuseStubs(t) {
 		return nil
 	}
 	if len(t.Files) == 0 {
@@ -410,11 +410,11 @@ func (m *Model) openFiles() tea.Cmd {
 	} else if len(images) == 0 {
 		m.setStatus(render.HeaderRef(t)+" has no images to open", false)
 	}
-	if len(images) == 0 {
+	if len(images) > 1 {
+		m.pickImage(render.HeaderRef(t), images)
 		return nil
 	}
-	m.files.opening = len(images)
-	return func() tea.Msg { return openedMsg{open(images)} }
+	return m.viewImages(images)
 }
 
 // notOpened is what the bar says of the files that are not opened: the count of

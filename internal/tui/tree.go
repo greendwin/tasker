@@ -102,6 +102,8 @@ func (m *Model) hintText(w int) string {
 		return hintLine(st, moveHints)
 	case modeKeys:
 		return hintLine(st, keysHints)
+	case modeOpen:
+		return hintLine(st, pickHints)
 	}
 	return fitHints(st, m.hintEntries(), w)
 }
@@ -174,7 +176,10 @@ func (m *Model) screen() string {
 		out = tree
 	}
 	if m.mode == modeKeys {
-		out = m.overlayKeyWindow(out)
+		out = m.overlay(out, m.keyWindowLines(m.width, len(out)))
+	}
+	if m.mode == modeOpen {
+		out = m.overlay(out, m.pickLines(m.width, len(out)))
 	}
 	out = append(out, m.statusBar())
 	return strings.Join(out, "\n")

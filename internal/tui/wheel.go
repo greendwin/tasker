@@ -21,9 +21,10 @@ const panelNotch = 3
 
 // wheel applies one notch of the mouse wheel. Over the detail panel it scrolls
 // the panel, else it is the up or down key: it moves the cursor, or in move
-// mode the placeholder. With ctrl held it is ctrl+up or ctrl+down, over the
-// panel too. In the other modes it does nothing. Some terminals send several
-// events at once for a notch; only the first of them counts.
+// mode the placeholder and in the window of images its cursor. With ctrl held
+// it is ctrl+up or ctrl+down, over the panel too. In the other modes it does
+// nothing. Some terminals send several events at once for a notch; only the
+// first of them counts.
 func (m *Model) wheel(msg tea.MouseWheelMsg) tea.Cmd {
 	k := ""
 	switch msg.Button {
@@ -32,7 +33,7 @@ func (m *Model) wheel(msg tea.MouseWheelMsg) tea.Cmd {
 	case tea.MouseWheelDown:
 		k = "down"
 	}
-	if k == "" || m.mode != modeNormal && m.mode != modeMove {
+	if k == "" || m.mode != modeNormal && m.mode != modeMove && m.mode != modeOpen {
 		return nil
 	}
 	ctrl := msg.Mod&tea.ModCtrl != 0

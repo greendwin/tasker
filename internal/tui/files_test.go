@@ -565,7 +565,7 @@ func TestOpenKey(t *testing.T) {
 	t.Parallel()
 	r := newFileRig(t)
 	r.withFiles(t, testFile(1, "a.png"), testFile(2, ""))
-	cmd := send(r.Model, "o")
+	cmd := send(r.Model, "o", "a")
 	r.wantRight(t, "opening 2 images…")
 	if len(r.opened) != 0 {
 		t.Error("opened in the update loop")
@@ -1625,6 +1625,147 @@ func TestOpenHint(t *testing.T) {
 	} {
 		if strings.Contains(s, "o open") {
 			t.Errorf("%s: bar = %q", name, s)
+		}
+	}
+}
+
+// wantOpened checks the numbers of the images opened, one list a press.
+func (r *fileRig) wantOpened(t *testing.T, want ...[]int) {
+	t.Helper()
+	var got [][]int
+	for _, files := range r.opened {
+		var numbers []int
+		for _, f := range files {
+			numbers = append(numbers, f.File.Number)
+		}
+		got = append(got, numbers)
+	}
+	if !slices.EqualFunc(got, want, slices.Equal[[]int]) {
+		t.Errorf("opened %v, want %v", got, want)
+	}
+}
+
+// Of several images the window opens the one under its cursor, which starts on
+// the newest, or all.
+func TestPickImage(t *testing.T) {
+	t.Parallel()
+	one, two, three := testFile(1, "a.png"), testFile(2, "b.png"), testFile(3, "c.png")
+	two.Added = two.Added.Add(time.Hour)
+	for name, c := range map[string]struct {
+		keys []string
+		want []int
+	}{
+		"enter":      {[]string{"enter"}, []int{2}},
+		"o":          {[]string{"o"}, []int{2}},
+		"up":         {[]string{"up", "enter"}, []int{1}},
+		"past top":   {[]string{"k", "k", "k", "enter"}, []int{1}},
+		"down":       {[]string{"j", "enter"}, []int{3}},
+		"past end":   {[]string{"down", "down", "enter"}, []int{3}},
+		"first":      {[]string{"g", "enter"}, []int{1}},
+		"last":       {[]string{"G", "enter"}, []int{3}},
+		"all":        {[]string{"a"}, []int{1, 2, 3}},
+		"other keys": {[]string{"d", "x", "space", "?", "enter"}, []int{2}},
+	} {
+		r := newFileRig(t)
+		r.withFiles(t, one, two, otherFile(4, "x.log"), three)
+		if send(r.Model, "o"); r.mode != modeOpen || len(r.opened) > 0 {
+			t.Fatalf("%s: mode %v, opened %v", name, r.mode, r.opened)
+		}
+		r.wantRight(t, "1 other file not opened; tasker files "+adRef(r)+" --save")
+		t.Log(name)
+		r.drain(send(r.Model, c.keys...))
+		r.wantOpened(t, c.want)
+		if r.mode != modeNormal {
+			t.Errorf("%s: mode %v after it", name, r.mode)
+		}
+		r.wantCalls(t)
+	}
+}
+
+// Files attached together have one time: the last of them counts as the newest.
+func TestPickStartsOnTheLastOfOneTime(t *testing.T) {
+	t.Parallel()
+	r := newFileRig(t)
+	r.withFiles(t, testFile(1, ""), testFile(2, ""))
+	r.drain(send(r.Model, "o", "enter"))
+	r.wantOpened(t, []int{2})
+}
+
+func TestPickCloses(t *testing.T) {
+	t.Parallel()
+	for _, k := range []string{"esc", "q"} {
+		r := newFileRig(t)
+		r.withFiles(t, testFile(1, ""), testFile(2, ""))
+		if send(r.Model, "o", k) != nil || r.mode != modeNormal || r.quitting {
+			t.Errorf("%s: mode %v, quitting %v", k, r.mode, r.quitting)
+		}
+	}
+	r := newFileRig(t)
+	r.withFiles(t, testFile(1, ""), testFile(2, ""))
+	if send(r.Model, "o", "ctrl+c"); !r.quitting {
+		t.Error("ctrl+c does not quit")
+	}
+}
+
+func TestPickWheel(t *testing.T) {
+	t.Parallel()
+	r := newFileRig(t)
+	r.withFiles(t, testFile(1, ""), testFile(2, ""))
+	send(r.Model, "o")
+	r.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	r.drain(send(r.Model, "enter"))
+	r.wantOpened(t, []int{1})
+}
+
+func TestPickWindow(t *testing.T) {
+	t.Parallel()
+	r := newFileRig(t)
+	r.withFiles(t, testFile(1, "a.png"), testFile(2, "b.png"))
+	send(r.Model, "o")
+	r.Model.opts.Color = false
+	screen := strings.Join(plainScreen(r.Model), "\n")
+	for _, want := range []string{"─ open an image of " + adRef(r) + " ", "1  a.png  30x20  2 KB  ", "2  b.png  30x20  2 KB  ", "enter open  a all  esc close"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the screen lacks %q:\n%s", want, screen)
+		}
+	}
+	for _, line := range strings.Split(r.screen(), "\n") {
+		if strings.Contains(line, "b.png") && !strings.Contains(line[:strings.Index(line, "b.png")], reverseOn) {
+			t.Errorf("the cursor does not show: %q", line)
+		}
+	}
+}
+
+// Whatever the size, the window stays in the tree's place and shows the image
+// under the cursor, and a long name gives way to the date.
+func TestPickWindowFits(t *testing.T) {
+	t.Parallel()
+	var files []task.File
+	for i := 1; i <= 9; i++ {
+		files = append(files, testFile(i, fmt.Sprintf("%d-%s.png", i, strings.Repeat("long", 30))))
+	}
+	for w := 1; w <= 130; w += 3 {
+		for h := 1; h <= 14; h++ {
+			r := newFileRig(t)
+			r.withFiles(t, files...)
+			sized(r.Model, w, h)
+			send(r.Model, "o", "g", "j", "j", "j")
+			rows := plainScreen(r.Model)
+			if len(rows) != h {
+				t.Fatalf("%dx%d: %d rows", w, h, len(rows))
+			}
+			for _, row := range rows {
+				if ansi.StringWidth(row) > w {
+					t.Fatalf("%dx%d: %q is too wide", w, h, row)
+				}
+			}
+			all := strings.Join(rows[:h-1], "\n")
+			if w >= 20 && h >= 2 && !strings.Contains(all, "4  4") {
+				t.Fatalf("%dx%d: the cursor's image is not shown:\n%s", w, h, all)
+			}
+			if date := files[3].Added.Local().Format("2006-01-02 15:04"); w >= 60 && h >= 2 && !strings.Contains(all, date) {
+				t.Fatalf("%dx%d: no date:\n%s", w, h, all)
+			}
 		}
 	}
 }

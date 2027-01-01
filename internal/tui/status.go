@@ -26,6 +26,8 @@ const (
 	modeMove
 	// modeKeys shows the key window; esc, ? and q close it and ctrl+c quits.
 	modeKeys
+	// modeOpen shows the window that asks which image to open.
+	modeOpen
 )
 
 // setError shows a write error in the status bar, in warn style. The error

@@ -297,13 +297,12 @@ func (m *Model) versionTexts() []string {
 	return texts
 }
 
-// overlayKeyWindow draws the window, centred, over the tree rows in out. A
+// overlay draws the window win, centred, over the tree rows in out. A
 // row's styling right of the window holds because ansi.TruncateLeft keeps
 // the escape sequences of the cells it cuts, and ansi.Truncate those after
 // the cut, so the box starts in the row's final state; a styled cursor row
 // keeps its reverse video on both sides (TestKeyWindowKeepsTheCursorRowStyle).
-func (m *Model) overlayKeyWindow(out []string) []string {
-	win := m.keyWindowLines(m.width, len(out))
+func (m *Model) overlay(out, win []string) []string {
 	if len(win) == 0 {
 		return out
 	}

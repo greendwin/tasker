@@ -833,7 +833,7 @@ Labels and comments:
 | `L` | edit labels (a prompt; with marks, the labels they all share); `tab` and `shift+tab` complete a label from those on the board |
 | `n` | add a comment (the editor) |
 | `ctrl+v` `alt+v` `p` | attach the clipboard (copied files, else an image) to the task under the cursor, marks ignored; `alt+v` is for terminals that keep `ctrl+v` for themselves, such as Windows Terminal |
-| `o` | open the images of the task under the cursor in the system's viewer; it opens no other file, and the bar says how many it did not and names `tasker files <ref> --save` |
+| `o` | open the image of the task under the cursor in the system's viewer. Of several a window asks which one, starting on the newest: `enter` or `o` opens it, `a` opens all and `esc` closes the window. It opens no other file, and the bar says how many it did not and names `tasker files <ref> --save` |
 
 Marking and moving:
 

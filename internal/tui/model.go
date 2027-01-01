@@ -213,6 +213,8 @@ type Model struct {
 	// edit is the title or category name being edited in place, while mode
 	// is modeEdit.
 	edit *inlineEdit
+	// pick is the window of modeOpen, while mode is that.
+	pick *pick
 	// move is the move-mode state, while mode is modeMove.
 	move *moveState
 
@@ -453,6 +455,9 @@ func (m *Model) key(k string) tea.Cmd {
 			return m.quit()
 		}
 		return nil
+	}
+	if m.mode == modeOpen {
+		return m.pickKey(k)
 	}
 	if m.mode == modeConfirm {
 		return m.confirmKey(k)
