@@ -52,8 +52,11 @@ func pixels(m image.Image) []uint8 {
 	if m, ok := m.(*image.NRGBA); ok && m.Stride == 4*b.Dx() {
 		return m.Pix
 	}
+	// Without transparency premultiplied is the same, and much faster.
+	if m, ok := m.(*image.RGBA); ok && m.Stride == 4*b.Dx() && m.Opaque() {
+		return m.Pix
+	}
 	if m, ok := m.(interface{ Opaque() bool }); ok && m.Opaque() {
-		// Without transparency premultiplied is the same, and much faster.
 		dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 		draw.Draw(dst, dst.Rect, m.(image.Image), b.Min, draw.Src)
 		return dst.Pix
@@ -213,34 +216,35 @@ func packed(c color.NRGBA) uint32 {
 }
 
 // histogram groups the pixels into cells: one for each flat colour, in that
-// order, then one for each group that shares 5 bits a channel. keys gives the
-// cell of each pixel.
-func histogram(pix []uint8, flat []color.NRGBA) (cells []cell, keys []int32) {
+// order, then one for each group that shares 5 bits a channel. cellOf gives the
+// cell of a colour of pix: a list with the cell of every pixel would be as large
+// as the image.
+func histogram(pix []uint8, flat []color.NRGBA) (cells []cell, cellOf func(color.NRGBA) int32) {
 	own := make(map[color.NRGBA]int32, len(flat))
 	for i, c := range flat {
 		own[c] = int32(i)
 		cells = append(cells, cell{alpha: classOf(c.A)})
 	}
 	index := make([]int32, 3<<20) // cell number plus one, 0 for none yet
-	keys = make([]int32, len(pix)/4)
+	cellOf = func(c color.NRGBA) int32 {
+		if n, ok := own[c]; ok {
+			return n
+		}
+		class := classOf(c.A)
+		slot := &index[int(class)<<20|int(c.R>>3)<<15|int(c.G>>3)<<10|int(c.B>>3)<<5|int(c.A>>3)]
+		if *slot == 0 {
+			cells = append(cells, cell{alpha: class})
+			*slot = int32(len(cells))
+		}
+		return *slot - 1
+	}
 	var last color.NRGBA
 	var n int32
-	for i := range keys {
+	for i := range len(pix) / 4 {
 		if c := at(pix, i); i == 0 || c != last {
-			last = c
-			var ok bool
-			if n, ok = own[c]; !ok {
-				class := classOf(c.A)
-				slot := &index[int(class)<<20|int(c.R>>3)<<15|int(c.G>>3)<<10|int(c.B>>3)<<5|int(c.A>>3)]
-				if *slot == 0 {
-					cells = append(cells, cell{alpha: class})
-					*slot = int32(len(cells))
-				}
-				n = *slot - 1
-			}
+			last, n = c, cellOf(c)
 		}
 		cells[n].add(last)
-		keys[i] = n
 	}
 	for i := range cells {
 		c := &cells[i]
@@ -248,7 +252,7 @@ func histogram(pix []uint8, flat []color.NRGBA) (cells []cell, keys []int32) {
 			c.mean[ch] = float64(c.sum[ch]) / float64(c.count)
 		}
 	}
-	return cells, keys
+	return cells, cellOf
 }
 
 func (c *cell) add(p color.NRGBA) {
@@ -262,7 +266,7 @@ func (c *cell) add(p color.NRGBA) {
 // mapNearest fills out with the closest colours of a palette made for the image.
 func mapNearest(out *image.Paletted, pix []uint8) {
 	flat := flatColours(pix)
-	cells, keys := histogram(pix, flat)
+	cells, cellOf := histogram(pix, flat)
 	palette := append(flat, pickColours(cells[len(flat):], maxColours-len(flat))...)
 	out.Palette = out.Palette[:0] // mapExact may have started one
 	for _, c := range palette {
@@ -280,8 +284,13 @@ func mapNearest(out *image.Paletted, pix []uint8) {
 			}
 		}
 	}
-	for i, k := range keys {
-		out.Pix[i] = nearest[k]
+	var last color.NRGBA
+	var n uint8
+	for i := range out.Pix {
+		if c := at(pix, i); i == 0 || c != last {
+			last, n = c, nearest[cellOf(c)]
+		}
+		out.Pix[i] = n
 	}
 }
 

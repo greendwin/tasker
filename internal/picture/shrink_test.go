@@ -127,3 +127,19 @@ func TestPrepareKeepsFlatColoursExact(t *testing.T) {
 		t.Errorf("panel %v became %v", panel, got)
 	}
 }
+
+// A decoded opaque PNG is as large as its pixels, so they are not copied.
+func TestPixelsOfAnOpaqueImageAreNotCopied(t *testing.T) {
+	t.Parallel()
+	m := image.NewRGBA(image.Rect(0, 0, 3, 2))
+	for i := range m.Pix {
+		m.Pix[i] = 255
+	}
+	if pix := pixels(m); &pix[0] != &m.Pix[0] || len(pix) != len(m.Pix) {
+		t.Error("the pixels were copied")
+	}
+	m.SetRGBA(1, 1, color.RGBA{10, 20, 30, 128}) // premultiplied now
+	if pix := pixels(m); &pix[0] == &m.Pix[0] {
+		t.Error("premultiplied pixels were taken as they are")
+	}
+}
