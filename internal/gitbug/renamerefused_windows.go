@@ -26,6 +26,15 @@ func renameRefused(err error) bool {
 	return errors.Is(le.Err, windows.ERROR_ACCESS_DENIED) || errors.Is(le.Err, windows.ERROR_SHARING_VIOLATION)
 }
 
+// lockRefused reports whether err is a ref lock file Windows did not let
+// UpdateRef make. A lock that was removed while somebody had it open can stay
+// until they close it, and making one in its place is denied until then, as it
+// is in a folder one may not write to.
+func lockRefused(err error) bool {
+	pe, ok := errors.AsType[*os.PathError](err)
+	return ok && pe.Op == "open" && strings.HasSuffix(pe.Path, ".lock") && errors.Is(pe.Err, windows.ERROR_ACCESS_DENIED)
+}
+
 // dropOwnLock removes the ref lock file at path if it is one this process left
 // there while moving the ref to next, a commit no other process moves the ref
 // to meanwhile: the lock holds the new value. The error is that the file is still there, or may be.

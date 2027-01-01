@@ -214,13 +214,15 @@ func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own b
 	}
 	lock := filepath.Join(b.gitDir, filepath.FromSlash(b.name())+".lock")
 	others := lockWait{began: time.Now()}
-	var deadline time.Time // of the refused renames, from the first
+	var deadline time.Time // of what Windows refuses, from the first
 	for {
 		err := b.git.UpdateRef(ctx, b.ns, b.key, old, next)
 		if err == nil {
 			return nil
 		}
+		refused := lockRefused(err)
 		if lockHeld(err) {
+			deadline = time.Time{} // somebody else's turn, which others bounds
 			if leftLocks.drop(lock) {
 				continue
 			}
@@ -229,10 +231,10 @@ func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own b
 			if !others.stale(from, time.Now(), held, readErr == nil) {
 				continue // UpdateRef paused between its own tries
 			}
-		} else if own && !dropOwnLockSoon(lock, next) { // this try had the lock
+		} else if !refused && own && !dropOwnLockSoon(lock, next) { // this try had the lock
 			leftLocks.add(lock, next)
 		}
-		if !renameRefused(err) {
+		if !refused && !renameRefused(err) {
 			return err
 		}
 		if deadline.IsZero() {
@@ -342,16 +344,18 @@ const (
 	lockWaitMost = 30 * time.Second
 	// renameRetryWindow bounds how long move waits out a refused rename; a
 	// reader holds the ref for microseconds, so running out means it stays
-	// refused (a read-only ref, say).
+	// refused (a read-only ref, say). It is as long for a lock file that
+	// cannot be made.
 	renameRetryWindow = time.Second
-	// renameRetryPause is the wait between tries of a refused rename.
+	// renameRetryPause is the wait between tries of what was refused.
 	renameRetryPause = 5 * time.Millisecond
 )
 
 // duringMove, when set, is called by every move while the move is held. Tests only.
 var duringMove func()
 
-// onRenameRefused, when set, is called before every wait for a refused rename.
+// onRenameRefused, when set, is called before every wait for a refused rename
+// or lock.
 // Tests only.
 var onRenameRefused func()
 
