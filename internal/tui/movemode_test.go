@@ -782,3 +782,40 @@ func TestPlaceholderStepsOverEverySpreadMark(t *testing.T) {
 		}
 	}
 }
+
+// ctrl with an arrow or the wheel takes the placeholder from category to
+// category, to the first story of each.
+func TestCtrlArrowMovesThePlaceholderByCategory(t *testing.T) {
+	t.Parallel()
+	for name, turn := range map[string]func(m *Model, dir string){
+		"arrow": func(m *Model, dir string) { send(m, "ctrl+"+dir) },
+		"wheel": func(m *Model, dir string) {
+			wheelWith(m, tea.ModCtrl, 5, 5, map[string]tea.MouseButton{"up": tea.MouseWheelUp, "down": tea.MouseWheelDown}[dir])
+		},
+	} {
+		m := startMoving(t, source(standardBoard(t)), idAE2)
+		start := m.move.gap
+		for i, c := range []struct{ dir, cat string }{
+			{"down", "legacy:tooling"}, {"down", ""}, {"down", ""}, {"up", "legacy:tooling"}, {"up", "legacy:backend"}, {"up", "legacy:backend"},
+		} {
+			turn(m, c.dir)
+			if s, _ := m.currentSpot(); s != (spot{kind: spotFirstStory, cat: c.cat}) {
+				t.Errorf("%s: step %d %s: spot %+v, want first story in %q", name, i, c.dir, s, c.cat)
+			}
+		}
+		if m.cursorLine().TaskID != idAE2 || m.move.gap == start {
+			t.Errorf("%s: cursor on %+v, gap %d", name, m.cursorLine(), m.move.gap)
+		}
+	}
+}
+
+// Where the first story's place is where the moved story is, the jump goes on
+// to the next category that moves it.
+func TestCtrlArrowSkipsTheMoversOwnPlace(t *testing.T) {
+	t.Parallel()
+	m := startMoving(t, source(standardBoard(t)), idCJ5) // tooling's only story
+	send(m, "ctrl+down", "ctrl+up")
+	if s, _ := m.currentSpot(); s != (spot{kind: spotFirstStory, cat: "legacy:backend"}) {
+		t.Errorf("spot %+v, want first story in backend", s)
+	}
+}

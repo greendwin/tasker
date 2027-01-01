@@ -10,12 +10,15 @@ import (
 
 // wheel turns the wheel by one notch per button, with the pointer at x, y. The
 // notches are far enough apart to count one by one.
-func wheel(m *Model, x, y int, buttons ...tea.MouseButton) {
+func wheel(m *Model, x, y int, buttons ...tea.MouseButton) { wheelWith(m, 0, x, y, buttons...) }
+
+// wheelWith is wheel with modifier keys held.
+func wheelWith(m *Model, mod tea.KeyMod, x, y int, buttons ...tea.MouseButton) {
 	at := m.now()
 	m.now = func() time.Time { return at }
 	for _, b := range buttons {
 		at = at.Add(wheelBurst)
-		m.Update(tea.MouseWheelMsg{X: x, Y: y, Button: b})
+		m.Update(tea.MouseWheelMsg{X: x, Y: y, Button: b, Mod: mod})
 	}
 }
 
@@ -127,6 +130,52 @@ func TestWheelMovesThePlaceholder(t *testing.T) {
 	wheel(byWheel, 5, 5, tea.MouseWheelUp)
 	if byWheel.move.gap != byKey.move.gap || byKey.move.gap == start {
 		t.Errorf("gap %d by the wheel, %d by the key, %d before", byWheel.move.gap, byKey.move.gap, start)
+	}
+}
+
+// With ctrl the wheel jumps between categories wherever the pointer is.
+func TestCtrlWheelIsCtrlArrow(t *testing.T) {
+	t.Parallel()
+	build := func() *Model {
+		specs := standardSpecs()
+		specs[2].desc = strings.TrimSpace(strings.Repeat("line\n", 60))
+		m := sized(New(source(board(t, specs...)), Options{}), 80, 14)
+		cursorTo(t, m, idAD7, "")
+		send(m, "tab")
+		return m
+	}
+	for name, x := range map[string]int{"tree": 5, "panel": 60} {
+		byKey, byWheel := build(), build()
+		for i, c := range []struct {
+			key    string
+			button tea.MouseButton
+		}{
+			{"ctrl+down", tea.MouseWheelDown}, {"ctrl+down", tea.MouseWheelDown}, {"ctrl+down", tea.MouseWheelDown}, {"ctrl+up", tea.MouseWheelUp},
+		} {
+			from := byWheel.cursor
+			send(byKey, c.key)
+			wheelWith(byWheel, tea.ModCtrl, x, 3, c.button)
+			if byWheel.cursor != byKey.cursor || byWheel.detailTop != 0 {
+				t.Errorf("%s: turn %d: cursor %d by the wheel, %d by the key, detailTop %d", name, i, byWheel.cursor, byKey.cursor, byWheel.detailTop)
+			}
+			if i == 0 && byWheel.cursor == from {
+				t.Errorf("%s: nothing moved", name)
+			}
+		}
+	}
+}
+
+func TestCtrlWheelEventsAtOnceAreOneNotch(t *testing.T) {
+	t.Parallel()
+	m := sized(New(source(standardBoard(t)), Options{}), 80, 14)
+	at := time.Unix(1000, 0)
+	m.now = func() time.Time { return at }
+	send(m, "g")
+	for range 3 {
+		m.Update(tea.MouseWheelMsg{X: 5, Y: 3, Button: tea.MouseWheelDown, Mod: tea.ModCtrl})
+	}
+	if l := m.cursorLine(); l.Cat != "legacy:tooling" || l.TaskID != "" {
+		t.Errorf("cursor on %+v, want the next header", l)
 	}
 }
 

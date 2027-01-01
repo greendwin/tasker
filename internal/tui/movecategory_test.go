@@ -36,6 +36,8 @@ func TestMoveCategory(t *testing.T) {
 		"to the bottom":   {catFeatures, []string{"G"}, []string{"OrderCategories " + catDocs + " [" + catFeatures + "]"}},
 		"past the top":    {catOps, []string{"k", "k"}, []string{"OrderCategoriesFront [" + catOps + "]"}},
 		"past the bottom": {catOps, []string{"j", "j"}, []string{"OrderCategories " + catDocs + " [" + catOps + "]"}},
+		"by ctrl+arrow":   {catOps, []string{"ctrl+down"}, []string{"OrderCategories " + catDocs + " [" + catOps + "]"}},
+		"and up":          {catDocs, []string{"ctrl+up"}, []string{"OrderCategories " + catFeatures + " [" + catDocs + "]"}},
 		"no level":        {catOps, []string{"j", "h", "l"}, []string{"OrderCategories " + catDocs + " [" + catOps + "]"}},
 	} {
 		// (uncategorized) stays last, whether it is there or not.

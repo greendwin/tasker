@@ -375,6 +375,21 @@ func (m *Model) stepGap(dir, n int) int {
 	return best
 }
 
+// categoryGap is the gap of the first story of the next (+1) or previous (-1)
+// category that moves something, or the current gap when there is none. A
+// category moves from category to category anyway.
+func (m *Model) categoryGap(dir int) int {
+	if m.move.cat != "" {
+		return m.stepGap(dir, 1)
+	}
+	for g := m.move.gap + dir; g > 0 && g <= len(m.lines); g += dir {
+		if m.isHeader(m.lines[g-1]) && m.gapUseful(g) {
+			return g
+		}
+	}
+	return m.move.gap
+}
+
 // moveKey applies one key in move mode. Keys that mean nothing here are
 // ignored.
 func (m *Model) moveKey(k string) tea.Cmd {
@@ -396,6 +411,10 @@ func (m *Model) moveKey(k string) tea.Cmd {
 		setGap(m.stepGap(1, 1))
 	case "up", "k":
 		setGap(m.stepGap(-1, 1))
+	case "ctrl+down":
+		setGap(m.categoryGap(1))
+	case "ctrl+up":
+		setGap(m.categoryGap(-1))
 	case "home", "g":
 		if g, ok := m.nearestGap(0); ok {
 			setGap(g)

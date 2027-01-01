@@ -858,7 +858,9 @@ View:
 | `q` `ctrl+c` | quit; while the clipboard or a paste is still read, the first press only says so |
 
 The mouse wheel moves the cursor a line at a time, or in move mode the
-placeholder; over the detail panel it scrolls the panel. Clicks do nothing. To
+placeholder; over the detail panel it scrolls the panel. With `ctrl` held it
+jumps between categories like `ctrl+↑` / `ctrl+↓`, wherever the pointer is;
+some terminals keep `ctrl` with the wheel for their zoom. Clicks do nothing. To
 select text with the mouse, hold `Shift` while dragging (in some terminals
 another key, such as `Option` in iTerm2).
 
@@ -894,7 +896,8 @@ where they would go. For one task, or for siblings that sit together, it
 starts in the gap before the first moved row, so `enter` straight away moves
 nothing; marks spread apart, or a task right after a hidden closed sibling,
 have no such gap, and the row starts below the cursor. `j` `k` move it from gap to gap, skipping gaps
-where nothing would move and stepping over the dimmed rows whole, `h` `l` change its level
+where nothing would move and stepping over the dimmed rows whole, `ctrl+↑` `ctrl+↓`
+take it to the first story of a category, `h` `l` change its level
 (the first subtask of the row above, after that row, after its parent, up to
 story level), `enter` moves them there in one commit and `esc` cancels,
 keeping the marks. Below a category header it means the first story of that
