@@ -1,0 +1,1 @@
+{"author":{"id":"87fa3255b55ca85a6a1f021b6c8d6511f29e3649f60e6de1b062b2c2f097635a"},"ops":[{"type":3,"timestamp":1798824036,"nonce":"EGQFKXzyKWeYESV8roLCt0EYyIk=","message":"Decided 2027-01-01: left as it is. q and ctrl+c do quit after the write; only the wording is less exact, and the TUI cannot know before the write ends whether the box closes.","files":null}]}
