@@ -29,7 +29,8 @@ func renameRefused(err error) bool {
 // lockRefused reports whether err is a ref lock file Windows did not let
 // UpdateRef make. A lock that was removed while somebody had it open can stay
 // until they close it, and making one in its place is denied until then, as it
-// is in a folder one may not write to.
+// is in a folder one may not write to. That is so on a volume without hard
+// links; with them UpdateRef finds that the lock exists (see lockHeld).
 func lockRefused(err error) bool {
 	pe, ok := errors.AsType[*os.PathError](err)
 	return ok && pe.Op == "open" && strings.HasSuffix(pe.Path, ".lock") && errors.Is(pe.Err, windows.ERROR_ACCESS_DENIED)

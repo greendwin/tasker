@@ -61,6 +61,9 @@ type boardRef struct {
 	configDir string
 	// ns and key name the ref: refs/<ns>/<key>.
 	ns, key string
+	// beforeUpdate, when set, is called before every UpdateRef of a move, and its
+	// error taken for UpdateRef's. Tests only.
+	beforeUpdate func() error
 
 	// lastTip and lastTree are the board commit read last and its tree, under
 	// tipMu: a commit never changes, so tip reads each only once.
@@ -216,7 +219,7 @@ func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own b
 	others := lockWait{began: time.Now()}
 	var deadline time.Time // of what Windows refuses, from the first
 	for {
-		err := b.git.UpdateRef(ctx, b.ns, b.key, old, next)
+		err := b.updateRef(ctx, old, next)
 		if err == nil {
 			return nil
 		}
@@ -252,6 +255,15 @@ func (b *boardRef) moveRef(ctx context.Context, old, next repository.Hash, own b
 		case <-time.After(renameRetryPause):
 		}
 	}
+}
+
+func (b *boardRef) updateRef(ctx context.Context, old, next repository.Hash) error {
+	if b.beforeUpdate != nil {
+		if err := b.beforeUpdate(); err != nil {
+			return err
+		}
+	}
+	return b.git.UpdateRef(ctx, b.ns, b.key, old, next)
 }
 
 // dropOwnLockSoon is dropOwnLock tried for up to renameRetryWindow, whatever

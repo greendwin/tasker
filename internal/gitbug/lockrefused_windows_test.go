@@ -51,6 +51,9 @@ func leaveDeletePending(t *testing.T, path string) (release func()) {
 	return func() { _ = windows.CloseHandle(reader) }
 }
 
+// Where there are no hard links UpdateRef makes the lock file itself, and is
+// denied while an old one is being deleted. The tests run on NTFS, which has
+// them, so beforeUpdate makes the file the same way first.
 func TestMoveWaitsForALockBeingDeleted(t *testing.T) {
 	t.Parallel()
 	b, dir := newBoardRef(t)
@@ -69,6 +72,17 @@ func TestMoveWaitsForALockBeingDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	refused := 0
+	b.beforeUpdate = func() error {
+		f, err := os.OpenFile(lock, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+		if err != nil {
+			refused++
+			return err
+		}
+		f.Close()
+		return os.Remove(lock)
+	}
+
 	release := leaveDeletePending(t, lock)
 	released := make(chan struct{})
 	go func() {
@@ -80,6 +94,9 @@ func TestMoveWaitsForALockBeingDeleted(t *testing.T) {
 	<-released
 	if err != nil {
 		t.Fatalf("move beside a lock being deleted: %v", err)
+	}
+	if refused == 0 {
+		t.Error("the lock was never refused")
 	}
 	if _, err := os.Stat(lock); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("data.lock after the move: %v, want none", err)
