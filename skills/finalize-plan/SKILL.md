@@ -105,6 +105,8 @@ the user can cancel a task; a finding that is not filed is lost.
     report. Category: the source story's category if it has one; else the existing
     category that fits the kind (`bugs`, `usability`, ...). A subtask takes its story's
     category - no `--cat`.
+- Label: every task filed here gets `followup`, a new root story too, in one call after the
+  adds: `tasker label <alias/id list> --add followup`. Tasks filed earlier keep their labels.
 - After the adds, `view` each parent story. If tasker moved it out of the status it had
   (e.g. out of review because of the new pending subtask), report that - never put it back
   with `review --force`, which would pull the follow-ups into review unread. tasker

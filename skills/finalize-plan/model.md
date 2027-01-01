@@ -38,6 +38,7 @@ description's last lines, `Spec:` first: when you add to a description, keep the
 Write descriptions with real newlines, not `\n`.
 
 **Labels.** The story gets `spec`; the plan task and every linked ticket get `plan`.
+A follow-up, a task filed for something found during other work, gets `followup`.
 
 **Files.** The ticket holds the real spec or plan; the folders hold working copies.
 

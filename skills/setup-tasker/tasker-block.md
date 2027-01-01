@@ -16,7 +16,7 @@ This repository's tasks are on its board, `refs/tasker/data`: use the `tasker` C
 - Labels: `spec`, the design is settled and the story is ready to plan; `plan`, the task
   carries an implementation plan and is ready to execute; none, brainstorm it first.
 - Follow-ups found while working go under the story they came from, unless this file's
-  own rules say otherwise.
+  own rules say otherwise. Label each: `tasker label <alias/id> --add followup`.
 - Never run `tasker done`: the user marks tasks done after the merge.
 
 When to update the board:

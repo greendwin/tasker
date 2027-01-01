@@ -233,6 +233,17 @@ func TestTaskerBlockFile(t *testing.T) {
 	}
 }
 
+// A follow-up has the same label whoever files it.
+func TestFollowUpsAreLabelled(t *testing.T) {
+	t.Parallel()
+
+	for _, file := range []string{"finalize-plan/SKILL.md", "setup-tasker/tasker-block.md"} {
+		if !strings.Contains(read(t, file), "--add followup`") {
+			t.Errorf("%s does not label follow-ups", file)
+		}
+	}
+}
+
 // The plan skills know superpowers and do without it: its folders are only the
 // default, named once in the model, and finalize-plan can end without its skill.
 func TestPlanSkillsDoWithoutSuperpowers(t *testing.T) {

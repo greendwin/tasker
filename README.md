@@ -83,7 +83,8 @@ plan to its task: the board holds them, and `docs/superpowers/` is git-ignored. 
 work with [superpowers](https://github.com/obra/superpowers) out of the box and do not need it:
 name your own folders for specs and plans in CLAUDE.md.
 `/finalize-plan` hands executed work over for review: it sets the tickets, the plan task
-and a finished story to review, files follow-ups, and checks that the spec and plan on
+and a finished story to review, files follow-ups with the label
+`followup`, and checks that the spec and plan on
 the tickets are current. The CLAUDE.md block tells agents to run the first after writing
 a plan and the second before finishing a branch, and to `tasker review` each ticket as
 its commit lands.
