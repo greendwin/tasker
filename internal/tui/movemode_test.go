@@ -119,10 +119,8 @@ func TestSpotsSkipMoverSubtree(t *testing.T) {
 	m := sized(New(source(standardBoard(t)), Options{}), 80, 16)
 	cursorTo(t, m, idAE2, "")
 	send(m, "m")
-	gap := m.lineOf(idAF9) + 1
-	want := []spot{{kind: spotAfter, anchor: idAB1}}
-	if got := m.spots(gap); fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("spots = %v, want %v", got, want)
+	if got := m.spots(m.lineOf(idAF9) + 1); len(got) != 0 {
+		t.Errorf("gap below the mover's last row: %v", got)
 	}
 	if got := m.spots(m.lineOf(idAE2) + 1); len(got) != 0 {
 		t.Errorf("gap inside the mover: %v", got)
@@ -561,8 +559,8 @@ func TestMoveBehindAHiddenClosedSibling(t *testing.T) {
 	if !m.gapUseful(m.lineOf(idAD7)) {
 		t.Error("the gap before ad7 is not useful")
 	}
-	if m.move.gap != m.lineOf(idAD7)+1 {
-		t.Errorf("start gap %d, want %d (below the cursor)", m.move.gap, m.lineOf(idAD7)+1)
+	if m.move.gap != m.lineOf(idAE2)+1 {
+		t.Errorf("start gap %d, want %d (the first below the cursor)", m.move.gap, m.lineOf(idAE2)+1)
 	}
 }
 
@@ -595,8 +593,8 @@ func TestMoveStepsSkipNoOpGaps(t *testing.T) {
 	m = startMoving(t, source(standardBoard(t)), idAE2)
 	start = m.move.gap
 	send(m, "j")
-	if want := m.lineOf(idAF9) + 1; m.move.gap != want {
-		t.Errorf("ae2: j: gap %d, want %d", m.move.gap, want)
+	if want := m.find(lineKey{"", "legacy:tooling"}) + 1; m.move.gap != want {
+		t.Errorf("ae2: j: gap %d, want %d (past ae2's own rows)", m.move.gap, want)
 	}
 	send(m, "k")
 	if m.move.gap != start {
@@ -756,5 +754,40 @@ func TestMoveModeReloadLeavesAGapThatBecameANoOp(t *testing.T) {
 	}
 	if m.mode != modeMove || !m.gapUseful(m.move.gap) {
 		t.Errorf("mode %v gap %d (useful %t), want a useful gap", m.mode, m.move.gap, m.gapUseful(m.move.gap))
+	}
+}
+
+// A block of moving rows is stepped over whole, its subtasks and the gap right
+// below it too: the placeholder there would read the same as above the block.
+func TestPlaceholderStepsOverTheMovingBlock(t *testing.T) {
+	t.Parallel()
+	m := startMoving(t, source(standardBoard(t)), idAD7, idAE2)
+	for g := 1; g <= len(m.lines); g++ {
+		if id := m.lines[g-1].TaskID; m.moving(id) && len(m.spots(g)) > 0 {
+			t.Errorf("below the moving %s: spots %v", id[:7], m.spots(g))
+		}
+	}
+	above, below := m.lineOf(idAD7), m.find(lineKey{"", "legacy:tooling"})+1
+	m.move.gap, m.move.level = above, 0
+	send(m, "j")
+	if m.move.gap != below {
+		t.Errorf("j: gap %d, want %d (below the tooling header)", m.move.gap, below)
+	}
+	send(m, "k")
+	if m.move.gap != above {
+		t.Errorf("k: gap %d, want %d (above the block)", m.move.gap, above)
+	}
+}
+
+// Marks that are spread apart leave the gaps between them that are not right
+// below one of them.
+func TestPlaceholderStepsOverEverySpreadMark(t *testing.T) {
+	t.Parallel()
+	m := startMoving(t, source(standardBoard(t)), idAD7, idCJ5)
+	for g := 1; g <= len(m.lines); g++ {
+		moving := m.moving(m.lines[g-1].TaskID)
+		if got := len(m.spots(g)) > 0; got == moving {
+			t.Errorf("gap %d below %q: offered %t, moving %t", g, m.plain[g-1].Text, got, moving)
+		}
 	}
 }

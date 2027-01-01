@@ -202,8 +202,10 @@ func (m *Model) closeMove() {
 
 // spots is where the movers can go from gap, deepest first: below a header,
 // its first story; below a task row, the row's first child, then after the
-// row, after its parent, and so on up to its story. Spots inside a mover's
-// subtree, and every spot of the needs-a-newer-tasker group, are left out.
+// row, after its parent, and so on up to its story. Right below a moving row
+// there is none, so the placeholder steps over a moving block whole: what such
+// a gap could offer, the gap above the block does. The needs-a-newer-tasker
+// group has none either.
 func (m *Model) spots(gap int) []spot {
 	if gap < 0 || gap > len(m.lines) {
 		return nil
@@ -214,14 +216,8 @@ func (m *Model) spots(gap int) []spot {
 		}
 		return []spot{{kind: spotFirstStory}}
 	}
-	if gap < len(m.lines) {
-		// A gap with a mover's subtask below it is inside that mover.
-		if id := m.lines[gap].TaskID; id != "" && m.moving(id) && !slices.Contains(m.move.movers, id) {
-			return nil
-		}
-	}
 	a := m.lines[gap-1]
-	if a.Cat == task.UnreadableGroup {
+	if a.Cat == task.UnreadableGroup || a.TaskID != "" && m.moving(a.TaskID) {
 		return nil
 	}
 	if a.TaskID == "" {
@@ -232,14 +228,9 @@ func (m *Model) spots(gap int) []spot {
 	if t == nil || t.Unreadable != nil {
 		return nil
 	}
-	var out []spot
-	if !m.moving(t.ID) {
-		out = append(out, spot{kind: spotAttach, anchor: t.ID})
-	}
+	out := []spot{{kind: spotAttach, anchor: t.ID}}
 	for x := t; x != nil; x = b.Tasks[x.ParentID] {
-		if !m.moving(x.ID) {
-			out = append(out, spot{kind: spotAfter, anchor: x.ID})
-		}
+		out = append(out, spot{kind: spotAfter, anchor: x.ID})
 		if x.ParentID == "" {
 			break
 		}

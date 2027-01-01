@@ -894,8 +894,8 @@ In move mode the tasks being moved are dimmed and a `── here:` row stands
 where they would go. For one task, or for siblings that sit together, it
 starts in the gap before the first moved row, so `enter` straight away moves
 nothing; marks spread apart, or a task right after a hidden closed sibling,
-have no such gap, and the row starts after the cursor. `j` `k` move it from gap to gap, skipping gaps
-where nothing would move, `h` `l` change its level
+have no such gap, and the row starts below the cursor. `j` `k` move it from gap to gap, skipping gaps
+where nothing would move and stepping over the dimmed rows whole, `h` `l` change its level
 (the first subtask of the row above, after that row, after its parent, up to
 story level), `enter` moves them there in one commit and `esc` cancels,
 keeping the marks. Below a category header it means the first story of that
