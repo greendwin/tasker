@@ -898,7 +898,8 @@ In move mode the tasks being moved are dimmed and a `── here:` row stands
 where they would go. For one task, or for siblings that sit together, it
 starts in the gap before the first moved row, so `enter` straight away moves
 nothing; marks spread apart, or a task right after a hidden closed sibling,
-have no such gap, and the row starts below the cursor. `j` `k` move it from gap to gap, skipping gaps
+have no such gap, and the row starts right above the dimmed rows the cursor is
+in, or below the cursor when its row does not move. `j` `k` move it from gap to gap, skipping gaps
 where nothing would move and stepping over the dimmed rows whole, `ctrl+↑` `ctrl+↓`
 take it to the first story of a category, `h` `l` change its level
 (the first subtask of the row above, after that row, after its parent, up to

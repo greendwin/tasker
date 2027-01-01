@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0 — 2027-01-01
+
+- **New:** TUI: `m` on a category header moves the category, with the same placeholder row as for tasks.
+- **Removed:** TUI: `J` and `K`. Use `m` to reorder tasks and categories; `tasker order` stays.
+- **New:** TUI: a write that takes longer than a moment shows a spinner with `saving…` in the status bar, and a slow reload one with `loading…`. Keys pressed meanwhile wait and then act in order, and `q` and `ctrl+c` quit once the write is done.
+- **New:** TUI: `ctrl` with the mouse wheel jumps between categories, like `ctrl+↑` and `ctrl+↓`. In move mode, where those keys did nothing, both now take the placeholder to the next category.
+- **Changed:** TUI: in move mode the placeholder steps over the rows being moved as a whole, and for a task right after a hidden closed one it starts right above that task.
+- **Changed:** `/prepare-plan` and `/finalize-plan` work without superpowers: specs and plans may be in the folders that CLAUDE.md names, a plan needs no `### Task N` headings, and without the superpowers skill for finishing a branch `/finalize-plan` runs the tests and asks what to do with the branch itself.
+- **New:** `/finalize-plan` gives the follow-ups it files the label `followup`, and the CLAUDE.md block tells agents to do the same. Run `/setup-tasker` again to update the block.
+
 ## 0.12.1 — 2027-01-01
 
 - **Fixed:** one bad file no longer holds back the others in `tasker sync`: a damaged file, one whose data is lost, or one the remote refuses to delete is left out, and the rest are sent, fetched and deleted. The warning about a damaged file names its task, and attaching the file again mends it.
