@@ -192,3 +192,43 @@ func TestEnterInAnUnchangedPromptKeepsThePlace(t *testing.T) {
 		}
 	}
 }
+
+// A key that moves the cursor leaves the filter prompt as enter does, and then
+// moves from the match the cursor is on.
+func TestMovingLeavesTheFilterPrompt(t *testing.T) {
+	t.Parallel()
+	for _, k := range []string{"up", "down", "pgup", "pgdown", "ctrl+up", "ctrl+down"} {
+		want := longModel(t)
+		send(want, "/", "3", "enter", k)
+		m := longModel(t)
+		send(m, "/", "3", k)
+		if m.mode != modeNormal || m.filter.text != "3" {
+			t.Errorf("%s: mode %v, filter %q", k, m.mode, m.filter.text)
+		}
+		if got, want := m.cursorLine().Text, want.cursorLine().Text; got != want {
+			t.Errorf("%s: cursor on %q, want %q", k, got, want)
+		}
+	}
+}
+
+func TestDownLeavesAnEmptyFilterPrompt(t *testing.T) {
+	t.Parallel()
+	m := longModel(t)
+	goTo(t, m, 5)
+	send(m, "/", "down")
+	if m.mode != modeNormal || m.filter.on() || m.cursorLine().TaskID != longID(6) {
+		t.Errorf("mode %v, filter on %v, cursor on %q", m.mode, m.filter.on(), m.cursorLine().Text)
+	}
+}
+
+// With no match there is nowhere to go, and the text is still to be mended.
+func TestDownStaysInTheFilterPromptWithoutAMatch(t *testing.T) {
+	t.Parallel()
+	m := longModel(t)
+	send(m, "/")
+	typed(m, "nothing like it")
+	send(m, "down")
+	if m.mode != modePrompt || m.prompt.line.String() != "nothing like it" {
+		t.Errorf("mode %v", m.mode)
+	}
+}

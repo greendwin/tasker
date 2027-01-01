@@ -32,6 +32,10 @@ type prompt struct {
 	// cancel runs on esc and ctrl+c, once the prompt is closed. A prompt that
 	// has one closes at the first of them, changed text or not.
 	cancel func()
+	// stays, in a prompt that a key which moves the cursor submits, reports
+	// that there is nowhere to move, and the prompt stays open. It is nil in
+	// the other prompts, where these keys do nothing.
+	stays func() bool
 	// orig is the text the prompt opened with; armed is set by the first
 	// esc over changed text, and the next esc discards it.
 	orig  string
@@ -95,6 +99,13 @@ func (m *Model) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	p.cycle = nil
+	if p.stays != nil && movesCursor(k) {
+		if p.stays() {
+			return nil
+		}
+		m.closePrompt()
+		return tea.Batch(p.submit(p.line.String()), m.key(k))
+	}
 	switch k {
 	case "esc", "ctrl+c":
 		m.closePrompt()
@@ -124,6 +135,16 @@ func (m *Model) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 		})
 	}
 	return nil
+}
+
+// movesCursor reports whether k moves the cursor in the tree and has no
+// meaning in a line of text, as home and end have.
+func movesCursor(k string) bool {
+	switch k {
+	case "up", "down", "pgup", "pgdown", "ctrl+up", "ctrl+down":
+		return true
+	}
+	return false
 }
 
 // promptText is typed or pasted text made fit for one line: newlines and tabs

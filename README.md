@@ -879,7 +879,8 @@ An empty title creates nothing, and the status bar says so.
 `u` undoes the actions made in this TUI session, one per press, and `U` brings them back until you make a new action. Only this session's own actions count, and every kind that writes to the board is covered except comments, which stay (`u` says so when it passes one), and a sync, which is not undone. What someone else changed since is left alone, and the status bar says so. A new task disappears when undone, unless it was pushed, changed or commented on since, or has subtasks: then it is cancelled, and open subtasks are closed with it once you press the key again to answer the question. A new task whose status has moved on is left alone.
 
 `/` narrows the tree while you type. `enter` keeps the filter and goes to the
-first match, `/` again edits its text, and `esc` drops the text. `esc` on a
+first match, `↑` `↓` `pgup` `pgdown` `ctrl+↑` `ctrl+↓` do the same and move on
+from there, `/` again edits its text, and `esc` drops the text. `esc` on a
 filter goes back to the row and the scroll position you had before it; the
 view's own key pressed again stays on the row under the cursor and shows it in
 the whole tree. Each view remembers its place until you quit. A word `#tag`

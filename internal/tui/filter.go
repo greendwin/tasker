@@ -258,5 +258,6 @@ func (m *Model) startFilter() {
 			}
 			return nil
 		},
+		stays: func() bool { return len(m.lines) == 0 },
 	})
 }
