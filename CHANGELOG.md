@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.1 — 2027-01-01
+
+- **Changed:** TUI: `o` on a task with several images asks which one to open, starting on the newest: `enter` or `o` opens it, `a` opens all of them and `esc` closes the window. A single image still opens at once.
+- **New:** TUI: a row shows how many files its task has, such as `(2 images)` or `(1 file)`, and the status bar offers `o open` on a task with an image.
+- **New:** TUI: `↑`, `↓`, `pgup`, `pgdown`, `ctrl+↑` and `ctrl+↓` in the filter prompt keep the filter and move on from its first match, without pressing `enter` first.
+
 ## 0.13.0 — 2027-01-01
 
 - **New:** TUI: `m` on a category header moves the category, with the same placeholder row as for tasks.
