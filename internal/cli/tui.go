@@ -100,8 +100,8 @@ func runTUI(e *env) (err error) {
 	o.Unsynced = func() (string, int) { return tuiUnsynced(e.dir) }
 	o.ReadClipboard, o.ReadPasted, o.OpenImages = e.readTUIClipboard, readPasted, openFiles
 	o.NewVersion = func() string { return newUpdateChecker(e.dir).Known() }
-	// bubbletea quits on SIGINT and SIGTERM after the running update and
-	// restores the terminal; a hold must not exit before it.
+	// On SIGINT and SIGTERM bubbletea restores the terminal, and tui.Run then
+	// waits for the running update; a hold must not exit before it.
 	defer interrupt.CallerExits()()
 	// The screen is closed by then. CallerExits still holds, so a signal the
 	// TUI quit on does not cut the sync off while it stops.

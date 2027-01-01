@@ -2,7 +2,6 @@ package tui
 
 import (
 	"bytes"
-	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -12,44 +11,43 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// afterText is a terminal whose user types keys once text is on the screen.
-// Without the wait a key can come before the window's size, and the last frame
-// is then empty.
+// afterText is a terminal whose user waits for a text on the screen and then
+// types keys, step by step. Without the wait a key can come before the
+// window's size, and the last frame is then empty.
 type afterText struct {
-	text  string
-	keys  io.Reader
+	// shown is closed once the last text was on the screen.
 	shown chan struct{}
+	keys  chan string
 
-	mu  sync.Mutex
-	out bytes.Buffer
+	mu    sync.Mutex
+	steps []string // text, keys, text, keys, ...
+	out   bytes.Buffer
+	from  int // where in out the screen since the last step starts
 }
 
-func newAfterText(text, keys string) *afterText {
-	return &afterText{text: text, keys: strings.NewReader(keys), shown: make(chan struct{})}
+func newAfterText(steps ...string) *afterText {
+	return &afterText{steps: steps, keys: make(chan string, len(steps)), shown: make(chan struct{})}
 }
 
 func (a *afterText) Write(p []byte) (int, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.out.Write(p)
-	select {
-	case <-a.shown:
-	default:
-		if strings.Contains(ansi.Strip(a.out.String()), a.text) {
+	if len(a.steps) > 0 && strings.Contains(ansi.Strip(a.out.String()[a.from:]), a.steps[0]) {
+		a.from = a.out.Len()
+		a.keys <- a.steps[1]
+		if a.steps = a.steps[2:]; len(a.steps) == 0 {
 			close(a.shown)
 		}
 	}
 	return len(p), nil
 }
 
-func (a *afterText) Read(p []byte) (int, error) {
-	<-a.shown
-	return a.keys.Read(p)
-}
+func (a *afterText) Read(p []byte) (int, error) { return copy(p, <-a.keys), nil }
 
 func TestProgramDrawsTheTreeAndQuitsOnQ(t *testing.T) {
 	tty := newAfterText("Build authentication", "q")
-	p := program(source(standardBoard(t)), Options{}, tty, tty, tea.WithWindowSize(80, 10))
+	p := program(newBackground(source(standardBoard(t)), Options{}), tty, tty, tea.WithWindowSize(80, 10))
 	done := make(chan error, 1)
 	go func() {
 		_, err := p.Run()
@@ -74,7 +72,7 @@ func TestProgramCallsStartedOnce(t *testing.T) {
 	var buf bytes.Buffer
 	calls := 0
 	o := Options{Started: func() { calls++ }}
-	p := program(source(standardBoard(t)), o, strings.NewReader("q"), &buf, tea.WithWindowSize(80, 10))
+	p := program(newBackground(source(standardBoard(t)), o), strings.NewReader("q"), &buf, tea.WithWindowSize(80, 10))
 	done := make(chan error, 1)
 	go func() {
 		_, err := p.Run()

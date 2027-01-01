@@ -911,6 +911,11 @@ The status bar names the mode on its left (`EDIT`, `MOVE`, or `ALL` while `A`
 shows the closed tasks, the filter and the number of marks) and lists the keys of
 the row under the cursor.
 
+A write that takes longer than a moment shows a spinner with `saving…` at the
+right of the status bar, and a slow reload one with `loading…`. Keys pressed
+meanwhile wait and then act in order. `q` and `ctrl+c` wait too, so a write is
+never cut off.
+
 In a prompt, in the edit box and on a new row, `enter` accepts and `esc` cancels. When the
 text changed (the filter prompt aside), the first `esc` or `ctrl+c` keeps it and the status bar reads
 `esc again to discard`; a second one discards it, and any other key between

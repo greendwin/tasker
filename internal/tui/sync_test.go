@@ -355,11 +355,11 @@ func TestQuitDoesNotWaitForASync(t *testing.T) {
 	in, keys := io.Pipe()
 	defer keys.Close()
 	var buf bytes.Buffer
-	p := program(source(standardBoard(t)), Options{Sync: func() SyncResult {
+	p := program(newBackground(source(standardBoard(t)), Options{Sync: func() SyncResult {
 		close(started)
 		<-release
 		return SyncResult{}
-	}}, in, &buf, tea.WithWindowSize(80, 10))
+	}}), in, &buf, tea.WithWindowSize(80, 10))
 	done := make(chan error, 1)
 	go func() {
 		_, err := p.Run()
