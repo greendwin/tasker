@@ -23,19 +23,27 @@ const (
 	// spotFirstStory makes them the first stories of category cat ("" for
 	// no category).
 	spotFirstStory
+	// spotAfterCategory puts the moved category after category cat, and
+	// spotFirstCategory before every other.
+	spotAfterCategory
+	spotFirstCategory
 )
 
 // spot is one place the movers can go.
 type spot struct {
 	kind   spotKind
 	anchor string // task id; spotAttach and spotAfter
-	cat    string // group key; spotFirstStory
+	cat    string // group key; spotFirstStory and spotAfterCategory
 }
 
-// moveState is move mode: the tasks being moved and where the placeholder is.
+// moveState is move mode: what is being moved, tasks or one category, and
+// where the placeholder is.
 type moveState struct {
-	// movers are the top-most tasks to move, in tree order.
+	// movers are the top-most tasks to move, in tree order; none when a
+	// category moves.
 	movers []string
+	// cat is the category being moved, "" when tasks are.
+	cat string
 	// gap is the placeholder's place: before line gap, len(lines) for the
 	// end of the tree.
 	gap int
@@ -58,10 +66,16 @@ func (m *Model) noteKeeps() {
 const placeholderRow = -2
 
 // startMove enters move mode with the marked tasks, or the cursor's task.
-// Stubs are refused; on a header with no marks nothing happens.
+// On a header with no marks it is the category that moves. Stubs are refused.
 func (m *Model) startMove() {
 	targets := m.targets()
-	if len(targets) == 0 || m.refuseStubs(targets...) {
+	if len(targets) == 0 {
+		if l := m.cursorLine(); m.isHeader(l) {
+			m.startMoveCategory(l.Cat)
+		}
+		return
+	}
+	if m.refuseStubs(targets...) {
 		return
 	}
 	set := make(map[string]bool, len(targets))
@@ -95,7 +109,7 @@ func (m *Model) startMove() {
 // whether that gap has such a spot. It is where the mode opens even when the
 // gap is not useful.
 func (m *Model) startBefore() bool {
-	gap := m.lineOf(m.move.movers[0])
+	gap := m.firstMoving()
 	if gap < 0 {
 		return false
 	}
@@ -108,12 +122,24 @@ func (m *Model) startBefore() bool {
 	return false
 }
 
+// firstMoving is the line of the first mover, or of the moved category's
+// header; -1 when it has none.
+func (m *Model) firstMoving() int {
+	if m.move.cat != "" {
+		return m.find(lineKey{cat: m.move.cat})
+	}
+	return m.lineOf(m.move.movers[0])
+}
+
 // keepingSpot is the one spot that leaves every mover where it is, if any:
 // the movers must be consecutive board siblings in tree order (hidden closed
 // tasks count), and the spot is after the sibling before the first, or, when
 // the first leads, first subtask of their parent or first story of their
-// category.
+// category. For a category it is the one right above its header.
 func (m *Model) keepingSpot() (spot, bool) {
+	if m.move.cat != "" {
+		return m.categorySpot(m.firstMoving())
+	}
 	b := m.src.Board()
 	first := b.Tasks[m.move.movers[0]]
 	if first == nil {
@@ -194,6 +220,14 @@ func (m *Model) moving(id string) bool {
 	return underAny(m.src.Board(), id, set)
 }
 
+// lineMoving reports whether l is a row of what is being moved.
+func (m *Model) lineMoving(l render.Line) bool {
+	if m.move != nil && m.move.cat != "" {
+		return l.Cat == m.move.cat
+	}
+	return l.TaskID != "" && m.moving(l.TaskID)
+}
+
 // closeMove leaves move mode; the marks stay.
 func (m *Model) closeMove() {
 	m.mode, m.move = modeNormal, nil
@@ -205,9 +239,15 @@ func (m *Model) closeMove() {
 // row, after its parent, and so on up to its story. Right below a moving row
 // there is none, so the placeholder steps over a moving block whole: what such
 // a gap could offer, the gap above the block does. The needs-a-newer-tasker
-// group has none either.
+// group has none either. A category goes between categories only.
 func (m *Model) spots(gap int) []spot {
 	if gap < 0 || gap > len(m.lines) {
+		return nil
+	}
+	if m.move.cat != "" {
+		if s, ok := m.categorySpot(gap); ok {
+			return []spot{s}
+		}
 		return nil
 	}
 	if gap == 0 {
@@ -217,7 +257,7 @@ func (m *Model) spots(gap int) []spot {
 		return []spot{{kind: spotFirstStory}}
 	}
 	a := m.lines[gap-1]
-	if a.Cat == task.UnreadableGroup || a.TaskID != "" && m.moving(a.TaskID) {
+	if a.Cat == task.UnreadableGroup || m.lineMoving(a) {
 		return nil
 	}
 	if a.TaskID == "" {
@@ -252,6 +292,10 @@ func (m *Model) spotLabel(s spot) string {
 			what = "first subtask of"
 		}
 		return fmt.Sprintf("── here: %s %s %q", what, render.Ref(t), render.StripControl(t.Title))
+	case spotAfterCategory:
+		return "── here: after " + render.StripControl(m.categoryName(s.cat))
+	case spotFirstCategory:
+		return "── here: first category"
 	}
 	if s.cat == "" {
 		return "── here: first story, no category"
@@ -279,6 +323,8 @@ func (m *Model) spotIndent(s spot) int {
 			n += 2
 		}
 		return n
+	case spotAfterCategory, spotFirstCategory:
+		return 0
 	}
 	if g := m.move.gap; g > 0 && m.isHeader(m.lines[g-1]) {
 		return 2
@@ -409,6 +455,10 @@ func (m *Model) applyMove() {
 	if m.spotKeeps(s) {
 		m.closeMove()
 		m.setStatus("nothing moved", false)
+		return
+	}
+	if m.move.cat != "" {
+		m.applyMoveCategory(s)
 		return
 	}
 	b := m.src.Board()
@@ -557,6 +607,10 @@ func (m *Model) placeBeforeRebuild() movePlace {
 // clamped, or the nearest useful gap, or, with none, the gap move mode opens
 // at. With not even that, the mode ends and says so.
 func (m *Model) replaceAfterRebuild(p movePlace) {
+	if m.move.cat != "" {
+		m.replaceCategoryAfterRebuild(p)
+		return
+	}
 	mv := m.move
 	b := m.src.Board()
 	set := make(map[string]bool, len(mv.movers))

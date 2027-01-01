@@ -839,9 +839,8 @@ Marking and moving:
 | `space` | mark or unmark the task, then move down a line |
 | `esc` | clear the filter; without one, clear the marks |
 | `#` | set the category of the story (empty ungroups it) |
-| `m` | move mode: place the task, or the marked tasks, with a placeholder row |
+| `m` | move mode: place the task, or the marked tasks, with a placeholder row; on a category header without marks, the category |
 | `M` | move under a parent named by ref (empty makes it a story) |
-| `J` / `K` | move down / up among the siblings you can see; on a category header, swap the category with the next / previous one |
 
 View:
 
@@ -901,6 +900,9 @@ story level), `enter` moves them there in one commit and `esc` cancels,
 keeping the marks. Below a category header it means the first story of that
 category; below `(uncategorized)`, no category. A refusal is shown and the mode
 stays, so another place can be picked.
+
+With a category the row stops only between categories, and it starts where the
+category is. `(uncategorized)` is not one and stays last.
 
 The status bar names the mode on its left (`EDIT`, `MOVE`, or `ALL` while `A`
 shows the closed tasks, the filter and the number of marks) and lists the keys of

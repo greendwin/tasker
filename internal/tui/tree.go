@@ -19,6 +19,9 @@ var (
 	createHints   = []hint{{"enter", "create"}, {"esc", "cancel"}, {"ctrl+e", "editor"}}
 	goneEditHints = []hint{{"enter esc", "close"}}
 	moveHints     = []hint{{"j k", "place"}, {"h l", "level"}, {"enter", "move"}, {"esc", "cancel"}, {"q", "quit"}}
+
+	// A category has one level.
+	moveCategoryHints = []hint{{"j k", "place"}, {"enter", "move"}, {"esc", "cancel"}, {"q", "quit"}}
 )
 
 // keysHint ends every normal-mode bar.
@@ -93,6 +96,9 @@ func (m *Model) hintText(w int) string {
 		}
 		return hintLine(st, editHints)
 	case modeMove:
+		if m.move != nil && m.move.cat != "" {
+			return hintLine(st, moveCategoryHints)
+		}
 		return hintLine(st, moveHints)
 	case modeKeys:
 		return hintLine(st, keysHints)
@@ -218,7 +224,7 @@ func (m *Model) treeLines(w int) []string {
 		if m.marked[m.lines[idx].TaskID] {
 			gutter = gutterMarked
 		}
-		if id := m.lines[idx].TaskID; id != "" && m.moving(id) {
+		if m.lineMoving(m.lines[idx]) {
 			out[i] = m.moverLine(idx, gutter, w)
 		} else if m.mode == modeMove {
 			out[i] = ansi.Truncate(gutter+ansi.Truncate(m.lines[idx].Text, rw, "…"), w, "")

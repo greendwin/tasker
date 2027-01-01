@@ -275,8 +275,8 @@ func TestUndoEveryAction(t *testing.T) {
 		{"move to root", func(b *undoBoard) { b.at(3); b.press("M"); b.answer("") }},
 		{"move to category", func(b *undoBoard) { b.at(8); b.press("#"); b.answer("tooling") }},
 		{"move by hand", func(b *undoBoard) { b.at(8); b.press("mk"); b.enter() }},
-		{"order", func(b *undoBoard) { b.at(2); b.press("J") }},
-		{"order front", func(b *undoBoard) { b.at(3); b.press("K") }},
+		{"order", func(b *undoBoard) { b.at(2); b.press("mjh"); b.enter() }},
+		{"order front", func(b *undoBoard) { b.at(3); b.press("mk"); b.enter() }},
 		{"new", func(b *undoBoard) { b.at(1); b.press("c"); b.answer("hi") }},
 		{"new under", func(b *undoBoard) { b.at(2); b.press("C"); b.answer("hi") }},
 		{"edit", func(b *undoBoard) { b.at(6); b.press("e!"); b.enter() }},
@@ -291,7 +291,7 @@ func TestUndoEveryAction(t *testing.T) {
 		}},
 		{"cat new", func(b *undoBoard) { b.press("N"); b.answer("x") }},
 		{"cat rename", func(b *undoBoard) { b.at(5); b.press("ex"); b.enter() }},
-		{"cat order", func(b *undoBoard) { b.at(5); b.press("K") }},
+		{"cat order", func(b *undoBoard) { b.at(5); b.press("mk"); b.enter() }},
 		{"todo", func(b *undoBoard) { b.at(6); b.press("t") }},
 		{"labels", func(b *undoBoard) { b.at(6); b.press("L"); b.answer("one two") }},
 		{"attach", func(b *undoBoard) { b.at(6); b.press("p"); b.m.Update(b.cmd()) }},
@@ -363,7 +363,7 @@ func undoSeveralSteps(t *testing.T, b *undoBoard) {
 	for _, act := range []func(){
 		func() { b.at(2); b.press("C"); b.answer("hi") },
 		func() { b.at(1); b.press("d"); b.again("d") },
-		func() { b.at(0); b.press("J") },
+		func() { b.at(0); b.press("mj"); b.enter() },
 		func() { b.press("N"); b.answer("x") },
 	} {
 		act()

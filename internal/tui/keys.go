@@ -45,7 +45,7 @@ var groupFlow = [len(groupNames)]int{groupStatus: 3}
 // they do.
 type binding struct {
 	keys   []string              // as tea.KeyPressMsg.String() spells them
-	show   string                // how the bar, and the window unless win is set, print the key: "s", "J K"
+	show   string                // how the bar, and the window unless win is set, print the key: "s", "ctrl+↑ ↓"
 	win    string                // the key window's key text when it is not show: a pair, "k j"
 	joined bool                  // drawn on the key window line of the binding above it, which names it in win
 	group  keyGroup              //
@@ -116,15 +116,6 @@ func onTargets(word string) func(m *Model) string {
 	}
 }
 
-func headerOnly(word string) func(m *Model) string {
-	return func(m *Model) string {
-		if m.keyCtx()&ctxHeader == 0 {
-			return ""
-		}
-		return unmarked(word)(m)
-	}
-}
-
 // statusHint is the hint of a status key: the verb for a plain set (always
 // with marks), "reset" on a task already in s, nothing when the key would
 // change nothing or the cursor is not on a task.
@@ -158,22 +149,16 @@ func newCategoryHint(m *Model) string {
 	return unmarked("new category")(m)
 }
 
-// orderHint is J K's hint in the usual bar. Marks win, as for every key that
-// acts on marks: with rows marked, J K order them on any row, a category
-// header too (see reorder), so the hint shows wherever the marks are siblings.
-// Without marks only a header hints them: on a task row they are left to the
-// key window and to Shift's bar.
-func orderHint(m *Model) string {
-	if len(m.marked) > 0 {
-		if !m.siblingTargets(m.targets()) {
-			return ""
-		}
-		return "order"
+// moveHint is m's hint: on what it moves, the targets or a category. It
+// refuses the virtual groups.
+func moveHint(m *Model) string {
+	if h := onTargets("move")(m); h != "" {
+		return h
 	}
 	if notACategoryMsg(m.cursorLine().Cat) != "" {
-		return "" // reorderCategory refuses the virtual groups
+		return ""
 	}
-	return headerOnly("order")(m)
+	return "move"
 }
 
 // tableOf is the bindings with a hint, in rank order, where of picks which of
@@ -352,20 +337,11 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"o"}, show: "o", joined: true, group: groupNotes, when: ctxAny,
 			run: func(m *Model, _ string) tea.Cmd { return m.openFiles() }},
 		{keys: []string{"m"}, show: "m", win: "m M", group: groupMove, when: ctxAny, help: "move / under a parent", rank: 12,
-			hint: onTargets("move"),
+			hint: moveHint,
 			run:  act((*Model).startMove)},
 		{keys: []string{"M"}, show: "M", joined: true, group: groupMove, when: ctxAny,
 			shiftRank: 5, shiftHint: onTargets("move under"),
 			run: act((*Model).reparent)},
-		{keys: []string{"J", "K"}, show: "J K", group: groupMove, when: ctxAny, help: "order down / up", rank: 14,
-			hint: orderHint, shiftRank: 6,
-			shiftHint: func(m *Model) string {
-				if h := onTask("order")(m); h != "" {
-					return h
-				}
-				return orderHint(m)
-			},
-			run: func(m *Model, k string) tea.Cmd { m.reorder(k == "J"); return nil }},
 		{keys: []string{"#"}, show: "#", group: groupMove, when: ctxAny, help: "set the category", rank: 13, hint: markedOnly("cat"),
 			run: act((*Model).setCategory)},
 		{keys: []string{"a"}, show: "a", win: "a A", group: groupView, when: ctxAny, help: "closed: subtasks / all",

@@ -94,43 +94,6 @@ func TestEditOnStoryStillEditsTitle(t *testing.T) {
 	}
 }
 
-func TestReorderCategoryWithJ(t *testing.T) {
-	src := source(catBoard(t, false, [2]string{catFeatures, "Features"}, [2]string{catOps, "Ops"}))
-	m := sized(New(src, Options{}), 80, 20)
-	cursorTo(t, m, "", catFeatures)
-	send(m, "J")
-	wantCalls(t, src, "OrderCategories "+catOps+" ["+catFeatures+"]")
-	if l := m.cursorLine(); l.TaskID != "" || l.Cat != catFeatures {
-		t.Errorf("cursor on %+v", l)
-	}
-}
-
-func TestReorderCategoryWithK(t *testing.T) {
-	cats := [][2]string{{catFeatures, "Features"}, {catOps, "Ops"}, {catDocs, "Docs"}}
-	run := func(on string, want ...string) {
-		t.Helper()
-		src := source(catBoard(t, false, cats...))
-		m := sized(New(src, Options{}), 80, 20)
-		cursorTo(t, m, "", on)
-		send(m, "K")
-		wantCalls(t, src, want...)
-	}
-	run(catDocs, "OrderCategories "+catFeatures+" ["+catDocs+"]")
-	run(catOps, "OrderCategoriesFront ["+catOps+"]")
-	run(catFeatures)
-}
-
-func TestReorderSkipsUncategorized(t *testing.T) {
-	src := source(catBoard(t, true, [2]string{catFeatures, "Features"}, [2]string{catOps, "Ops"}))
-	m := sized(New(src, Options{}), 80, 20)
-	cursorTo(t, m, "", catOps)
-	send(m, "J")
-	wantCalls(t, src)
-	cursorTo(t, m, "", "")
-	send(m, "J", "K")
-	wantCalls(t, src)
-}
-
 func TestHashUnknownCategoryShowsError(t *testing.T) {
 	src := source(catBoard(t, false, [2]string{catFeatures, "Features"}))
 	src.writeErr = errString(`tasker: no category "nope" (create it with: tasker cat new <name>)`)
@@ -210,7 +173,7 @@ func TestEmptyCategoryAlwaysShown(t *testing.T) {
 
 // h8: category actions on the (uncategorized) group say why they do nothing.
 func TestCategoryActionsOnUncategorizedSayWhy(t *testing.T) {
-	for _, key := range []string{"e", "J", "K"} {
+	for _, key := range []string{"e", "m"} {
 		src := source(standardBoard(t))
 		m := sized(New(src, Options{}), 80, 14)
 		cursorTo(t, m, "", "")

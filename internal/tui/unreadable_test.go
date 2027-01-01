@@ -50,7 +50,7 @@ func TestStatusBarOnlyDamaged(t *testing.T) {
 
 func TestUnreadableGroupIsNotACategory(t *testing.T) {
 	const want = "needs a newer tasker is not a category"
-	for _, key := range []string{"e", "J", "K", "c"} {
+	for _, key := range []string{"e", "m", "c"} {
 		src := source(newerBoard(t))
 		m := sized(New(src, Options{}), 80, 20)
 		cursorTo(t, m, "", task.UnreadableGroup)
@@ -64,10 +64,10 @@ func TestUnreadableGroupIsNotACategory(t *testing.T) {
 		}
 	}
 
-	// A category's J never swaps it with the group.
+	// A category never goes below the group.
 	src := source(newerBoard(t))
 	m := sized(New(src, Options{}), 80, 20)
-	send(m, "home", "J")
+	send(m, "home", "m", "G", "enter")
 	wantCalls(t, src)
 
 	// Moving a story into it is refused before any write.
@@ -87,7 +87,7 @@ func TestUnreadableGroupIsNotACategory(t *testing.T) {
 
 // Every writing key on a ?? row refuses before it prompts or confirms.
 func TestStubRowRefusesActions(t *testing.T) {
-	for _, key := range []string{"s", "S", "d", "x", "R", "J", "K", "m", "e", "#", "c", "C", "enter"} {
+	for _, key := range []string{"s", "S", "d", "x", "R", "m", "e", "#", "c", "C", "enter"} {
 		src := source(newerBoard(t))
 		m := sized(New(src, Options{}), 80, 20)
 		cursorTo(t, m, idNewer, "")
@@ -157,27 +157,6 @@ func TestCreateBesideAFiledStoryIsRefused(t *testing.T) {
 	wantCalls(t, src)
 	if want := idNewer[:7] + " needs a newer tasker"; m.msg != want {
 		t.Errorf("status = %q, want %q", m.msg, want)
-	}
-}
-
-// J and K never treat a stub, or a story filed under another stub, as a
-// sibling: at that edge nothing is written and nothing is said.
-func TestStubsAreNotSiblings(t *testing.T) {
-	for name, c := range map[string]struct {
-		id, key string
-	}{
-		"last uncategorized J": {idZZ1, "J"},
-		"filed J":              {idAF9[:36] + "f001", "J"},
-		"filed K":              {idAF9[:36] + "f002", "K"},
-	} {
-		src := source(filedBoard(t))
-		m := sized(New(src, Options{}), 80, 30)
-		cursorTo(t, m, c.id, "")
-		send(m, c.key)
-		wantCalls(t, src)
-		if m.msg != "" {
-			t.Errorf("%s: status = %q, want none", name, m.msg)
-		}
 	}
 }
 

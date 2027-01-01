@@ -632,9 +632,18 @@ func (m *Model) displayRows() []int {
 	if after == -1 && len(m.lines) == 0 {
 		rows = append(rows, createRow)
 	}
+	// A category's placeholder stands between two categories, with a blank row
+	// on either side, as a header.
+	group := m.move != nil && m.move.cat != ""
 	for i, l := range m.lines {
 		if i == gap {
+			if group && i > 0 {
+				rows = append(rows, -1)
+			}
 			rows = append(rows, placeholderRow)
+			if group && i == 0 {
+				rows = append(rows, -1)
+			}
 		}
 		if i > 0 && m.isHeader(l) {
 			rows = append(rows, -1)
@@ -645,6 +654,9 @@ func (m *Model) displayRows() []int {
 		}
 	}
 	if gap == len(m.lines) {
+		if group {
+			rows = append(rows, -1)
+		}
 		rows = append(rows, placeholderRow)
 	}
 	return rows

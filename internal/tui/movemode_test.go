@@ -88,15 +88,6 @@ func TestMoveModeIgnoresOtherKeys(t *testing.T) {
 	}
 }
 
-func TestMoveModeOnHeaderWithoutMarks(t *testing.T) {
-	m := sized(New(source(standardBoard(t)), Options{}), 80, 16)
-	cursorTo(t, m, "", "legacy:backend")
-	send(m, "m")
-	if m.mode != modeNormal {
-		t.Errorf("mode %v", m.mode)
-	}
-}
-
 func TestMoveModeRefusesStub(t *testing.T) {
 	m := sized(New(source(stubBoard(t, task.Unreadable{ID: idNewer, Newer: true})), Options{}), 80, 16)
 	cursorTo(t, m, idNewer, "")

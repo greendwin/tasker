@@ -50,12 +50,6 @@ func TestEachWritingActionIsOneCommandWithItsSubject(t *testing.T) {
 		{"move to category", markedPair, []string{"#", "a", "p", "i", "enter"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: move " + headerRefOf(t, src, idCJ5) + " " + headerRefOf(t, src, idZZ1) + " to api"
 		}},
-		{"order", cursorOn(idAD7), []string{"J"}, func(t *testing.T, src *fakeSource) string {
-			return "tasker: order " + headerRefOf(t, src, idAD7) + " after " + headerRefOf(t, src, idAE2)
-		}},
-		{"order front", cursorOn(idAE2), []string{"K"}, func(t *testing.T, src *fakeSource) string {
-			return "tasker: order " + headerRefOf(t, src, idAE2) + " first"
-		}},
 		{"new", cursorOn(idAB1), []string{"c", "h", "i", "enter"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: new " + headerRefOf(t, src, idNW1) + ` "New story"`
 		}},
@@ -71,7 +65,7 @@ func TestEachWritingActionIsOneCommandWithItsSubject(t *testing.T) {
 		{"cat rename", cursorOn(idCJ5), []string{"up", "e", "x", "enter"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: cat rename tooling toolingx"
 		}},
-		{"cat order", cursorOn(idCJ5), []string{"up", "K"}, func(t *testing.T, src *fakeSource) string {
+		{"cat order", cursorOn(idCJ5), []string{"up", "m", "k", "enter"}, func(t *testing.T, src *fakeSource) string {
 			return "tasker: order tooling first"
 		}},
 	}
@@ -270,15 +264,6 @@ func TestMoveToCategoryReadBackFailureListsWhatLanded(t *testing.T) {
 	cursorTo(t, m, idZZ1, "")
 	send(m, "#", "x", "enter")
 	wantLanded(t, m, src, idZZ1)
-}
-
-func TestOrderReadBackFailureListsWhatLanded(t *testing.T) {
-	m, src := orderModel(t, false)
-	src.landed = []*task.Task{src.Board().Tasks[idAD7]}
-	src.writeErr = errReadBack
-	cursorTo(t, m, idAD7, "")
-	send(m, "J")
-	wantLanded(t, m, src, idAD7)
 }
 
 func TestCreateReadBackFailureListsTheCreatedTask(t *testing.T) {

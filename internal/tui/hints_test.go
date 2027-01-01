@@ -41,7 +41,7 @@ func TestHintsOnHeaderRow(t *testing.T) {
 	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	cursorTo(t, m, "", "legacy:backend")
-	want := "enter rename  h fold  c new story  N new category  J K order  ? keys"
+	want := "enter rename  h fold  c new story  N new category  m move  ? keys"
 	if got := statusLine(m); !strings.HasPrefix(got, want) {
 		t.Errorf("status bar = %q", got)
 	}
@@ -180,8 +180,8 @@ func TestHintsOnStubRow(t *testing.T) {
 	}
 }
 
-// On (uncategorized) J and K refuse, while c makes an uncategorised story.
-func TestHintsOnUncategorizedHeaderSkipOrder(t *testing.T) {
+// On (uncategorized) m refuses, while c makes an uncategorised story.
+func TestHintsOnUncategorizedHeaderSkipMove(t *testing.T) {
 	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	cursorTo(t, m, "", "")
@@ -190,7 +190,7 @@ func TestHintsOnUncategorizedHeaderSkipOrder(t *testing.T) {
 	}
 }
 
-// On the needs-a-newer-tasker header c, J and K refuse like enter.
+// On the needs-a-newer-tasker header c and m refuse like enter.
 func TestHintsOnUnreadableHeader(t *testing.T) {
 	t.Parallel()
 	m := sized(New(source(newerBoard(t)), Options{}), 200, 20)
@@ -349,7 +349,7 @@ func TestStatusBarKeysInColour(t *testing.T) {
 		"task row": {func(m *Model) { cursorTo(t, m, idAE2, "") },
 			[][2]string{{"s", "start"}, {"enter", "edit"}, {"space", "mark"}, {"?", "keys"}}},
 		"header": {func(m *Model) { cursorTo(t, m, "", "legacy:backend") },
-			[][2]string{{"enter", "rename"}, {"J K", "order"}, {"?", "keys"}}},
+			[][2]string{{"enter", "rename"}, {"m", "move"}, {"?", "keys"}}},
 		"marks": {func(m *Model) { send(m, "space") },
 			[][2]string{{"esc", "clear"}, {"#", "cat"}, {"?", "keys"}}},
 		"edit": {func(m *Model) { cursorTo(t, m, idAE2, ""); send(m, "e") },
