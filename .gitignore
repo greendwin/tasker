@@ -11,3 +11,6 @@ dist/
 
 # specs and plans live on the board
 docs/superpowers/
+
+# generated for release archives by internal/tools/licenses
+/THIRD_PARTY_LICENSES
