@@ -1,12 +1,15 @@
 package gitbug
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
 	"github.com/greendwin/tasker/internal/task"
 	"github.com/greendwin/tasker/internal/testrepo"
 )
@@ -164,4 +167,39 @@ func TestFixtureBoardMerges(t *testing.T) {
 	}
 	onA[3].Comments = comments[:3]
 	wantSnapshots(t, onA, fixtureSnapshots())
+}
+
+// fixtureOperations is every change to fixtureFirst, in the order they apply.
+// The label by-one and the comment by Two were made at once, with equal clocks:
+// their order comes from their ids alone.
+var fixtureOperations = []string{
+	"*bug.CreateOperation aa2ef63b04b5",
+	"*bug.LabelChangeOperation 413431160c28",
+	"*bug.AddCommentOperation 8e51b9435512",
+	"*bug.LabelChangeOperation d28e0a3db530",
+	"*bug.LabelChangeOperation 44ec35f770d7",
+	"*bug.SetTitleOperation 985ec85f1b34",
+	"*bug.EditCommentOperation ffd2166cd0d8",
+	"*bug.LabelChangeOperation 23cd2cc9d5b1",
+	"*bug.LabelChangeOperation 1c4c7b17a93b", // by-one
+	"*bug.AddCommentOperation c720420fbd70",  // by Two
+	"*bug.AddCommentOperation 4a13e110f86a",
+}
+
+func TestFixtureBoardKeepsTheMergeOrder(t *testing.T) {
+	t.Parallel()
+
+	withRepo(t, fixtureBoard(t), func(r *Repo) {
+		cached, err := r.cache.Bugs().Resolve(t.Context(), entity.Id(fixtureFirst))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, op := range cached.Snapshot().Operations {
+			got = append(got, fmt.Sprintf("%T %.12s", op, op.Id()))
+		}
+		if !slices.Equal(got, fixtureOperations) {
+			t.Errorf("operations =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(fixtureOperations, "\n"))
+		}
+	})
 }
