@@ -3,16 +3,11 @@ package cache
 import (
 	"context"
 	"errors"
-	"maps"
-	"slices"
-	"sort"
 	"time"
 
 	"github.com/greendwin/tasker/internal/gitbug/engine/entities/bug"
-	"github.com/greendwin/tasker/internal/gitbug/engine/entities/common"
 	"github.com/greendwin/tasker/internal/gitbug/engine/entities/identity"
 	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
-	"github.com/greendwin/tasker/internal/gitbug/engine/query"
 	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
@@ -24,7 +19,7 @@ func newSharedBug(b *bug.Bug) *sharedBug {
 }
 
 type RepoCacheBug struct {
-	*SubCache[*sharedBug, *BugExcerpt, *BugCache]
+	*SubCache[*sharedBug, *BugCache]
 }
 
 func NewRepoCacheBug(repo repository.Repo,
@@ -33,16 +28,6 @@ func NewRepoCacheBug(repo repository.Repo,
 
 	makeView := func(shared *sharedBug, onCommit func()) *BugCache {
 		return newBugCache(shared, repo, resolvers, getUserIdentity, onCommit)
-	}
-
-	makeIndexData := func(b *sharedBug) []string {
-		snap := b.Compile()
-		var res []string
-		for _, comment := range snap.Comments {
-			res = append(res, comment.Message)
-		}
-		res = append(res, snap.Title)
-		return res
 	}
 
 	actions := Actions[*sharedBug]{
@@ -62,23 +47,14 @@ func NewRepoCacheBug(repo repository.Repo,
 		EnsureClocks: bug.EnsureClocks,
 	}
 
-	sc := NewSubCache[*sharedBug, *BugExcerpt, *BugCache](
+	sc := NewSubCache[*sharedBug, *BugCache](
 		repo, resolvers, getUserIdentity,
-		makeView, newBugExcerpt, makeIndexData, actions,
+		makeView, actions,
 		bug.Typename, bug.Namespace,
-		formatVersion, defaultMaxLoadedBugs,
+		defaultMaxLoadedBugs,
 	)
 
 	return &RepoCacheBug{SubCache: sc}
-}
-
-// ResolveBugCreateMetadata retrieve a bug that has the exact given metadata on
-// its Create operation, that is, the first operation. It fails if multiple bugs
-// match.
-func (c *RepoCacheBug) ResolveBugCreateMetadata(ctx context.Context, key string, value string) (*BugCache, error) {
-	return c.ResolveMatcher(ctx, func(excerpt *BugExcerpt) bool {
-		return excerpt.CreateMetadata[key] == value
-	})
 }
 
 // ResolveComment search for a Bug/Comment combination matching the merged
@@ -86,16 +62,7 @@ func (c *RepoCacheBug) ResolveBugCreateMetadata(ctx context.Context, key string,
 // Id.
 func (c *RepoCacheBug) ResolveComment(ctx context.Context, prefix string) (*BugCache, entity.CombinedId, error) {
 	bugPrefix, _ := entity.SeparateIds(prefix)
-	bugCandidate := make([]entity.Id, 0, 5)
-
-	// build a list of possible matching bugs
-	c.muMaps.RLock()
-	for _, excerpt := range c.excerpts {
-		if excerpt.Id().HasPrefix(bugPrefix) {
-			bugCandidate = append(bugCandidate, excerpt.Id())
-		}
-	}
-	c.muMaps.RUnlock()
+	bugCandidate := c.idsWithPrefix(bugPrefix)
 
 	matchingBugIds := make([]entity.Id, 0, 5)
 	matchingCommentId := entity.UnsetCombinedId
@@ -126,118 +93,6 @@ func (c *RepoCacheBug) ResolveComment(ctx context.Context, prefix string) (*BugC
 	}
 
 	return matchingBug, matchingCommentId, nil
-}
-
-// Query return the id of all Bug matching the given Query
-func (c *RepoCacheBug) Query(ctx context.Context, q *query.Query) ([]entity.Id, error) {
-	if q == nil {
-		return c.AllIds(), nil
-	}
-
-	matcher := compileMatcher(q.Filters)
-
-	// The search and the filters run without muMaps, which a slow search
-	// would hold for as long: a sync waiting for it would then hold back every
-	// reader. Only the excerpts are taken under it; they are replaced, never
-	// changed, so they can be read after.
-	var hits []string
-	if q.Search != nil {
-		index, err := c.repo.GetIndex(c.namespace, c.version)
-		if err != nil {
-			return nil, err
-		}
-
-		hits, err = index.Search(ctx, q.Search)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	var found []*BugExcerpt
-	c.muMaps.RLock()
-	if q.Search != nil {
-		for _, hit := range hits {
-			// the index can be ahead of the excerpts, see SubCache.syncEntitiesLocked
-			if excerpt, ok := c.excerpts[entity.Id(hit)]; ok {
-				found = append(found, excerpt)
-			}
-		}
-	} else {
-		found = slices.Collect(maps.Values(c.excerpts))
-	}
-	c.muMaps.RUnlock()
-
-	var filtered []*BugExcerpt
-	for _, excerpt := range found {
-		if matcher.Match(ctx, excerpt, c.resolvers()) {
-			filtered = append(filtered, excerpt)
-		}
-	}
-
-	var sorter sort.Interface
-
-	switch q.OrderBy {
-	case query.OrderById:
-		sorter = BugsById(filtered)
-	case query.OrderByCreation:
-		sorter = BugsByCreationTime(filtered)
-	case query.OrderByEdit:
-		sorter = BugsByEditTime(filtered)
-	default:
-		return nil, errors.New("missing sort type")
-	}
-
-	switch q.OrderDirection {
-	case query.OrderAscending:
-		// Nothing to do
-	case query.OrderDescending:
-		sorter = sort.Reverse(sorter)
-	default:
-		return nil, errors.New("missing sort direction")
-	}
-
-	sort.Sort(sorter)
-
-	result := make([]entity.Id, len(filtered))
-
-	for i, val := range filtered {
-		result[i] = val.Id()
-	}
-
-	return result, nil
-}
-
-// ValidLabels list valid labels
-//
-// Note: in the future, a proper label policy could be implemented where valid
-// labels are defined in a configuration file. Until that, the default behavior
-// is to return the list of labels already used.
-func (c *RepoCacheBug) ValidLabels() []common.Label {
-	c.muMaps.RLock()
-	defer c.muMaps.RUnlock()
-
-	set := map[common.Label]interface{}{}
-
-	for _, excerpt := range c.excerpts {
-		for _, l := range excerpt.Labels {
-			set[l] = nil
-		}
-	}
-
-	result := make([]common.Label, len(set))
-
-	i := 0
-	for l := range set {
-		result[i] = l
-		i++
-	}
-
-	// Sort
-	sort.Slice(result, func(i, j int) bool {
-		return string(result[i]) < string(result[j])
-	})
-
-	return result
 }
 
 // New create a new bug

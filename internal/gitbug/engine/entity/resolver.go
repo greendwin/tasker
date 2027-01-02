@@ -7,7 +7,7 @@ import (
 )
 
 // Resolved is a minimal interface on which Resolver operates on.
-// Notably, this operates on Entity and Excerpt in the cache.
+// Notably, this operates on the entities and their views in the cache.
 type Resolved interface {
 	// Id returns the object identifier.
 	Id() Id

@@ -14,7 +14,6 @@ type ComposedRepo struct {
 	RepoConfig
 	RepoKeyring
 	RepoStorage
-	RepoIndex
 	RepoData
 	RepoRemote
 	RepoBrowse
@@ -27,8 +26,8 @@ const gitTransportConfigKey = "git-bug.git-transport"
 
 // OpenDefault opens the repository of the git directory gitDir, see
 // FindGitDir, with the parts git-bug uses outside of tests: the configuration
-// as git finds it, the user's keyring, the local storage, clocks and indexes
-// in <gitDir>/<namespace>, and the remote operations of go-git or the git
+// as git finds it, the user's keyring, the local storage and clocks in
+// <gitDir>/<namespace>, and the remote operations of go-git or the git
 // binary, as git-bug.git-transport says.
 func OpenDefault(gitDir string, namespace string) (Repo, error) {
 	env, err := gitconfig.Discover(gitDir)
@@ -70,7 +69,6 @@ func OpenDefault(gitDir string, namespace string) (Repo, error) {
 		RepoConfig:  config,
 		RepoKeyring: NewRepoKeyring(keyring),
 		RepoStorage: NewRepoStorage(storage),
-		RepoIndex:   NewSqliteIndex(filepath.Join(storage.Root(), fmt.Sprintf("index-v%d.db", sqliteLayout))),
 		RepoData:    git,
 		RepoRemote:  remote,
 		RepoBrowse:  git,
@@ -87,7 +85,7 @@ func InitDefault(path string, namespace string) (Repo, error) {
 	return OpenDefault(filepath.Join(path, ".git"), namespace)
 }
 
-// Close closes the parts holding resources: the indexes.
+// Close does nothing: no part holds a resource between two calls.
 func (r *ComposedRepo) Close() error {
-	return r.RepoIndex.Close()
+	return nil
 }

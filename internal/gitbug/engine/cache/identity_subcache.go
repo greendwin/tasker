@@ -9,7 +9,7 @@ import (
 )
 
 type RepoCacheIdentity struct {
-	*SubCache[*identity.Identity, *IdentityExcerpt, *IdentityCache]
+	*SubCache[*identity.Identity, *IdentityCache]
 }
 
 func NewRepoCacheIdentity(repo repository.Repo,
@@ -19,11 +19,6 @@ func NewRepoCacheIdentity(repo repository.Repo,
 	makeView := func(i *identity.Identity, onCommit func()) *IdentityCache {
 		// a copy, so that what the view mutates stays its own until committed
 		return NewIdentityCache(i.Clone(), repo, onCommit)
-	}
-
-	makeIndex := func(i *identity.Identity) []string {
-		// no indexing
-		return nil
 	}
 
 	// TODO: this is terribly ugly, but we are currently stuck with the fact that identities are NOT using the fancy dag framework.
@@ -54,22 +49,14 @@ func NewRepoCacheIdentity(repo repository.Repo,
 		EnsureClocks: func(_ context.Context, repo repository.Repo) error { return nil },
 	}
 
-	sc := NewSubCache[*identity.Identity, *IdentityExcerpt, *IdentityCache](
+	sc := NewSubCache[*identity.Identity, *IdentityCache](
 		repo, resolvers, getUserIdentity,
-		makeView, newIdentityExcerpt, makeIndex, actions,
+		makeView, actions,
 		identity.Typename, identity.Namespace,
-		formatVersion, defaultMaxLoadedBugs,
+		defaultMaxLoadedBugs,
 	)
 
 	return &RepoCacheIdentity{SubCache: sc}
-}
-
-// ResolveIdentityImmutableMetadata retrieve an Identity that has the exact given metadata on
-// one of its version. If multiple version have the same key, the first defined take precedence.
-func (c *RepoCacheIdentity) ResolveIdentityImmutableMetadata(ctx context.Context, key string, value string) (*IdentityCache, error) {
-	return c.ResolveMatcher(ctx, func(excerpt *IdentityExcerpt) bool {
-		return excerpt.ImmutableMetadata[key] == value
-	})
 }
 
 // New create a new identity

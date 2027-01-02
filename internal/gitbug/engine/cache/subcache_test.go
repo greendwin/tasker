@@ -2,7 +2,6 @@ package cache
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -22,17 +21,16 @@ import (
 	"github.com/greendwin/tasker/internal/gitbug/engine/entities/identity"
 	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
 	"github.com/greendwin/tasker/internal/gitbug/engine/misc/random_bugs"
-	"github.com/greendwin/tasker/internal/gitbug/engine/query"
 	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 	"github.com/greendwin/tasker/internal/gitbug/engine/repository/repotest"
 )
 
-// requireDerivedBuiltFromRefs checks that the cache and the index recorded, for
-// every entity, the commit its reference points to, and nothing else.
-func requireDerivedBuiltFromRefs(t *testing.T, repo repository.Repo, c *RepoCache) {
+// requireSeenAtRefs checks that the cache knows of every entity with a
+// reference, at the commit it points to, and of nothing else.
+func requireSeenAtRefs(t *testing.T, repo repository.Repo, c *RepoCache) {
 	t.Helper()
 
-	check := func(namespace string, builtFrom map[entity.Id]repository.Hash, excerpts int) {
+	check := func(namespace string, seen map[entity.Id]repository.Hash) {
 		t.Helper()
 		refs, err := repo.ListRefs(t.Context(), namespace)
 		require.NoError(t, err)
@@ -40,58 +38,29 @@ func requireDerivedBuiltFromRefs(t *testing.T, repo repository.Repo, c *RepoCach
 		for key, hash := range refs {
 			expected[entity.Id(key)] = hash
 		}
-		require.Equal(t, expected, builtFrom)
-		require.Equal(t, len(expected), excerpts)
-
-		index, err := repo.GetIndex(namespace, formatVersion)
-		require.NoError(t, err)
-		indexBuiltFrom, err := index.AllBuiltFrom(t.Context())
-		require.NoError(t, err)
-		require.Equal(t, refs, indexBuiltFrom)
+		require.Equal(t, expected, seen)
 	}
 
 	// copied under the lock and checked after, as a failed check stops the test
 	// right away, and a lock still held would hang its cleanup
 	c.bugs.muMaps.RLock()
-	bugsBuiltFrom, bugsExcerpts := maps.Clone(c.bugs.builtFrom), len(c.bugs.excerpts)
+	bugs := maps.Clone(c.bugs.seen)
 	c.bugs.muMaps.RUnlock()
-	check(bug.Namespace, bugsBuiltFrom, bugsExcerpts)
+	check(bug.Namespace, bugs)
 
 	c.identities.muMaps.RLock()
-	identitiesBuiltFrom, identitiesExcerpts := maps.Clone(c.identities.builtFrom), len(c.identities.excerpts)
+	identities := maps.Clone(c.identities.seen)
 	c.identities.muMaps.RUnlock()
-	check(identity.Namespace, identitiesBuiltFrom, identitiesExcerpts)
+	check(identity.Namespace, identities)
 }
 
-// clearBugIndex removes every bug from the index, as a lost index would look
-// to the cache.
-func clearBugIndex(t *testing.T, repo repository.Repo) {
+// messagesOf returns the comments of a bug as the cache resolves it, which
+// loads it.
+func messagesOf(t *testing.T, c *RepoCache, id entity.Id) []string {
 	t.Helper()
-	index, err := repo.GetIndex(bug.Namespace, formatVersion)
+	b, err := c.Bugs().Resolve(t.Context(), id)
 	require.NoError(t, err)
-	builtFrom, err := index.AllBuiltFrom(t.Context())
-	require.NoError(t, err)
-	batch := index.NewBatch()
-	for id := range builtFrom {
-		batch.Remove(id)
-	}
-	require.NoError(t, batch.Apply(t.Context()))
-}
-
-func searchBugs(t *testing.T, c *RepoCache, term string) []entity.Id {
-	t.Helper()
-	q, err := query.Parse(term)
-	require.NoError(t, err)
-	res, err := c.Bugs().Query(t.Context(), q)
-	require.NoError(t, err)
-	return res
-}
-
-func lenComments(t *testing.T, c *RepoCache, id entity.Id) int {
-	t.Helper()
-	excerpt, err := c.Bugs().ResolveExcerpt(id)
-	require.NoError(t, err)
-	return excerpt.LenComments
+	return commentMessages(b.Snapshot())
 }
 
 // newTestCacheWithUser opens a cache on repo, with a user identity set.
@@ -104,97 +73,16 @@ func newTestCacheWithUser(t testing.TB, repo repository.Repo) (*RepoCache, *Iden
 	return c, rene
 }
 
-// countingRepo counts the index batches applied through it.
-type countingRepo struct {
-	repository.Repo
-	batches int
-}
-
-func (r *countingRepo) GetIndex(namespace string, version uint) (repository.Index, error) {
-	index, err := r.Repo.GetIndex(namespace, version)
-	if err != nil {
-		return nil, err
-	}
-	return countingIndex{Index: index, repo: r}, nil
-}
-
-type countingIndex struct {
-	repository.Index
-	repo *countingRepo
-}
-
-func (i countingIndex) NewBatch() repository.IndexBatch {
-	return countingBatch{IndexBatch: i.Index.NewBatch(), repo: i.repo}
-}
-
-type countingBatch struct {
-	repository.IndexBatch
-	repo *countingRepo
-}
-
-func (b countingBatch) Apply(ctx context.Context) error {
-	b.repo.batches++
-	return b.IndexBatch.Apply(ctx)
-}
-
-func TestSubCacheDerived(t *testing.T) {
-	t.Run("excerpts are the same once stored in the index", func(t *testing.T) {
-		repo := repotest.NewGoGitRepo(t, false)
-		c, rene := newTestCacheWithUser(t, repo)
-
-		// every field set
-		other, err := c.Identities().NewRaw(t.Context(), "Blaise Pascal", "blaise@pascal.fr", "bpascal", "", nil,
-			map[string]string{"origin": "test"})
-		require.NoError(t, err)
-		b, _, err := c.Bugs().NewRaw(rene, time.Now().Unix(), "title", "message", nil,
-			map[string]string{"origin": "test"})
-		require.NoError(t, err)
-		require.NoError(t, b.Commit(t.Context()))
-		_, _, err = b.AddCommentRaw(other, time.Now().Unix(), "comment", nil, nil)
-		require.NoError(t, err)
-		_, _, err = b.ChangeLabels(t.Context(), []string{"bug", "ui"}, nil)
-		require.NoError(t, err)
-		_, err = b.Close(t.Context())
-		require.NoError(t, err)
-		require.NoError(t, b.Commit(t.Context()))
-
-		bugExcerpt, err := c.Bugs().ResolveExcerpt(b.Id())
-		require.NoError(t, err)
-		raw, err := json.Marshal(bugExcerpt)
-		require.NoError(t, err)
-		decodedBug, ok := c.bugs.decodeExcerpt(b.Id(), raw)
-		require.True(t, ok)
-		require.Equal(t, bugExcerpt, decodedBug)
-
-		identityExcerpt, err := c.Identities().ResolveExcerpt(other.Id())
-		require.NoError(t, err)
-		raw, err = json.Marshal(identityExcerpt)
-		require.NoError(t, err)
-		decodedIdentity, ok := c.identities.decodeExcerpt(other.Id(), raw)
-		require.True(t, ok)
-		require.Equal(t, identityExcerpt, decodedIdentity)
-	})
-
-	t.Run("built from git", func(t *testing.T) {
+func TestSubCacheSync(t *testing.T) {
+	t.Run("listed from git, reading nothing", func(t *testing.T) {
 		repo := repotest.NewGoGitRepo(t, false)
 		random_bugs.FillRepoWithSeed(t.Context(), repo, 5, 42)
 
 		c := createTestRepoCacheNoEvents(t, repo)
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 
-		// only the derived state is built, entities are not kept in memory, except
-		// the identities resolved as the authors of bugs, which can be evicted
 		require.Empty(t, c.bugs.cached)
-		require.Equal(t, c.identities.lru.Len(), len(c.identities.cached))
-	})
-
-	t.Run("built from git, over several index batches", func(t *testing.T) {
-		repo := repotest.NewGoGitRepo(t, false)
-		// more than twice the batch size, and not a multiple of it
-		random_bugs.FillRepoWithSeed(t.Context(), repo, 200, 42)
-
-		c := createTestRepoCacheNoEvents(t, repo)
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Empty(t, c.identities.cached)
 	})
 
 	t.Run("created", func(t *testing.T) {
@@ -213,7 +101,7 @@ func TestSubCacheDerived(t *testing.T) {
 		require.NoError(t, created.Commit(t.Context()))
 		require.Equal(t, []observerEvent{{bug.Typename, created.Id()}}, obs.created)
 		require.Empty(t, obs.updated)
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 
 		_, _, err = created.AddComment(t.Context(), "another")
 		require.NoError(t, err)
@@ -234,16 +122,16 @@ func TestSubCacheDerived(t *testing.T) {
 
 		_, _, err = b.AddComment(t.Context(), "markerpending")
 		require.NoError(t, err)
-		require.Equal(t, 1, lenComments(t, c, b.Id()))
-		require.Empty(t, searchBugs(t, c, "markerpending"))
+		require.Len(t, messagesOf(t, c, b.Id()), 1)
+		require.NotContains(t, messagesOf(t, c, b.Id()), "markerpending")
 		require.Empty(t, obs.updated)
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 
 		require.NoError(t, b.Commit(t.Context()))
-		require.Equal(t, 2, lenComments(t, c, b.Id()))
-		require.Equal(t, []entity.Id{b.Id()}, searchBugs(t, c, "markerpending"))
+		require.Len(t, messagesOf(t, c, b.Id()), 2)
+		require.Contains(t, messagesOf(t, c, b.Id()), "markerpending")
 		require.Len(t, obs.updated, 1)
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 
 		// nothing to commit, nothing changes
 		require.NoError(t, b.CommitAsNeeded(t.Context()))
@@ -257,19 +145,19 @@ func TestSubCacheDerived(t *testing.T) {
 		require.NoError(t, rene.Mutate(repo, func(m *identity.Mutator) {
 			m.Name = "René"
 		}))
-		excerpt, err := c.Identities().ResolveExcerpt(rene.Id())
+		resolved, err := c.Identities().Resolve(t.Context(), rene.Id())
 		require.NoError(t, err)
-		require.Equal(t, "René Descartes", excerpt.Name)
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Equal(t, "René Descartes", resolved.Name())
+		requireSeenAtRefs(t, repo, c)
 
 		require.NoError(t, rene.CommitAsNeeded(t.Context()))
-		excerpt, err = c.Identities().ResolveExcerpt(rene.Id())
+		resolved, err = c.Identities().Resolve(t.Context(), rene.Id())
 		require.NoError(t, err)
-		require.Equal(t, "René", excerpt.Name)
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Equal(t, "René", resolved.Name())
+		requireSeenAtRefs(t, repo, c)
 	})
 
-	t.Run("persisted, and loaded rather than rebuilt", func(t *testing.T) {
+	t.Run("listed again when reopened", func(t *testing.T) {
 		repo := repotest.NewGoGitRepo(t, false)
 
 		c := openTestRepoCache(t, repo)
@@ -287,32 +175,12 @@ func TestSubCacheDerived(t *testing.T) {
 		c = createTestRepoCacheNoEvents(t, repo)
 		require.Empty(t, c.bugs.cached)
 		require.Empty(t, c.identities.cached)
-		requireDerivedBuiltFromRefs(t, repo, c)
-	})
-
-	t.Run("an index without record is repaired on load", func(t *testing.T) {
-		repo := repotest.NewGoGitRepo(t, false)
-
-		c := openTestRepoCache(t, repo)
-		rene, err := c.Identities().New(t.Context(), "René Descartes", "rene@descartes.fr")
-		require.NoError(t, err)
-		require.NoError(t, c.SetUserIdentity(t.Context(), rene))
-		created, _, err := c.Bugs().New(t.Context(), "title", "message")
-		require.NoError(t, err)
-		require.NoError(t, created.Commit(t.Context()))
-		require.NoError(t, c.Close())
-
-		// what an index written before it recorded anything, or a lost one,
-		// looks like to the cache
-		clearBugIndex(t, repo)
-
-		c = createTestRepoCacheNoEvents(t, repo)
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	// counted has a subcache count the entities it reads from git, the loaded
-	// copies it refreshes, and the index batches it applies
-	counted := func(sc *RepoCacheBug) (reads *int, refreshes *int, batches *int) {
+	// copies it refreshes
+	counted := func(sc *RepoCacheBug) (reads *int, refreshes *int) {
 		reads, refreshes = new(int), new(int)
 		read := sc.actions.ReadWithResolver
 		sc.actions.ReadWithResolver = func(ctx context.Context, repo repository.Repo, resolvers entity.Resolvers, id entity.Id) (*sharedBug, error) {
@@ -324,9 +192,7 @@ func TestSubCacheDerived(t *testing.T) {
 			*refreshes++
 			return refresh(ctx, repo, resolvers, shared)
 		}
-		repo := &countingRepo{Repo: sc.repo}
-		sc.repo = repo
-		return reads, refreshes, &repo.batches
+		return reads, refreshes
 	}
 
 	t.Run("a change from outside is synced, refreshing only that entity", func(t *testing.T) {
@@ -343,27 +209,25 @@ func TestSubCacheDerived(t *testing.T) {
 
 		obs := &observer{}
 		require.NoError(t, c.registerObserver("repotest", bug.Typename, obs))
-		reads, refreshes, batches := counted(c.bugs)
+		reads, refreshes := counted(c.bugs)
 
-		require.NoError(t, c.bugs.syncAll(nil))
+		require.NoError(t, c.bugs.syncAll())
 		require.Zero(t, *reads)
 		require.Zero(t, *refreshes)
-		require.Zero(t, *batches)
 
 		changeOutside(t, repo, rene, id, "markeroutside")
-		require.NoError(t, c.bugs.syncAll(nil))
+		require.NoError(t, c.bugs.syncAll())
 		// the loaded copy is brought up to date, nothing is read from scratch
 		require.Zero(t, *reads)
 		require.Equal(t, 1, *refreshes)
-		require.Equal(t, 1, *batches)
 		require.Equal(t, []observerEvent{{bug.Typename, id}}, obs.updated)
-		require.Equal(t, 2, lenComments(t, c, id))
-		require.Equal(t, []entity.Id{id}, searchBugs(t, c, "markeroutside"))
+		require.Len(t, messagesOf(t, c, id), 2)
+		require.Contains(t, messagesOf(t, c, id), "markeroutside")
 		require.Len(t, views[1].Snapshot().Comments, 2)
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 	})
 
-	t.Run("a change from outside to an entity not loaded is synced, reading only that entity", func(t *testing.T) {
+	t.Run("a change from outside to an entity not loaded is synced, reading nothing", func(t *testing.T) {
 		repo := repotest.NewGoGitRepo(t, false)
 		c, rene := newTestCacheWithUser(t, repo)
 		var ids []entity.Id
@@ -378,126 +242,18 @@ func TestSubCacheDerived(t *testing.T) {
 
 		obs := &observer{}
 		require.NoError(t, c.registerObserver("repotest", bug.Typename, obs))
-		reads, refreshes, batches := counted(c.bugs)
+		reads, refreshes := counted(c.bugs)
 
 		changeOutside(t, repo, rene, ids[1], "markeroutside")
-		require.NoError(t, c.bugs.syncAll(nil))
-		require.Equal(t, 1, *reads)
+		require.NoError(t, c.bugs.syncAll())
+		require.Zero(t, *reads)
 		require.Zero(t, *refreshes)
-		require.Equal(t, 1, *batches)
 		require.Equal(t, []observerEvent{{bug.Typename, ids[1]}}, obs.updated)
 		require.Empty(t, obs.created)
 		require.Empty(t, obs.removed)
-		require.Equal(t, 2, lenComments(t, c, ids[1]))
 		require.Empty(t, c.bugs.cached)
-		requireDerivedBuiltFromRefs(t, repo, c)
-	})
-
-	t.Run("many changes from outside are applied in a few batches", func(t *testing.T) {
-		repo := repotest.NewGoGitRepo(t, false)
-		c, rene := newTestCacheWithUser(t, repo)
-
-		// more than twice the batch size, and not a multiple of it
-		count := 2*syncBatchSize + 1
-		for i := 0; i < count; i++ {
-			b, _, err := bug.Create(rene, time.Now().Unix(), "title", "message", nil, nil)
-			require.NoError(t, err)
-			require.NoError(t, b.Commit(t.Context(), repo))
-		}
-
-		obs := &observer{}
-		require.NoError(t, c.registerObserver("repotest", bug.Typename, obs))
-		reads, _, batches := counted(c.bugs)
-
-		require.NoError(t, c.bugs.syncAll(nil))
-		require.Equal(t, count, *reads)
-		require.Equal(t, 3, *batches)
-		require.Len(t, obs.created, count)
-		requireDerivedBuiltFromRefs(t, repo, c)
-	})
-
-	t.Run("an index behind is repaired, the excerpts left as they are", func(t *testing.T) {
-		repo := repotest.NewGoGitRepo(t, false)
-		c, _ := newTestCacheWithUser(t, repo)
-		b, _, err := c.Bugs().New(t.Context(), "title", "markerindexed")
-		require.NoError(t, err)
-		require.NoError(t, b.Commit(t.Context()))
-
-		clearBugIndex(t, repo)
-
-		obs := &observer{}
-		require.NoError(t, c.registerObserver("repotest", bug.Typename, obs))
-		_, _, batches := counted(c.bugs)
-
-		require.NoError(t, c.bugs.syncAll(nil))
-		require.Equal(t, 1, *batches)
-		require.Equal(t, []entity.Id{b.Id()}, searchBugs(t, c, "markerindexed"))
-		requireDerivedBuiltFromRefs(t, repo, c)
-
-		// the excerpts didn't change
-		require.Equal(t, &observer{}, obs)
-	})
-
-	t.Run("a change synced by another process is read from the index", func(t *testing.T) {
-		repo := repotest.NewGoGitRepo(t, false)
-		c, rene := newTestCacheWithUser(t, repo)
-		b, _, err := c.Bugs().New(t.Context(), "title", "message")
-		require.NoError(t, err)
-		require.NoError(t, b.Commit(t.Context()))
-		id := b.Id()
-		// no loaded copy to bring up to date
-		c.setCacheSize(0)
-
-		// another process sees the change first, and updates the index
-		changeOutside(t, repo, rene, id, "markeroutside")
-		other := NewRepoCacheBug(repo, c.getResolvers, c.GetUserIdentity)
-		require.NoError(t, other.syncAll(nil))
-
-		obs := &observer{}
-		require.NoError(t, c.registerObserver("repotest", bug.Typename, obs))
-		reads, refreshes, batches := counted(c.bugs)
-
-		require.NoError(t, c.bugs.syncAll(nil))
-		require.Zero(t, *reads)
-		require.Zero(t, *refreshes)
-		require.Zero(t, *batches)
-		require.Equal(t, []observerEvent{{bug.Typename, id}}, obs.updated)
-		require.Equal(t, 2, lenComments(t, c, id))
-		require.Equal(t, []entity.Id{id}, searchBugs(t, c, "markeroutside"))
-		requireDerivedBuiltFromRefs(t, repo, c)
-	})
-
-	t.Run("excerpts behind are repaired, the index left as it is", func(t *testing.T) {
-		repo := repotest.NewGoGitRepo(t, false)
-		c, _ := newTestCacheWithUser(t, repo)
-		b, _, err := c.Bugs().New(t.Context(), "title", "message")
-		require.NoError(t, err)
-		require.NoError(t, b.Commit(t.Context()))
-
-		older := c.bugs.excerpts[b.Id()]
-		olderCommit := c.bugs.builtFrom[b.Id()]
-		_, _, err = b.AddComment(t.Context(), "comment")
-		require.NoError(t, err)
-		require.NoError(t, b.Commit(t.Context()))
-
-		// put back the excerpt from before the commit
-		c.bugs.muMaps.Lock()
-		c.bugs.excerpts[b.Id()] = older
-		c.bugs.builtFrom[b.Id()] = olderCommit
-		c.bugs.muMaps.Unlock()
-
-		obs := &observer{}
-		require.NoError(t, c.registerObserver("repotest", bug.Typename, obs))
-		reads, refreshes, batches := counted(c.bugs)
-
-		// the loaded copy is at the reference already: nothing is read
-		require.NoError(t, c.bugs.syncAll(nil))
-		require.Zero(t, *reads)
-		require.Zero(t, *refreshes)
-		require.Zero(t, *batches)
-		require.Equal(t, []observerEvent{{bug.Typename, b.Id()}}, obs.updated)
-		require.Equal(t, 2, lenComments(t, c, b.Id()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
+		require.Len(t, messagesOf(t, c, ids[1]), 2)
 	})
 
 	t.Run("changes fetched outside git-bug are picked up on load", func(t *testing.T) {
@@ -511,7 +267,7 @@ func TestSubCacheDerived(t *testing.T) {
 
 		cacheB := openTestRepoCache(t, repoB)
 		require.NoError(t, cacheB.Pull(t.Context(), "origin"))
-		require.Equal(t, 1, lenComments(t, cacheB, b.Id()))
+		require.Len(t, messagesOf(t, cacheB, b.Id()), 1)
 		require.NoError(t, cacheB.Close())
 
 		// A changes the bug, and B gets it with no git-bug command: what a fetch
@@ -541,9 +297,9 @@ func TestSubCacheDerived(t *testing.T) {
 		}
 
 		cacheB = createTestRepoCacheNoEvents(t, repoB)
-		require.Equal(t, 2, lenComments(t, cacheB, b.Id()))
-		require.Equal(t, []entity.Id{b.Id()}, searchBugs(t, cacheB, "markeroutside"))
-		requireDerivedBuiltFromRefs(t, repoB, cacheB)
+		require.Len(t, messagesOf(t, cacheB, b.Id()), 2)
+		require.Contains(t, messagesOf(t, cacheB, b.Id()), "markeroutside")
+		requireSeenAtRefs(t, repoB, cacheB)
 	})
 
 	t.Run("merged", func(t *testing.T) {
@@ -558,7 +314,7 @@ func TestSubCacheDerived(t *testing.T) {
 		_, err = cacheA.Push(t.Context(), "origin")
 		require.NoError(t, err)
 		require.NoError(t, cacheB.Pull(t.Context(), "origin"))
-		requireDerivedBuiltFromRefs(t, repoB, cacheB)
+		requireSeenAtRefs(t, repoB, cacheB)
 
 		// as updated
 		_, _, err = b.AddComment(t.Context(), "markerpulled")
@@ -567,8 +323,8 @@ func TestSubCacheDerived(t *testing.T) {
 		_, err = cacheA.Push(t.Context(), "origin")
 		require.NoError(t, err)
 		require.NoError(t, cacheB.Pull(t.Context(), "origin"))
-		require.Equal(t, []entity.Id{b.Id()}, searchBugs(t, cacheB, "markerpulled"))
-		requireDerivedBuiltFromRefs(t, repoB, cacheB)
+		require.Contains(t, messagesOf(t, cacheB, b.Id()), "markerpulled")
+		requireSeenAtRefs(t, repoB, cacheB)
 	})
 
 	t.Run("removed", func(t *testing.T) {
@@ -582,13 +338,13 @@ func TestSubCacheDerived(t *testing.T) {
 		require.NoError(t, created.Commit(t.Context()))
 
 		require.NoError(t, c.Bugs().Remove(t.Context(), b1.Id().String()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 
 		require.NoError(t, c.RemoveAll(t.Context()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 	})
 
-	t.Run("a loaded copy without derived state is dropped once removed", func(t *testing.T) {
+	t.Run("a loaded copy not synced yet is dropped once removed", func(t *testing.T) {
 		repo := repotest.NewGoGitRepo(t, false)
 		c, rene := newTestCacheWithUser(t, repo)
 
@@ -603,7 +359,7 @@ func TestSubCacheDerived(t *testing.T) {
 		require.NotContains(t, c.bugs.cached, b.Id())
 		_, err = c.Bugs().Resolve(t.Context(), b.Id())
 		require.True(t, entity.IsErrNotFound(err))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("a missing author is not a removal", func(t *testing.T) {
@@ -616,21 +372,21 @@ func TestSubCacheDerived(t *testing.T) {
 		b, _, err := bug.Create(author, time.Now().Unix(), "title", "message", nil, nil)
 		require.NoError(t, err)
 		require.NoError(t, b.Commit(t.Context(), repo))
-		require.NoError(t, c.identities.syncAll(nil))
-		require.NoError(t, c.bugs.syncAll(nil))
+		require.NoError(t, c.identities.syncAll())
+		require.NoError(t, c.bugs.syncAll())
 
-		// the author goes away, and the bug needs reading again
+		// the author goes away, and the loaded bug is behind a change of theirs
+		require.Len(t, messagesOf(t, c, b.Id()), 1)
+		changeOutside(t, repo, author, b.Id(), "comment")
 		require.NoError(t, repo.RemoveRef(t.Context(), identity.Namespace, author.Id().String()))
-		require.NoError(t, c.identities.syncAll(nil))
-		clearBugIndex(t, repo)
+		require.NoError(t, c.identities.syncAll())
 
 		obs := &observer{}
 		require.NoError(t, c.registerObserver("repotest", bug.Typename, obs))
 
-		require.Error(t, c.bugs.syncAll(nil))
+		require.Error(t, c.bugs.syncAll())
 		require.Empty(t, obs.removed)
-		_, err = c.Bugs().ResolveExcerpt(b.Id())
-		require.NoError(t, err)
+		require.Contains(t, c.Bugs().AllIds(), b.Id())
 	})
 
 	t.Run("concurrent resolves of an entity not loaded read it once", func(t *testing.T) {
@@ -698,21 +454,21 @@ func TestSubCacheDerived(t *testing.T) {
 		_, _, err = evicted.AddComment(t.Context(), "comment")
 		require.NoError(t, err)
 		require.NoError(t, evicted.Commit(t.Context()))
-		require.Equal(t, 2, lenComments(t, c, evicted.Id()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Len(t, messagesOf(t, c, evicted.Id()), 2)
+		requireSeenAtRefs(t, repo, c)
 
 		// the loaded copy was brought up to date by that commit's sync
 		require.Len(t, loaded.Snapshot().Comments, 2)
 		require.NoError(t, loaded.CommitAsNeeded(t.Context()))
-		require.Equal(t, 2, lenComments(t, c, evicted.Id()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Len(t, messagesOf(t, c, evicted.Id()), 2)
+		requireSeenAtRefs(t, repo, c)
 
 		// its own commits land on top
 		_, _, err = loaded.AddComment(t.Context(), "another")
 		require.NoError(t, err)
 		require.NoError(t, loaded.Commit(t.Context()))
-		require.Equal(t, 3, lenComments(t, c, evicted.Id()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Len(t, messagesOf(t, c, evicted.Id()), 3)
+		requireSeenAtRefs(t, repo, c)
 
 		// the evicted copy is now behind, which its next commit catches up on
 		require.Len(t, evicted.Snapshot().Comments, 2)
@@ -720,8 +476,8 @@ func TestSubCacheDerived(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, evicted.Commit(t.Context()))
 		require.Equal(t, []string{"message", "comment", "another", "last"}, commentMessages(evicted.Snapshot()))
-		require.Equal(t, 4, lenComments(t, c, evicted.Id()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Len(t, messagesOf(t, c, evicted.Id()), 4)
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("an evicted copy committing with none loaded becomes the loaded one", func(t *testing.T) {
@@ -743,7 +499,7 @@ func TestSubCacheDerived(t *testing.T) {
 		require.Same(t, evicted.shared, c.bugs.cached[evicted.Id()])
 		// still within the size, the other one going
 		require.NotContains(t, c.bugs.cached, other.Id())
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 
 		resolved, err := c.Bugs().Resolve(t.Context(), evicted.Id())
 		require.NoError(t, err)
@@ -759,35 +515,13 @@ func TestSubCacheDerived(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, b.Commit(t.Context()))
 		require.NotContains(t, c.bugs.cached, b.Id())
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 
 		_, _, err = b.AddComment(t.Context(), "comment")
 		require.NoError(t, err)
 		require.NoError(t, b.Commit(t.Context()))
-		require.Equal(t, 2, lenComments(t, c, b.Id()))
-		requireDerivedBuiltFromRefs(t, repo, c)
-	})
-
-	t.Run("synced from git while a loaded copy has pending changes", func(t *testing.T) {
-		repo := repotest.NewGoGitRepo(t, false)
-		c, _ := newTestCacheWithUser(t, repo)
-		b, _, err := c.Bugs().New(t.Context(), "title", "message")
-		require.NoError(t, err)
-		require.NoError(t, b.Commit(t.Context()))
-		_, _, err = b.AddComment(t.Context(), "markerpending")
-		require.NoError(t, err)
-
-		clearBugIndex(t, repo)
-		require.NoError(t, c.bugs.syncAll(nil))
-		require.Equal(t, 1, lenComments(t, c, b.Id()))
-		require.Empty(t, searchBugs(t, c, "markerpending"))
-		requireDerivedBuiltFromRefs(t, repo, c)
-
-		// the loaded copy is untouched, and its commit is followed
-		require.True(t, b.NeedCommit())
-		require.NoError(t, b.Commit(t.Context()))
-		require.Equal(t, []entity.Id{b.Id()}, searchBugs(t, c, "markerpending"))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Len(t, messagesOf(t, c, b.Id()), 2)
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("pending changes on a loaded copy don't hold back a commit", func(t *testing.T) {
@@ -808,18 +542,18 @@ func TestSubCacheDerived(t *testing.T) {
 		require.NoError(t, other.Commit(t.Context(), repo))
 		c.bugs.onCommit(b.shared)
 
-		require.Equal(t, []entity.Id{b.Id()}, searchBugs(t, c, "markercommitted"))
-		require.Empty(t, searchBugs(t, c, "markerpending"))
+		require.Contains(t, messagesOf(t, c, b.Id()), "markercommitted")
+		require.NotContains(t, messagesOf(t, c, b.Id()), "markerpending")
 		require.True(t, b.NeedCommit())
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 
 		// the loaded copy was brought up to date: the pending changes come after
 		// the committed ones, and commit on top of them
 		require.Equal(t, []string{"message", "markercommitted", "markerpending"}, commentMessages(b.Snapshot()))
 		require.NoError(t, b.Commit(t.Context()))
 		require.Equal(t, []string{"message", "markercommitted", "markerpending"}, commentsInGit(t, repo, b.Id()))
-		require.Equal(t, []entity.Id{b.Id()}, searchBugs(t, c, "markerpending"))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Contains(t, messagesOf(t, c, b.Id()), "markerpending")
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("a repeated or late callback changes nothing", func(t *testing.T) {
@@ -837,8 +571,8 @@ func TestSubCacheDerived(t *testing.T) {
 
 		c.bugs.onCommit(b.shared)
 		require.Empty(t, obs.updated)
-		require.Equal(t, 2, lenComments(t, c, b.Id()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Len(t, messagesOf(t, c, b.Id()), 2)
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("a late callback doesn't resurrect a removed entity", func(t *testing.T) {
@@ -856,7 +590,7 @@ func TestSubCacheDerived(t *testing.T) {
 		require.NotContains(t, c.bugs.cached, b.Id())
 		require.Empty(t, obs.created)
 		require.Empty(t, obs.updated)
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("an entity removed outside the cache is dropped", func(t *testing.T) {
@@ -873,22 +607,8 @@ func TestSubCacheDerived(t *testing.T) {
 		require.NoError(t, c.bugs.sync(b.Id()))
 		require.Equal(t, []observerEvent{{bug.Typename, b.Id()}}, obs.removed)
 
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 		require.NotContains(t, c.bugs.cached, b.Id())
-	})
-
-	t.Run("a search hit without excerpt is skipped", func(t *testing.T) {
-		repo := repotest.NewGoGitRepo(t, false)
-		c, _ := newTestCacheWithUser(t, repo)
-
-		// the index is written before the excerpt is published
-		index, err := repo.GetIndex(bug.Namespace, formatVersion)
-		require.NoError(t, err)
-		batch := index.NewBatch()
-		require.NoError(t, batch.Set("notyetpublished", "1111111111111111111111111111111111111111", []byte(`{}`), []string{"markerahead"}))
-		require.NoError(t, batch.Apply(t.Context()))
-
-		require.Empty(t, searchBugs(t, c, "markerahead"))
 	})
 
 	t.Run("nothing is published once closed", func(t *testing.T) {
@@ -910,7 +630,7 @@ func TestSubCacheDerived(t *testing.T) {
 		require.NoError(t, c.Close())
 
 		require.NoError(t, c.bugs.sync(b.Id()))
-		require.Nil(t, c.bugs.builtFrom)
+		require.Nil(t, c.bugs.seen)
 	})
 
 	t.Run("concurrent commits", func(t *testing.T) {
@@ -940,54 +660,43 @@ func TestSubCacheDerived(t *testing.T) {
 			require.NoError(t, err)
 		}
 
-		// the derived state holds the last commit, and all of its content
-		require.Equal(t, count+1, lenComments(t, c, b.Id()))
+		// the cache holds the last commit, and all of its content
+		require.Len(t, messagesOf(t, c, b.Id()), count+1)
 		for i := 0; i < count; i++ {
-			require.Equal(t, []entity.Id{b.Id()}, searchBugs(t, c, fmt.Sprintf("marker%d", i)))
+			require.Contains(t, messagesOf(t, c, b.Id()), fmt.Sprintf("marker%d", i))
 		}
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 	})
 }
 
-// listHookRepo calls onList, if set, each time the bug refs are listed,
-// onGetIndex, if set, each time the index of a namespace is opened, and
-// onSearch, if set, before each search of an index.
+// listHookRepo calls onList, if set, each time the bug refs are listed, and
+// onLookup, if set, before each listing or lookup of the refs of a namespace.
 type listHookRepo struct {
 	repository.Repo
-	onList     func() error
-	onGetIndex func(namespace string) error
-	onSearch   func()
-}
-
-func (r *listHookRepo) GetIndex(namespace string, version uint) (repository.Index, error) {
-	if r.onGetIndex != nil {
-		if err := r.onGetIndex(namespace); err != nil {
-			return nil, err
-		}
-	}
-	index, err := r.Repo.GetIndex(namespace, version)
-	if err != nil || r.onSearch == nil {
-		return index, err
-	}
-	return searchHookIndex{Index: index, onSearch: r.onSearch}, nil
-}
-
-type searchHookIndex struct {
-	repository.Index
-	onSearch func()
-}
-
-func (i searchHookIndex) Search(ctx context.Context, phrases []string) ([]string, error) {
-	i.onSearch()
-	return i.Index.Search(ctx, phrases)
+	onList   func() error
+	onLookup func(namespace string) error
 }
 
 func (r *listHookRepo) ListRefs(ctx context.Context, namespace string) (map[string]repository.Hash, error) {
+	if r.onLookup != nil {
+		if err := r.onLookup(namespace); err != nil {
+			return nil, err
+		}
+	}
 	refs, err := r.Repo.ListRefs(ctx, namespace)
 	if err == nil && namespace == bug.Namespace && r.onList != nil {
 		err = r.onList()
 	}
 	return refs, err
+}
+
+func (r *listHookRepo) ResolveRef(ctx context.Context, namespace, key string) (repository.Hash, error) {
+	if r.onLookup != nil {
+		if err := r.onLookup(namespace); err != nil {
+			return "", err
+		}
+	}
+	return r.Repo.ResolveRef(ctx, namespace, key)
 }
 
 // chanSource is a change source reporting what the test sends on it.
@@ -1062,10 +771,21 @@ func TestSubCacheWorker(t *testing.T) {
 		require.NoError(t, b.Commit(t.Context(), repo))
 		return b.Id()
 	}
-	hasExcerpt := func(t *testing.T, c *RepoCache, id entity.Id) bool {
+	knows := func(c *RepoCache, id entity.Id) bool {
+		return slices.Contains(c.Bugs().AllIds(), id)
+	}
+	// loadUnreadable has the cache load a bug, and then changes it outside in a
+	// way that can't be read: by an author whose identity isn't in the repository
+	// yet, returned for the test to commit
+	loadUnreadable := func(t *testing.T, repo repository.Repo, c *RepoCache, rene identity.Interface) (entity.Id, *identity.Identity) {
 		t.Helper()
-		_, err := c.Bugs().ResolveExcerpt(id)
-		return err == nil
+		id := createOutside(t, repo, rene)
+		require.NoError(t, c.bugs.sync(id))
+		require.Len(t, messagesOf(t, c, id), 1)
+		author, err := identity.NewIdentity(repo, "Blaise Pascal", "blaise@pascal.fr")
+		require.NoError(t, err)
+		changeOutside(t, repo, author, id, "unreadable")
+		return id, author
 	}
 	workerErr := func(c *RepoCache) error {
 		c.bugs.muSyncWorker.Lock()
@@ -1092,8 +812,8 @@ func TestSubCacheWorker(t *testing.T) {
 			time.Sleep(syncInterval)
 			source.changes <- naming(named)
 			synctest.Wait()
-			require.True(t, hasExcerpt(t, c, named))
-			require.False(t, hasExcerpt(t, c, other))
+			require.True(t, knows(c, named))
+			require.False(t, knows(c, other))
 			require.Zero(t, lists.Load())
 		})
 	})
@@ -1109,8 +829,8 @@ func TestSubCacheWorker(t *testing.T) {
 			time.Sleep(syncInterval)
 			source.changes <- repository.Change{}
 			synctest.Wait()
-			require.True(t, hasExcerpt(t, c, first))
-			require.True(t, hasExcerpt(t, c, second))
+			require.True(t, knows(c, first))
+			require.True(t, knows(c, second))
 			require.EqualValues(t, 1, lists.Load())
 		})
 	})
@@ -1128,14 +848,14 @@ func TestSubCacheWorker(t *testing.T) {
 			source.changes <- naming(first)
 			source.changes <- naming(second)
 			synctest.Wait()
-			require.False(t, hasExcerpt(t, c, first))
-			require.False(t, hasExcerpt(t, c, second))
+			require.False(t, knows(c, first))
+			require.False(t, knows(c, second))
 
 			time.Sleep(syncInterval)
 			synctest.Wait()
-			require.True(t, hasExcerpt(t, c, first))
-			require.True(t, hasExcerpt(t, c, second))
-			require.False(t, hasExcerpt(t, c, third))
+			require.True(t, knows(c, first))
+			require.True(t, knows(c, second))
+			require.False(t, knows(c, third))
 			require.Zero(t, lists.Load())
 
 			// an empty change turns the next sync into a full one
@@ -1143,7 +863,7 @@ func TestSubCacheWorker(t *testing.T) {
 			source.changes <- repository.Change{}
 			time.Sleep(syncInterval)
 			synctest.Wait()
-			require.True(t, hasExcerpt(t, c, third))
+			require.True(t, knows(c, third))
 			require.EqualValues(t, 1, lists.Load())
 		})
 	})
@@ -1161,7 +881,7 @@ func TestSubCacheWorker(t *testing.T) {
 				"elsewhere":   {id.String()},
 			}}
 			synctest.Wait()
-			require.False(t, hasExcerpt(t, c, id))
+			require.False(t, knows(c, id))
 			require.Zero(t, lists.Load())
 		})
 	})
@@ -1175,12 +895,12 @@ func TestSubCacheWorker(t *testing.T) {
 
 			for range 3 {
 				c.Bugs().AllIds()
-				searchBugs(t, c, "title")
+				_, _ = c.Bugs().ResolvePrefix(t.Context(), id.String()[:7])
 				time.Sleep(time.Hour)
 			}
 			synctest.Wait()
 			require.Zero(t, lists.Load())
-			require.False(t, hasExcerpt(t, c, id))
+			require.False(t, knows(c, id))
 		})
 	})
 
@@ -1198,12 +918,12 @@ func TestSubCacheWorker(t *testing.T) {
 			time.Sleep(syncInterval)
 			source.changes <- repository.Change{}
 			<-held
-			require.Empty(t, searchBugs(t, c, "title"))
+			require.False(t, knows(c, id))
 			hook.onList = nil
 			close(release)
 
 			synctest.Wait()
-			require.Equal(t, []entity.Id{id}, searchBugs(t, c, "title"))
+			require.True(t, knows(c, id))
 		})
 	})
 
@@ -1249,7 +969,7 @@ func TestSubCacheWorker(t *testing.T) {
 			time.Sleep(syncInterval)
 			synctest.Wait()
 			require.NoError(t, workerErr(c))
-			require.True(t, hasExcerpt(t, c, id))
+			require.True(t, knows(c, id))
 		})
 	})
 
@@ -1257,16 +977,13 @@ func TestSubCacheWorker(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			repo, c, rene, _, source := setup(t)
 
-			// a bug whose author isn't in the repository yet can't be read
-			author, err := identity.NewIdentity(repo, "Blaise Pascal", "blaise@pascal.fr")
-			require.NoError(t, err)
-			failing := createOutside(t, repo, author)
+			failing, author := loadUnreadable(t, repo, c, rene)
 
 			time.Sleep(syncInterval)
 			source.changes <- naming(failing)
 			synctest.Wait()
 			require.Error(t, workerErr(c))
-			require.False(t, hasExcerpt(t, c, failing))
+			require.Len(t, messagesOf(t, c, failing), 1)
 
 			// the change comes before the retry is due, and is served with it
 			require.NoError(t, author.Commit(t.Context(), repo))
@@ -1276,8 +993,8 @@ func TestSubCacheWorker(t *testing.T) {
 			time.Sleep(syncInterval / 2)
 			synctest.Wait()
 			require.NoError(t, workerErr(c))
-			require.True(t, hasExcerpt(t, c, failing))
-			require.True(t, hasExcerpt(t, c, other))
+			require.Len(t, messagesOf(t, c, failing), 2)
+			require.True(t, knows(c, other))
 		})
 	})
 
@@ -1287,10 +1004,7 @@ func TestSubCacheWorker(t *testing.T) {
 			var lists atomic.Int32
 			hook.onList = func() error { lists.Add(1); return nil }
 
-			// a bug whose author isn't in the repository yet can't be read
-			author, err := identity.NewIdentity(repo, "Blaise Pascal", "blaise@pascal.fr")
-			require.NoError(t, err)
-			failing := createOutside(t, repo, author)
+			failing, author := loadUnreadable(t, repo, c, rene)
 			other := createOutside(t, repo, rene)
 
 			time.Sleep(syncInterval)
@@ -1299,8 +1013,8 @@ func TestSubCacheWorker(t *testing.T) {
 			var failed syncEntitiesError
 			require.ErrorAs(t, workerErr(c), &failed)
 			require.Equal(t, []entity.Id{failing}, slices.Collect(maps.Keys(failed)))
-			require.False(t, hasExcerpt(t, c, failing))
-			require.True(t, hasExcerpt(t, c, other))
+			require.Len(t, messagesOf(t, c, failing), 1)
+			require.True(t, knows(c, other))
 			require.Equal(t, int32(1), lists.Load())
 
 			// retried on its own, by id: no listing of every ref
@@ -1308,12 +1022,12 @@ func TestSubCacheWorker(t *testing.T) {
 			time.Sleep(syncInterval)
 			synctest.Wait()
 			require.NoError(t, workerErr(c))
-			require.True(t, hasExcerpt(t, c, failing))
+			require.Len(t, messagesOf(t, c, failing), 2)
 			require.Equal(t, int32(1), lists.Load())
 		})
 	})
 
-	t.Run("an entity that can't be read when loading is a warning, and is retried", func(t *testing.T) {
+	t.Run("an entity that can't be read is listed when loading, and resolved once it can be", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			repo := repository.NewMockRepo()
 			rene, err := identity.NewIdentity(repo, "René Descartes", "rene@descartes.fr")
@@ -1324,25 +1038,14 @@ func TestSubCacheWorker(t *testing.T) {
 			failing := createOutside(t, repo, author)
 			other := createOutside(t, repo, rene)
 
-			// no source: the worker retries on its own
-			c, events := NewRepoCache(repo, nil)
-			var warnings []error
-			for event := range events {
-				require.NoError(t, event.Err)
-				if event.Event == BuildEventWarning {
-					warnings = append(warnings, event.Warning)
-				}
-			}
-			t.Cleanup(func() { require.NoError(t, c.Close()) })
-			require.Len(t, warnings, 1)
-			require.ErrorContains(t, warnings[0], failing.Human())
-			require.False(t, hasExcerpt(t, c, failing))
-			require.True(t, hasExcerpt(t, c, other))
+			c := createTestRepoCacheNoEvents(t, repo)
+			require.True(t, knows(c, failing))
+			require.True(t, knows(c, other))
+			_, err = c.Bugs().Resolve(t.Context(), failing)
+			require.Error(t, err)
 
 			require.NoError(t, author.Commit(t.Context(), repo))
-			time.Sleep(syncInterval)
-			synctest.Wait()
-			require.True(t, hasExcerpt(t, c, failing))
+			require.Len(t, messagesOf(t, c, failing), 1)
 		})
 	})
 
@@ -1350,10 +1053,10 @@ func TestSubCacheWorker(t *testing.T) {
 	// doesn't make it a failed commit, which a retry would duplicate
 	t.Run("a commit whose sync fails succeeds, and is synced by the worker", func(t *testing.T) {
 		for _, tc := range []struct {
-			name       string
-			namespace  string
-			commit     func(t *testing.T, c *RepoCache) entity.Id
-			hasExcerpt func(c *RepoCache, id entity.Id) bool
+			name      string
+			namespace string
+			commit    func(t *testing.T, c *RepoCache) entity.Id
+			knows     func(c *RepoCache, id entity.Id) bool
 		}{
 			{
 				name:      "bug",
@@ -1365,10 +1068,7 @@ func TestSubCacheWorker(t *testing.T) {
 					require.False(t, b.NeedCommit())
 					return b.Id()
 				},
-				hasExcerpt: func(c *RepoCache, id entity.Id) bool {
-					_, err := c.Bugs().ResolveExcerpt(id)
-					return err == nil
-				},
+				knows: knows,
 			},
 			{
 				name:      "new identity",
@@ -1378,9 +1078,8 @@ func TestSubCacheWorker(t *testing.T) {
 					require.NoError(t, err)
 					return i.Id()
 				},
-				hasExcerpt: func(c *RepoCache, id entity.Id) bool {
-					_, err := c.Identities().ResolveExcerpt(id)
-					return err == nil
+				knows: func(c *RepoCache, id entity.Id) bool {
+					return slices.Contains(c.Identities().AllIds(), id)
 				},
 			},
 		} {
@@ -1389,10 +1088,10 @@ func TestSubCacheWorker(t *testing.T) {
 					repo, c, _, hook, _ := setup(t)
 					// the sync of the commit fails, and the first one of the
 					// worker
-					var opened atomic.Int32
-					hook.onGetIndex = func(namespace string) error {
-						if namespace == tc.namespace && opened.Add(1) <= 2 {
-							return errors.New("index unavailable")
+					var lookups atomic.Int32
+					hook.onLookup = func(namespace string) error {
+						if namespace == tc.namespace && lookups.Add(1) <= 2 {
+							return errors.New("refs unavailable")
 						}
 						return nil
 					}
@@ -1400,16 +1099,16 @@ func TestSubCacheWorker(t *testing.T) {
 					id := tc.commit(t, c)
 					_, err := repo.ResolveRef(t.Context(), tc.namespace, id.String())
 					require.NoError(t, err)
-					require.False(t, tc.hasExcerpt(c, id))
+					require.False(t, tc.knows(c, id))
 
 					time.Sleep(syncInterval)
 					synctest.Wait()
-					require.False(t, tc.hasExcerpt(c, id))
+					require.False(t, tc.knows(c, id))
 
 					// retried on its own, with no change reported
 					time.Sleep(syncInterval)
 					synctest.Wait()
-					require.True(t, tc.hasExcerpt(c, id))
+					require.True(t, tc.knows(c, id))
 				})
 			})
 		}
@@ -1419,38 +1118,39 @@ func TestSubCacheWorker(t *testing.T) {
 		for _, tc := range []struct {
 			name string
 			// do changes git, calling fail right before the call whose sync
-			// fails, and returns the bug to check, and whether it should have
-			// an excerpt once synced
-			do func(t *testing.T, repo repository.Repo, c *RepoCache, rene *IdentityCache, fail func()) (entity.Id, bool)
+			// fails, with the number of lookups that call makes before its
+			// sync, and returns the bug to check, and whether the cache should
+			// know of it once synced
+			do func(t *testing.T, repo repository.Repo, c *RepoCache, rene *IdentityCache, fail func(before int32)) (entity.Id, bool)
 		}{
 			{
 				name: "remove",
-				do: func(t *testing.T, repo repository.Repo, c *RepoCache, rene *IdentityCache, fail func()) (entity.Id, bool) {
+				do: func(t *testing.T, repo repository.Repo, c *RepoCache, rene *IdentityCache, fail func(before int32)) (entity.Id, bool) {
 					b, _, err := c.Bugs().New(t.Context(), "title", "message")
 					require.NoError(t, err)
 					require.NoError(t, b.Commit(t.Context()))
-					fail()
+					fail(0)
 					require.NoError(t, c.Bugs().Remove(t.Context(), b.Id().String()))
 					return b.Id(), false
 				},
 			},
 			{
 				name: "remove all",
-				do: func(t *testing.T, repo repository.Repo, c *RepoCache, rene *IdentityCache, fail func()) (entity.Id, bool) {
+				do: func(t *testing.T, repo repository.Repo, c *RepoCache, rene *IdentityCache, fail func(before int32)) (entity.Id, bool) {
 					b, _, err := c.Bugs().New(t.Context(), "title", "message")
 					require.NoError(t, err)
 					require.NoError(t, b.Commit(t.Context()))
-					fail()
+					fail(1)
 					require.NoError(t, c.RemoveAll(t.Context()))
 					return b.Id(), false
 				},
 			},
 			{
 				name: "merge",
-				do: func(t *testing.T, repo repository.Repo, c *RepoCache, rene *IdentityCache, fail func()) (entity.Id, bool) {
+				do: func(t *testing.T, repo repository.Repo, c *RepoCache, rene *IdentityCache, fail func(before int32)) (entity.Id, bool) {
 					// picked up by the sync ending the merge
 					id := createOutside(t, repo, rene)
-					fail()
+					fail(0)
 					for result := range c.MergeAll(t.Context(), "origin") {
 						require.NoError(t, result.Err)
 					}
@@ -1461,23 +1161,22 @@ func TestSubCacheWorker(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					repo, c, rene, hook, _ := setup(t)
-					// the next opening of the bug index fails
-					fail := func() {
-						var opened atomic.Int32
-						hook.onGetIndex = func(namespace string) error {
-							if namespace == bug.Namespace && opened.Add(1) == 1 {
-								return errors.New("index unavailable")
+					fail := func(before int32) {
+						var lookups atomic.Int32
+						hook.onLookup = func(namespace string) error {
+							if namespace == bug.Namespace && lookups.Add(1) == before+1 {
+								return errors.New("refs unavailable")
 							}
 							return nil
 						}
 					}
 
 					id, want := tc.do(t, repo, c, rene, fail)
-					require.Equal(t, !want, hasExcerpt(t, c, id))
+					require.Equal(t, !want, knows(c, id))
 
 					time.Sleep(syncInterval)
 					synctest.Wait()
-					require.Equal(t, want, hasExcerpt(t, c, id))
+					require.Equal(t, want, knows(c, id))
 				})
 			})
 		}
@@ -1533,8 +1232,7 @@ func TestSubCacheWorker(t *testing.T) {
 	})
 
 	// with a real repository and its own sources, outside of a bubble as
-	// database/sql and the sources run goroutines of their own: a bug modified
-	// outside of the cache shows up with nothing reading
+	// the sources run goroutines of their own: a bug modified outside of the cache shows up with nothing reading
 	for name, source := range map[string]func(gitDir string) repository.ChangeSource{
 		"watch": repository.NewWatchSource,
 		"poll": func(gitDir string) repository.ChangeSource {
@@ -1555,10 +1253,10 @@ func TestSubCacheWorker(t *testing.T) {
 			require.NoError(t, other.Commit(t.Context(), repo))
 
 			require.Eventually(t, func() bool {
-				return lenComments(t, c, b.Id()) == 2
+				return len(messagesOf(t, c, b.Id())) == 2
 			}, 5*time.Second, 20*time.Millisecond)
-			require.Equal(t, []entity.Id{b.Id()}, searchBugs(t, c, "markeroutside"))
-			requireDerivedBuiltFromRefs(t, repo, c)
+			require.Contains(t, messagesOf(t, c, b.Id()), "markeroutside")
+			requireSeenAtRefs(t, repo, c)
 		})
 	}
 
@@ -1581,7 +1279,6 @@ func TestSubCacheWorker(t *testing.T) {
 				RepoConfig:  config,
 				RepoKeyring: repository.NewRepoKeyring(keyring.NewArrayKeyring(nil)),
 				RepoStorage: repository.NewRepoStorage(storage),
-				RepoIndex:   repository.NewSqliteIndex(filepath.Join(storage.Root(), "index.db")),
 				RepoData:    git,
 				RepoBrowse:  git,
 				RepoClock:   repository.NewPersistedClocks(storage),
@@ -1599,7 +1296,7 @@ func TestSubCacheWorker(t *testing.T) {
 		hasComments := func(t *testing.T, c *RepoCache, id entity.Id, count int) {
 			t.Helper()
 			require.Eventually(t, func() bool {
-				return lenComments(t, c, id) == count
+				return len(messagesOf(t, c, id)) == count
 			}, 5*time.Second, 20*time.Millisecond)
 		}
 
@@ -1630,11 +1327,11 @@ func TestSubCacheWorker(t *testing.T) {
 
 		for _, c := range []*RepoCache{first, second} {
 			hasComments(t, c, id, 3)
-			require.Equal(t, []entity.Id{id}, searchBugs(t, c, "markerfirst"))
-			require.Equal(t, []entity.Id{id}, searchBugs(t, c, "markersecond"))
+			require.Contains(t, messagesOf(t, c, id), "markerfirst")
+			require.Contains(t, messagesOf(t, c, id), "markersecond")
 		}
-		requireDerivedBuiltFromRefs(t, repo, first)
-		requireDerivedBuiltFromRefs(t, otherRepo, second)
+		requireSeenAtRefs(t, repo, first)
+		requireSeenAtRefs(t, otherRepo, second)
 
 		require.NoError(t, second.Close())
 
@@ -1642,8 +1339,8 @@ func TestSubCacheWorker(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, inFirst.Commit(t.Context()))
 		hasComments(t, first, id, 4)
-		require.Equal(t, []entity.Id{id}, searchBugs(t, first, "markerafter"))
-		requireDerivedBuiltFromRefs(t, repo, first)
+		require.Contains(t, messagesOf(t, first, id), "markerafter")
+		requireSeenAtRefs(t, repo, first)
 	})
 }
 
@@ -1690,7 +1387,7 @@ func BenchmarkSync(b *testing.B) {
 
 	b.Run("sync all, nothing to do", func(b *testing.B) {
 		for b.Loop() {
-			require.NoError(b, c.bugs.syncAll(nil))
+			require.NoError(b, c.bugs.syncAll())
 		}
 	})
 
@@ -1705,54 +1402,66 @@ func BenchmarkSync(b *testing.B) {
 	})
 }
 
-// A search in progress doesn't hold back a sync, nor the readers behind it.
-func TestQueryDoesntBlockSyncs(t *testing.T) {
-	repo := repository.NewMockRepo()
-	hook := &listHookRepo{Repo: repo}
-	c, err := NewRepoCacheNoEvents(hook, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, c.Close()) })
-	rene, err := c.Identities().New(t.Context(), "René Descartes", "rene@descartes.fr")
-	require.NoError(t, err)
+// slowUpdateRepo holds an update of a bug ref, if onUpdate is set.
+type slowUpdateRepo struct {
+	repository.Repo
+	onUpdate func()
+}
 
-	searching := make(chan struct{})
-	released := make(chan struct{})
+func (r *slowUpdateRepo) UpdateRef(ctx context.Context, namespace, key string, previous, next repository.Hash) error {
+	if namespace == bug.Namespace && r.onUpdate != nil {
+		r.onUpdate()
+	}
+	return r.Repo.UpdateRef(ctx, namespace, key, previous, next)
+}
+
+// A sync meeting a commit in progress waits for it, but doesn't hold back the
+// readers of the other entities.
+func TestSlowCommitDoesntBlockReaders(t *testing.T) {
+	repo := &slowUpdateRepo{Repo: repository.NewMockRepo()}
+	c, _ := newTestCacheWithUser(t, repo)
+	var bugs []*BugCache
+	for range 2 {
+		b, _, err := c.Bugs().New(t.Context(), "title", "message")
+		require.NoError(t, err)
+		require.NoError(t, b.Commit(t.Context()))
+		bugs = append(bugs, b)
+	}
+	slow, other := bugs[0], bugs[1]
+
+	updating, released := make(chan struct{}), make(chan struct{})
 	release := sync.OnceFunc(func() { close(released) })
-	// before Close, which a search still holding the lock would block
+	// before Close, which a commit still held would block
 	t.Cleanup(release)
-	hook.onSearch = func() {
-		close(searching)
+	repo.onUpdate = func() {
+		close(updating)
 		<-released
 	}
-	queried := make(chan error)
-	go func() {
-		_, err := c.Bugs().Query(t.Context(), &query.Query{
-			Search:         query.Search{"title"},
-			OrderBy:        query.OrderByCreation,
-			OrderDirection: query.OrderDescending,
-		})
-		queried <- err
-	}()
-	<-searching
-
-	// a change made outside, for the sync to apply
-	b, _, err := bug.Create(rene, time.Now().Unix(), "title", "message", nil, nil)
+	_, _, err := slow.AddComment(t.Context(), "slow")
 	require.NoError(t, err)
-	require.NoError(t, b.Commit(t.Context(), repo))
+	committed, synced, resolved := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+	go func() { committed <- slow.Commit(t.Context()) }()
+	<-updating
+	go func() { synced <- c.bugs.syncAll() }()
+	// for the sync to reach the bug being committed: nothing tells when it does
+	time.Sleep(100 * time.Millisecond)
 
-	synced := make(chan error)
-	go func() { synced <- c.bugs.syncAll(nil) }()
+	go func() {
+		_, err := c.Bugs().Resolve(t.Context(), other.Id())
+		resolved <- err
+	}()
 	select {
-	case err := <-synced:
+	case err := <-resolved:
 		require.NoError(t, err)
 	case <-time.After(5 * time.Second):
-		t.Fatal("the sync waits for the search")
+		t.Fatal("reading a bug waits for the commit of another")
 	}
-	_, err = c.Bugs().ResolveExcerpt(b.Id())
-	require.NoError(t, err)
 
 	release()
-	require.NoError(t, <-queried)
+	require.NoError(t, <-committed)
+	require.NoError(t, <-synced)
+	require.Len(t, messagesOf(t, c, slow.Id()), 2)
+	requireSeenAtRefs(t, repo, c)
 }
 
 // A failed load leaves nothing running: the caller gets no cache to close.
@@ -1760,18 +1469,13 @@ func TestFailedLoadLeavesNothingRunning(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// the identities load, the bugs don't
 		hook := &listHookRepo{
-			Repo: repository.NewMockRepo(),
-			onGetIndex: func(namespace string) error {
-				if namespace == bug.Namespace {
-					return errors.New("index unavailable")
-				}
-				return nil
-			},
+			Repo:   repository.NewMockRepo(),
+			onList: func() error { return errors.New("refs unavailable") },
 		}
 		c, err := NewRepoCacheNoEvents(hook, nil)
-		require.ErrorContains(t, err, "index unavailable")
+		require.ErrorContains(t, err, "refs unavailable")
 		require.Nil(t, c)
-		// the repository, and the indexes it opened, are the caller's
+		// the repository is the caller's
 		require.NoError(t, hook.Close())
 		// synctest.Test fails if a goroutine of the bubble is left blocked
 	})
@@ -1790,7 +1494,7 @@ func TestSettersDontRace(t *testing.T) {
 				require.NoError(t, c.SetUserIdentity(t.Context(), rene))
 			},
 			read: func(t *testing.T, c *RepoCache, rene *IdentityCache) {
-				_, err := c.GetUserIdentityExcerpt()
+				_, err := c.GetUserIdentity(t.Context())
 				require.NoError(t, err)
 			},
 		},

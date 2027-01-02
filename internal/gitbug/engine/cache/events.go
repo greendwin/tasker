@@ -12,14 +12,6 @@ type BuildEventType int
 
 const (
 	_ BuildEventType = iota
-	// BuildEventCacheIsBuilt signal that the cache is being built (aka, not skipped)
-	BuildEventCacheIsBuilt
-	// BuildEventStarted signal the beginning of a cache build for an entity
-	BuildEventStarted
-	// BuildEventProgress signal progress in the cache building for an entity
-	BuildEventProgress
-	// BuildEventFinished signal the end of a cache build for an entity
-	BuildEventFinished
 	// BuildEventWarning signal a problem that doesn't prevent using the cache,
 	// carried in Warning
 	BuildEventWarning
@@ -33,10 +25,6 @@ type BuildEvent struct {
 	Typename string
 	// Event is the type of the event.
 	Event BuildEventType
-	// Total is the total number of elements being built. Set if Event is BuildEventStarted.
-	Total int64
-	// Progress is the current count of processed elements. Set if Event is BuildEventProgress.
-	Progress int64
 	// Warning is the problem signaled. Set if Event is BuildEventWarning.
 	Warning error
 }

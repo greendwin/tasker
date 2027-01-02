@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,13 +17,11 @@ import (
 	"github.com/greendwin/tasker/internal/gitbug/engine/cache"
 	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
 	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
 	// oldNamespace is git-bug's own namespace, where git-bug keeps its
-	// on-disk index inside the git directory. An import by move merges the
+	// files inside the git directory. An import by move merges the
 	// remotes' tickets through a git-bug cache there, as git-bug's pull would.
 	oldNamespace = "git-bug"
 	// boardNamespace is the board's local storage, <gitdir>/tasker.
@@ -129,6 +129,7 @@ func unimportedTickets(ctx context.Context, objects *repository.GoGitRepo, gitDi
 // openBoard: it puts the board on ref over o's objects, refuses newer
 // identities and loads the cache. It closes o.repo on failure.
 func openBoardOn(o repoObjects, ref *boardRef, source func(gitDir string) repository.ChangeSource) (*Repo, error) {
+	removeOldIndex(filepath.Join(o.gitDir, boardNamespace), time.Now())
 	storage := newBoardStorage(o.objects, ref)
 	o.composed.RepoData = storage
 	authors, err := storage.ListRefs(context.Background(), "identities")
@@ -154,6 +155,38 @@ func openBoardOn(o repoObjects, ref *boardRef, source func(gitDir string) reposi
 	return r, nil
 }
 
+// oldIndexFile is the SQLite index earlier versions of tasker kept in the
+// board's local storage, and oldIndexAge how long it must have been left
+// unwritten to be removed: an earlier version still running needs it, and one
+// used side by side would build it again at each open.
+const (
+	oldIndexFile = "index-v1.db"
+	oldIndexAge  = 30 * 24 * time.Hour
+)
+
+// removeOldIndex removes the index earlier versions kept in dir, the board's
+// local storage, once none of them writes it any more. It only held what is on
+// the board. Failing to remove it costs disk space only, so that is no error.
+func removeOldIndex(dir string, now time.Time) {
+	path := filepath.Join(dir, oldIndexFile)
+	for _, suffix := range []string{"", "-wal"} {
+		info, err := os.Stat(path + suffix)
+		if suffix != "" && errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil || now.Sub(info.ModTime()) < oldIndexAge {
+			return
+		}
+	}
+	// The database goes first: SQLite drops the other two files if they are
+	// left without it, but a database left without its WAL can miss changes.
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(path + suffix); err != nil && suffix == "" {
+			return
+		}
+	}
+}
+
 // openCache loads the git-bug cache over repo, closing repo on failure. It
 // rebuilds the task clocks first if they are missing or corrupt, so git-bug's
 // own rebuild, which fails on a damaged task, never runs.
@@ -162,51 +195,12 @@ func openCache(repo repository.Repo, gitDir string, source func(gitDir string) r
 		_ = repo.Close()
 		return nil, fmt.Errorf("tasker: rebuilding the task clocks of %s: %w", gitDir, err)
 	}
-	c, err := newCacheRetryingBusy(repo, source(gitDir))
+	c, err := cache.NewRepoCacheNoEvents(repo, source(gitDir))
 	if err != nil {
 		_ = repo.Close()
 		return nil, fmt.Errorf("tasker: loading the task cache of %s: %w", gitDir, err)
 	}
 	return &Repo{cache: c, git: repo}, nil
-}
-
-// newCache is git-bug's cache open, a variable for a test to make it fail.
-var newCache = cache.NewRepoCacheNoEvents
-
-// busyRetries and busyDelay bound the retry of a cache open that fails with
-// SQLITE_BUSY: up to busyRetries more attempts, waiting busyDelay, then twice
-// that, and so on (about 3s in all). Variables for a test to shorten them.
-var (
-	busyRetries = 6
-	busyDelay   = 50 * time.Millisecond
-)
-
-// newCacheRetryingBusy opens the cache, trying again when the open fails with
-// SQLITE_BUSY: two processes building a fresh task index at once can lose the
-// race in git-bug's index, though its own busy timeout should have covered it.
-// A failed attempt leaves nothing to close but the index connection, which
-// repo owns and the next attempt reuses; any other error is returned as is.
-func newCacheRetryingBusy(repo repository.Repo, changes repository.ChangeSource) (*cache.RepoCache, error) {
-	delay := busyDelay
-	for attempt := 0; ; attempt++ {
-		c, err := newCache(repo, changes)
-		if err == nil || !isBusy(err) || attempt >= busyRetries {
-			return c, err
-		}
-		time.Sleep(delay)
-		delay *= 2
-	}
-}
-
-// isBusy reports whether err is SQLite's "database is locked".
-func isBusy(err error) bool {
-	var sqliteErr *sqlite.Error
-	if errors.As(err, &sqliteErr) {
-		return sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY
-	}
-	// An error flattened to text on the way up.
-	msg := err.Error()
-	return strings.Contains(msg, "SQLITE_BUSY") || strings.Contains(msg, "database is locked")
 }
 
 // checkRepoFormat refuses what tasker cannot read.

@@ -68,7 +68,7 @@ func TestViews(t *testing.T) {
 		require.Equal(t, []string{"message", "from a"}, commentMessages(a.Snapshot()))
 		require.Equal(t, []string{"message"}, commentMessages(b.Snapshot()))
 		require.Equal(t, []string{"message"}, commentMessages(created.Snapshot()))
-		require.Equal(t, 1, lenComments(t, c, created.Id()))
+		require.Len(t, messagesOf(t, c, created.Id()), 1)
 
 		_, _, err = b.AddComment(t.Context(), "from b")
 		require.NoError(t, err)
@@ -79,15 +79,15 @@ func TestViews(t *testing.T) {
 		require.NoError(t, a.Commit(t.Context()))
 		require.False(t, a.NeedCommit())
 		require.Equal(t, []string{"message", "from a"}, commentsInGit(t, repo, created.Id()))
-		require.Equal(t, 2, lenComments(t, c, created.Id()))
+		require.Len(t, messagesOf(t, c, created.Id()), 2)
 		require.Equal(t, []string{"message", "from a"}, commentMessages(created.Snapshot()))
 		require.True(t, b.NeedCommit())
 		require.Equal(t, []string{"message", "from a", "from b"}, commentMessages(b.Snapshot()))
 
 		require.NoError(t, b.Commit(t.Context()))
 		require.Equal(t, []string{"message", "from a", "from b"}, commentsInGit(t, repo, created.Id()))
-		require.Equal(t, 3, lenComments(t, c, created.Id()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Len(t, messagesOf(t, c, created.Id()), 3)
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("staged metadata is the view's own", func(t *testing.T) {
@@ -220,7 +220,7 @@ func TestViews(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, commits, 1)
 		require.Equal(t, []string{"message", "comment"}, commentsInGit(t, repo, id))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 
 		// the copy of the view is the loaded one
 		resolved, err := c.Bugs().Resolve(t.Context(), id)
@@ -249,10 +249,10 @@ func TestViews(t *testing.T) {
 		ref, err = repo.ResolveRef(t.Context(), bug.Namespace, b.Id().String())
 		require.NoError(t, err)
 		require.Equal(t, ref, b.LastCommit())
-		require.Equal(t, 3, lenComments(t, c, b.Id()))
-		require.Equal(t, []entity.Id{b.Id()}, searchBugs(t, c, "markeroutside"))
-		require.Equal(t, []entity.Id{b.Id()}, searchBugs(t, c, "markerview"))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Len(t, messagesOf(t, c, b.Id()), 3)
+		require.Contains(t, messagesOf(t, c, b.Id()), "markeroutside")
+		require.Contains(t, messagesOf(t, c, b.Id()), "markerview")
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("a failed commit keeps the staged operations", func(t *testing.T) {
@@ -273,7 +273,7 @@ func TestViews(t *testing.T) {
 		require.True(t, b.NeedCommit())
 		require.Len(t, b.Snapshot().Operations, 4)
 		require.Equal(t, []string{"message", "first"}, commentsInGit(t, repo, b.Id()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 
 		// committing again fails the same way, and nothing gets saved
 		require.Error(t, b.CommitAsNeeded(t.Context()))
@@ -288,7 +288,7 @@ func TestViews(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, other.Commit(t.Context()))
 		require.Equal(t, []string{"message", "first", "other"}, commentsInGit(t, repo, b.Id()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("a commit failed on a transient error succeeds once retried", func(t *testing.T) {
@@ -313,7 +313,7 @@ func TestViews(t *testing.T) {
 		require.False(t, b.NeedCommit())
 		require.Equal(t, []string{"message", "retried"}, commentsInGit(t, repo, b.Id()))
 		require.Equal(t, []string{"message", "retried"}, commentMessages(b.Snapshot()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("a loaded copy follows a reference moved outside on sync", func(t *testing.T) {
@@ -329,11 +329,11 @@ func TestViews(t *testing.T) {
 		require.Equal(t, []string{"message"}, commentMessages(b.Snapshot()))
 
 		// as Load does
-		require.NoError(t, c.bugs.syncAll(nil))
+		require.NoError(t, c.bugs.syncAll())
 		require.Equal(t, []string{"message", "markeroutside"}, commentMessages(b.Snapshot()))
 		require.Equal(t, []string{"message", "markeroutside"}, commentMessages(other.Snapshot()))
-		require.Equal(t, 2, lenComments(t, c, b.Id()))
-		requireDerivedBuiltFromRefs(t, repo, c)
+		require.Len(t, messagesOf(t, c, b.Id()), 2)
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("concurrent views commit independently", func(t *testing.T) {
@@ -370,11 +370,11 @@ func TestViews(t *testing.T) {
 
 		require.Len(t, commentsInGit(t, repo, created.Id()), count+1)
 		require.Len(t, created.Snapshot().Comments, count+1)
-		require.Equal(t, count+1, lenComments(t, c, created.Id()))
+		require.Len(t, messagesOf(t, c, created.Id()), count+1)
 		for i := range count {
-			require.Equal(t, []entity.Id{created.Id()}, searchBugs(t, c, fmt.Sprintf("marker%d", i)))
+			require.Contains(t, messagesOf(t, c, created.Id()), fmt.Sprintf("marker%d", i))
 		}
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("identity views stage their own versions", func(t *testing.T) {
@@ -387,16 +387,13 @@ func TestViews(t *testing.T) {
 		require.Equal(t, "René Descartes, renamed", rene.Name())
 		require.Equal(t, "René Descartes", other.Name())
 
-		// a sync while the rename is pending derives from the committed state
-		require.NoError(t, c.identities.syncAll(nil))
-		excerpt, err := c.Identities().ResolveExcerpt(rene.Id())
+		// a sync while the rename is pending keeps to the committed state
+		require.NoError(t, c.identities.syncAll())
+		synced, err := c.Identities().Resolve(t.Context(), rene.Id())
 		require.NoError(t, err)
-		require.Equal(t, "René Descartes", excerpt.Name)
+		require.Equal(t, "René Descartes", synced.Name())
 
 		require.NoError(t, rene.Commit(t.Context()))
-		excerpt, err = c.Identities().ResolveExcerpt(rene.Id())
-		require.NoError(t, err)
-		require.Equal(t, "René Descartes, renamed", excerpt.Name)
 		resolved, err := c.Identities().Resolve(t.Context(), rene.Id())
 		require.NoError(t, err)
 		require.Equal(t, "René Descartes, renamed", resolved.Name())
@@ -415,9 +412,6 @@ func TestViews(t *testing.T) {
 		require.NoError(t, read.Commit(t.Context(), repo))
 
 		require.NoError(t, c.identities.sync(rene.Id()))
-		excerpt, err := c.Identities().ResolveExcerpt(rene.Id())
-		require.NoError(t, err)
-		require.Equal(t, "René Descartes, renamed", excerpt.Name)
 		resolved, err := c.Identities().Resolve(t.Context(), rene.Id())
 		require.NoError(t, err)
 		require.Equal(t, "René Descartes, renamed", resolved.Name())
@@ -440,7 +434,7 @@ func TestViews(t *testing.T) {
 		resolved, err := c.Identities().Resolve(t.Context(), rene.Id())
 		require.NoError(t, err)
 		require.Equal(t, "René Descartes, renamed", resolved.Name())
-		requireDerivedBuiltFromRefs(t, repo, c)
+		requireSeenAtRefs(t, repo, c)
 	})
 
 	t.Run("the id of a new bug holds while it's committed", func(t *testing.T) {

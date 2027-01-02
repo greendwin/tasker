@@ -214,6 +214,18 @@ func merge[EntityT entity.Interface](ctx context.Context, def Definition, wrappe
 		), id)
 	}
 
+	// The merge commit must come after both of its parents. Reading the remote
+	// Entity witnessed its times, but nothing may have read the local one since it
+	// was received.
+	_, localEditTime, err := readClockNoCheck(ctx, repo, localCommit)
+	if err != nil {
+		return entity.NewMergeError(err, id)
+	}
+	err = witnessClock(repo, fmt.Sprintf(editClockPattern, def.Namespace), localEditTime)
+	if err != nil {
+		return entity.NewMergeError(err, id)
+	}
+
 	editTime, err := incrementClock(ctx, def, repo, editClockPattern)
 	if err != nil {
 		return entity.NewMergeError(err, id)
