@@ -60,6 +60,8 @@ jobs:
           awk -v h="## ${GITHUB_REF_NAME#v} " 'index($0,h)==1 {f=1; next} f && /^## / {exit} f' \
             CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
+          printf '\nSource code of this release: https://github.com/%s/tree/%s (GPL-3.0-or-later).\n' \
+            "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser

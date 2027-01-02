@@ -5,6 +5,11 @@ version: 2
 
 project_name: tasker
 
+# Git-ignored, so the tree stays clean. Fails on a module with no license file.
+before:
+  hooks:
+    - go run ./internal/tools/licenses -o THIRD_PARTY_LICENSES
+
 builds:
   - main: ./cmd/tasker
     binary: tasker
@@ -32,6 +37,12 @@ archives:
         info:
           mtime: "{{ .CommitDate }}"
       - src: CHANGELOG.md
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: LICENSE
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: THIRD_PARTY_LICENSES
         info:
           mtime: "{{ .CommitDate }}"
 
