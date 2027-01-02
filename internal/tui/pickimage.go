@@ -128,23 +128,8 @@ func (m *Model) pickLines(w, h int) []string {
 // to leave room for the size and the date.
 func (m *Model) pickRows(w int) []string {
 	t := &task.Task{}
-	longest := 0
 	for _, f := range m.pick.images {
-		f.File.Name = render.StripControl(f.File.Name)
 		t.Files = append(t.Files, f.File)
-		longest = max(longest, ansi.StringWidth(f.File.Name))
 	}
-	rows := render.FileLines(t, nil, render.NewStyles(false))
-	widest := 0
-	for _, row := range rows {
-		widest = max(widest, ansi.StringWidth(row))
-	}
-	const shortest = 4 // less of a name says nothing
-	if widest <= w || longest <= shortest {
-		return rows
-	}
-	for i := range t.Files {
-		t.Files[i].Name = ansi.Truncate(t.Files[i].Name, max(longest-(widest-w), shortest), "…")
-	}
-	return render.FileLines(t, nil, render.NewStyles(false))
+	return render.FileLinesIn(t, nil, render.NewStyles(false), w)
 }

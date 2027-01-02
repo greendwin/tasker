@@ -36,6 +36,9 @@ type Options struct {
 	// FileState tells where a file of a task in full stands; nil says that
 	// all are here.
 	FileState func(task.File) task.FileState
+	// Width is the cells of a line that a task in full has for a file, whose
+	// name is cut to fit; 0 is no limit.
+	Width int
 }
 
 // List renders the whole tree with closed tasks hidden.

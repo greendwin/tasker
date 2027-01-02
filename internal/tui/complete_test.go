@@ -48,6 +48,13 @@ func TestTagAt(t *testing.T) {
 		{"a#b", 3, 0, 0, false},
 		{"", 0, 0, 0, false},
 		{"#", 1, 1, 1, true},
+		{"!#pl", 4, 2, 4, true},
+		{"!#pl", 2, 2, 4, true},
+		{"!#pl", 1, 0, 0, false},
+		{"!#pl", 0, 0, 0, false},
+		{"a !#", 4, 4, 4, true},
+		{"!pl", 3, 0, 0, false},
+		{"!", 1, 0, 0, false},
 		{"a\u3000#pl", 5, 3, 5, true},
 		{"#pl\u3000b", 3, 1, 3, true},
 		{"#pl\u00a0b", 3, 1, 3, true},
@@ -74,6 +81,9 @@ func TestTagOffers(t *testing.T) {
 		{"lone #", viewAll, false, nil, "#", []string{"plan", "prepare", "todo/ui", "ui"}},
 		{"the other words narrow", viewAll, false, nil, "logout #", []string{"plan", "ui"}},
 		{"spelled already", viewAll, false, nil, "#plan #", []string{"ui"}},
+		{"negated", viewAll, false, nil, "!#p", []string{"plan", "prepare"}},
+		{"negated, the other words narrow", viewAll, false, nil, "logout !#", []string{"plan", "ui"}},
+		{"negated, spelled already", viewAll, false, nil, "#plan !#", []string{"ui"}},
 		{"the view narrows", viewTodo, false, nil, "#", []string{"todo/ui"}},
 		{"no such label", viewAll, false, nil, "#zz", nil},
 		{"no tag", viewAll, false, nil, "p", nil},
@@ -117,6 +127,21 @@ func TestTabCycles(t *testing.T) {
 	wantText(t, m, "#planx")
 	if m.prompt.cycle != nil {
 		t.Errorf("cycle %+v goes on after a typed key", m.prompt.cycle)
+	}
+}
+
+func TestTabCompletesANegatedTag(t *testing.T) {
+	t.Parallel()
+	m := tagPrompt(t, "!#p")
+	send(m, "tab")
+	wantText(t, m, "!#plan")
+	for _, l := range m.lines {
+		if l.Dim || l.TaskID == "" {
+			continue
+		}
+		if slices.Contains(m.src.Board().Tasks[l.TaskID].Labels, "plan") {
+			t.Errorf("%q has the label", l.Text)
+		}
 	}
 }
 

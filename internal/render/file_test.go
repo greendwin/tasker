@@ -143,3 +143,49 @@ func TestDetailColoursLabelsAndFiles(t *testing.T) {
 		t.Errorf("without its colours:\n%s\nwant:\n%s", stripANSI(got), plain)
 	}
 }
+
+// A narrow reader gets the names cut, so that each file stays on one line.
+func TestFileLinesIn(t *testing.T) {
+	t.Parallel()
+
+	files := specFiles()
+	tk := &task.Task{Files: files}
+	away := func(f task.File) task.FileState {
+		if f.Number == 3 {
+			return task.FileAway
+		}
+		return task.FileHere
+	}
+	allAway := func(task.File) task.FileState { return task.FileAway }
+	files[1].Name = "b.png"
+	reason := "not on this machine; tasker sync gets it if the remote still has it"
+	for name, c := range map[string]struct {
+		w     int
+		state func(task.File) task.FileState
+		want  []string
+	}{
+		"room for all": {57, away, []string{
+			"1  login-overlap.png  1760x1067  83 KB  2026-12-30 14:02",
+			"2  b.png              1338x467   31 KB  2026-12-30 14:05",
+			"3  old.png            " + reason}},
+		"a name cut": {46, away, []string{
+			"1  login-…  1760x1067  83 KB  2026-12-30 14:02",
+			"2  b.png    1338x467   31 KB  2026-12-30 14:05",
+			"3  old.png  " + reason}},
+		"no room": {20, away, []string{
+			"1  log…  1760x1067  83 KB  2026-12-30 14:02",
+			"2  b.p…  1338x467   31 KB  2026-12-30 14:05",
+			"3  old…  " + reason}},
+		"none is here": {20, allAway, []string{
+			"1  login-overlap.png  " + reason,
+			"2  b.png              " + reason,
+			"3  old.png            " + reason}},
+	} {
+		if got := render.FileLinesIn(tk, c.state, render.NewStyles(false), c.w); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got:\n%s\nwant:\n%s", name, strings.Join(got, "\n"), strings.Join(c.want, "\n"))
+		}
+	}
+	if files[0].Name != "login-overlap.png" {
+		t.Errorf("the task's file is renamed: %q", files[0].Name)
+	}
+}

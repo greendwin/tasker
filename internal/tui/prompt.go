@@ -141,7 +141,7 @@ func (m *Model) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 // meaning in a line of text, as home and end have.
 func movesCursor(k string) bool {
 	switch k {
-	case "up", "down", "pgup", "pgdown", "ctrl+up", "ctrl+down":
+	case "up", "down", "pgup", "pgdown", "ctrl+up", "ctrl+down", "shift+up", "shift+down":
 		return true
 	}
 	return false

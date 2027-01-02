@@ -15,6 +15,9 @@ const commentTimeLayout = "2006-01-02 15:04"
 // than the "  <author> · <time>" line it belongs to.
 const commentBodyIndent = "    "
 
+// fileIndent is the indentation of a file's line beneath "Files:".
+const fileIndent = "  "
+
 // View renders one task in full: its row, then the description, labels,
 // files, subtasks and comments it has. A section with nothing in it is left
 // out entirely, so a bare task renders as a single line and nothing else.
@@ -63,8 +66,12 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 	}
 	if len(t.Files) > 0 {
 		fmt.Fprintf(&out, "\n%s\n", st.Section("Files:"))
-		for _, line := range FileLines(t, o.FileState, st) {
-			fmt.Fprintf(&out, "  %s\n", line)
+		lines := FileLines(t, o.FileState, st)
+		if o.Width > 0 {
+			lines = FileLinesIn(t, o.FileState, st, o.Width-len(fileIndent))
+		}
+		for _, line := range lines {
+			fmt.Fprintf(&out, "%s%s\n", fileIndent, line)
 		}
 	}
 	children := b.Children[t.ID]
@@ -89,7 +96,7 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 				// cannot run into the next author's line.
 				out.WriteString("\n")
 			}
-			writeComment(&out, c)
+			writeComment(&out, c, st)
 		}
 	}
 	return out.String()
@@ -126,9 +133,9 @@ func writeRepairs(out *strings.Builder, repairs []task.Repair, st Styles) {
 }
 
 // writeComment emits one comment: its author and local time, then its body
-// indented beneath them. An empty body leaves just the author line.
-func writeComment(out *strings.Builder, c task.Comment) {
-	fmt.Fprintf(out, "  %s · %s\n", StripControl(c.Author), localTime(c.At))
+// indented beneath them, the time dimmed. An empty body leaves just the author line.
+func writeComment(out *strings.Builder, c task.Comment, st Styles) {
+	fmt.Fprintf(out, "  %s %s\n", StripControl(c.Author), st.Count("· "+localTime(c.At)))
 	for _, line := range bodyLines(c.Body) {
 		fmt.Fprintf(out, "%s%s\n", commentBodyIndent, line)
 	}

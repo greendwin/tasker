@@ -655,6 +655,23 @@ func TestPanelFiles(t *testing.T) {
 	}
 }
 
+// A long name does not push the date to a line of its own.
+func TestPanelCutsFileNames(t *testing.T) {
+	t.Parallel()
+	r := newFileRig(t)
+	r.withFiles(t, testFile(1, strings.Repeat("long-", 20)+".png"))
+	send(r.Model, "tab")
+	_, width := r.layout()
+	lines := r.detailText(width)
+	i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "Files:") })
+	if i < 0 || i != len(lines)-2 && lines[i+2] != "" {
+		t.Fatalf("the file is not on one line:\n%s", strings.Join(lines, "\n"))
+	}
+	if l := lines[i+1]; !strings.Contains(l, "…  30x20") || ansi.StringWidth(l) != width {
+		t.Errorf("%q is not the %d cells of the panel", l, width)
+	}
+}
+
 // newCreateRig is a fileRig with a create row open for a subtask of ab1.
 func newCreateRig(t *testing.T) *fileRig {
 	t.Helper()

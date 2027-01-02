@@ -78,6 +78,16 @@ func TestQueryMatches(t *testing.T) {
 		"lone # is any label":          {Query{Text: "#"}, []string{qSub, qGrand}},
 		"tag does not look in texts":   {Query{Text: "#sync"}, nil},
 		"tag sees no t: labels":        {Query{Text: "#t:"}, nil},
+		"not a word":                   {Query{Text: "!sync"}, []string{qGrand, qReview}},
+		"not a word, in any case":      {Query{Text: "!SYNC"}, []string{qGrand, qReview}},
+		"not a word of a description":  {Query{Text: "!падает"}, []string{qStory, qGrand, qReview}},
+		"a word and not another":       {Query{Text: "sync !windows"}, []string{qStory}},
+		"not either of two words":      {Query{Text: "!sync !faster"}, []string{qGrand}},
+		"not an alias/id":              {Query{Text: "!b2/2222222"}, []string{qStory, qGrand, qReview}},
+		"not a tag":                    {Query{Text: "!#todo"}, []string{qStory, qGrand, qReview}},
+		"a tag and not another":        {Query{Text: "#ui !#TODO"}, []string{qGrand}},
+		"!# is no label":               {Query{Text: "!#"}, []string{qStory, qReview}},
+		"lone ! does nothing":          {Query{Text: "! sync"}, []string{qStory, qSub}},
 		"text and status":              {Query{Text: "sync", Statuses: []Status{StatusDone}}, []string{qDone}},
 	} {
 		match := c.q.Matcher(b)
@@ -109,12 +119,12 @@ func TestHashInTextIsNoTag(t *testing.T) {
 func TestQueryEmpty(t *testing.T) {
 	t.Parallel()
 
-	for _, q := range []Query{{}, {Text: " \t "}, {All: true}} {
+	for _, q := range []Query{{}, {Text: " \t "}, {Text: " ! "}, {All: true}} {
 		if !q.Empty() {
 			t.Errorf("%+v is not empty", q)
 		}
 	}
-	for _, q := range []Query{{Text: "x"}, {Statuses: []Status{StatusPending}}, {Labels: []string{"x"}}, {Cat: "x"}, {Parent: "x"}} {
+	for _, q := range []Query{{Text: "x"}, {Text: "!x"}, {Text: "!#"}, {Statuses: []Status{StatusPending}}, {Labels: []string{"x"}}, {Cat: "x"}, {Parent: "x"}} {
 		if q.Empty() {
 			t.Errorf("%+v is empty", q)
 		}

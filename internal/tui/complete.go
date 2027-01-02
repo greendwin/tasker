@@ -48,9 +48,12 @@ func wordAt(text []rune, pos int) (from, to int) {
 }
 
 // tagAt is the tag the cursor at pos is in or right after: the runes after its
-// "#". The cursor before the "#" is in no tag.
+// "#", which a "!" may precede. The cursor before the "#" is in no tag.
 func tagAt(text []rune, pos int) (from, to int, ok bool) {
 	from, to = wordAt(text, pos)
+	if from < pos && text[from] == '!' {
+		from++
+	}
 	if from == pos || text[from] != '#' {
 		return 0, 0, false
 	}
@@ -64,6 +67,7 @@ func (m *Model) tagOffer(view filterView, text []rune, pos int) offer {
 	if !ok {
 		return offer{}
 	}
+	// A "!" before the tag stays in the rest, where alone it does nothing.
 	rest := string(text[:from-1]) + string(text[to:])
 	spelled := strings.Fields(strings.ToLower(rest))
 

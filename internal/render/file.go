@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,9 +59,19 @@ func fileCount(t *task.Task) string {
 // one of pixels. The number, which a command takes, is styled as a ref, and what
 // follows the name is dimmed.
 func FileLines(t *task.Task, state func(task.File) task.FileState, st Styles) []string {
+	return FileLinesIn(t, state, st, math.MaxInt)
+}
+
+// shortestName is the fewest cells a file's name is cut to: less says nothing.
+const shortestName = 4
+
+// FileLinesIn is FileLines with the names cut, as far as that helps, so that
+// the lines of the files that are here fit in w cells. Why a file is not here is
+// too long for that.
+func FileLinesIn(t *task.Task, state func(task.File) task.FileState, st Styles, w int) []string {
 	type row struct{ number, name, pixels, size, rest string }
 	rows := make([]row, len(t.Files))
-	var number, name, pixels, size int // widths
+	var number, name, pixels, size, added int // widths
 	for i, f := range t.Files {
 		r := row{number: strconv.Itoa(f.Number), name: StripControl(f.Name)}
 		m := task.MissingFile{File: f}
@@ -75,17 +86,29 @@ func FileLines(t *task.Task, state func(task.File) task.FileState, st Styles) []
 			}
 			r.size = picture.Size(f.Bytes)
 			r.rest = localTime(f.Added)
+			added = len(r.rest)
 		}
 		rows[i] = r
 		number, name = max(number, len(r.number)), max(name, ansi.StringWidth(r.name))
 		pixels, size = max(pixels, len(r.pixels)), max(size, len(r.size))
 	}
 
+	if added > 0 && name > shortestName {
+		line := number + 2 + name + 2 + size + 2 + added
+		if pixels > 0 {
+			line += pixels + 2
+		}
+		if line > w {
+			name = max(name-(line-w), shortestName)
+		}
+	}
+
 	lines := make([]string, len(rows))
 	for i, r := range rows {
 		line := strings.Repeat(" ", number-len(r.number)) + st.Ref(r.number) + "  "
 		if name > 0 {
-			line += r.name + strings.Repeat(" ", name-ansi.StringWidth(r.name)) + "  "
+			cut := ansi.Truncate(r.name, name, "…")
+			line += cut + strings.Repeat(" ", name-ansi.StringWidth(cut)) + "  "
 		}
 		rest := ""
 		if r.size != "" {

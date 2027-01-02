@@ -740,7 +740,7 @@ row would show.
 | command | what it does |
 | --- | --- |
 | `tasker list [<ref>...] [--all] [--rev] [--todo[=<scope>\|all]]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them; `--todo` (or `--todo=all`) only the tasks marked todo in any scope (`--todo=<scope>`: only `todo/<scope>`), with the tasks above them, and with `--all` the closed ones still marked; give only one of the three |
-| `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case, and a word `'#tag'` must start one of the labels; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
+| `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case, and a word `'#tag'` must start one of the labels; `'!word'` and `'!#tag'` leave out the tasks that have it; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
 | `tasker view <ref>` | print one task with its description, labels, files, subtasks and comments |
 | `tasker attach <ref> [<file>...] [--name <name>] [--original] [--replace <n>] [--update]` | attach files to a task, or what the clipboard holds without a file; several files go in one step; `--name` and `--replace` need one file; `--replace` puts it in place of file `<n>`; `--update` puts one file in place of the one with its name, or attaches it (see [Files](#files)) |
 | `tasker files <ref> [<n>...] [--save [<path>] [--force] \| --open \| --rename <name> \| --remove]` | list the files of a task; `--save` writes them to a folder (the current one by default) or, for one file, to a file name, and refuses to overwrite without `--force`; `--open` shows the images in the viewer; `--rename` and `--remove` need numbers |
@@ -844,6 +844,7 @@ Marking and moving:
 | --- | --- |
 | `y` | copy the task's ref, such as `a1/527a4fb`; with marks, the refs of all marked tasks, separated by spaces, and clear the marks. The terminal does the copying (OSC 52), over SSH too; one that does not support it, such as macOS Terminal, or tmux without `set-clipboard on`, ignores it without a word |
 | `space` | mark or unmark the task, then move down a line |
+| `shift+↓` `J` / `shift+↑` `K` | mark the task, then move a line; the opposite key takes the last step back, until you press any other key |
 | `esc` | clear the filter; without one, clear the marks |
 | `#` | set the category of the story (empty ungroups it) |
 | `m` | move mode: place the task, or the marked tasks, with a placeholder row; on a category header without marks, the category |
@@ -853,7 +854,7 @@ View:
 
 | keys | what they do |
 | --- | --- |
-| `/` `ctrl+f` | show only the tasks that contain the words typed in their title, alias or description |
+| `/` `ctrl+f` | show only the tasks that contain the words typed in their title, alias or description, or have the label of a `#tag`; `!` before a word leaves those tasks out |
 | `F2` `ctrl+s` | show only the active tasks: in progress or in review; the same key again shows all |
 | `F3` `ctrl+t` / `F4` `ctrl+r` | the same for the tasks marked todo / in review |
 | `tab` | show or hide the detail panel |
@@ -867,7 +868,9 @@ View:
 The mouse wheel moves the cursor a line at a time, or in move mode the
 placeholder; over the detail panel it scrolls the panel. With `ctrl` held it
 jumps between categories like `ctrl+↑` / `ctrl+↓`, wherever the pointer is;
-some terminals keep `ctrl` with the wheel for their zoom. Clicks do nothing. To
+some terminals keep `ctrl` with the wheel for their zoom. With `shift` held it
+marks rows like `shift+↑` / `shift+↓`, in terminals that pass it on: many keep
+`shift` with the mouse for themselves. Clicks do nothing. To
 select text with the mouse, hold `Shift` while dragging (in some terminals
 another key, such as `Option` in iTerm2).
 
@@ -888,19 +891,22 @@ An empty title creates nothing, and the status bar says so.
 
 `/` narrows the tree while you type. `enter` keeps the filter and goes to the
 first match, `↑` `↓` `pgup` `pgdown` `ctrl+↑` `ctrl+↓` do the same and move on
-from there, `/` again edits its text, and `esc` drops the text. `esc`, while
-you type or later, stays on the task under the cursor and shows it in the whole
+from there, `shift+↑` `shift+↓` mark from there, `/` again edits its text, and
+`esc` drops the text. `esc`, while you type or later, stays on the task under the cursor and shows it in the whole
 tree, and so does the view's own key pressed again. When nothing matched, the
 cursor goes back to where it was before the filter. Each view remembers its
 place until you quit. A word `#tag` narrows to the tasks with a label that
 starts with it, in any case, and a lone `#` to those with any label; every word
-and every tag must match. The labels a tag can become are listed after the
+and every tag must match. A `!` before one turns it around: `!word` leaves out
+the tasks that contain the word, `!#tag` those with such a label, and `!#` those
+with any label. The labels a tag can become are listed after the
 text: `tab` completes it with the first, again with the next, and `shift+tab`
 goes back. A text and `F2`, `F3` or `F4` narrow each other. The tasks above a
 match are drawn dimmed, folded categories with a match are open, and closed
 tasks are found when `a` or `A` shows them. A task that matched, or that you
 created, stays until the filter changes, so a task you finish under `F4` does
-not vanish under the cursor. Marks on tasks that the filter hides are dropped.
+not vanish under the cursor. Marks on tasks that the filter hides are
+dropped, and `shift+↑` `shift+↓` pass the dimmed tasks without marking them.
 The status bar names the filter on its left (`FILTER auth`, `REVIEW auth`).
 
 In move mode the tasks being moved are dimmed and a `── here:` row stands
