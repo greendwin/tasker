@@ -27,7 +27,8 @@ Run the Go build from this checkout — `go run ./cmd/tasker <command>` — not 
 
 ## Testing
 
-Run the suite: `go test ./...`.
+Run the suite: `go test -count=1 -timeout 30m ./...`. On Windows the largest packages can
+pass the default limit of 10 minutes.
 
 Tests run in parallel within each package (`t.Parallel()`), unless they change what
 the whole process shares: a package-level variable, env, the working directory, the
@@ -63,7 +64,7 @@ rm -rf "$W"
 
 ### Profiling the tests
 
-- Per package and per test: `go test -count=1 -json ./... > t.json`, then sum
+- Per package and per test: `go test -count=1 -timeout 30m -json ./... > t.json`, then sum
   the `Elapsed` of `pass`/`fail` events. A package's event without `Test` is its
   wall time; tests with a `pause` event ran in parallel, the rest serially.
   Serial time adds up; a package's floor is its serial sum plus its longest
