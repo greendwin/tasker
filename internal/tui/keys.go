@@ -310,11 +310,21 @@ var keyTable = sync.OnceValue(func() []binding {
 				return unmarked("unfold")(m)
 			},
 			run: act(func(m *Model) { m.foldKey(false) })},
-		{keys: []string{"space"}, show: "space", group: groupMove, when: ctxAny, help: "mark and go down", rank: 11, hint: onTask("mark"), onStub: true,
+		{keys: []string{"space"}, show: "space", win: "space J K", group: groupMove, when: ctxAny, help: "mark, go down / up", rank: 11, hint: onTask("mark"), onStub: true,
 			run: act(func(m *Model) {
 				m.toggleMark()
 				m.moveTo(m.cursor + 1)
 			})},
+		{keys: []string{"J", "shift+down"}, show: "J", joined: true, group: groupMove, when: ctxAny, onStub: true,
+			shiftRank: 6, shiftHint: func(m *Model) string {
+				if m.keyCtx()&ctxTask == 0 {
+					return ""
+				}
+				return "mark"
+			},
+			run: act(func(m *Model) { m.markAndGo(1) })},
+		{keys: []string{"K", "shift+up"}, show: "K", joined: true, group: groupMove, when: ctxAny, onStub: true,
+			run: act(func(m *Model) { m.markAndGo(-1) })},
 		{keys: []string{"esc"}, show: "esc", group: groupMove, when: ctxFilter | ctxMarked, help: "clear filter / marks", rank: 1, hint: func(*Model) string { return "clear" }, onStub: true,
 			run: act(func(m *Model) {
 				if m.filter.on() {

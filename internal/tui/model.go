@@ -186,6 +186,8 @@ type Model struct {
 	// marked holds the ids of the marked tasks. It is never nil, and every
 	// rebuild prunes it to the tasks that have a line in the tree.
 	marked map[string]bool
+	// marking is the shift+↓ or shift+↑ run under way.
+	marking markRun
 
 	// status is a reload error, shown on the right of the status bar until a
 	// reload succeeds. msg is a transient message (warn style when msgWarn)
@@ -451,6 +453,9 @@ func (m *Model) key(k string) tea.Cmd {
 		return nil
 	}
 	m.clearMsg()
+	if !marksRows(k) {
+		m.marking = markRun{}
+	}
 	if m.mode == modeKeys {
 		switch k {
 		case "esc", "?", "q":
