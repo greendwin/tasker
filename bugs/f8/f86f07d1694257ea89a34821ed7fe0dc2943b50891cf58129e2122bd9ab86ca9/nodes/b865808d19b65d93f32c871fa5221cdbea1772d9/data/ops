@@ -1,0 +1,1 @@
+{"author":{"id":"87fa3255b55ca85a6a1f021b6c8d6511f29e3649f60e6de1b062b2c2f097635a"},"ops":[{"type":3,"timestamp":1798890526,"nonce":"WdY4HbNtkFUquQCkvmtvEDirNNE=","message":"9dfe75ee fix: shrinking a 16-bit PNG takes less memory (f7/f86f07d)","files":null}]}
