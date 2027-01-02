@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.4 — 2027-01-02
+
+- **New:** TUI: `y` copies the ref of the task, such as `a1/527a4fb`, or those of all marked tasks, separated by spaces. The terminal does the copying (OSC 52), over SSH too; one that does not support it ignores it.
+- **Changed:** TUI: a sync, a read of the clipboard or of pasted files and the opening of images show a spinner in the status bar.
+- **Changed:** labels and files are colored in `tasker view` and the TUI's detail panel, and files in `tasker files` too.
+- **Changed:** tasker is licensed under GPL-3.0-or-later. Release archives carry its license and, in `THIRD_PARTY_LICENSES`, those of the libraries in the binary. Using tasker puts no conditions on your project or its board.
+- **Fixed:** attaching a large 16-bit PNG takes less memory.
+
 ## 0.13.3 — 2027-01-02
 
 - **Changed:** go-git is upgraded to 5.19.5, which fixes two faults in reading packfiles, with security updates of `golang.org/x/net` and `golang.org/x/crypto`.
