@@ -1,0 +1,780 @@
+package dag
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"sort"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/greendwin/tasker/internal/gitbug/engine/entities/identity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
+)
+
+func allEntities(t testing.TB, bugs <-chan entity.StreamedEntity[*Foo]) []*Foo {
+	t.Helper()
+
+	var result []*Foo
+	for streamed := range bugs {
+		require.NoError(t, streamed.Err)
+
+		result = append(result, streamed.Entity)
+	}
+	return result
+}
+
+func TestEntityPushPull(t *testing.T) {
+	repoA, repoB, _, id1, id2, resolvers, def := makeTestContextRemote(t)
+
+	// A --> remote --> B
+	e := New(def)
+	e.Append(newOp1(id1, "foo"))
+
+	err := e.Commit(t.Context(), repoA)
+	require.NoError(t, err)
+
+	_, err = Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+
+	err = Pull(t.Context(), def, wrapper, repoB, resolvers, "remote", id1)
+	require.NoError(t, err)
+
+	entities := allEntities(t, ReadAll(t.Context(), def, wrapper, repoB, resolvers))
+	require.Len(t, entities, 1)
+
+	// B --> remote --> A
+	e = New(def)
+	e.Append(newOp2(id2, "bar"))
+
+	err = e.Commit(t.Context(), repoB)
+	require.NoError(t, err)
+
+	_, err = Push(t.Context(), def, repoB, "remote")
+	require.NoError(t, err)
+
+	err = Pull(t.Context(), def, wrapper, repoA, resolvers, "remote", id1)
+	require.NoError(t, err)
+
+	entities = allEntities(t, ReadAll(t.Context(), def, wrapper, repoB, resolvers))
+	require.Len(t, entities, 2)
+}
+
+func TestListLocalIds(t *testing.T) {
+	repoA, repoB, _, id1, id2, resolvers, def := makeTestContextRemote(t)
+
+	// A --> remote --> B
+	e := New(def)
+	e.Append(newOp1(id1, "foo"))
+	err := e.Commit(t.Context(), repoA)
+	require.NoError(t, err)
+
+	e = New(def)
+	e.Append(newOp2(id2, "bar"))
+	err = e.Commit(t.Context(), repoA)
+	require.NoError(t, err)
+
+	listLocalIds(t, def, repoA, 2)
+	listLocalIds(t, def, repoB, 0)
+
+	_, err = Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+
+	_, err = Fetch(t.Context(), def, repoB, "remote")
+	require.NoError(t, err)
+
+	listLocalIds(t, def, repoA, 2)
+	listLocalIds(t, def, repoB, 0)
+
+	err = Pull(t.Context(), def, wrapper, repoB, resolvers, "remote", id1)
+	require.NoError(t, err)
+
+	listLocalIds(t, def, repoA, 2)
+	listLocalIds(t, def, repoB, 2)
+
+	// a ref whose key is not an id is reported, not listed
+	require.NoError(t, repoA.UpdateRef(t.Context(), def.Namespace, "not-an-id", "", e.lastCommit))
+	_, err = ListLocalIds(t.Context(), def, repoA)
+	require.ErrorContains(t, err, `invalid id "not-an-id"`)
+}
+
+func listLocalIds(t *testing.T, def Definition, repo repository.RepoData, expectedCount int) {
+	ids, err := ListLocalIds(t.Context(), def, repo)
+	require.NoError(t, err)
+	require.Len(t, ids, expectedCount)
+}
+
+func assertMergeResults(t *testing.T, expected []entity.MergeResult, results <-chan entity.MergeResult) {
+	t.Helper()
+
+	var allResults []entity.MergeResult
+	for result := range results {
+		allResults = append(allResults, result)
+	}
+
+	require.Equal(t, len(expected), len(allResults))
+
+	sort.Slice(allResults, func(i, j int) bool {
+		return allResults[i].Id < allResults[j].Id
+	})
+	sort.Slice(expected, func(i, j int) bool {
+		return expected[i].Id < expected[j].Id
+	})
+
+	for i, result := range allResults {
+		require.NoError(t, result.Err)
+
+		require.Equal(t, expected[i].Id, result.Id)
+		require.Equal(t, expected[i].Status, result.Status)
+
+		i++
+	}
+}
+
+func assertEqualRefs(t *testing.T, repoA, repoB repository.RepoData, namespace string) {
+	t.Helper()
+
+	refsA, err := repoA.ListRefs(t.Context(), namespace)
+	require.NoError(t, err)
+	refsB, err := repoB.ListRefs(t.Context(), namespace)
+	require.NoError(t, err)
+
+	require.NotEmpty(t, refsA)
+	require.Equal(t, refsA, refsB)
+}
+
+func assertNotEqualRefs(t *testing.T, repoA, repoB repository.RepoData, namespace string) {
+	t.Helper()
+
+	refsA, err := repoA.ListRefs(t.Context(), namespace)
+	require.NoError(t, err)
+	refsB, err := repoB.ListRefs(t.Context(), namespace)
+	require.NoError(t, err)
+
+	require.NotEmpty(t, refsA)
+	require.ElementsMatch(t, slices.Collect(maps.Keys(refsA)), slices.Collect(maps.Keys(refsB)))
+
+	for id, commitA := range refsA {
+		require.NotEqual(t, commitA, refsB[id])
+	}
+}
+
+func TestMerge(t *testing.T) {
+	repoA, repoB, _, id1, id2, resolvers, def := makeTestContextRemote(t)
+
+	// SCENARIO 1
+	// if the remote Entity doesn't exist locally, it's created
+
+	// 2 entities in repoA + push to remote
+	e1A := New(def)
+	e1A.Append(newOp1(id1, "foo"))
+	err := e1A.Commit(t.Context(), repoA)
+	require.NoError(t, err)
+
+	e2A := New(def)
+	e2A.Append(newOp2(id2, "bar"))
+	err = e2A.Commit(t.Context(), repoA)
+	require.NoError(t, err)
+
+	_, err = Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+
+	// repoB: fetch + merge from remote
+
+	_, err = Fetch(t.Context(), def, repoB, "remote")
+	require.NoError(t, err)
+
+	results := MergeAll(t.Context(), def, wrapper, repoB, resolvers, "remote", id1)
+
+	assertMergeResults(t, []entity.MergeResult{
+		{
+			Id:     e1A.Id(),
+			Status: entity.MergeStatusNew,
+		},
+		{
+			Id:     e2A.Id(),
+			Status: entity.MergeStatusNew,
+		},
+	}, results)
+
+	assertEqualRefs(t, repoA, repoB, def.Namespace)
+
+	// SCENARIO 2
+	// if the remote and local Entity have the same state, nothing is changed
+
+	results = MergeAll(t.Context(), def, wrapper, repoB, resolvers, "remote", id1)
+
+	assertMergeResults(t, []entity.MergeResult{
+		{
+			Id:     e1A.Id(),
+			Status: entity.MergeStatusNothing,
+		},
+		{
+			Id:     e2A.Id(),
+			Status: entity.MergeStatusNothing,
+		},
+	}, results)
+
+	assertEqualRefs(t, repoA, repoB, def.Namespace)
+
+	// SCENARIO 3
+	// if the local Entity has new commits but the remote don't, nothing is changed
+
+	e1A.Append(newOp1(id1, "barbar"))
+	err = e1A.Commit(t.Context(), repoA)
+	require.NoError(t, err)
+
+	e2A.Append(newOp2(id2, "barbarbar"))
+	err = e2A.Commit(t.Context(), repoA)
+	require.NoError(t, err)
+
+	results = MergeAll(t.Context(), def, wrapper, repoA, resolvers, "remote", id1)
+
+	assertMergeResults(t, []entity.MergeResult{
+		{
+			Id:     e1A.Id(),
+			Status: entity.MergeStatusNothing,
+		},
+		{
+			Id:     e2A.Id(),
+			Status: entity.MergeStatusNothing,
+		},
+	}, results)
+
+	assertNotEqualRefs(t, repoA, repoB, def.Namespace)
+
+	// SCENARIO 4
+	// if the remote has new commit, the local bug is updated to match the same history
+	// (fast-forward update)
+
+	_, err = Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+
+	_, err = Fetch(t.Context(), def, repoB, "remote")
+	require.NoError(t, err)
+
+	results = MergeAll(t.Context(), def, wrapper, repoB, resolvers, "remote", id1)
+
+	assertMergeResults(t, []entity.MergeResult{
+		{
+			Id:     e1A.Id(),
+			Status: entity.MergeStatusUpdated,
+		},
+		{
+			Id:     e2A.Id(),
+			Status: entity.MergeStatusUpdated,
+		},
+	}, results)
+
+	assertEqualRefs(t, repoA, repoB, def.Namespace)
+
+	// SCENARIO 5
+	// if both local and remote Entity have new commits (that is, we have a concurrent edition),
+	// a merge commit with an empty operationPack is created to join both branch and form a DAG.
+
+	e1A.Append(newOp1(id1, "barbarfoo"))
+	err = e1A.Commit(t.Context(), repoA)
+	require.NoError(t, err)
+
+	e2A.Append(newOp2(id2, "barbarbarfoo"))
+	err = e2A.Commit(t.Context(), repoA)
+	require.NoError(t, err)
+
+	e1B, err := Read(t.Context(), def, wrapper, repoB, resolvers, e1A.Id())
+	require.NoError(t, err)
+
+	e2B, err := Read(t.Context(), def, wrapper, repoB, resolvers, e2A.Id())
+	require.NoError(t, err)
+
+	e1B.Append(newOp1(id1, "barbarfoofoo"))
+	err = e1B.Commit(t.Context(), repoB)
+	require.NoError(t, err)
+
+	e2B.Append(newOp2(id2, "barbarbarfoofoo"))
+	err = e2B.Commit(t.Context(), repoB)
+	require.NoError(t, err)
+
+	_, err = Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+
+	_, err = Fetch(t.Context(), def, repoB, "remote")
+	require.NoError(t, err)
+
+	results = MergeAll(t.Context(), def, wrapper, repoB, resolvers, "remote", id1)
+
+	assertMergeResults(t, []entity.MergeResult{
+		{
+			Id:     e1A.Id(),
+			Status: entity.MergeStatusUpdated,
+		},
+		{
+			Id:     e2A.Id(),
+			Status: entity.MergeStatusUpdated,
+		},
+	}, results)
+
+	assertNotEqualRefs(t, repoA, repoB, def.Namespace)
+
+	_, err = Push(t.Context(), def, repoB, "remote")
+	require.NoError(t, err)
+
+	_, err = Fetch(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+
+	results = MergeAll(t.Context(), def, wrapper, repoA, resolvers, "remote", id1)
+
+	assertMergeResults(t, []entity.MergeResult{
+		{
+			Id:     e1A.Id(),
+			Status: entity.MergeStatusUpdated,
+		},
+		{
+			Id:     e2A.Id(),
+			Status: entity.MergeStatusUpdated,
+		},
+	}, results)
+
+	// make sure that the graphs become stable over multiple repo, due to the
+	// fast-forward
+	assertEqualRefs(t, repoA, repoB, def.Namespace)
+}
+
+// Merging without an author must work, except when a merge commit is required.
+// See https://github.com/git-bug/git-bug/issues/1003
+func TestMergeWithoutAuthor(t *testing.T) {
+	repoA, repoB, _, id1, _, resolvers, def := makeTestContextRemote(t)
+
+	eA := New(def)
+	eA.Append(newOp1(id1, "foo"))
+	err := eA.Commit(t.Context(), repoA)
+	require.NoError(t, err)
+
+	_, err = Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+
+	_, err = Fetch(t.Context(), def, repoB, "remote")
+	require.NoError(t, err)
+
+	// new entity: no author needed
+	results := MergeAll(t.Context(), def, wrapper, repoB, resolvers, "remote", nil)
+	assertMergeResults(t, []entity.MergeResult{
+		{Id: eA.Id(), Status: entity.MergeStatusNew},
+	}, results)
+
+	// concurrent edition on both sides
+	eA.Append(newOp1(id1, "bar"))
+	err = eA.Commit(t.Context(), repoA)
+	require.NoError(t, err)
+
+	eB, err := Read(t.Context(), def, wrapper, repoB, resolvers, eA.Id())
+	require.NoError(t, err)
+	eB.Append(newOp1(id1, "foobar"))
+	err = eB.Commit(t.Context(), repoB)
+	require.NoError(t, err)
+
+	_, err = Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+	_, err = Fetch(t.Context(), def, repoB, "remote")
+	require.NoError(t, err)
+
+	before, err := repoB.ResolveRef(t.Context(), def.Namespace, eA.Id().String())
+	require.NoError(t, err)
+
+	// merge commit required: error, and the local entity is left untouched
+	var all []entity.MergeResult
+	for result := range MergeAll(t.Context(), def, wrapper, repoB, resolvers, "remote", nil) {
+		all = append(all, result)
+	}
+	require.Len(t, all, 1)
+	require.Equal(t, entity.MergeStatusError, all[0].Status)
+	require.Equal(t, eA.Id(), all[0].Id)
+	require.ErrorIs(t, all[0].Err, identity.ErrNoIdentitySet)
+
+	after, err := repoB.ResolveRef(t.Context(), def.Namespace, eA.Id().String())
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+
+	// with an author, the merge goes through
+	results = MergeAll(t.Context(), def, wrapper, repoB, resolvers, "remote", id1)
+	assertMergeResults(t, []entity.MergeResult{
+		{Id: eA.Id(), Status: entity.MergeStatusUpdated},
+	}, results)
+}
+
+// A merge commit joins the branches: a read then holds the operations of both,
+// and further changes can be committed on top.
+func TestMergeConcurrentJoinsBranches(t *testing.T) {
+	repoA, repoB, _, id1, _, resolvers, def := makeTestContextRemote(t)
+
+	eA := New(def)
+	eA.Append(newOp1(id1, "foo"))
+	require.NoError(t, eA.Commit(t.Context(), repoA))
+
+	_, err := Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+	_, err = Fetch(t.Context(), def, repoB, "remote")
+	require.NoError(t, err)
+	for result := range MergeAll(t.Context(), def, wrapper, repoB, resolvers, "remote", id1) {
+		require.NoError(t, result.Err)
+	}
+
+	// concurrent edition on both sides
+	eA.Append(newOp1(id1, "remote"))
+	require.NoError(t, eA.Commit(t.Context(), repoA))
+
+	eB, err := Read(t.Context(), def, wrapper, repoB, resolvers, eA.Id())
+	require.NoError(t, err)
+	eB.Append(newOp1(id1, "local"))
+	require.NoError(t, eB.Commit(t.Context(), repoB))
+
+	_, err = Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+	_, err = Fetch(t.Context(), def, repoB, "remote")
+	require.NoError(t, err)
+
+	var all []entity.MergeResult
+	for result := range MergeAll(t.Context(), def, wrapper, repoB, resolvers, "remote", id1) {
+		all = append(all, result)
+	}
+	require.Len(t, all, 1)
+	require.NoError(t, all[0].Err)
+	require.Equal(t, entity.MergeStatusUpdated, all[0].Status)
+
+	merged, err := Read(t.Context(), def, wrapper, repoB, resolvers, eA.Id())
+	require.NoError(t, err)
+
+	var fields []string
+	for _, op := range merged.Operations() {
+		fields = append(fields, op.(*op1).Field1)
+	}
+	require.ElementsMatch(t, []string{"foo", "remote", "local"}, fields)
+
+	merged.Append(newOp1(id1, "after"))
+	require.NoError(t, merged.Commit(t.Context(), repoB))
+}
+
+// A merge commit joins branches of any length since their common ancestor, and the
+// result must be readable on both sides.
+func TestMergeUnequalBranches(t *testing.T) {
+	for _, tc := range []struct{ local, remote int }{
+		{1, 1}, {2, 1}, {1, 2}, {3, 1}, {1, 3}, {4, 2},
+	} {
+		t.Run(fmt.Sprintf("local %d remote %d", tc.local, tc.remote), func(t *testing.T) {
+			repoA, repoB, _, id1, id2, resolvers, def := makeTestContextRemote(t)
+
+			eA := wrapper(New(def))
+			eA.Append(newOp1(id1, "root"))
+			require.NoError(t, eA.Commit(t.Context(), repoA))
+			_, err := Push(t.Context(), def, repoA, "remote")
+			require.NoError(t, err)
+			require.NoError(t, Pull(t.Context(), def, wrapper, repoB, resolvers, "remote", id2))
+
+			// one commit per operation
+			for i := range tc.remote {
+				eA.Append(newOp2(id1, fmt.Sprintf("remote %d", i)))
+				require.NoError(t, eA.Commit(t.Context(), repoA))
+			}
+			eB, err := Read(t.Context(), def, wrapper, repoB, resolvers, eA.Id())
+			require.NoError(t, err)
+			for i := range tc.local {
+				eB.Append(newOp2(id2, fmt.Sprintf("local %d", i)))
+				require.NoError(t, eB.Commit(t.Context(), repoB))
+			}
+
+			// merge in B, then fast-forward in A
+			_, err = Push(t.Context(), def, repoA, "remote")
+			require.NoError(t, err)
+			require.NoError(t, Pull(t.Context(), def, wrapper, repoB, resolvers, "remote", id2))
+			_, err = Push(t.Context(), def, repoB, "remote")
+			require.NoError(t, err)
+			require.NoError(t, Pull(t.Context(), def, wrapper, repoA, resolvers, "remote", id1))
+
+			readB, err := Read(t.Context(), def, wrapper, repoB, resolvers, eA.Id())
+			require.NoError(t, err)
+			require.Len(t, readB.Operations(), 1+tc.local+tc.remote)
+
+			readA, err := Read(t.Context(), def, wrapper, repoA, resolvers, eA.Id())
+			require.NoError(t, err)
+			require.Equal(t, readB.LastCommit(), readA.LastCommit())
+			require.Equal(t, readB.Operations(), readA.Operations())
+		})
+	}
+}
+
+// Invalid remote data must never reach the local entities, whether the merge
+// would create, fast-forward or join the local entity with a merge commit.
+func TestMergeInvalidRemote(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		existing bool // the entity already exists locally
+		diverged bool // the local entity has new commits
+	}{
+		{name: "new"},
+		{name: "fast-forward", existing: true},
+		{name: "merge commit", existing: true, diverged: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repoA, repoB, _, id1, _, resolvers, def := makeTestContextRemote(t)
+
+			eA := New(def)
+			eA.Append(newOp1(id1, "foo"))
+			require.NoError(t, eA.Commit(t.Context(), repoA))
+
+			if tc.existing {
+				_, err := Push(t.Context(), def, repoA, "remote")
+				require.NoError(t, err)
+				_, err = Fetch(t.Context(), def, repoB, "remote")
+				require.NoError(t, err)
+				for result := range MergeAll(t.Context(), def, wrapper, repoB, resolvers, "remote", id1) {
+					require.NoError(t, result.Err)
+				}
+			}
+
+			if tc.diverged {
+				eB, err := Read(t.Context(), def, wrapper, repoB, resolvers, eA.Id())
+				require.NoError(t, err)
+				eB.Append(newOp1(id1, "bar"))
+				require.NoError(t, eB.Commit(t.Context(), repoB))
+			}
+
+			// A adds a commit whose edit time isn't after its parent's, which is
+			// illegal for any entity. Entity.Commit always takes a fresh edit time,
+			// so the operationPack is written directly.
+			opp := &operationPack{
+				Author:     id1,
+				Operations: []Operation{newOp1(id1, "baz")},
+				EditTime:   eA.editTime,
+			}
+			forged, err := opp.Write(t.Context(), def, repoA, eA.lastCommit)
+			require.NoError(t, err)
+			require.NoError(t, repoA.UpdateRef(t.Context(), def.Namespace, eA.Id().String(), eA.lastCommit, forged))
+
+			_, err = Push(t.Context(), def, repoA, "remote")
+			require.NoError(t, err)
+			_, err = Fetch(t.Context(), def, repoB, "remote")
+			require.NoError(t, err)
+
+			resolveLocal := func() repository.Hash {
+				hash, err := repoB.ResolveRef(t.Context(), def.Namespace, eA.Id().String())
+				if err == repository.ErrNotFound {
+					return ""
+				}
+				require.NoError(t, err)
+				return hash
+			}
+			before := resolveLocal()
+
+			var all []entity.MergeResult
+			for result := range MergeAll(t.Context(), def, wrapper, repoB, resolvers, "remote", id1) {
+				all = append(all, result)
+			}
+			require.Len(t, all, 1)
+			require.NoError(t, all[0].Err)
+			require.Equal(t, eA.Id(), all[0].Id)
+			require.Equal(t, entity.MergeStatusInvalid, all[0].Status)
+			require.Contains(t, all[0].Reason, "lamport clock ordering doesn't match the DAG")
+
+			require.Equal(t, before, resolveLocal())
+		})
+	}
+}
+
+// Pull fails on an entity that can't be merged, and merges the others all the
+// same.
+func TestPullContinuesOnFailure(t *testing.T) {
+	repoA, repoB, _, id1, _, resolvers, def := makeTestContextRemote(t)
+
+	var ids []entity.Id
+	for _, msg := range []string{"foo", "bar", "baz", "qux"} {
+		e := New(def)
+		e.Append(newOp1(id1, msg))
+		require.NoError(t, e.Commit(t.Context(), repoA))
+		ids = append(ids, e.Id())
+	}
+
+	// one more, with an edit time that isn't after its parent's, as in
+	// TestMergeInvalidRemote
+	invalid := New(def)
+	invalid.Append(newOp1(id1, "invalid"))
+	require.NoError(t, invalid.Commit(t.Context(), repoA))
+	opp := &operationPack{
+		Author:     id1,
+		Operations: []Operation{newOp1(id1, "forged")},
+		EditTime:   invalid.editTime,
+	}
+	forged, err := opp.Write(t.Context(), def, repoA, invalid.lastCommit)
+	require.NoError(t, err)
+	require.NoError(t, repoA.UpdateRef(t.Context(), def.Namespace, invalid.Id().String(), invalid.lastCommit, forged))
+
+	_, err = Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+
+	require.Error(t, Pull(t.Context(), def, wrapper, repoB, resolvers, "remote", id1))
+
+	local, err := ListLocalIds(t.Context(), def, repoB)
+	require.NoError(t, err)
+	require.ElementsMatch(t, ids, local)
+}
+
+// Merging when there is nothing to merge in is the most common case, and must
+// not pay for reading the remote entity.
+func TestMergeNothingDoesntReadRemote(t *testing.T) {
+	repoA, repoB, _, id1, _, resolvers, def := makeTestContextRemote(t)
+
+	e := New(def)
+	e.Append(newOp1(id1, "foo"))
+	require.NoError(t, e.Commit(t.Context(), repoA))
+
+	_, err := Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+	_, err = Fetch(t.Context(), def, repoB, "remote")
+	require.NoError(t, err)
+
+	// reading an entity resolves the author of its operations
+	var resolved int
+	counting := entity.Resolvers{
+		&identity.Identity{}: entity.ResolverFunc[identity.Interface](func(ctx context.Context, id entity.Id) (identity.Interface, error) {
+			resolved++
+			return entity.Resolve[identity.Interface](ctx, resolvers, id)
+		}),
+	}
+
+	results := MergeAll(t.Context(), def, wrapper, repoB, counting, "remote", id1)
+	assertMergeResults(t, []entity.MergeResult{
+		{Id: e.Id(), Status: entity.MergeStatusNew},
+	}, results)
+	require.NotZero(t, resolved)
+
+	// same state on both sides
+	resolved = 0
+	results = MergeAll(t.Context(), def, wrapper, repoB, counting, "remote", id1)
+	assertMergeResults(t, []entity.MergeResult{
+		{Id: e.Id(), Status: entity.MergeStatusNothing},
+	}, results)
+	require.Zero(t, resolved)
+
+	// the local entity has new commits
+	eB, err := Read(t.Context(), def, wrapper, repoB, resolvers, e.Id())
+	require.NoError(t, err)
+	eB.Append(newOp1(id1, "bar"))
+	require.NoError(t, eB.Commit(t.Context(), repoB))
+
+	resolved = 0
+	results = MergeAll(t.Context(), def, wrapper, repoB, counting, "remote", id1)
+	assertMergeResults(t, []entity.MergeResult{
+		{Id: e.Id(), Status: entity.MergeStatusNothing},
+	}, results)
+	require.Zero(t, resolved)
+}
+
+// A merge cut short is an error, not invalid remote data, and nothing more is
+// merged.
+func TestMergeCanceled(t *testing.T) {
+	repoA, repoB, _, id1, id2, resolvers, def := makeTestContextRemote(t)
+
+	e1 := New(def)
+	e1.Append(newOp1(id1, "foo"))
+	require.NoError(t, e1.Commit(t.Context(), repoA))
+	e2 := New(def)
+	e2.Append(newOp2(id2, "bar"))
+	require.NoError(t, e2.Commit(t.Context(), repoA))
+
+	_, err := Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+	_, err = Fetch(t.Context(), def, repoB, "remote")
+	require.NoError(t, err)
+
+	// canceled while reading the first remote entity
+	ctx, cancel := context.WithCancel(t.Context())
+	canceling := entity.Resolvers{
+		&identity.Identity{}: entity.ResolverFunc[identity.Interface](func(ctx context.Context, id entity.Id) (identity.Interface, error) {
+			cancel()
+			return nil, ctx.Err()
+		}),
+	}
+
+	var results []entity.MergeResult
+	for result := range MergeAll(ctx, def, wrapper, repoB, canceling, "remote", id1) {
+		results = append(results, result)
+	}
+	require.Len(t, results, 1)
+	require.Equal(t, entity.MergeStatusError, results[0].Status)
+	require.ErrorIs(t, results[0].Err, context.Canceled)
+
+	ids, err := ListLocalIds(t.Context(), def, repoB)
+	require.NoError(t, err)
+	require.Empty(t, ids)
+
+	// a later merge does it all
+	results = nil
+	for result := range MergeAll(t.Context(), def, wrapper, repoB, resolvers, "remote", id1) {
+		results = append(results, result)
+	}
+	require.Len(t, results, 2)
+	for _, result := range results {
+		require.Equal(t, entity.MergeStatusNew, result.Status)
+	}
+}
+
+func TestRemove(t *testing.T) {
+	repoA, _, _, id1, _, resolvers, def := makeTestContextRemote(t)
+
+	e := New(def)
+	e.Append(newOp1(id1, "foo"))
+	require.NoError(t, e.Commit(t.Context(), repoA))
+
+	_, err := Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+
+	// the push created the remote-tracking ref, so the remote copy is readable,
+	// which makes the check below after the removal meaningful
+	_, err = readTracking(t.Context(), def, wrapper, repoA, resolvers, "remote", e.Id())
+	require.NoError(t, err)
+
+	err = Remove(t.Context(), def, repoA, e.Id())
+	require.NoError(t, err)
+
+	_, err = Read(t.Context(), def, wrapper, repoA, resolvers, e.Id())
+	require.Error(t, err)
+
+	_, err = readTracking(t.Context(), def, wrapper, repoA, resolvers, "remote", e.Id())
+	require.Error(t, err)
+
+	// Remove is idempotent
+	err = Remove(t.Context(), def, repoA, e.Id())
+	require.NoError(t, err)
+}
+
+func TestRemoveAll(t *testing.T) {
+	repoA, _, _, id1, _, resolvers, def := makeTestContextRemote(t)
+
+	var ids []entity.Id
+
+	for i := 0; i < 10; i++ {
+		e := New(def)
+		e.Append(newOp1(id1, "foo"))
+		require.NoError(t, e.Commit(t.Context(), repoA))
+		ids = append(ids, e.Id())
+	}
+
+	_, err := Push(t.Context(), def, repoA, "remote")
+	require.NoError(t, err)
+
+	err = RemoveAll(t.Context(), def, repoA)
+	require.NoError(t, err)
+
+	for _, id := range ids {
+		_, err = Read(t.Context(), def, wrapper, repoA, resolvers, id)
+		require.Error(t, err)
+
+		_, err = readTracking(t.Context(), def, wrapper, repoA, resolvers, "remote", id)
+		require.Error(t, err)
+	}
+
+	// Remove is idempotent
+	err = RemoveAll(t.Context(), def, repoA)
+	require.NoError(t, err)
+}
