@@ -72,7 +72,7 @@ func TestBadgeWithMarks(t *testing.T) {
 	t.Parallel()
 	m := sized(New(source(standardBoard(t)), Options{}), 200, 12)
 	send(m, "space", "space")
-	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s start  S review  d done  x cancel  R reset  m move  # cat  ? keys") {
+	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  s start  S review  d done  x cancel  R reset  m move  # cat  y copy refs  ? keys") {
 		t.Errorf("status bar = %q", got)
 	}
 	c := sized(New(source(standardBoard(t)), Options{Color: true}), 200, 12)
@@ -246,7 +246,7 @@ func TestHintsWithAMarkedStub(t *testing.T) {
 	cursorTo(t, m, idNewer, "")
 	send(m, "space")
 	cursorTo(t, m, idAB1, "")
-	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  ? keys") {
+	if got := statusLine(m); !strings.HasPrefix(got, "[2 MARKED]  esc clear  y copy refs  ? keys") {
 		t.Errorf("status bar = %q", got)
 	}
 }

@@ -352,6 +352,8 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"M"}, show: "M", joined: true, group: groupMove, when: ctxAny,
 			shiftRank: 5, shiftHint: onTargets("move under"),
 			run: act((*Model).reparent)},
+		{keys: []string{"y"}, show: "y", group: groupMove, when: ctxAny, help: "copy the ref", rank: 14, hint: markedOnly("copy refs"), onStub: true,
+			run: func(m *Model, _ string) tea.Cmd { return m.yank() }},
 		{keys: []string{"#"}, show: "#", group: groupMove, when: ctxAny, help: "set the category", rank: 13, hint: markedOnly("cat"),
 			run: act((*Model).setCategory)},
 		{keys: []string{"a"}, show: "a", win: "a A", group: groupView, when: ctxAny, help: "closed: subtasks / all",

@@ -839,6 +839,7 @@ Marking and moving:
 
 | keys | what they do |
 | --- | --- |
+| `y` | copy the task's ref, such as `a1/527a4fb`; with marks, the refs of all marked tasks, separated by spaces, and clear the marks. The terminal does the copying (OSC 52), over SSH too; one that does not support it, such as macOS Terminal, or tmux without `set-clipboard on`, ignores it without a word |
 | `space` | mark or unmark the task, then move down a line |
 | `esc` | clear the filter; without one, clear the marks |
 | `#` | set the category of the story (empty ungroups it) |
