@@ -239,7 +239,7 @@ func TestSyncLeavesNoOpenedApp(t *testing.T) {
 	var opened *app.App
 	e, _ := testEnv(dir, func(a *app.App) { opened = a })
 	cmd := newSyncCmd(e)
-	cmd.SetArgs(nil)
+	cmd.SetArgs([]string{}) // nil takes those of the test binary
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}

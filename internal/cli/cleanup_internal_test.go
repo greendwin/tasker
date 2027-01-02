@@ -71,7 +71,9 @@ func TestCleanupUnusedInterrupted(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := newSyncCmd(e).Execute(); err != nil {
+	cmd := newSyncCmd(e)
+	cmd.SetArgs([]string{}) // nil takes those of the test binary
+	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
 	held := func() bool { return strings.Contains(gitIn(t, dir, "", "for-each-ref"), f.Hash) }

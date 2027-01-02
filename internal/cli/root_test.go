@@ -21,7 +21,7 @@ func TestRootHelpExplainsWhatTaskerIs(t *testing.T) {
 	dir := testrepo.New(t)
 
 	var out, errOut bytes.Buffer
-	if code := cli.Run(nil, &out, &errOut, dir); code != 0 {
+	if code := cli.Run([]string{}, &out, &errOut, dir); code != 0 {
 		t.Fatalf("exit %d\n%s%s", code, out.String(), errOut.String())
 	}
 

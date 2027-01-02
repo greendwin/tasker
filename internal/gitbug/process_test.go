@@ -50,10 +50,15 @@ func scopeLabel(prefix string, i, w int) string { return fmt.Sprintf("%s-%d-%d",
 // 0.
 func startHelpers(t *testing.T, dir string, modes ...string) {
 	t.Helper()
+	// Not os.Args[0]: Windows does not find a program by a relative name.
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmds := make([]*exec.Cmd, len(modes))
 	outs := make([]*strings.Builder, len(modes))
 	for i, mode := range modes {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestHelperWriter$", "-test.count=1")
+		cmd := exec.Command(self, "-test.run=^TestHelperWriter$", "-test.count=1")
 		cmd.Env = append(os.Environ(), helperWriterEnv+"="+dir+":"+mode)
 		outs[i] = &strings.Builder{}
 		cmd.Stdout = outs[i]
