@@ -71,11 +71,45 @@ func (m *Model) toggleAll() {
 	m.all = !m.all
 	if !m.all {
 		clear(m.shown)
-		b := m.src.Board()
-		maps.DeleteFunc(m.kept, func(id string, _ bool) bool {
-			t := b.Tasks[id]
-			return t == nil || t.Status.Closed()
-		})
+		m.dropClosed()
 	}
+	m.rebuild()
+}
+
+// closedKept reports whether task id, one of kept, is closed or gone by now.
+func (m *Model) closedKept(id string) bool {
+	t := m.src.Board().Tasks[id]
+	return t == nil || t.Status.Closed()
+}
+
+// dropClosed forgets the closed tasks that were kept; the next rebuild hides
+// them, but for those that a or A shows.
+func (m *Model) dropClosed() {
+	maps.DeleteFunc(m.kept, func(id string, _ bool) bool { return m.closedKept(id) })
+}
+
+// noteClosed records the closed tasks that the sync about to start hides.
+func (m *Model) noteClosed() {
+	m.sync.hides = nil
+	for id := range m.kept {
+		if m.closedKept(id) {
+			m.sync.hides = append(m.sync.hides, id)
+		}
+	}
+}
+
+// hideSynced hides what noteClosed recorded once the sync has ended. An edit,
+// a prompt or a move that is open may be about one of them, so it waits for
+// normal mode.
+func (m *Model) hideSynced() {
+	if m.sync.running || m.sync.hides == nil || m.mode != modeNormal {
+		return
+	}
+	for _, id := range m.sync.hides {
+		if m.closedKept(id) {
+			delete(m.kept, id)
+		}
+	}
+	m.sync.hides = nil
 	m.rebuild()
 }

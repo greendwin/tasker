@@ -875,7 +875,10 @@ another key, such as `Option` in iTerm2).
 A category whose stories are all closed is left out, with its header; `A` brings
 it back, and so does a new open story in it. A category without stories stays.
 
-A task that closes while you watch keeps its row until you hide closed tasks with `a` or `A`.
+A task that closes while you watch keeps its row until you hide closed tasks
+with `a` or `A`, go to another view, or end a filter with `esc`. A sync with
+`F5` hides, once it is done, those that were closed when it started. What `a`
+or `A` shows stays.
 
 An empty title creates nothing, and the status bar says so.
 

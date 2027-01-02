@@ -43,6 +43,10 @@ type syncState struct {
 	// meanwhile. wrote is whether the message being handled wrote the board.
 	counting, recount bool
 	wrote             bool
+
+	// hides is the tasks closed when the sync started, hidden once it ends.
+	// What closes while it runs is news and keeps its row.
+	hides []string
 }
 
 // syncedMsg says the sync ended.
@@ -65,6 +69,7 @@ func (m *Model) startSync() tea.Cmd {
 		return nil
 	}
 	m.sync.running = true
+	m.noteClosed()
 	// The new sync answers for the one before; what became of a file was asked
 	// for apart.
 	if !m.resultUnread() {

@@ -305,7 +305,8 @@ func TestEscKeepsShownAndAll(t *testing.T) {
 }
 
 // A story that came while its place was out of sight was never drawn, but was
-// open in this session like any other.
+// open in this session like any other. The filter is still being typed: one that
+// was applied hides closed tasks when it ends.
 func TestStoryClosedOutOfSightKeepsItsRow(t *testing.T) {
 	t.Parallel()
 	came := func(s task.Status) *task.Board {
@@ -314,7 +315,7 @@ func TestStoryClosedOutOfSightKeepsItsRow(t *testing.T) {
 	tooling := func(m *Model) string { return m.src.Board().Tasks[idCJ5].CatID }
 	for name, hide := range map[string]struct{ in, out func(m *Model) }{
 		"folded":   {func(m *Model) { m.fold(tooling(m), true) }, func(m *Model) { m.fold(tooling(m), false) }},
-		"filtered": {func(m *Model) { send(m, "/"); typed(m, "revoke"); send(m, "enter") }, func(m *Model) { send(m, "esc") }},
+		"filtered": {func(m *Model) { send(m, "/"); typed(m, "revoke") }, func(m *Model) { send(m, "esc") }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

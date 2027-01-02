@@ -117,9 +117,11 @@ func (m *Model) keepInFilter(id string) {
 
 // toggleView narrows the tree to v, or ends v when it is on. A view opens at
 // the place it was left at, else on the cursor's row, else on the first match.
-// One that ends keeps the cursor on its row, in the middle of the pane.
+// One that ends keeps the cursor on its row, in the middle of the pane. Tasks
+// that closed while they were watched are hidden.
 func (m *Model) toggleView(v filterView) {
 	m.leaveView()
+	m.dropClosed()
 	if m.filter.view == v {
 		m.applyFilter(filter{text: m.filter.text, home: m.homePlace()}, m.foundPlace(), m.homePlace())
 		return
@@ -135,9 +137,11 @@ func (m *Model) toggleView(v filterView) {
 }
 
 // clearFilter ends the filter and keeps the cursor on its row. Without one it
-// goes back to where the cursor was before the filter.
+// goes back to where the cursor was before the filter. It hides closed tasks
+// as toggleView does.
 func (m *Model) clearFilter() {
 	m.leaveView()
+	m.dropClosed()
 	m.applyFilter(filter{}, m.foundPlace(), m.homePlace())
 }
 
@@ -188,11 +192,15 @@ func (m *Model) applyFilter(f filter, want ...place) bool {
 	m.filter = f
 	if !f.on() {
 		b := m.src.Board()
+		drawn := map[string]bool{}
+		for _, t := range render.Matches(b, m.visibility(func(*task.Task) bool { return true })) {
+			drawn[t.ID] = true
+		}
 		for _, p := range want {
 			if p.key.id == "" {
 				break // a header shows folded, too
 			}
-			if b.Tasks[p.key.id] != nil {
+			if drawn[p.key.id] {
 				delete(m.folded, m.rootCat(p.key.id))
 				break
 			}
