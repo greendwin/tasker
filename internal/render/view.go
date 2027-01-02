@@ -15,6 +15,9 @@ const commentTimeLayout = "2006-01-02 15:04"
 // than the "  <author> · <time>" line it belongs to.
 const commentBodyIndent = "    "
 
+// fileIndent is the indentation of a file's line beneath "Files:".
+const fileIndent = "  "
+
 // View renders one task in full: its row, then the description, labels,
 // files, subtasks and comments it has. A section with nothing in it is left
 // out entirely, so a bare task renders as a single line and nothing else.
@@ -63,8 +66,12 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 	}
 	if len(t.Files) > 0 {
 		fmt.Fprintf(&out, "\n%s\n", st.Section("Files:"))
-		for _, line := range FileLines(t, o.FileState, st) {
-			fmt.Fprintf(&out, "  %s\n", line)
+		lines := FileLines(t, o.FileState, st)
+		if o.Width > 0 {
+			lines = FileLinesIn(t, o.FileState, st, o.Width-len(fileIndent))
+		}
+		for _, line := range lines {
+			fmt.Fprintf(&out, "%s%s\n", fileIndent, line)
 		}
 	}
 	children := b.Children[t.ID]
