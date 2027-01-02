@@ -1,0 +1,190 @@
+package gitbug
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/greendwin/tasker/internal/gitbugtest"
+	"github.com/greendwin/tasker/internal/testrepo"
+)
+
+// otherFormat puts a commit on top of ref, refs/<ns>/<id> or a tracking ref,
+// whose tree is the head's with the format version replaced, and drops
+// git-bug's cache.
+func otherFormat(t *testing.T, dir, ref string, version int) {
+	t.Helper()
+	head := runGit(t, dir, "rev-parse", ref)
+	tree := runGit(t, dir, "ls-tree", head)
+	changed := regexp.MustCompile(`\tversion-\d+`).ReplaceAllString(tree, fmt.Sprintf("\tversion-%d", version))
+	if strings.Contains(ref, "identities/") {
+		old := runGit(t, dir, "cat-file", "blob", head+":version")
+		blob := regexp.MustCompile(`"version":\s*\d+`).ReplaceAllString(old, fmt.Sprintf(`"version":%d`, version))
+		hash := runGitIn(t, dir, blob, "hash-object", "-w", "--stdin")
+		changed = strings.Replace(tree, runGit(t, dir, "rev-parse", head+":version"), hash, 1)
+	}
+	if changed == tree {
+		t.Fatalf("the tree of %s names no version:\n%s", ref, tree)
+	}
+	commitOnTop(t, dir, ref, runGitIn(t, dir, changed+"\n", "mktree"))
+}
+
+// commitOnTop moves ref to a new commit of tree and drops git-bug's cache.
+func commitOnTop(t *testing.T, dir, ref, tree string) {
+	t.Helper()
+	head := runGit(t, dir, "rev-parse", ref)
+	runGit(t, dir, "update-ref", ref, runGit(t, dir, "commit-tree", tree, "-p", head, "-m", "test: format"), head)
+	if err := os.RemoveAll(filepath.Join(dir, ".git", oldNamespace)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// wantFormatRefusal imports, and wants it refused with nothing changed.
+func wantFormatRefusal(t *testing.T, dir string, mode ImportMode, want ...OtherFormat) {
+	t.Helper()
+	patterns := []string{"refs/bugs", "refs/identities", "refs/remotes", "refs/tasker"}
+	before := refValues(t, dir, patterns...)
+
+	_, err := Import(dir, mode)
+	var format *FormatError
+	if !errors.Is(err, ErrOtherFormat) || !errors.As(err, &format) {
+		t.Fatalf("Import: %v, want ErrOtherFormat", err)
+	}
+	if !slices.Equal(format.Refs, want) {
+		t.Errorf("refs = %+v, want %+v", format.Refs, want)
+	}
+	for _, o := range want {
+		if text := fmt.Sprintf("%s (format %d, tasker reads %d)", o.Ref, o.Version, o.Reads); !strings.Contains(err.Error(), text) {
+			t.Errorf("%q does not hold %q", err, text)
+		}
+	}
+	if after := refValues(t, dir, patterns...); after != before {
+		t.Errorf("refs after the refusal:\n%s\nwant\n%s", after, before)
+	}
+}
+
+func TestFormatConstantsMatchTheEngine(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	me := runGit(t, dir, "config", "git-bug.identity")
+	if names := runGit(t, dir, "ls-tree", "--name-only", "refs/bugs/"+id); !slices.Contains(strings.Fields(names), fmt.Sprintf("version-%d", bugFormat)) {
+		t.Errorf("a ticket is stored as %q, want version-%d", names, bugFormat)
+	}
+	if blob := runGit(t, dir, "cat-file", "blob", "refs/identities/"+me+":version"); !strings.Contains(blob, fmt.Sprintf(`"version":%d`, identityFormat)) {
+		t.Errorf("an identity is stored as %s, want version %d", blob, identityFormat)
+	}
+}
+
+func TestImportRefusesOtherFormats(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []ImportMode{ImportCopy, ImportMove} {
+		for _, c := range []struct {
+			ns             string
+			version, reads uint64
+		}{{"bugs", 3, 4}, {"bugs", 5, 4}, {"identities", 3, 2}} {
+			t.Run(fmt.Sprintf("mode %d, %s format %d", mode, c.ns, c.version), func(t *testing.T) {
+				t.Parallel()
+
+				dir := testrepo.New(t)
+				key := gitbugtest.Ticket(t, dir, "A", "")
+				if c.ns == "identities" {
+					key = runGit(t, dir, "config", "git-bug.identity")
+				}
+				otherFormat(t, dir, "refs/"+c.ns+"/"+key, int(c.version))
+				wantFormatRefusal(t, dir, mode, OtherFormat{Ref: c.ns + "/" + key, Version: c.version, Reads: c.reads})
+			})
+		}
+	}
+}
+
+func TestImportRefusesAnOtherFormatBelowTheHead(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	ref := "refs/bugs/" + id
+	readable := runGit(t, dir, "rev-parse", ref+"^{tree}")
+	otherFormat(t, dir, ref, 5)
+	commitOnTop(t, dir, ref, readable)
+	wantFormatRefusal(t, dir, ImportCopy, OtherFormat{Ref: "bugs/" + id, Version: 5, Reads: 4})
+}
+
+// A ticket only fetched is merged, and its ref deleted, by a move alone.
+func TestImportMoveRefusesAFetchedOtherFormat(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	local, tracking := trackingOnlyTicket(t, dir)
+	otherFormat(t, dir, "refs/remotes/origin/bugs/"+tracking, 5)
+	wantFormatRefusal(t, dir, ImportMove, OtherFormat{Ref: "origin/bugs/" + tracking, Version: 5, Reads: 4})
+
+	res, err := Import(dir, ImportCopy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Tickets != 1 || res.TrackingOnly != 1 {
+		t.Errorf("result = %+v, want the local ticket %s imported and the fetched one counted", res, local)
+	}
+}
+
+// A copy imports an identity that is only fetched, so it checks that too.
+func TestImportCopyRefusesAFetchedIdentityInAnOtherFormat(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "A", "")
+	me := runGit(t, dir, "config", "git-bug.identity")
+	runGit(t, dir, "update-ref", "refs/remotes/origin/identities/"+me, "refs/identities/"+me)
+	runGit(t, dir, "update-ref", "-d", "refs/identities/"+me)
+	otherFormat(t, dir, "refs/remotes/origin/identities/"+me, 3)
+	wantFormatRefusal(t, dir, ImportCopy, OtherFormat{Ref: "origin/identities/" + me, Version: 3, Reads: 2})
+}
+
+func TestImportNamesEveryOtherFormat(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	ids := []string{gitbugtest.Ticket(t, dir, "A", ""), gitbugtest.Ticket(t, dir, "B", "")}
+	slices.Sort(ids)
+	var want []OtherFormat
+	for _, id := range ids {
+		otherFormat(t, dir, "refs/bugs/"+id, 5)
+		want = append(want, OtherFormat{Ref: "bugs/" + id, Version: 5, Reads: 4})
+	}
+	wantFormatRefusal(t, dir, ImportCopy, want...)
+}
+
+// The refusal says nothing was deleted, which covers the ref a tasker 0.5
+// upgrade left: an import that goes on deletes it.
+func TestImportRefusingAFormatKeepsTheStagingRef(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	runGit(t, dir, "update-ref", "refs/tasker/upgrade", "refs/bugs/"+id)
+	otherFormat(t, dir, "refs/bugs/"+id, 5)
+	wantFormatRefusal(t, dir, ImportMove, OtherFormat{Ref: "bugs/" + id, Version: 5, Reads: 4})
+}
+
+// A version that is missing, zero or no number is damage, not another format.
+func TestImportTakesATicketWithNoUsableVersion(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"version-0", "version-x", "version-99999999999999999999", "other"} {
+		dir := testrepo.New(t)
+		ref := "refs/bugs/" + gitbugtest.Ticket(t, dir, "A", "")
+		tree := strings.Replace(runGit(t, dir, "ls-tree", ref), "version-4", name, 1)
+		commitOnTop(t, dir, ref, runGitIn(t, dir, tree+"\n", "mktree"))
+		if res, err := Import(dir, ImportCopy); err != nil || res.Tickets != 1 {
+			t.Errorf("with %s: %+v, %v; want the ticket imported", name, res, err)
+		}
+	}
+}

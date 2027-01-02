@@ -232,7 +232,8 @@ It asks whether to copy or move:
   half-written backup files an interrupted one left, and names any earlier bundle.
 
 Off a terminal it does not ask: run it with `--copy` or `--move`. It refuses
-signed history, with nothing imported or deleted.
+signed history, with nothing imported or deleted. In the same way it refuses
+tickets in another format than git-bug 0.12's, and names them.
 
 Until a repository has a board, every command that reads it ends by saying how
 many git-bug tickets are not on it, so they are not mistaken for lost.
