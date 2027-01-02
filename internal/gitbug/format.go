@@ -42,8 +42,17 @@ type FormatError struct{ Refs []OtherFormat }
 func (e *FormatError) Error() string {
 	var b strings.Builder
 	b.WriteString(ErrOtherFormat.Error() + ":")
+	older, newer := false, false
 	for _, o := range e.Refs {
 		fmt.Fprintf(&b, "\n  %s (format %d, tasker reads %d)", o.Ref, o.Version, o.Reads)
+		older, newer = older || o.Version < o.Reads, newer || o.Version > o.Reads
+	}
+	if older {
+		b.WriteString("\nFor an older format, back up the repository, run git-bug-migration in it\n" +
+			"(https://github.com/git-bug/git-bug-migration), then tasker upgrade again.")
+	}
+	if newer {
+		b.WriteString("\nFor a newer format, a newer tasker may read it: see tasker version.")
 	}
 	return b.String()
 }

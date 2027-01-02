@@ -271,6 +271,7 @@ func (m *Model) Init() tea.Cmd {
 // Update handles one message.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.handle(msg)
+	m.hideSynced()
 	if m.mode != modeNormal {
 		// The release will not be reported there (see View).
 		m.shift = false

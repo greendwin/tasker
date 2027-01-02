@@ -233,7 +233,9 @@ It asks whether to copy or move:
 
 Off a terminal it does not ask: run it with `--copy` or `--move`. It refuses
 signed history, with nothing imported or deleted. In the same way it refuses
-tickets in another format than git-bug 0.12's, and names them.
+tickets in another format than git-bug 0.12's, and names them: older ones
+[git-bug-migration](https://github.com/git-bug/git-bug-migration) can convert
+(back up the repository first), newer ones may need a newer tasker.
 
 Until a repository has a board, every command that reads it ends by saying how
 many git-bug tickets are not on it, so they are not mistaken for lost.
@@ -875,7 +877,10 @@ another key, such as `Option` in iTerm2).
 A category whose stories are all closed is left out, with its header; `A` brings
 it back, and so does a new open story in it. A category without stories stays.
 
-A task that closes while you watch keeps its row until you hide closed tasks with `a` or `A`.
+A task that closes while you watch keeps its row until you hide closed tasks
+with `a` or `A`, go to another view, or end a filter with `esc`. A sync with
+`F5` hides, once it is done, those that were closed when it started. What `a`
+or `A` shows stays.
 
 An empty title creates nothing, and the status bar says so.
 
@@ -883,20 +888,20 @@ An empty title creates nothing, and the status bar says so.
 
 `/` narrows the tree while you type. `enter` keeps the filter and goes to the
 first match, `↑` `↓` `pgup` `pgdown` `ctrl+↑` `ctrl+↓` do the same and move on
-from there, `/` again edits its text, and `esc` drops the text. `esc` on a
-filter goes back to the row and the scroll position you had before it; the
-view's own key pressed again stays on the row under the cursor and shows it in
-the whole tree. Each view remembers its place until you quit. A word `#tag`
-narrows to the tasks with a label that starts with it, in any case, and a lone
-`#` to those with any label; every word and every tag must match. The labels a
-tag can become are listed after the text: `tab` completes it with the first,
-again with the next, and `shift+tab` goes back. A text and `F2`, `F3` or `F4`
-narrow each other. The tasks above a match are drawn dimmed, folded categories
-with a match are open, and closed tasks are found when `a` or `A` shows them. A
-task that matched, or that you created, stays until the filter changes, so a
-task you finish under `F4` does not vanish under the cursor. Marks on tasks that
-the filter hides are dropped. The status bar names the filter on its left
-(`FILTER auth`, `REVIEW auth`).
+from there, `/` again edits its text, and `esc` drops the text. `esc`, while
+you type or later, stays on the task under the cursor and shows it in the whole
+tree, and so does the view's own key pressed again. When nothing matched, the
+cursor goes back to where it was before the filter. Each view remembers its
+place until you quit. A word `#tag` narrows to the tasks with a label that
+starts with it, in any case, and a lone `#` to those with any label; every word
+and every tag must match. The labels a tag can become are listed after the
+text: `tab` completes it with the first, again with the next, and `shift+tab`
+goes back. A text and `F2`, `F3` or `F4` narrow each other. The tasks above a
+match are drawn dimmed, folded categories with a match are open, and closed
+tasks are found when `a` or `A` shows them. A task that matched, or that you
+created, stays until the filter changes, so a task you finish under `F4` does
+not vanish under the cursor. Marks on tasks that the filter hides are dropped.
+The status bar names the filter on its left (`FILTER auth`, `REVIEW auth`).
 
 In move mode the tasks being moved are dimmed and a `── here:` row stands
 where they would go. For one task, or for siblings that sit together, it

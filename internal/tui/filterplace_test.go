@@ -69,53 +69,59 @@ func TestTreeNeverScrollsPastItsEnd(t *testing.T) {
 	wantPlace(t, m, 39, 10)
 }
 
-func TestEscReturnsToThePlaceBeforeTheFilter(t *testing.T) {
+// The task a filter found stays under the cursor, in the middle of the 11 rows.
+func TestEscKeepsTheFoundTask(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		keys      []string
+		task, top int
+	}{
+		"view":             {[]string{"f4", "down", "down", "esc"}, 32, 27},
+		"two views":        {[]string{"f4", "down", "f2", "G", "esc"}, 38, 29},
+		"text":             {[]string{"/", "3", "enter", "down", "esc"}, 13, 8},
+		"text, in prompt":  {[]string{"/", "3", "5", "esc"}, 35, 29},
+		"text, asked anew": {[]string{"/", "3", "enter", "down", "/", "esc"}, 13, 8},
+		"view and text":    {[]string{"f4", "/", "3", "enter", "esc"}, 32, 27},
+	} {
+		m := longModel(t)
+		goTo(t, m, 22)
+		send(m, c.keys...)
+		if m.filter.on() {
+			t.Errorf("%s: the filter is still on", name)
+		}
+		t.Log(name)
+		wantPlace(t, m, c.task, c.top)
+	}
+}
+
+// Without a task found there is nothing to keep.
+func TestEscWithoutAMatchReturnsToTheOldPlace(t *testing.T) {
 	t.Parallel()
 	for name, keys := range map[string][]string{
-		"view":            {"f4", "down", "down", "esc"},
-		"two views":       {"f4", "down", "f2", "G", "esc"},
-		"text":            {"/", "3", "enter", "down", "esc"},
-		"text, in prompt": {"/", "3", "esc"},
-		"text edited":     {"/", "3", "enter", "down", "/", "backspace", "4", "enter", "esc"},
-		"view and text":   {"f4", "down", "/", "3", "enter", "down", "esc"},
-		"text and view":   {"/", "3", "enter", "f4", "down", "esc"},
+		"nothing typed":           {"/", "esc"},
+		"typed and erased":        {"/", "3", "backspace", "esc"},
+		"no match, in the prompt": {"/", "3", "x", "esc"},
+		"no match":                {"/", "3", "x", "enter", "esc"},
+		"no match, asked anew":    {"/", "3", "x", "enter", "/", "esc"},
+		"empty view":              {"f3", "esc"},
 	} {
 		m := longModel(t)
 		goTo(t, m, 23)
 		top := m.top
 		send(m, keys...)
-		if m.filter.on() {
-			t.Errorf("%s: the filter is still on", name)
-		}
 		t.Log(name)
 		wantPlace(t, m, 23, top)
 	}
 }
 
-func TestEscStaysWhenTheOldRowIsGone(t *testing.T) {
-	t.Parallel()
-	m := sized(New(source(longBoard(t, -1), longBoard(t, 23)), Options{}), 60, 12)
-	goTo(t, m, 23)
-	send(m, "f4", "down")
-	m.Update(changedMsg{})
-	at := m.cursorLine().TaskID
-	send(m, "esc")
-	if m.cursorLine().TaskID != at {
-		t.Errorf("cursor on %q", m.cursorLine().Text)
-	}
-}
-
-// Esc in a prompt over a view ends the text only, on the row the prompt opened on.
+// Esc in a prompt over a view ends the text only, on the task it found.
 func TestEscInThePromptKeepsTheView(t *testing.T) {
 	t.Parallel()
 	m := longModel(t)
 	goTo(t, m, 23)
-	send(m, "f2", "G", "/", "3", "esc")
+	send(m, "f2", "G", "/", "2", "2", "esc")
 	wantBadge(t, m, "[ACTIVE]")
-	last := m.lineOf(longID(38))
-	if m.cursorLine().TaskID != longID(38) || m.top != last-10 {
-		t.Errorf("cursor on %q at top %d", m.cursorLine().Text, m.top)
-	}
+	wantPlace(t, m, 22, m.lineOf(longID(22))-5)
 }
 
 func TestSameKeyShowsTheRowInTheWholeTree(t *testing.T) {

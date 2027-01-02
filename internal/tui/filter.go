@@ -117,15 +117,16 @@ func (m *Model) keepInFilter(id string) {
 
 // toggleView narrows the tree to v, or ends v when it is on. A view opens at
 // the place it was left at, else on the cursor's row, else on the first match.
-// One that ends keeps the cursor on its row, in the middle of the pane.
+// One that ends keeps the cursor on its row, in the middle of the pane. Tasks
+// that closed while they were watched are hidden.
 func (m *Model) toggleView(v filterView) {
 	m.leaveView()
-	at := m.cursorPlace()
+	m.dropClosed()
 	if m.filter.view == v {
-		at.row = m.treeHeight() / 2
-		m.applyFilter(filter{text: m.filter.text, home: m.homePlace()}, at, m.homePlace())
+		m.applyFilter(filter{text: m.filter.text, home: m.homePlace()}, m.foundPlace(), m.homePlace())
 		return
 	}
+	at := m.cursorPlace()
 	want := []place{at}
 	if p, ok := m.places[v]; ok {
 		want = []place{p, at}
@@ -135,10 +136,13 @@ func (m *Model) toggleView(v filterView) {
 	}
 }
 
-// clearFilter ends the filter and goes back to where the cursor was before it.
+// clearFilter ends the filter and keeps the cursor on its row. Without one it
+// goes back to where the cursor was before the filter. It hides closed tasks
+// as toggleView does.
 func (m *Model) clearFilter() {
 	m.leaveView()
-	m.applyFilter(filter{}, m.homePlace(), m.cursorPlace())
+	m.dropClosed()
+	m.applyFilter(filter{}, m.foundPlace(), m.homePlace())
 }
 
 // leaveView notes the cursor's place in the view that is on.
@@ -161,6 +165,16 @@ func (m *Model) cursorPlace() place {
 	return place{key: keyOf(m.cursorLine()), row: m.displayRow(m.cursor) - m.top}
 }
 
+// foundPlace is the cursor's row, to be shown in the middle of the pane among
+// the rows a filter hid, or in an empty tree the place from before the filter.
+func (m *Model) foundPlace() place {
+	at := m.cursorPlace()
+	if len(m.lines) > 0 {
+		at.row = m.treeHeight() / 2
+	}
+	return at
+}
+
 // homePlace is where the cursor was when the filter went on: its place now
 // while none is.
 func (m *Model) homePlace() place {
@@ -178,11 +192,15 @@ func (m *Model) applyFilter(f filter, want ...place) bool {
 	m.filter = f
 	if !f.on() {
 		b := m.src.Board()
+		drawn := map[string]bool{}
+		for _, t := range render.Matches(b, m.visibility(func(*task.Task) bool { return true })) {
+			drawn[t.ID] = true
+		}
 		for _, p := range want {
 			if p.key.id == "" {
 				break // a header shows folded, too
 			}
-			if b.Tasks[p.key.id] != nil {
+			if drawn[p.key.id] {
 				delete(m.folded, m.rootCat(p.key.id))
 				break
 			}
@@ -246,11 +264,11 @@ func (m *Model) startFilter() {
 		change:   func(text string) { change(text, at, orig.home) },
 		complete: func(text []rune, pos int) offer { return m.tagOffer(orig.view, text, pos) },
 		cancel: func() {
-			if orig.view == viewAll {
-				change("", orig.home, at)
-				return
+			back := at
+			if strings.TrimSpace(m.filter.text) != "" && len(m.lines) > 0 {
+				back = m.foundPlace()
 			}
-			change("", at, orig.home)
+			change("", back, orig.home)
 		},
 		submit: func(string) tea.Cmd {
 			if m.filter.on() && m.filter.text != orig.text {
