@@ -278,10 +278,17 @@ func TestClearedFilterUnfoldsTheCursorsCategory(t *testing.T) {
 		t.Errorf("cursor on %+v", m.cursorLine())
 	}
 
-	// esc goes back to the folded header, so nothing opens.
+	// esc keeps the task, too; from a header nothing opens.
 	send(m, "home", "h", "/")
 	typed(m, "revo")
 	send(m, "enter", "esc")
+	wantRows(t, m, idAB1, idAD7, idAE2, idAF9, idZZ1)
+	if m.cursorLine().TaskID != idAF9 {
+		t.Errorf("cursor on %+v", m.cursorLine())
+	}
+	send(m, "home", "h", "/")
+	typed(m, "revo")
+	send(m, "enter", "home", "esc")
 	wantRows(t, m, idZZ1)
 	if m.cursor != 0 {
 		t.Errorf("cursor on %+v", m.cursorLine())
