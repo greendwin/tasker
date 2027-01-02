@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // A move cancelled while it waits out a refused rename reports the

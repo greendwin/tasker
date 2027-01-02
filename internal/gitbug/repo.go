@@ -1,6 +1,6 @@
-// Package gitbug wraps git-bug. It is the only package in tasker allowed to
-// import github.com/git-bug/..., so that the rest of the tree talks about
-// tasks, not entities, and the dependency can be changed in one place.
+// Package gitbug wraps the storage engine, git-bug's code copied into
+// internal/gitbug/engine. It is the only package in tasker allowed to import
+// it, so that the rest of the tree talks about tasks, not entities.
 //
 // Tasks live on the board (see open.go): a single ref, refs/tasker/data, that
 // only tasker reads. git-bug's own refs, refs/bugs and refs/identities, are
@@ -15,12 +15,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/git-bug/git-bug/cache"
-	"github.com/git-bug/git-bug/entities/bug"
-	"github.com/git-bug/git-bug/entities/common"
-	"github.com/git-bug/git-bug/entities/identity"
-	"github.com/git-bug/git-bug/entity"
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/cache"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entities/bug"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entities/common"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entities/identity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 
 	"github.com/greendwin/tasker/internal/task"
 )

@@ -53,7 +53,18 @@ func generate(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return write(w, string(goLicense), mods)
+	gomod, err := goOutput(nil, "env", "GOMOD")
+	if err != nil {
+		return err
+	}
+	root := filepath.Dir(strings.TrimSpace(gomod))
+	// Not a module of its own: git-bug's code, copied into tasker's.
+	engine := module{
+		Path:    "git-bug",
+		Version: "v0.12.0 (modified, in internal/gitbug/engine)",
+		Dir:     filepath.Join(root, "internal", "gitbug", "engine"),
+	}
+	return write(w, string(goLicense), append([]module{engine}, mods...))
 }
 
 // module is a module linked into the binary, its source being in Dir.

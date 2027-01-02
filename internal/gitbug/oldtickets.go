@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // ErrOldTickets reports a remote that has no board but has git-bug tickets

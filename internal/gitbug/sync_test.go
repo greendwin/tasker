@@ -14,9 +14,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/git-bug/git-bug/entities/bug"
-	"github.com/git-bug/git-bug/entity"
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entities/bug"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 
 	"github.com/greendwin/tasker/internal/testrepo"
 )

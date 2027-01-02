@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 
 	"github.com/greendwin/tasker/internal/testrepo"
 )

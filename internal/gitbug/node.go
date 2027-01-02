@@ -16,7 +16,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // objectStore is the part of git-bug's RepoData the board code writes through.

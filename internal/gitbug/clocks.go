@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/git-bug/git-bug/entities/bug"
-	"github.com/git-bug/git-bug/repository"
-	"github.com/git-bug/git-bug/util/lamport"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entities/bug"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/util/lamport"
 )
 
 // The clocks ordering bugs, and the tree entries that record an entity's times,

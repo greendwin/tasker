@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/git-bug/git-bug/entities/bug"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entities/bug"
 
 	"github.com/greendwin/tasker/internal/task"
 )

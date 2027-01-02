@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	gbidentity "github.com/git-bug/git-bug/entities/identity"
-	"github.com/git-bug/git-bug/repository"
+	gbidentity "github.com/greendwin/tasker/internal/gitbug/engine/entities/identity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 
 	"github.com/greendwin/tasker/internal/cli"
 	"github.com/greendwin/tasker/internal/gitbug"

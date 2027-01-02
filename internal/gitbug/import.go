@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // ImportMode is what Import does with git-bug's refs once their tickets are
@@ -85,6 +85,8 @@ var importStep = func(step string) error { return nil }
 // identity under refs/identities or only under a remote's tracking refs, onto
 // the board of the repository containing
 // dir, in one board commit; what the board already has is kept as it is.
+// It refuses tickets and identities in another format version than git-bug
+// 0.12's with a *FormatError, changing nothing.
 // It refuses signed history with a *SignedError, writing nothing to the board
 // and deleting no git-bug ref; by then a leftover 0.5 refs/tasker/upgrade has
 // been deleted and, in a move, the tracking refs merged. A move
@@ -104,6 +106,10 @@ func Import(dir string, mode ImportMode) (ImportResult, error) {
 
 	var res ImportResult
 	if err := checkStagingRef(ctx, src); err != nil {
+		return res, err
+	}
+	// Before anything changes: its message says nothing was deleted.
+	if err := checkImportFormats(ctx, src, mode); err != nil {
 		return res, err
 	}
 	if res.StagingRemoved, err = removeStagingRef(ctx, src); err != nil {

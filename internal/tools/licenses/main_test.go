@@ -107,7 +107,15 @@ func TestOutputIsTheSameTwice(t *testing.T) {
 	if !bytes.Equal(first.Bytes(), second.Bytes()) {
 		t.Error("two runs wrote different bytes")
 	}
-	if want := "github.com/git-bug/git-bug v0.12.0"; !strings.Contains(first.String(), want) {
-		t.Errorf("the output does not name %s", want)
+	for _, want := range []string{
+		"\ngit-bug v0.12.0 (modified, in internal/gitbug/engine)\nLICENSE\n",
+		"\ngit-bug v0.12.0 (modified, in internal/gitbug/engine)\nNOTICE\n",
+		"Armon Dadgar",
+		"Hashimoto",
+		"\ngithub.com/git-bug/gitconfig v0.2.0\n",
+	} {
+		if !strings.Contains(first.String(), want) {
+			t.Errorf("the output does not hold %q", want)
+		}
 	}
 }

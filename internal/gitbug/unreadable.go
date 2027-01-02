@@ -7,7 +7,7 @@ import (
 	"context"
 	"slices"
 
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // readMarkerHook, when set by a test, is called for each marker read.

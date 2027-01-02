@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/git-bug/git-bug/entities/bug"
-	"github.com/git-bug/git-bug/entities/common"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entities/bug"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entities/common"
 
 	"github.com/greendwin/tasker/internal/task"
 )

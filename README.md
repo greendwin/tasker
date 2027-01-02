@@ -1,9 +1,9 @@
 # tasker
 
 tasker keeps a project's task list inside the project's own git repository.
-A task is a [git-bug](https://github.com/git-bug/git-bug) entity, so the list
-is versioned with the code, travels with a clone, and needs no server and no
-account.
+A task is stored in the format of [git-bug](https://github.com/git-bug/git-bug),
+from whose code tasker's storage comes, so the list is versioned with the code,
+travels with a clone, and needs no server and no account.
 
 ## Installing
 
@@ -232,7 +232,8 @@ It asks whether to copy or move:
   half-written backup files an interrupted one left, and names any earlier bundle.
 
 Off a terminal it does not ask: run it with `--copy` or `--move`. It refuses
-signed history, with nothing imported or deleted.
+signed history, with nothing imported or deleted. In the same way it refuses
+tickets in another format than git-bug 0.12's, and names them.
 
 Until a repository has a board, every command that reads it ends by saying how
 many git-bug tickets are not on it, so they are not mistaken for lost.

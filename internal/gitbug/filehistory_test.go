@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/git-bug/git-bug/entity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
 
 	"github.com/greendwin/tasker/internal/testrepo"
 )

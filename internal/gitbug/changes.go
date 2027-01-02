@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // watchBackstop is how often the board is compared with what the cache holds
