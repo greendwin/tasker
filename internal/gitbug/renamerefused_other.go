@@ -6,7 +6,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // renameRefused is false: only Windows refuses a rename over an open file.

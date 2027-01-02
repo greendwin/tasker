@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // ImportMode is what Import does with git-bug's refs once their tickets are

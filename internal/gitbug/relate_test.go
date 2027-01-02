@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // commitStoreAt opens the object store of the repository at dir.

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/git-bug/git-bug/cache"
-	"github.com/git-bug/git-bug/entity"
-	"github.com/git-bug/git-bug/repository"
 	"github.com/git-bug/gitconfig"
+	"github.com/greendwin/tasker/internal/gitbug/engine/cache"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )

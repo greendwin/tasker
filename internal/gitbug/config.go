@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/git-bug/git-bug/repository"
 	"github.com/git-bug/gitconfig"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // loadConfig reads the git config in effect in dir, which is any directory

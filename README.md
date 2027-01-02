@@ -1,9 +1,9 @@
 # tasker
 
 tasker keeps a project's task list inside the project's own git repository.
-A task is a [git-bug](https://github.com/git-bug/git-bug) entity, so the list
-is versioned with the code, travels with a clone, and needs no server and no
-account.
+A task is stored in the format of [git-bug](https://github.com/git-bug/git-bug),
+from whose code tasker's storage comes, so the list is versioned with the code,
+travels with a clone, and needs no server and no account.
 
 ## Installing
 

@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	gbidentity "github.com/git-bug/git-bug/entities/identity"
-	"github.com/git-bug/git-bug/entity"
-	"github.com/git-bug/git-bug/repository"
+	gbidentity "github.com/greendwin/tasker/internal/gitbug/engine/entities/identity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // ErrOldStorageChanged is a move that found git-bug's refs changed between

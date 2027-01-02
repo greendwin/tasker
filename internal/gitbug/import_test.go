@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	gbidentity "github.com/git-bug/git-bug/entities/identity"
-	"github.com/git-bug/git-bug/repository"
+	gbidentity "github.com/greendwin/tasker/internal/gitbug/engine/entities/identity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 
 	"github.com/greendwin/tasker/internal/gitbugtest"
 	"github.com/greendwin/tasker/internal/task"

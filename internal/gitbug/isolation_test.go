@@ -7,16 +7,22 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// gitbugPackage is the one package allowed to import git-bug.
-const gitbugPackage = "github.com/greendwin/tasker/internal/gitbug"
+const (
+	// gitbugPackage is the one package whose shipped code may import the engine.
+	gitbugPackage = "github.com/greendwin/tasker/internal/gitbug"
 
-// gitbugtestPackage writes git-bug tickets for tests. It may import git-bug
-// itself, so no non-test code may import it: it ships in no binary.
-const gitbugtestPackage = "github.com/greendwin/tasker/internal/gitbugtest"
+	// gitbugtestPackage writes git-bug tickets for tests. It may import the
+	// engine, so no non-test code may import it: it ships in no binary.
+	gitbugtestPackage = "github.com/greendwin/tasker/internal/gitbugtest"
+
+	// enginePackage is the folder of git-bug's code, copied here (its NOTICE).
+	enginePackage = gitbugPackage + "/engine"
+)
 
 // listedPackage is the subset of `go list -json` output this test needs.
 type listedPackage struct {
@@ -26,15 +32,20 @@ type listedPackage struct {
 	XTestImports []string
 }
 
-// TestOnlyGitbugPackageImportsGitBug guards the architecture: git-bug is a
-// dependency behind internal/gitbug, so that every other package talks about
-// tasks and the dependency can be swapped in one place.
+// under reports whether importPath is root or a package below it.
+func under(importPath, root string) bool {
+	return importPath == root || strings.HasPrefix(importPath, root+"/")
+}
+
+// TestImportsOfTheEngine guards the architecture: the storage engine is behind
+// internal/gitbug, so that every other package talks about tasks; the engine
+// stands on its own; and the git-bug module it was copied from stays out.
 //
 // The graph is resolved once per target platform rather than only for the one
 // the tests happen to run on. Build constraints select files by GOOS, so a
-// _windows.go file reaching for git-bug would be invisible to a Linux run of
+// _windows.go file reaching for the engine would be invisible to a Linux run of
 // this test, and tasker is meant to build on all three.
-func TestOnlyGitbugPackageImportsGitBug(t *testing.T) {
+func TestImportsOfTheEngine(t *testing.T) {
 	t.Parallel()
 
 	if _, err := exec.LookPath("go"); err != nil {
@@ -43,33 +54,33 @@ func TestOnlyGitbugPackageImportsGitBug(t *testing.T) {
 
 	for _, goos := range []string{"windows", "darwin", "linux"} {
 		t.Run(goos, func(t *testing.T) {
-			packages := listPackages(t, goos)
+			outside, engine := 0, 0
+			for _, pkg := range listPackages(t, goos) {
+				inEngine := under(pkg.ImportPath, enginePackage)
+				mayUseEngine := inEngine || pkg.ImportPath == gitbugPackage || pkg.ImportPath == gitbugtestPackage
+				if inEngine {
+					engine++
+				} else if !mayUseEngine {
+					outside++
+				}
 
-			checked := 0
-			for _, pkg := range packages {
-				if pkg.ImportPath == gitbugPackage {
-					continue
+				if pkg.ImportPath != gitbugtestPackage && slices.Contains(pkg.Imports, gitbugtestPackage) {
+					t.Errorf("on %s, %s imports %s, a test-only package", goos, pkg.ImportPath, gitbugtestPackage)
 				}
-				if pkg.ImportPath == gitbugtestPackage {
-					continue
-				}
-				checked++
-				for _, imported := range pkg.Imports {
-					if imported == gitbugtestPackage {
-						t.Errorf("on %s, %s imports %s, a test-only package", goos, pkg.ImportPath, imported)
-					}
-				}
-				for _, group := range [][]string{pkg.Imports, pkg.TestImports, pkg.XTestImports} {
-					for _, imported := range group {
-						if strings.HasPrefix(imported, "github.com/git-bug/") || strings.HasPrefix(imported, "github.com/go-git/") {
-							t.Errorf("on %s, %s imports %s; only %s may import git-bug",
-								goos, pkg.ImportPath, imported, gitbugPackage)
-						}
+				for _, imported := range slices.Concat(pkg.Imports, pkg.TestImports, pkg.XTestImports) {
+					switch {
+					case under(imported, "github.com/git-bug/git-bug"):
+						t.Errorf("on %s, %s imports %s; its code is in %s now", goos, pkg.ImportPath, imported, enginePackage)
+					case !mayUseEngine && (under(imported, enginePackage) ||
+						under(imported, "github.com/git-bug") || under(imported, "github.com/go-git")):
+						t.Errorf("on %s, %s imports %s; only %s may", goos, pkg.ImportPath, imported, gitbugPackage)
+					case inEngine && under(imported, "github.com/greendwin/tasker") && !under(imported, enginePackage):
+						t.Errorf("on %s, %s imports %s; the engine imports no other tasker package", goos, pkg.ImportPath, imported)
 					}
 				}
 			}
-			if checked == 0 {
-				t.Fatal("no package outside internal/gitbug was checked; the check would pass vacuously")
+			if outside == 0 || engine == 0 {
+				t.Fatalf("checked %d packages outside the engine and %d in it; the check would pass vacuously", outside, engine)
 			}
 		})
 	}

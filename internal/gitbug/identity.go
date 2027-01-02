@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/git-bug/git-bug/cache"
-	"github.com/git-bug/git-bug/entity"
-	"github.com/git-bug/git-bug/repository"
 	"github.com/git-bug/gitconfig"
+	"github.com/greendwin/tasker/internal/gitbug/engine/cache"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 
 	"github.com/greendwin/tasker/internal/interrupt"
 )

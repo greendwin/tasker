@@ -14,10 +14,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/git-bug/git-bug/cache"
-	"github.com/git-bug/git-bug/entities/identity"
-	"github.com/git-bug/git-bug/entity"
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/cache"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entities/identity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // namespace is where git-bug keeps its on-disk index inside the git directory.

@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 var ErrSignedHistory = errors.New("tasker: these git-bug tickets have signed commits, which the board cannot keep")

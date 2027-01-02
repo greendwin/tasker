@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // headCache reads the heads of a board and keeps them, so that reading the

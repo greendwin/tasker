@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/git-bug/git-bug/entity"
-	"github.com/git-bug/git-bug/repository"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
+	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 )
 
 // SetDuringMoveForTest makes every board ref move call f while it is held,

@@ -35,6 +35,12 @@ signals (`interrupt.*ForTest`). A hook held by an object of the test's own (`App
 `Set*ForTest`, a field of `env` or `SyncOptions`) leaves the test parallel; give a new
 seam that shape. Every package whose tests make repositories has a `TestMain` calling `testrepo.Main`.
 
+`internal/gitbug/engine` is git-bug v0.12.0's code, now tasker's own (see its
+NOTICE). The format it stores is frozen: a change to what it writes, or to how ids
+and merge order come out, breaks existing boards. Its tests keep git-bug's style:
+the `testrepo.Main` and `t.Parallel()` rules do not apply, and they import no
+tasker package outside the engine.
+
 ### Running the suite on Windows from WSL
 
 The Windows code (`*_windows.go`) needs the suite run by the Windows Go, from a clone on
