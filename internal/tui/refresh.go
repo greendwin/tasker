@@ -49,7 +49,9 @@ func (m *Model) statusRight() (text string, width int) {
 		}
 		return st.Count(m.msg), ansi.StringWidth(m.msg)
 	}
-	if s := m.fileText(); s != "" {
+	if s, runs := m.fileState(); runs {
+		return m.spinning(s)
+	} else if s != "" {
 		return st.Count(s), ansi.StringWidth(s)
 	}
 	if m.resultShown() {
@@ -63,8 +65,7 @@ func (m *Model) statusRight() (text string, width int) {
 		return st.Warn(m.status), ansi.StringWidth(m.status)
 	}
 	if m.sync.running {
-		s := m.syncingText()
-		return st.Count(s), ansi.StringWidth(s)
+		return m.spinning(m.syncingText())
 	}
 	if s := render.UnreadableStatus(m.src.Board()); s != "" {
 		return st.Warn(s), ansi.StringWidth(s)
@@ -82,6 +83,19 @@ func (m *Model) statusRight() (text string, width int) {
 		return st.Count(s), ansi.StringWidth(s)
 	}
 	return "", 0
+}
+
+// works reports whether work that the user asked for runs in the background,
+// which the bar shows with a spinner.
+func (m *Model) works() bool {
+	_, runs := m.fileState()
+	return runs || m.sync.running
+}
+
+// spinning is the bar's text for such work, behind the spinner.
+func (m *Model) spinning(text string) (string, int) {
+	text = spinnerAt(m.spin) + " " + text
+	return m.styles().Progress(text), ansi.StringWidth(text)
 }
 
 // oneLine makes an error fit the status bar: its lines joined with "; " and

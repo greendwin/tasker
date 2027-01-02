@@ -80,27 +80,33 @@ const (
 // fileText is the bar's text while something runs or files are held, "" while
 // there is neither.
 func (m *Model) fileText() string {
+	text, _ := m.fileState()
+	return text
+}
+
+// fileState is fileText and whether it says what runs, rather than what is held.
+func (m *Model) fileState() (text string, runs bool) {
 	w := &m.files
 	for _, r := range w.clipboard {
 		if m.awaited(r) {
-			return "reading the clipboard…"
+			return "reading the clipboard…", true
 		}
 	}
 	if slices.ContainsFunc(w.pastes, m.isSlow) {
-		return readingPaste
+		return readingPaste, true
 	}
 	if e := m.edit; e != nil && !e.gone {
 		if e.then != "" {
-			return readingPaste
+			return readingPaste, true
 		}
 		if n := len(e.held); n > 0 {
-			return fmt.Sprintf("%d %s, added on enter", n, render.FileNoun(n, allImages(e.held, attachment.Prepared.IsImage)))
+			return fmt.Sprintf("%d %s, added on enter", n, render.FileNoun(n, allImages(e.held, attachment.Prepared.IsImage))), false
 		}
 	}
 	if w.opening > 0 {
-		return fmt.Sprintf("opening %d %s…", w.opening, render.FileNoun(w.opening, true))
+		return fmt.Sprintf("opening %d %s…", w.opening, render.FileNoun(w.opening, true)), true
 	}
-	return ""
+	return "", false
 }
 
 // allImages reports whether every one of files is an image.

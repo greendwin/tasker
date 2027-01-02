@@ -229,6 +229,9 @@ type Model struct {
 	sync syncState
 	// files is the reading and opening of files in the background.
 	files fileWork
+	// spin counts the steps of the spinner of both; the program's model turns
+	// it (see background.animate).
+	spin int
 	// late is the finished work held while a question is open (see handle).
 	late []tea.Msg
 	// newVersion is the last answer of Options.NewVersion.

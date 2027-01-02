@@ -23,6 +23,8 @@ const (
 
 var spinner = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
+func spinnerAt(step int) string { return string(spinner[step%len(spinner)]) }
+
 // background is the program's model: it runs each update of m apart from the
 // event loop, so that a slow write leaves the screen alive. Until the update is
 // done the last frame stays, with a spinner once the patience is over, and
@@ -46,7 +48,9 @@ type background struct {
 	frame tea.View
 	width int
 	// spin counts the steps of the spinner.
-	spin     int
+	spin int
+	// animated is set while a workMsg is under way.
+	animated bool
 	patience time.Duration
 }
 
@@ -63,6 +67,8 @@ type (
 	doneMsg struct{ of *update }
 	// spinMsg turns the spinner of an update.
 	spinMsg struct{ of *update }
+	// workMsg turns the spinner of the work that m runs in the background.
+	workMsg struct{}
 	// nextMsg has the first waiting message handled. It goes through the event
 	// loop so that a frame is drawn between two of them.
 	nextMsg struct{}
@@ -100,6 +106,12 @@ func (b *background) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		b.spin++
 		return b, b.turn(msg.of)
+	case workMsg:
+		b.animated = false
+		if b.running == nil && b.m.works() {
+			b.m.spin++
+		}
+		return b, b.animate()
 	case nextMsg:
 		b.next = false
 		if len(b.waiting) == 0 {
@@ -146,6 +158,17 @@ func (b *background) turn(u *update) tea.Cmd {
 	return tea.Tick(spinEvery, func(time.Time) tea.Msg { return spinMsg{u} })
 }
 
+// animate is the next step of the spinner of the work that m runs in the
+// background, unless one is under way. Without such work there is none, so that
+// an idle program does not wake. While an update runs, m cannot be asked.
+func (b *background) animate() tea.Cmd {
+	if b.animated || b.running == nil && !b.m.works() {
+		return nil
+	}
+	b.animated = true
+	return tea.Tick(spinEvery, func(time.Time) tea.Msg { return workMsg{} })
+}
+
 // finish is the command of the done update u, and the next waiting message's
 // turn. Once the user has quit nothing more is handled. A panic goes on here,
 // in the event loop, which restores the terminal.
@@ -155,12 +178,14 @@ func (b *background) finish(u *update) tea.Cmd {
 	}
 	if b.m.quitting {
 		b.waiting = nil
-	}
-	if len(b.waiting) == 0 {
 		return u.cmd
 	}
+	cmd := tea.Batch(u.cmd, b.animate())
+	if len(b.waiting) == 0 {
+		return cmd
+	}
 	b.next = true
-	return tea.Batch(u.cmd, func() tea.Msg { return nextMsg{} })
+	return tea.Batch(cmd, func() tea.Msg { return nextMsg{} })
 }
 
 // wait waits for the running update, for a program that a signal ended
@@ -192,7 +217,7 @@ func (b *background) overStatus(frame string) string {
 	if b.quits() {
 		text = strings.TrimSuffix(text, "…") + ", then quit…"
 	}
-	text = string(spinner[b.spin%len(spinner)]) + " " + text
+	text = spinnerAt(b.spin) + " " + text
 	w := ansi.StringWidth(text)
 	st := render.NewStyles(b.m.opts.Color)
 	at := strings.LastIndexByte(frame, '\n') + 1

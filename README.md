@@ -920,7 +920,8 @@ the row under the cursor.
 A write that takes longer than a moment shows a spinner with `saving…` at the
 right of the status bar, and a slow reload one with `loading…`. Keys pressed
 meanwhile wait and then act in order. `q` and `ctrl+c` wait too, so a write is
-never cut off.
+never cut off. A sync, a read of the clipboard or of pasted files and the opening
+of images show the same spinner, but hold up no keys.
 
 In a prompt, in the edit box and on a new row, `enter` accepts and `esc` cancels. When the
 text changed (the filter prompt aside), the first `esc` or `ctrl+c` keeps it and the status bar reads

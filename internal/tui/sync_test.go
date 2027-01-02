@@ -32,13 +32,13 @@ func newSyncRig(t *testing.T) *syncRig {
 	return r
 }
 
-// right is the bar's right-hand text.
+// right is the bar's right-hand text, without a spinner.
 func (r *syncRig) right() string {
 	s := strings.TrimRight(statusLine(r.Model), " ")
 	if i := strings.LastIndex(s, "  "); i >= 0 {
-		return s[i+2:]
+		s = s[i+2:]
 	}
-	return s
+	return strings.TrimPrefix(s, spinnerAt(0)+" ")
 }
 
 func (r *syncRig) finish(res SyncResult) { r.Update(syncedMsg{res}) }

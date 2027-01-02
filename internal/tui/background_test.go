@@ -8,6 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/greendwin/tasker/internal/attachment"
+	"github.com/greendwin/tasker/internal/task"
 )
 
 // slowBackground is a program's model, sized, whose first write hangs until
@@ -311,5 +314,92 @@ func TestProgramShowsASlowWrite(t *testing.T) {
 	}
 	if len(src.calls) != 1 {
 		t.Errorf("calls %v, want the write", src.calls)
+	}
+}
+
+// turned hands b the next step of its spinner, which must be under way.
+func turned(t *testing.T, b *background) tea.Cmd {
+	t.Helper()
+	if !b.animated {
+		t.Fatal("no step of the spinner is under way")
+	}
+	_, cmd := b.Update(workMsg{})
+	return cmd
+}
+
+func TestWorkInTheBackgroundSpins(t *testing.T) {
+	t.Parallel()
+	files := source(board(t, func() []taskSpec {
+		specs := standardSpecs()
+		specs[2].labels = append(specs[2].labels, testFile(1, "a.png").Label())
+		return specs
+	}()...))
+	for _, c := range []struct {
+		key, text string
+		done      tea.Msg
+	}{
+		{"f5", "syncing…", syncedMsg{SyncResult{Text: "synced"}}},
+		{"p", readingClipboard, clipboardMsg{err: errors.New("nothing there")}},
+		{"o", "opening 1 image…", openedMsg{}},
+	} {
+		t.Run(c.key, func(t *testing.T) {
+			b := newBackground(files, Options{
+				Color:         true,
+				Sync:          func() SyncResult { return SyncResult{} },
+				ReadClipboard: func() ([]attachment.Prepared, error) { return nil, nil },
+				OpenImages:    func([]task.FileContent) error { return nil },
+			})
+			b.patience = time.Minute
+			b.Update(tea.WindowSizeMsg{Width: 120, Height: 16})
+			cursorTo(t, b.m, idAD7, "")
+			if _, cmd := b.Update(workMsg{}); cmd != nil || b.animated {
+				t.Fatal("the spinner turns with nothing to do")
+			}
+
+			typeInto(b, c.key)
+			if got := bottom(b); !strings.HasSuffix(got, "  ⠋ "+c.text) {
+				t.Errorf("status bar = %q", got)
+			}
+			if want := b.m.styles().Progress("⠋ " + c.text); !strings.Contains(b.View().Content, want) {
+				t.Errorf("no %q in the frame", want)
+			}
+			if turned(t, b) == nil {
+				t.Error("the spinner stops while the work runs")
+			}
+			if got := bottom(b); !strings.HasSuffix(got, "  ⠙ "+c.text) {
+				t.Errorf("after a turn: status bar = %q", got)
+			}
+			if _, cmd := b.Update(press("j")); cmd != nil {
+				t.Error("a key starts a second spinner")
+			}
+
+			b.Update(c.done)
+			if turned(t, b) != nil || b.animated {
+				t.Error("the spinner turns on after the work")
+			}
+			if got := bottom(b); strings.Contains(got, c.text) {
+				t.Errorf("after the work: status bar = %q", got)
+			}
+		})
+	}
+}
+
+// An update that runs may touch the model, so the spinner only keeps going.
+func TestWorkSpinnerOutlastsASlowWrite(t *testing.T) {
+	t.Parallel()
+	b, _, release := slowBackground(t, 80)
+	b.m.opts.Sync = func() SyncResult { return SyncResult{} }
+	b.patience = time.Minute
+	typeInto(b, "f5")
+	b.patience = time.Millisecond
+	typeInto(b, "s")
+	waitWriting(t, b)
+	if turned(t, b) == nil {
+		t.Error("the spinner stops for a write")
+	}
+	release()
+	settle(t, b)
+	if turned(t, b) == nil || b.m.spin != 1 {
+		t.Errorf("after the write: %d turns, want 1 and more to come", b.m.spin)
 	}
 }
