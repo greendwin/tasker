@@ -34,7 +34,6 @@ func NewMockRepo() *mockRepo {
 			RepoConfig:  NewRepoConfig(newMockConfig()),
 			RepoKeyring: NewMockRepoKeyring(),
 			RepoStorage: NewRepoStorage(billyLocalStorage{Filesystem: memfs.New()}),
-			RepoIndex:   NewSqliteIndex(":memory:"),
 			RepoData:    data,
 			RepoBrowse:  data,
 			RepoClock:   NewMockRepoClock(),

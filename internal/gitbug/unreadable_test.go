@@ -325,15 +325,18 @@ func TestSnapshotsReportsANeverLoadedDamagedEntity(t *testing.T) {
 		if got := snapshotIDs(snaps); !slices.Equal(got, []string{b}) {
 			t.Errorf("snapshots = %v, want [%s]", got, b)
 		}
-		want := []task.Unreadable{{ID: a}}
-		if !slices.Equal(unreadable, want) {
-			t.Errorf("unreadable = %+v, want %+v", unreadable, want)
+		if len(unreadable) != 1 || unreadable[0].ID != a || unreadable[0].Newer {
+			t.Fatalf("unreadable = %+v, want only A, damaged", unreadable)
+		}
+		// The reason is shown to the user, who has no git-bug to run.
+		if reason := unreadable[0].Reason; !strings.Contains(reason, "no format version found") || strings.Contains(reason, "git-bug") {
+			t.Errorf("reason = %q", reason)
 		}
 	})
 }
 
 // A task another process adds after this one opened is on the board but not
-// in the index loaded at the open.
+// among those listed at the open.
 func TestSnapshotsReadsATaskAddedSinceTheOpen(t *testing.T) {
 	t.Parallel()
 

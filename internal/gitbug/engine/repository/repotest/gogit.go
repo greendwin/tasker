@@ -69,7 +69,6 @@ func NewGoGitRepo(t testing.TB, bare bool) *GoGitRepo {
 		RepoConfig:  repoConfig,
 		RepoKeyring: repository.NewRepoKeyring(keyring.NewArrayKeyring(nil)),
 		RepoStorage: repository.NewRepoStorage(storage),
-		RepoIndex:   repository.NewSqliteIndex(filepath.Join(storage.Root(), "index.db")),
 		RepoData:    git,
 		RepoRemote:  git,
 		RepoBrowse:  git,

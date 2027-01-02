@@ -58,10 +58,8 @@ func TestFreshCacheOpensWithADamagedTask(t *testing.T) {
 	testrepo.Damage(t, dir, a)
 	testrepo.DropCache(t, dir)
 
-	// Never loaded, so there is no load error to report.
-	want := []task.Unreadable{{ID: a}}
-	if got := wantOnlyDamaged(t, dir, b, a); !slices.Equal(got, want) {
-		t.Errorf("unreadable = %+v, want %+v", got, want)
+	if got := wantOnlyDamaged(t, dir, b, a); got[0].Reason == "" {
+		t.Errorf("unreadable = %+v, want a reason", got)
 	}
 }
 
@@ -73,8 +71,6 @@ func TestCorruptClockIsRebuiltPastADamagedTask(t *testing.T) {
 	withRepo(t, dir, func(*Repo) {})
 	testrepo.Damage(t, dir, a)
 
-	// The task cache indexed A before it was damaged, so A is reported with
-	// its load error rather than as never loaded.
 	clock := filepath.Join(clocksDir(t, dir), "bugs-edit")
 	if _, err := os.Stat(clock); err != nil {
 		t.Fatalf("the edit clock is not where the test expects it: %v", err)
@@ -136,21 +132,17 @@ func TestFreshCacheWithOnlyADamagedTaskStillWrites(t *testing.T) {
 	})
 }
 
-// Both opens rebuild the missing clocks at once. The task cache is kept: two
-// opens building a fresh one at once can fail in git-bug's index (SQLITE_BUSY),
-// which is not the clocks' doing.
-func TestConcurrentClockRebuildsBothSucceed(t *testing.T) {
+// Every open rebuilds the missing local files at once, the clocks included.
+func TestConcurrentFreshOpensAllSucceed(t *testing.T) {
 	t.Parallel()
 
 	dir := testrepo.New(t)
 	createTask(t, dir, "A")
 	createTask(t, dir, "B")
-	if err := os.RemoveAll(clocksDir(t, dir)); err != nil {
-		t.Fatal(err)
-	}
+	testrepo.DropCache(t, dir)
 
 	var wg sync.WaitGroup
-	errs := make([]error, 2)
+	errs := make([]error, 4)
 	for i := range errs {
 		wg.Add(1)
 		go func() {

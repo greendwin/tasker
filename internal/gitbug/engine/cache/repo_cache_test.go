@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/greendwin/tasker/internal/gitbug/engine/entities/bug"
+	"github.com/greendwin/tasker/internal/gitbug/engine/entities/common"
 	"github.com/greendwin/tasker/internal/gitbug/engine/entities/identity"
 	"github.com/greendwin/tasker/internal/gitbug/engine/entity"
 	"github.com/greendwin/tasker/internal/gitbug/engine/misc/random_bugs"
-	"github.com/greendwin/tasker/internal/gitbug/engine/query"
 	"github.com/greendwin/tasker/internal/gitbug/engine/repository"
 	"github.com/greendwin/tasker/internal/gitbug/engine/repository/repotest"
 	"github.com/greendwin/tasker/internal/gitbug/engine/util/lamport"
@@ -48,14 +48,6 @@ func (o *observer) EntityEvent(event EntityEventType, _ string, typename string,
 func TestCache(t *testing.T) {
 	repo := repotest.NewGoGitRepo(t, false)
 
-	indexCount := func(t testing.TB, name string) uint64 {
-		t.Helper()
-		idx, err := repo.GetIndex(name, formatVersion)
-		require.NoError(t, err)
-		builtFrom, err := idx.AllBuiltFrom(t.Context())
-		require.NoError(t, err)
-		return uint64(len(builtFrom))
-	}
 	assertOberserverEvent := func(obs observer, created, updated, removed int) {
 		t.Helper()
 		require.Len(t, obs.created, created)
@@ -91,10 +83,8 @@ func TestCache(t *testing.T) {
 
 	// There are now two identities in the cache
 	require.Len(t, cache.Identities().AllIds(), 2)
-	require.Len(t, cache.identities.excerpts, 2)
+	require.Len(t, cache.identities.seen, 2)
 	require.Len(t, cache.identities.cached, 2)
-	require.Equal(t, uint64(2), indexCount(t, identity.Namespace))
-	require.Equal(t, uint64(0), indexCount(t, bug.Namespace))
 
 	// Create a bug
 	bug1, _, err := cache.Bugs().New(t.Context(), "title", "message")
@@ -115,90 +105,63 @@ func TestCache(t *testing.T) {
 
 	// There is now two bugs in the cache
 	require.Len(t, cache.Bugs().AllIds(), 2)
-	require.Len(t, cache.bugs.excerpts, 2)
+	require.Len(t, cache.bugs.seen, 2)
 	require.Len(t, cache.bugs.cached, 2)
-	require.Equal(t, uint64(2), indexCount(t, identity.Namespace))
-	require.Equal(t, uint64(2), indexCount(t, bug.Namespace))
 
 	// Resolving
 	_, err = cache.Identities().Resolve(t.Context(), iden1.Id())
-	require.NoError(t, err)
-	_, err = cache.Identities().ResolveExcerpt(iden1.Id())
 	require.NoError(t, err)
 	_, err = cache.Identities().ResolvePrefix(t.Context(), iden1.Id().String()[:10])
 	require.NoError(t, err)
 
 	_, err = cache.Bugs().Resolve(t.Context(), bug1.Id())
 	require.NoError(t, err)
-	_, err = cache.Bugs().ResolveExcerpt(bug1.Id())
-	require.NoError(t, err)
 	_, err = cache.Bugs().ResolvePrefix(t.Context(), bug1.Id().String()[:10])
 	require.NoError(t, err)
-
-	// Querying
-	q, err := query.Parse("status:open author:descartes sort:edit-asc")
-	require.NoError(t, err)
-	res, err := cache.Bugs().Query(t.Context(), q)
-	require.NoError(t, err)
-	require.Len(t, res, 2)
-
-	q, err = query.Parse("status:open marker") // full-text search
-	require.NoError(t, err)
-	res, err = cache.Bugs().Query(t.Context(), q)
-	require.NoError(t, err)
-	require.Len(t, res, 1)
 
 	// Updating, only committed changes are visible
 	_, _, err = bug1.AddComment(t.Context(), "new comment")
 	require.NoError(t, err)
 	assertOberserverEvent(obsIdentity, 2, 0, 0)
 	assertOberserverEvent(obsBug, 2, 0, 0)
-	require.Equal(t, 1, lenComments(t, cache, bug1.Id()))
+	require.Len(t, messagesOf(t, cache, bug1.Id()), 1)
 	require.NoError(t, bug1.Commit(t.Context()))
 	assertOberserverEvent(obsIdentity, 2, 0, 0)
 	assertOberserverEvent(obsBug, 2, 1, 0)
-	require.Equal(t, 2, lenComments(t, cache, bug1.Id()))
+	require.Len(t, messagesOf(t, cache, bug1.Id()), 2)
 
 	// Close
 	require.NoError(t, cache.Close())
 	require.Empty(t, cache.bugs.cached)
-	require.Empty(t, cache.bugs.excerpts)
+	require.Empty(t, cache.bugs.seen)
 	require.Empty(t, cache.identities.cached)
-	require.Empty(t, cache.identities.excerpts)
+	require.Empty(t, cache.identities.seen)
 
-	// Reload, only the excerpts are loaded
+	// Reload, nothing is loaded
 	cache = openTestRepoCache(t, repo)
 	require.NoError(t, cache.registerObserver("repotest", identity.Typename, &obsIdentity))
 	require.NoError(t, cache.registerObserver("repotest", bug.Typename, &obsBug))
 
 	require.Len(t, cache.bugs.cached, 0)
-	require.Len(t, cache.bugs.excerpts, 2)
+	require.Len(t, cache.bugs.seen, 2)
 	require.Len(t, cache.identities.cached, 0)
-	require.Len(t, cache.identities.excerpts, 2)
-	require.Equal(t, uint64(2), indexCount(t, identity.Namespace))
-	require.Equal(t, uint64(2), indexCount(t, bug.Namespace))
+	require.Len(t, cache.identities.seen, 2)
 
 	// Resolving load from the disk
 	_, err = cache.Identities().Resolve(t.Context(), iden1.Id())
-	require.NoError(t, err)
-	_, err = cache.Identities().ResolveExcerpt(iden1.Id())
 	require.NoError(t, err)
 	_, err = cache.Identities().ResolvePrefix(t.Context(), iden1.Id().String()[:10])
 	require.NoError(t, err)
 
 	_, err = cache.Bugs().Resolve(t.Context(), bug1.Id())
 	require.NoError(t, err)
-	_, err = cache.Bugs().ResolveExcerpt(bug1.Id())
-	require.NoError(t, err)
 	_, err = cache.Bugs().ResolvePrefix(t.Context(), bug1.Id().String()[:10])
 	require.NoError(t, err)
 
 	require.Len(t, cache.bugs.cached, 1)
-	require.Len(t, cache.bugs.excerpts, 2)
+	require.Len(t, cache.bugs.seen, 2)
 	require.Len(t, cache.identities.cached, 1)
-	require.Len(t, cache.identities.excerpts, 2)
-	require.Equal(t, uint64(2), indexCount(t, identity.Namespace))
-	require.Equal(t, uint64(2), indexCount(t, bug.Namespace))
+	require.Len(t, cache.identities.seen, 2)
 
 	// Remove + RemoveAll
 	err = cache.Identities().Remove(t.Context(), iden1.Id().String()[:10])
@@ -210,11 +173,9 @@ func TestCache(t *testing.T) {
 	assertOberserverEvent(obsIdentity, 2, 0, 1)
 	assertOberserverEvent(obsBug, 2, 1, 1)
 	require.Len(t, cache.bugs.cached, 0)
-	require.Len(t, cache.bugs.excerpts, 1)
+	require.Len(t, cache.bugs.seen, 1)
 	require.Len(t, cache.identities.cached, 0)
-	require.Len(t, cache.identities.excerpts, 1)
-	require.Equal(t, uint64(1), indexCount(t, identity.Namespace))
-	require.Equal(t, uint64(1), indexCount(t, bug.Namespace))
+	require.Len(t, cache.identities.seen, 1)
 
 	_, err = cache.Identities().New(t.Context(), "René Descartes", "rene@descartes.fr")
 	require.NoError(t, err)
@@ -231,18 +192,16 @@ func TestCache(t *testing.T) {
 	assertOberserverEvent(obsIdentity, 3, 0, 3)
 	assertOberserverEvent(obsBug, 3, 1, 3)
 	require.Len(t, cache.bugs.cached, 0)
-	require.Len(t, cache.bugs.excerpts, 0)
+	require.Len(t, cache.bugs.seen, 0)
 	require.Len(t, cache.identities.cached, 0)
-	require.Len(t, cache.identities.excerpts, 0)
-	require.Equal(t, uint64(0), indexCount(t, identity.Namespace))
-	require.Equal(t, uint64(0), indexCount(t, bug.Namespace))
+	require.Len(t, cache.identities.seen, 0)
 
 	// Close
 	require.NoError(t, cache.Close())
 	require.Empty(t, cache.bugs.cached)
-	require.Empty(t, cache.bugs.excerpts)
+	require.Empty(t, cache.bugs.seen)
 	require.Empty(t, cache.identities.cached)
-	require.Empty(t, cache.identities.excerpts)
+	require.Empty(t, cache.identities.seen)
 }
 
 func TestCachePushPull(t *testing.T) {
@@ -332,40 +291,35 @@ func TestCachePushPull(t *testing.T) {
 	require.Len(t, bug1A.Snapshot().Comments, 2)
 }
 
-// searchObserver records the events it receives, and whether the entity could
-// already be found by a full-text search for term when the event was received.
-type searchObserver struct {
-	cache  *RepoCache
-	term   string
-	events []searchEvent
+// messageObserver records the events it receives, and whether the entity had the
+// comment message when resolved as the event was received.
+type messageObserver struct {
+	cache   *RepoCache
+	message string
+	events  []messageEvent
 }
 
-type searchEvent struct {
+type messageEvent struct {
 	event EntityEventType
 	id    entity.Id
 	found bool
 }
 
-func (o *searchObserver) EntityEvent(event EntityEventType, _ string, _ string, id entity.Id) {
+func (o *messageObserver) EntityEvent(event EntityEventType, _ string, _ string, id entity.Id) {
 	// no require here, as this doesn't run in the test goroutine
-	found := false
-	q, err := query.Parse(o.term)
-	if err == nil {
-		res, err := o.cache.Bugs().Query(context.Background(), q)
-		found = err == nil && slices.Contains(res, id)
-	}
-	o.events = append(o.events, searchEvent{event: event, id: id, found: found})
+	b, err := o.cache.Bugs().Resolve(context.Background(), id)
+	found := err == nil && slices.Contains(commentMessages(b.Snapshot()), o.message)
+	o.events = append(o.events, messageEvent{event: event, id: id, found: found})
 }
 
-// watch resets the recorded events, and sets the term to search for.
-func (o *searchObserver) watch(term string) {
-	o.term = term
+// watch resets the recorded events, and sets the comment to look for.
+func (o *messageObserver) watch(message string) {
+	o.message = message
 	o.events = nil
 }
 
-// Entities created or updated by a merge must be up to date in the excerpts and
-// the full-text index by the time observers are notified, the same way as
-// entities created or changed locally.
+// Entities created or updated by a merge must be up to date in the cache by
+// the time observers are notified, the same way as entities created or changed locally.
 func TestCacheMerge(t *testing.T) {
 	repoA, repoB, _ := repotest.SetupGoGitReposAndRemote(t)
 
@@ -377,16 +331,7 @@ func TestCacheMerge(t *testing.T) {
 	err = cacheA.SetUserIdentity(t.Context(), reneA)
 	require.NoError(t, err)
 
-	search := func(t *testing.T, cache *RepoCache, term string) []entity.Id {
-		t.Helper()
-		q, err := query.Parse(term)
-		require.NoError(t, err)
-		res, err := cache.Bugs().Query(t.Context(), q)
-		require.NoError(t, err)
-		return res
-	}
-
-	obs := &searchObserver{cache: cacheB}
+	obs := &messageObserver{cache: cacheB}
 	require.NoError(t, cacheB.registerObserver("repotest", bug.Typename, obs))
 
 	// A creates a bug holding a unique marker
@@ -397,12 +342,12 @@ func TestCacheMerge(t *testing.T) {
 	_, err = cacheA.Push(t.Context(), "origin")
 	require.NoError(t, err)
 
-	// a bug merged as new is searchable in B, already when observers are notified
+	// a bug merged as new is visible in B, already when observers are notified
 	obs.watch("markercreate")
 	err = cacheB.Pull(t.Context(), "origin")
 	require.NoError(t, err)
-	require.Equal(t, []entity.Id{bugA.Id()}, search(t, cacheB, "markercreate"))
-	require.Equal(t, []searchEvent{{EntityEventCreated, bugA.Id(), true}}, obs.events)
+	require.Contains(t, messagesOf(t, cacheB, bugA.Id()), "markercreate")
+	require.Equal(t, []messageEvent{{EntityEventCreated, bugA.Id(), true}}, obs.events)
 
 	// A adds a comment holding a second marker
 	_, _, err = bugA.AddComment(t.Context(), "markerupdate")
@@ -413,13 +358,13 @@ func TestCacheMerge(t *testing.T) {
 	_, err = cacheA.Push(t.Context(), "origin")
 	require.NoError(t, err)
 
-	// the new text of a bug merged as updated is searchable in B, already when
+	// the new text of a bug merged as updated is visible in B, already when
 	// observers are notified
 	obs.watch("markerupdate")
 	err = cacheB.Pull(t.Context(), "origin")
 	require.NoError(t, err)
-	require.Equal(t, []entity.Id{bugA.Id()}, search(t, cacheB, "markerupdate"))
-	require.Equal(t, []searchEvent{{EntityEventUpdated, bugA.Id(), true}}, obs.events)
+	require.Contains(t, messagesOf(t, cacheB, bugA.Id()), "markerupdate")
+	require.Equal(t, []messageEvent{{EntityEventUpdated, bugA.Id(), true}}, obs.events)
 
 	// a merge commit requires a user identity in B
 	reneB, err := cacheB.Identities().Resolve(t.Context(), reneA.Id())
@@ -445,17 +390,19 @@ func TestCacheMerge(t *testing.T) {
 	err = bugB.Commit(t.Context())
 	require.NoError(t, err)
 
-	// the text of both sides of a merge commit is searchable in B, already when
+	// the text of both sides of a merge commit is visible in B, already when
 	// observers are notified
 	obs.watch("markerremote")
 	err = cacheB.Pull(t.Context(), "origin")
 	require.NoError(t, err)
-	require.Equal(t, []entity.Id{bugA.Id()}, search(t, cacheB, "markerremote"))
-	require.Equal(t, []entity.Id{bugA.Id()}, search(t, cacheB, "markerlocal"))
-	require.Equal(t, []searchEvent{{EntityEventUpdated, bugA.Id(), true}}, obs.events)
+	require.Contains(t, messagesOf(t, cacheB, bugA.Id()), "markerremote")
+	require.Contains(t, messagesOf(t, cacheB, bugA.Id()), "markerlocal")
+	require.Equal(t, []messageEvent{{EntityEventUpdated, bugA.Id(), true}}, obs.events)
 
-	// the excerpt holds the merged state as well
-	require.Equal(t, []entity.Id{bugA.Id()}, search(t, cacheB, "status:closed"))
+	// the loaded copy holds the merged state as well
+	bugB, err = cacheB.Bugs().Resolve(t.Context(), bugA.Id())
+	require.NoError(t, err)
+	require.Equal(t, common.ClosedStatus, bugB.Snapshot().Status)
 
 	// the merged bug can still be changed in B
 	bugB, err = cacheB.Bugs().Resolve(t.Context(), bugA.Id())
@@ -465,18 +412,7 @@ func TestCacheMerge(t *testing.T) {
 	err = bugB.Commit(t.Context())
 	require.NoError(t, err)
 
-	// the index record matches the excerpts, so the next load won't detect a
-	// mismatch and rebuild the cache
-	indexCount := func(t *testing.T, name string) uint64 {
-		t.Helper()
-		idx, err := repoB.GetIndex(name, formatVersion)
-		require.NoError(t, err)
-		builtFrom, err := idx.AllBuiltFrom(t.Context())
-		require.NoError(t, err)
-		return uint64(len(builtFrom))
-	}
-	require.Equal(t, uint64(len(cacheB.Bugs().AllIds())), indexCount(t, bug.Namespace))
-	require.Equal(t, uint64(len(cacheB.Identities().AllIds())), indexCount(t, identity.Namespace))
+	requireSeenAtRefs(t, repoB, cacheB)
 }
 
 // Pulling into a fresh repo must not require a user identity, otherwise it's
@@ -596,7 +532,7 @@ func TestRemove(t *testing.T) {
 	err = repoCache.Bugs().Remove(t.Context(), b1.Id().String())
 	require.NoError(t, err)
 	require.Len(t, repoCache.bugs.cached, 1)
-	require.Len(t, repoCache.bugs.excerpts, 1)
+	require.Len(t, repoCache.bugs.seen, 1)
 
 	_, err = repoCache.Bugs().Resolve(t.Context(), b1.Id())
 	require.True(t, entity.IsErrNotFound(err))

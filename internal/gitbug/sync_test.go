@@ -435,8 +435,8 @@ func titleOpsOf(t *testing.T, dir, id string) []string {
 	return titles
 }
 
-// Sync records no clocks: the next board open witnesses the received ones,
-// and that is what this test guards.
+// Sync records no clocks, nor does opening the board: a write reads its task
+// first, which witnesses the received ones, and that is what this test guards.
 func TestWriteAfterSyncOrdersAfterReceivedEdits(t *testing.T) {
 	t.Parallel()
 

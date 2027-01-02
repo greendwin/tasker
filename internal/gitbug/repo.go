@@ -156,9 +156,8 @@ func (r *Repo) LoadedTip() string {
 //
 // A task that cannot be read does not fail the read: it is listed, sorted by
 // id, beside the snapshots. It is Newer when a newer tasker wrote it,
-// and otherwise damaged, with the load error as Reason, or no Reason
-// when the cache never held it. A task that vanished while reading is in
-// neither.
+// and otherwise damaged, with the load error as Reason. A task
+// that vanished while reading is in neither.
 //
 // A task whose head has a snapshot in the cache (see snapshots.go) is not read
 // from git, so damage to its stored data goes unnoticed here; a write to it
@@ -172,11 +171,6 @@ func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 	hidden := r.board.hidden(bugsNamespace)
 	if err != nil {
 		return nil, nil, fmt.Errorf("tasker: listing tasks: %w", err)
-	}
-
-	indexed := map[string]bool{}
-	for _, id := range r.cache.Bugs().AllIds() {
-		indexed[id.String()] = true
 	}
 
 	caching := r.snapshots.serves(ctx, r.board)
@@ -197,11 +191,7 @@ func (r *Repo) Snapshots() ([]task.Snapshot, []task.Unreadable, error) {
 			continue
 		}
 		if err != nil {
-			u := task.Unreadable{ID: key}
-			if indexed[key] {
-				u.Reason = err.Error()
-			}
-			unreadable = append(unreadable, u)
+			unreadable = append(unreadable, task.Unreadable{ID: key, Reason: err.Error()})
 			continue
 		}
 		out := toTaskSnapshot(snap)

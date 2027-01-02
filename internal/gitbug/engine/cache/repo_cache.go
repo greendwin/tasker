@@ -14,15 +14,6 @@ import (
 	"github.com/greendwin/tasker/internal/gitbug/engine/util/multierr"
 )
 
-// 1: original format
-// 2: added cache for identities with a reference in the bug cache
-// 3: no more legacy identity
-// 4: entities make their IDs from data, not git commit
-// 5: record the commit each excerpt was built from
-// 6: excerpts in JSON, in a SQLite DB
-// TODO: if entities evolve independently, consider make that versioning per entity
-const formatVersion = 6
-
 // The maximum number of bugs loaded in memory. After that, eviction will be done.
 const defaultMaxLoadedBugs = 1000
 
@@ -33,8 +24,8 @@ var _ repository.RepoKeyring = &RepoCache{}
 type cacheMgmt interface {
 	Typename() string
 	EnsureClocks() error
-	// Load reads the cache, and brings it up to date with the repository.
-	Load() <-chan BuildEvent
+	// Load lists the entities of the repository.
+	Load() error
 	SetCacheSize(size int)
 	RemoveAll(ctx context.Context) error
 	MergeAll(ctx context.Context, remote string) <-chan entity.MergeResult
@@ -53,9 +44,8 @@ type cacheMgmt interface {
 //
 //  1. After being loaded, a Bug is kept in memory in the cache, allowing for fast
 //     access later.
-//  2. The cache maintains in memory and on disk a pre-digested excerpt for each bug,
-//     allowing for fast querying the whole set of bugs without having to load
-//     them individually.
+//  2. The cache knows which entities there are, and notifies its observers of
+//     their changes, without having to load them. It keeps nothing on disk.
 //  3. The cache keeps a single copy of each loaded entity when possible. A copy
 //     that got evicted or went stale keeps working: its commits never overwrite
 //     newer data, as the copy is reloaded and the operations written again on top.
@@ -63,7 +53,7 @@ type RepoCache struct {
 	// the underlying repo
 	repo repository.Repo
 
-	// resolvers for all known entities and excerpts
+	// resolvers for all known entities
 	resolvers entity.Resolvers
 
 	bugs       *RepoCacheBug
@@ -108,13 +98,7 @@ func NewRepoCache(r repository.Repo, changes repository.ChangeSource) (*RepoCach
 
 	c.resolvers = entity.Resolvers{
 		&IdentityCache{}: entity.ResolverFunc[*IdentityCache](c.identities.Resolve),
-		&IdentityExcerpt{}: entity.ResolverFunc[*IdentityExcerpt](func(_ context.Context, id entity.Id) (*IdentityExcerpt, error) {
-			return c.identities.ResolveExcerpt(id)
-		}),
-		&BugCache{}: entity.ResolverFunc[*BugCache](c.bugs.Resolve),
-		&BugExcerpt{}: entity.ResolverFunc[*BugExcerpt](func(_ context.Context, id entity.Id) (*BugExcerpt, error) {
-			return c.bugs.ResolveExcerpt(id)
-		}),
+		&BugCache{}:      entity.ResolverFunc[*BugCache](c.bugs.Resolve),
 	}
 
 	// small buffer so that the functions below can emit an event without blocking
@@ -123,9 +107,8 @@ func NewRepoCache(r repository.Repo, changes repository.ChangeSource) (*RepoCach
 	go func() {
 		defer close(events)
 
-		// The files of earlier versions, replaced by the index: the excerpts, and
-		// the bleve indexes. Nothing is lost, the load fills the index from the
-		// repository.
+		// The files of earlier versions: the excerpts, and the bleve indexes.
+		// Nothing is lost, they only held what is in the repository.
 		// TODO: remove a few releases after this one, once the users upgraded.
 		_ = c.repo.LocalStorage().RemoveAll("cache")
 		_ = c.repo.LocalStorage().RemoveAll("indexes")
@@ -185,29 +168,19 @@ func (c *RepoCache) setCacheSize(size int) {
 	}
 }
 
-// load reads the excerpts of the index, and brings them up to date with the
-// repository.
+// load lists the entities of the repository.
 // It returns whether it succeeded.
 func (c *RepoCache) load(events chan BuildEvent) bool {
-	// announced once, before the first subcache starts building
-	var announce sync.Once
 	var failed atomic.Bool
 
 	var wg sync.WaitGroup
 	for _, subcache := range c.subcaches {
-		wg.Add(1)
-		go func(subcache cacheMgmt) {
-			defer wg.Done()
-			for event := range subcache.Load() {
-				if event.Event == BuildEventStarted {
-					announce.Do(func() { events <- BuildEvent{Event: BuildEventCacheIsBuilt} })
-				}
-				if event.Err != nil {
-					failed.Store(true)
-				}
-				events <- event
+		wg.Go(func() {
+			if err := subcache.Load(); err != nil {
+				failed.Store(true)
+				events <- BuildEvent{Typename: subcache.Typename(), Err: err}
 			}
-		}(subcache)
+		})
 	}
 	wg.Wait()
 
