@@ -105,6 +105,31 @@ func TestImportRefusesOtherFormats(t *testing.T) {
 	}
 }
 
+// The refusal says what to do, by whether the data is older or newer.
+func TestFormatErrorSaysWhatToDo(t *testing.T) {
+	t.Parallel()
+
+	older := OtherFormat{Ref: "bugs/a", Version: 3, Reads: 4}
+	newer := OtherFormat{Ref: "bugs/b", Version: 5, Reads: 4}
+	const migrate, update = "https://github.com/git-bug/git-bug-migration", "newer tasker"
+	for name, c := range map[string]struct {
+		refs            []OtherFormat
+		migrate, update bool
+	}{
+		"older": {[]OtherFormat{older}, true, false},
+		"newer": {[]OtherFormat{newer}, false, true},
+		"both":  {[]OtherFormat{older, newer}, true, true},
+	} {
+		text := (&FormatError{Refs: c.refs}).Error()
+		if strings.Contains(text, migrate) != c.migrate || strings.Contains(text, update) != c.update {
+			t.Errorf("%s: migrate wanted %v, update wanted %v, in:\n%s", name, c.migrate, c.update, text)
+		}
+		if c.migrate && !strings.Contains(text, "back up") {
+			t.Errorf("%s: no word of a backup in:\n%s", name, text)
+		}
+	}
+}
+
 func TestImportRefusesAnOtherFormatBelowTheHead(t *testing.T) {
 	t.Parallel()
 

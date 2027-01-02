@@ -233,7 +233,9 @@ It asks whether to copy or move:
 
 Off a terminal it does not ask: run it with `--copy` or `--move`. It refuses
 signed history, with nothing imported or deleted. In the same way it refuses
-tickets in another format than git-bug 0.12's, and names them.
+tickets in another format than git-bug 0.12's, and names them: older ones
+[git-bug-migration](https://github.com/git-bug/git-bug-migration) can convert
+(back up the repository first), newer ones may need a newer tasker.
 
 Until a repository has a board, every command that reads it ends by saying how
 many git-bug tickets are not on it, so they are not mistaken for lost.
