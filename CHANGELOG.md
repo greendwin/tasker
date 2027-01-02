@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.5 — 2027-01-02
+
+- **Changed:** TUI: `esc` on a filter, while you type or later, stays on the task under the cursor and shows it in the whole tree, instead of going back to where you were before the filter. It still goes back when nothing matched.
+- **Changed:** TUI: tasks that closed while you watched are also hidden when you go to another view, end a filter with `esc`, or sync with `F5`; one that closes during the sync keeps its row.
+- **Changed:** tasker's storage is its own copy of git-bug 0.12.0's code instead of a dependency. Boards stay as they are.
+- **Fixed:** `tasker upgrade` refuses git-bug tickets in another format than git-bug 0.12's, which would be unreadable on the board: it names them, says what to do, and imports and deletes nothing.
+- **Fixed:** `THIRD_PARTY_LICENSES` in the release archives also has the license terms that libraries keep in subfolders and in the headers of their source files.
+
 ## 0.13.4 — 2027-01-02
 
 - **New:** TUI: `y` copies the ref of the task, such as `a1/527a4fb`, or those of all marked tasks, separated by spaces. The terminal does the copying (OSC 52), over SSH too; one that does not support it ignores it.
