@@ -34,6 +34,8 @@ jobs:
           git config --global user.name ci
           git config --global user.email ci@localhost
       - run: go vet ./...
+      # Releases generate this file; a module with no license fails here first.
+      - run: go run ./internal/tools/licenses -o THIRD_PARTY_LICENSES
       # -count=1: without it go checks every file the tests touched to cache the
       # result, which on Windows takes longer than the tests and slows the
       # packages still running. -timeout: the default 10m per package is too

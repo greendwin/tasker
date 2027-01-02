@@ -982,3 +982,19 @@ Windows most of their time is spent creating and opening small files under
 every one. Pointing `TMP` and `TEMP` at a folder on a Dev Drive, or one excluded
 from scanning, makes the suite faster still. This is optional: the suite does
 not depend on it.
+
+## License
+
+Copyright © 2026–2027 Evgeniy A. Cymbalyuk.
+
+tasker is free software under the GNU General Public License, version 3 or (at
+your option) any later version (GPL-3.0-or-later): see [LICENSE](LICENSE). It
+comes with no warranty.
+
+It is built on [git-bug](https://github.com/git-bug/git-bug), © Michael Muré and
+contributors, under the same license. Release archives list the licenses of every
+library in the binary in `THIRD_PARTY_LICENSES`.
+
+The text `/setup-tasker` writes into a project's CLAUDE.md
+(`skills/setup-tasker/tasker-block.md`) may be used, changed and shared without
+conditions. Using tasker puts no conditions on your project or its board.

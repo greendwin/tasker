@@ -1,9 +1,0 @@
-services:
-  agent:
-    volumes:
-      - vendor:/work/vendor
-      - composer-cache:/home/${USER}/.composer
-
-volumes:
-  vendor:
-  composer-cache:
