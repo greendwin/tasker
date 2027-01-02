@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"math/rand"
 	"os/exec"
 	"sort"
 	"strings"
@@ -163,17 +164,37 @@ func TestSyncHelp(t *testing.T) {
 
 // Two clones that both changed the board since they last matched are merged
 // and the merge is sent.
+// newTaskSeeded is newTask with the alias drawn from seed: two clones that
+// draw the same alias would make the sync give one of the tasks another.
+func newTaskSeeded(t *testing.T, dir, title string, seed int64) (ref string) {
+	t.Helper()
+	a, err := app.OpenWithRand(dir, rand.New(rand.NewSource(seed)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := a.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+	c, err := a.Create(title, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.Task.Alias + "/" + c.Task.ID[:7]
+}
+
 func TestSyncMergesForReal(t *testing.T) {
 	t.Parallel()
 
 	remote := syncRemote(t)
 	a, b := syncClone(t, remote), syncClone(t, remote)
-	newTask(t, a, "Shared")
+	newTaskSeeded(t, a, "Shared", 1)
 	mustRun(t, a, "sync")
 	mustRun(t, b, "sync")
-	refA, _ := newTask(t, a, "From A")
+	refA := newTaskSeeded(t, a, "From A", 2)
 	mustRun(t, a, "sync")
-	newTask(t, b, "From B")
+	newTaskSeeded(t, b, "From B", 3)
 
 	got := mustRun(t, b, "sync")
 	want := "Synced with origin: received 1 task, sent 1 task.\n  received  " + refA + "  From A\n"
