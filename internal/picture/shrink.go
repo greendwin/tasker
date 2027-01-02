@@ -46,15 +46,22 @@ func shrink(data []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// pixels returns the image as rows of R, G, B, A bytes, not premultiplied.
+// pixels returns the image as rows of R, G, B, A bytes, not premultiplied. It
+// may overwrite m, whose pixels are large, rather than copy it.
 func pixels(m image.Image) []uint8 {
 	b := m.Bounds()
 	if m, ok := m.(*image.NRGBA); ok && m.Stride == 4*b.Dx() {
 		return m.Pix
 	}
+	if m, ok := m.(*image.NRGBA64); ok && m.Stride == 8*b.Dx() {
+		return narrow(m.Pix)
+	}
 	// Without transparency premultiplied is the same, and much faster.
 	if m, ok := m.(*image.RGBA); ok && m.Stride == 4*b.Dx() && m.Opaque() {
 		return m.Pix
+	}
+	if m, ok := m.(*image.RGBA64); ok && m.Stride == 8*b.Dx() && m.Opaque() {
+		return narrow(m.Pix)
 	}
 	if m, ok := m.(interface{ Opaque() bool }); ok && m.Opaque() {
 		dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
@@ -70,6 +77,16 @@ func pixels(m image.Image) []uint8 {
 		}
 	}
 	return pix
+}
+
+// narrow turns 16-bit samples into 8-bit ones where they are, each into its high
+// byte, which comes first.
+func narrow(pix []uint8) []uint8 {
+	n := len(pix) / 2
+	for i := range n {
+		pix[i] = pix[2*i]
+	}
+	return pix[:n]
 }
 
 // mapExact fills out without losing a colour, or reports that there are too many.

@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"slices"
 	"testing"
 )
 
@@ -125,6 +126,42 @@ func TestPrepareKeepsFlatColoursExact(t *testing.T) {
 	}
 	if got := nrgba(out, 50, 180); got != panel {
 		t.Errorf("panel %v became %v", panel, got)
+	}
+}
+
+// A 16-bit image takes 8 bytes a pixel, so it is narrowed where it is instead of
+// copied beside itself.
+func TestPixelsOfA16BitImageAreNarrowedInPlace(t *testing.T) {
+	t.Parallel()
+	opaque, clear := uint16(0xffff), uint16(0x8001)
+	deep := image.NewNRGBA64(image.Rect(0, 0, 2, 1))
+	deep.SetNRGBA64(0, 0, color.NRGBA64{0x1234, 0x5678, 0x9abc, clear})
+	deep.SetNRGBA64(1, 0, color.NRGBA64{0xff00, 0x00ff, 0x8000, opaque})
+	solid := image.NewRGBA64(image.Rect(0, 0, 2, 1))
+	solid.SetRGBA64(0, 0, color.RGBA64{0x1234, 0x5678, 0x9abc, opaque})
+	solid.SetRGBA64(1, 0, color.RGBA64{0xff00, 0x00ff, 0x8000, opaque})
+	for _, c := range []struct {
+		m    image.Image
+		own  []uint8
+		want []uint8
+	}{
+		{deep, deep.Pix, []uint8{0x12, 0x56, 0x9a, 0x80, 0xff, 0, 0x80, 0xff}},
+		{solid, solid.Pix, []uint8{0x12, 0x56, 0x9a, 0xff, 0xff, 0, 0x80, 0xff}},
+	} {
+		got := pixels(c.m)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%T: pixels = %x, want %x", c.m, got, c.want)
+		}
+		if &got[0] != &c.own[0] {
+			t.Errorf("%T: the pixels were copied", c.m)
+		}
+	}
+
+	// Premultiplied pixels are not what a PNG holds.
+	solid = image.NewRGBA64(image.Rect(0, 0, 1, 1))
+	solid.SetRGBA64(0, 0, color.RGBA64{0x4000, 0, 0, 0x8000})
+	if got, want := pixels(solid), []uint8{0x7f, 0, 0, 0x80}; !slices.Equal(got, want) {
+		t.Errorf("premultiplied: pixels = %x, want %x", got, want)
 	}
 }
 
