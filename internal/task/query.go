@@ -12,7 +12,8 @@ type Query struct {
 	// Text is split into words at whitespace. Each word must be found, in any
 	// case, in the task's title, alias or description, or name the task as
 	// alias/id. A word #tag must instead start one of the task's labels, in
-	// any case; a lone # is any label.
+	// any case; a lone # is any label. A word after a ! must not be found, and
+	// a lone ! does nothing.
 	Text string
 	// Statuses are alternatives. Asking for a closed one needs no All.
 	Statuses []Status
@@ -28,7 +29,7 @@ type Query struct {
 
 // Empty reports whether q filters nothing out but closed tasks.
 func (q Query) Empty() bool {
-	return strings.TrimSpace(q.Text) == "" && len(q.Statuses) == 0 && len(q.Labels) == 0 &&
+	return len(textWords(q.Text)) == 0 && len(q.Statuses) == 0 && len(q.Labels) == 0 &&
 		q.Cat == "" && q.Parent == ""
 }
 
@@ -74,20 +75,27 @@ func (q Query) matchPlace(b *Board, t *Task) bool {
 }
 
 // queryWord is one word of the text in lower case, and the id of the task it
-// names when it is an alias/id. A tag's text is without its "#".
+// names when it is an alias/id. A tag's text is without its "#", and that of a
+// word that must not be found without its "!".
 type queryWord struct {
 	text, id string
-	tag      bool
+	tag, not bool
+}
+
+// textWords is the words of a query's text that narrow it: all but a lone "!".
+func textWords(text string) []string {
+	return slices.DeleteFunc(strings.Fields(text), func(w string) bool { return w == "!" })
 }
 
 func queryWords(b *Board, text string) []queryWord {
 	var out []queryWord
-	for _, w := range strings.Fields(strings.ToLower(text)) {
+	for _, w := range textWords(strings.ToLower(text)) {
+		w, not := strings.CutPrefix(w, "!")
 		if tag, ok := strings.CutPrefix(w, "#"); ok {
-			out = append(out, queryWord{text: tag, tag: true})
+			out = append(out, queryWord{text: tag, tag: true, not: not})
 			continue
 		}
-		word := queryWord{text: w}
+		word := queryWord{text: w, not: not}
 		if alias, id, ok := strings.Cut(w, "/"); ok && IsAlias(alias) {
 			if t, err := b.lookupID(id); err == nil {
 				word.id = t.ID
@@ -103,21 +111,15 @@ func matchWords(words []queryWord, t *Task) bool {
 		return true
 	}
 	fields := []string{strings.ToLower(t.Title), strings.ToLower(t.Alias), strings.ToLower(t.Description)}
-	for _, w := range words {
-		if w.tag {
-			if !hasLabelPrefix(t, w.text) {
-				return false
-			}
-			continue
-		}
-		if w.id != "" && w.id == t.ID {
-			continue
-		}
-		if !slices.ContainsFunc(fields, func(f string) bool { return strings.Contains(f, w.text) }) {
-			return false
-		}
+	return !slices.ContainsFunc(words, func(w queryWord) bool { return w.in(t, fields) == w.not })
+}
+
+// in reports whether w is found in t, whose texts are fields in lower case.
+func (w queryWord) in(t *Task, fields []string) bool {
+	if w.tag {
+		return hasLabelPrefix(t, w.text)
 	}
-	return true
+	return w.id == t.ID || slices.ContainsFunc(fields, func(f string) bool { return strings.Contains(f, w.text) })
 }
 
 // hasLabelPrefix reports whether a label of t starts with the lower-case prefix.

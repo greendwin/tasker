@@ -17,7 +17,7 @@ type listArgs struct {
 	Todo      bool   `json:"todo,omitempty" jsonschema:"list only the open tasks marked todo, with their ancestors, as an indented tree"`
 	TodoScope string `json:"todo_scope,omitempty" jsonschema:"only the tasks marked todo/<scope>; implies todo; all means every scope"`
 
-	Text     string   `json:"text,omitempty" jsonschema:"only the tasks with every word of this in the title, alias or description, in any case and order; a word may be alias/id; #tag is a label that starts with tag"`
+	Text     string   `json:"text,omitempty" jsonschema:"only the tasks with every word of this in the title, alias or description, in any case and order; a word may be alias/id; #tag is a label that starts with tag; !word and !#tag leave out the tasks that have it, and !# those with any label"`
 	Status   []string `json:"status,omitempty" jsonschema:"only the tasks in one of these statuses: pending, in-progress, in-review, done, cancelled"`
 	Label    []string `json:"label,omitempty" jsonschema:"only the tasks with all of these labels, spelled exactly"`
 	Category string   `json:"category,omitempty" jsonschema:"only the tasks of the stories in this category"`

@@ -27,7 +27,8 @@ func newSearchCmd(e *env) *cobra.Command {
 			"Every word of <text> must be found, in any case and order, in the title, the\n" +
 			"alias or the description; comments are not searched. A word '#tag' finds the\n" +
 			"tasks with a label that starts with tag; quote it, since # starts a comment in\n" +
-			"the shell.\n\n" +
+			"the shell. '!word' and '!#tag' leave out the tasks that have the word or the\n" +
+			"label, and '!#' those with any label; single quotes keep ! from the shell.\n\n" +
 			"The filters narrow each other and the text. --status takes pending,\n" +
 			"in-progress, in-review, done or cancelled; several, repeated or comma\n" +
 			"separated, mean any of them. --label matches a label exactly; several mean all\n" +

@@ -740,7 +740,7 @@ row would show.
 | command | what it does |
 | --- | --- |
 | `tasker list [<ref>...] [--all] [--rev] [--todo[=<scope>\|all]]` | print the tree, grouped by category; `--all` also shows closed tasks and empty categories; `<ref>...` shows only those tasks' subtrees; `--rev` only the tasks awaiting review, with the tasks above them; `--todo` (or `--todo=all`) only the tasks marked todo in any scope (`--todo=<scope>`: only `todo/<scope>`), with the tasks above them, and with `--all` the closed ones still marked; give only one of the three |
-| `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case, and a word `'#tag'` must start one of the labels; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
+| `tasker search [<text>...] [--status <s,...>] [--label <l>]... [--cat <cat>] [--parent <ref>] [--all]` | print the open tasks that match, with the tasks above them; every word of `<text>` must be in the title, the alias or the description, in any case, and a word `'#tag'` must start one of the labels; `'!word'` and `'!#tag'` leave out the tasks that have it; `--status` means any of those given, `--label` (exact, repeatable) all of them, `--parent` every level below; `--all` or a closed `--status` brings closed tasks in |
 | `tasker view <ref>` | print one task with its description, labels, files, subtasks and comments |
 | `tasker attach <ref> [<file>...] [--name <name>] [--original] [--replace <n>] [--update]` | attach files to a task, or what the clipboard holds without a file; several files go in one step; `--name` and `--replace` need one file; `--replace` puts it in place of file `<n>`; `--update` puts one file in place of the one with its name, or attaches it (see [Files](#files)) |
 | `tasker files <ref> [<n>...] [--save [<path>] [--force] \| --open \| --rename <name> \| --remove]` | list the files of a task; `--save` writes them to a folder (the current one by default) or, for one file, to a file name, and refuses to overwrite without `--force`; `--open` shows the images in the viewer; `--rename` and `--remove` need numbers |
@@ -853,7 +853,7 @@ View:
 
 | keys | what they do |
 | --- | --- |
-| `/` `ctrl+f` | show only the tasks that contain the words typed in their title, alias or description |
+| `/` `ctrl+f` | show only the tasks that contain the words typed in their title, alias or description, or have the label of a `#tag`; `!` before a word leaves those tasks out |
 | `F2` `ctrl+s` | show only the active tasks: in progress or in review; the same key again shows all |
 | `F3` `ctrl+t` / `F4` `ctrl+r` | the same for the tasks marked todo / in review |
 | `tab` | show or hide the detail panel |
@@ -894,7 +894,9 @@ tree, and so does the view's own key pressed again. When nothing matched, the
 cursor goes back to where it was before the filter. Each view remembers its
 place until you quit. A word `#tag` narrows to the tasks with a label that
 starts with it, in any case, and a lone `#` to those with any label; every word
-and every tag must match. The labels a tag can become are listed after the
+and every tag must match. A `!` before one turns it around: `!word` leaves out
+the tasks that contain the word, `!#tag` those with such a label, and `!#` those
+with any label. The labels a tag can become are listed after the
 text: `tab` completes it with the first, again with the next, and `shift+tab`
 goes back. A text and `F2`, `F3` or `F4` narrow each other. The tasks above a
 match are drawn dimmed, folded categories with a match are open, and closed

@@ -274,7 +274,7 @@ var keyTable = sync.OnceValue(func() []binding {
 		{keys: []string{"U"}, show: "U", joined: true, group: groupEdit, when: ctxAny, onStub: true,
 			shiftRank: 10, shiftHint: redoHint,
 			run: act(func(m *Model) { m.revertLast(redoing, 0) })},
-		{keys: []string{"/", "ctrl+f"}, show: "/", win: "/ ctrl+f", group: groupView, when: ctxAny, help: "filter: text or #tag", onStub: true,
+		{keys: []string{"/", "ctrl+f"}, show: "/", win: "/ ctrl+f", group: groupView, when: ctxAny, help: "filter: #tag, !not", onStub: true,
 			run: act((*Model).startFilter)},
 		{keys: []string{"f2"}, show: "F2", win: "F2 F3 F4", group: groupView, when: ctxAny, help: "active / todo / review", onStub: true,
 			run: act(func(m *Model) { m.toggleView(viewActive) })},
