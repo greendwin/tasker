@@ -10,4 +10,9 @@ Hashimoto, under MPL 2.0 or GPLv3 or later; see the notice in mem_clock.go.
 
 Changes:
 - Only the packages tasker uses were copied, and their import paths changed.
+- The cache has no SQLite index, excerpts or queries: it lists the entities from
+  their refs and reads one when it is asked for.
+- As the cache no longer reads every entity, a merge (entity/dag) witnesses the
+  clocks of the local side itself before it times the merge commit. Without that
+  the merged entity can be unreadable.
 - Later changes are in tasker's git history of this folder.
