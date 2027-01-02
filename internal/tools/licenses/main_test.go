@@ -25,7 +25,7 @@ func TestLicenseFiles(t *testing.T) {
 	t.Parallel()
 	files := map[string]string{}
 	for _, name := range []string{"LICENSE", "LICENSE-GO", "LICENSE.md", "COPYING", "NOTICE", "PATENTS",
-		"license_test.go", "README.md", "AUTHORS"} {
+		"APACHE-LICENSE-2.0", "license_test.go", "README.md", "AUTHORS"} {
 		files[name] = "x"
 	}
 	dir := folder(t, files)
@@ -33,7 +33,7 @@ func TestLicenseFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := licenseFiles(dir)
-	want := []string{"COPYING", "LICENSE", "LICENSE-GO", "LICENSE.md", "NOTICE", "PATENTS"}
+	want := []string{"APACHE-LICENSE-2.0", "COPYING", "LICENSE", "LICENSE-GO", "LICENSE.md", "NOTICE", "PATENTS"}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("licenseFiles = %v, %v; want %v", got, err, want)
 	}

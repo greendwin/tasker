@@ -117,7 +117,9 @@ func licenseFiles(dir string) ([]string, error) {
 		if e.IsDir() || strings.HasSuffix(upper, ".GO") {
 			continue
 		}
-		if hasAnyPrefix(upper, "LICENSE", "LICENCE", "COPYING", "UNLICENSE", "NOTICE", "PATENTS") {
+		// Anywhere in the name: go-diff has an APACHE-LICENSE-2.0 beside its LICENSE.
+		if strings.Contains(upper, "LICENSE") || strings.Contains(upper, "LICENCE") ||
+			hasAnyPrefix(upper, "COPYING", "NOTICE", "PATENTS") {
 			names = append(names, e.Name())
 		}
 	}
