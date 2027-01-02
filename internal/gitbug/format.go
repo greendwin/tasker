@@ -25,7 +25,7 @@ const (
 
 // ErrOtherFormat is an import that found git-bug data in another format
 // version, and so changed nothing.
-var ErrOtherFormat = errors.New("tasker: these git-bug tickets are in a format this tasker cannot read, so nothing was imported or deleted")
+var ErrOtherFormat = errors.New("tasker: this git-bug data is in a format tasker cannot read, so nothing was imported or deleted")
 
 // OtherFormat is a ticket or an identity in another format version.
 type OtherFormat struct {
@@ -51,20 +51,26 @@ func (e *FormatError) Error() string {
 func (e *FormatError) Unwrap() error { return ErrOtherFormat }
 
 // checkImportFormats returns a *FormatError when anything an import in mode
-// would read is in another format version: the local tickets and identities,
-// and of the fetched ones what the mode takes, all of them in a move and the
-// identities missing here in a copy.
+// would bring over or delete is in another format version. A move deletes every
+// ref, so it checks them all. A copy checks the local tickets and identities and
+// the identities only fetched, without those on the board already: it keeps the
+// board's version of them.
 func checkImportFormats(ctx context.Context, src repoObjects, mode ImportMode) error {
 	refs, err := oldRefHashes(ctx, src.objects)
 	if err != nil {
 		return fmt.Errorf("tasker: listing the git-bug refs: %w", err)
 	}
 	heads, remotes := splitOldRefs(refs)
+	imported := trackingIdentities(heads, remotes)
+	if mode == ImportCopy {
+		if err := dropOnBoard(ctx, src, heads, imported); err != nil {
+			return err
+		}
+	}
 	found, err := checkFormats(ctx, src, "", heads)
 	if err != nil {
 		return err
 	}
-	imported := trackingIdentities(heads, remotes)
 	for _, remote := range sortedKeys(remotes) {
 		fetched := remotes[remote]
 		if mode == ImportCopy {
@@ -87,6 +93,32 @@ func checkImportFormats(ctx context.Context, src repoObjects, mode ImportMode) e
 	}
 	slices.SortFunc(found, func(a, b OtherFormat) int { return cmp.Compare(a.Ref, b.Ref) })
 	return &FormatError{Refs: found}
+}
+
+// dropOnBoard takes out of heads and identities what the board already has.
+func dropOnBoard(ctx context.Context, src repoObjects, heads oldHeads, identities map[string]repository.Hash) error {
+	_, root, err := openBoardRef(src.objects, src.gitDir, src.dir).tip(ctx)
+	if err != nil {
+		return err
+	}
+	drop := func(ns string, keys map[string]repository.Hash) error {
+		for _, key := range sortedKeys(keys) {
+			have, err := boardHead(ctx, src.objects, boardRefName, root, ns, key)
+			if err != nil {
+				return err
+			}
+			if have != "" {
+				delete(keys, key)
+			}
+		}
+		return nil
+	}
+	for _, ns := range oldNamespaces {
+		if err := drop(ns, heads[ns]); err != nil {
+			return err
+		}
+	}
+	return drop("identities", identities)
 }
 
 // checkFormats lists which of heads have a commit in another format version

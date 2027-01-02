@@ -188,3 +188,54 @@ func TestImportTakesATicketWithNoUsableVersion(t *testing.T) {
 		}
 	}
 }
+
+// A copy keeps the board's version of what it has and lists what changed in
+// git-bug since, whatever its format now; the rest is still imported.
+func TestImportCopyPassesATicketOnTheBoardNowInAnOtherFormat(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	id := gitbugtest.Ticket(t, dir, "A", "")
+	if _, err := Import(dir, ImportCopy); err != nil {
+		t.Fatal(err)
+	}
+	gitbugtest.Ticket(t, dir, "B", "")
+	otherFormat(t, dir, "refs/bugs/"+id, 5)
+
+	res, err := Import(dir, ImportCopy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Tickets != 1 || !slices.Equal(res.Changed, []string{"bugs/" + id}) {
+		t.Errorf("result = %+v, want B imported and bugs/%s changed", res, id)
+	}
+	// A move would delete it.
+	wantFormatRefusal(t, dir, ImportMove, OtherFormat{Ref: "bugs/" + id, Version: 5, Reads: 4})
+}
+
+// A write carries the identity git-bug.identity names onto the board. One in
+// another format is not carried: a new identity is used, as for a signed one.
+func TestIdentityInAnOtherFormatIsReplaced(t *testing.T) {
+	t.Parallel()
+
+	dir := testrepo.New(t)
+	gitbugtest.Ticket(t, dir, "In git-bug", "")
+	other := runGit(t, dir, "config", "git-bug.identity")
+	otherFormat(t, dir, "refs/identities/"+other, 3)
+
+	withRepo(t, dir, func(r *Repo) {
+		got, err := r.Identity()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == other {
+			t.Errorf("Identity() = %s, which tasker cannot read", got)
+		}
+		if h, err := r.BoardHeadForTest("identities", other); err != nil || h != "" {
+			t.Errorf("board identities/%s = %q, %v; want none", other, h, err)
+		}
+	})
+	if cfg := runGit(t, dir, "config", "git-bug.identity"); cfg != other {
+		t.Errorf("git-bug.identity = %s, want it left at %s", cfg, other)
+	}
+}

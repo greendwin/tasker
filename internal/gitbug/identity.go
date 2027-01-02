@@ -153,7 +153,7 @@ func (r *Repo) boardIdentity(ctx context.Context, id entity.Id) (*cache.Identity
 // from refs/identities onto the board when the board lacks it, and whether
 // the config is to be unset: it names that identity alone, and only the board
 // holds it (path 3 of author). It is nil when the config is unset, is not an
-// id, names an identity found nowhere, or one whose history is signed.
+// id, names an identity found nowhere, or one the board cannot keep.
 func (r *Repo) gitBugIdentity(ctx context.Context) (*cache.IdentityCache, bool, error) {
 	id, only, err := r.identityID(gitBugIdentityKey)
 	if err != nil || id == "" {
@@ -176,11 +176,16 @@ func (r *Repo) gitBugIdentity(ctx context.Context) (*cache.IdentityCache, bool, 
 
 // carryConfiguredIdentity copies git-bug's identity key, whose head under
 // refs/identities is head, onto the board, converted as an import would, and
-// returns it. It returns nil, and writes nothing, when the history is signed,
-// which the board cannot keep. git-bug.identity is left as git-bug set it.
+// returns it. It returns nil, and writes nothing, when the history is signed or
+// in another format version, which the board cannot keep. git-bug.identity is
+// left as git-bug set it.
 func (r *Repo) carryConfiguredIdentity(ctx context.Context, key string, head repository.Hash) (*cache.IdentityCache, error) {
 	nodes := map[repository.Hash]repository.Hash{}
 	heads := oldHeads{"identities": {key: head}}
+	src := repoObjects{objects: r.board.objects, gitDir: r.board.ref.gitDir}
+	if other, err := checkFormats(ctx, src, "", heads); err != nil || len(other) > 0 {
+		return nil, err
+	}
 	var signed *SignedError
 	if err := convertNodes(ctx, r.board.objects, r.board.ref.gitDir, heads, nodes); errors.As(err, &signed) {
 		return nil, nil
