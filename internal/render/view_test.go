@@ -366,3 +366,18 @@ func TestViewHeaderRefColorsLettersDigitAndHash(t *testing.T) {
 		}
 	}
 }
+
+func TestViewDimsTheTimeOfAComment(t *testing.T) {
+	t.Parallel()
+	b := board(t, taskSpec{
+		id: idBH2, alias: "bh2", title: "Rate limiting", ord: "a", status: task.StatusPending,
+		comments: []task.Comment{{Author: "claude", Body: "A reply", At: commentAt}},
+	})
+
+	got := render.View(b, mustResolve(t, b, "bh2"), render.Options{Color: true})
+
+	want := "\n  claude " + render.NewStyles(true).Count("· "+localTime(commentAt)) + "\n    A reply\n"
+	if !strings.HasSuffix(got, want) {
+		t.Errorf("got %q, want it to end with %q", got, want)
+	}
+}

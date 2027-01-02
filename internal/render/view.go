@@ -96,7 +96,7 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 				// cannot run into the next author's line.
 				out.WriteString("\n")
 			}
-			writeComment(&out, c)
+			writeComment(&out, c, st)
 		}
 	}
 	return out.String()
@@ -133,9 +133,9 @@ func writeRepairs(out *strings.Builder, repairs []task.Repair, st Styles) {
 }
 
 // writeComment emits one comment: its author and local time, then its body
-// indented beneath them. An empty body leaves just the author line.
-func writeComment(out *strings.Builder, c task.Comment) {
-	fmt.Fprintf(out, "  %s · %s\n", StripControl(c.Author), localTime(c.At))
+// indented beneath them, the time dimmed. An empty body leaves just the author line.
+func writeComment(out *strings.Builder, c task.Comment, st Styles) {
+	fmt.Fprintf(out, "  %s %s\n", StripControl(c.Author), st.Count("· "+localTime(c.At)))
 	for _, line := range bodyLines(c.Body) {
 		fmt.Fprintf(out, "%s%s\n", commentBodyIndent, line)
 	}
