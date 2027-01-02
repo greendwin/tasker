@@ -157,11 +157,11 @@ func openBoardOn(o repoObjects, ref *boardRef, source func(gitDir string) reposi
 
 // oldIndexFile is the SQLite index earlier versions of tasker kept in the
 // board's local storage, and oldIndexAge how long it must have been left
-// unwritten to be removed: an earlier version used side by side would build it
-// again at each open.
+// unwritten to be removed: an earlier version still running needs it, and one
+// used side by side would build it again at each open.
 const (
 	oldIndexFile = "index-v1.db"
-	oldIndexAge  = 7 * 24 * time.Hour
+	oldIndexAge  = 30 * 24 * time.Hour
 )
 
 // removeOldIndex removes the index earlier versions kept in dir, the board's

@@ -1402,6 +1402,68 @@ func BenchmarkSync(b *testing.B) {
 	})
 }
 
+// slowUpdateRepo holds an update of a bug ref, if onUpdate is set.
+type slowUpdateRepo struct {
+	repository.Repo
+	onUpdate func()
+}
+
+func (r *slowUpdateRepo) UpdateRef(ctx context.Context, namespace, key string, previous, next repository.Hash) error {
+	if namespace == bug.Namespace && r.onUpdate != nil {
+		r.onUpdate()
+	}
+	return r.Repo.UpdateRef(ctx, namespace, key, previous, next)
+}
+
+// A sync meeting a commit in progress waits for it, but doesn't hold back the
+// readers of the other entities.
+func TestSlowCommitDoesntBlockReaders(t *testing.T) {
+	repo := &slowUpdateRepo{Repo: repository.NewMockRepo()}
+	c, _ := newTestCacheWithUser(t, repo)
+	var bugs []*BugCache
+	for range 2 {
+		b, _, err := c.Bugs().New(t.Context(), "title", "message")
+		require.NoError(t, err)
+		require.NoError(t, b.Commit(t.Context()))
+		bugs = append(bugs, b)
+	}
+	slow, other := bugs[0], bugs[1]
+
+	updating, released := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(released) })
+	// before Close, which a commit still held would block
+	t.Cleanup(release)
+	repo.onUpdate = func() {
+		close(updating)
+		<-released
+	}
+	_, _, err := slow.AddComment(t.Context(), "slow")
+	require.NoError(t, err)
+	committed, synced, resolved := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+	go func() { committed <- slow.Commit(t.Context()) }()
+	<-updating
+	go func() { synced <- c.bugs.syncAll() }()
+	// for the sync to reach the bug being committed: nothing tells when it does
+	time.Sleep(100 * time.Millisecond)
+
+	go func() {
+		_, err := c.Bugs().Resolve(t.Context(), other.Id())
+		resolved <- err
+	}()
+	select {
+	case err := <-resolved:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("reading a bug waits for the commit of another")
+	}
+
+	release()
+	require.NoError(t, <-committed)
+	require.NoError(t, <-synced)
+	require.Len(t, messagesOf(t, c, slow.Id()), 2)
+	requireSeenAtRefs(t, repo, c)
+}
+
 // A failed load leaves nothing running: the caller gets no cache to close.
 func TestFailedLoadLeavesNothingRunning(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

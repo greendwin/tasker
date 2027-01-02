@@ -435,8 +435,9 @@ func titleOpsOf(t *testing.T, dir, id string) []string {
 	return titles
 }
 
-// Sync records no clocks, nor does opening the board: a write reads its task
-// first, which witnesses the received ones, and that is what this test guards.
+// A fast-forward records no clocks, nor does opening the board: a write reads its
+// task first, which witnesses the received ones, and that is what this test
+// guards. TestMergeOrdersAfterUnreadLocalEdits does it for the merges.
 func TestWriteAfterSyncOrdersAfterReceivedEdits(t *testing.T) {
 	t.Parallel()
 
@@ -462,6 +463,47 @@ func TestWriteAfterSyncOrdersAfterReceivedEdits(t *testing.T) {
 	}
 	if got := titleOpsOf(t, a, id); !slices.Equal(got, want) {
 		t.Errorf("A lists %v, want %v", got, want)
+	}
+}
+
+// A merge node comes after both of its sides, even when this repository got its
+// own side from a remote and never read it: one timed before a parent makes the
+// task unreadable, here and wherever it is pushed.
+func TestMergeOrdersAfterUnreadLocalEdits(t *testing.T) {
+	t.Parallel()
+
+	one, two := newRemote(t), newRemote(t)
+	a := newClone(t, one)
+	id := writeTask(t, a, "X")
+	syncOK(t, a)
+
+	// C has X from the start, and shares its edit of it through the other remote
+	c := newClone(t, two)
+	runGit(t, c, "fetch", "-q", one, "refs/tasker/data:refs/tasker/data")
+	editTask(t, c, id, "edit in C")
+	syncOK(t, c)
+
+	b := newClone(t, one)
+	runGit(t, b, "remote", "add", "two", two)
+	syncOK(t, b)
+	// has B start its clocks: missing ones are rebuilt from every task
+	titleOpsOf(t, b, id)
+	for i := range 10 {
+		editTask(t, a, id, fmt.Sprintf("edit %d in A", i))
+	}
+	syncOK(t, a)
+
+	// B gets the edits of A by a fast-forward, and then merges those of C
+	syncOK(t, b)
+	if _, err := Sync(b, SyncOptions{Remote: "two", Stderr: &bytes.Buffer{}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := titleOpsOf(t, b, id); len(got) != 11 {
+		t.Errorf("B lists %d edits, want 11: %v", len(got), got)
+	}
+	syncOK(t, c)
+	if got := titleOpsOf(t, c, id); len(got) != 11 {
+		t.Errorf("C lists %d edits, want 11: %v", len(got), got)
 	}
 }
 

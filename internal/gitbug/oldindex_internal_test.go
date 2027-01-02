@@ -27,7 +27,7 @@ func writeOldIndex(t *testing.T, path string, age time.Duration) {
 func TestOpenRemovesTheIndexOfEarlierVersions(t *testing.T) {
 	t.Parallel()
 
-	const old, recent = 30 * 24 * time.Hour, time.Hour
+	const old, recent = 60 * 24 * time.Hour, 8 * 24 * time.Hour
 	for _, test := range []struct {
 		name    string
 		db, wal time.Duration

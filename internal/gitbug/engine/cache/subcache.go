@@ -229,7 +229,7 @@ func (sc *SubCache[SharedT, ViewT]) load(ctx context.Context, id entity.Id) (Sha
 	}
 	// This copy can already be stale: if the reference moves while it's read,
 	// a sync running meanwhile doesn't see it, as it's not loaded yet. The next
-	// sync of the entity brings it up to date (loadedBehind). Until then it's
+	// sync of the entity brings it up to date. Until then it's
 	// still safe to use: a view works on any copy, and its commits reach the
 	// repository all the same.
 	sc.cached[id] = shared
@@ -673,16 +673,28 @@ func (sc *SubCache[SharedT, ViewT]) syncEntitiesLocked(ctx context.Context, cand
 	changes := make(map[entity.Id]EntityEventType)
 	behind := make(map[entity.Id]SharedT)
 
+	sc.muMaps.RLock()
+	for id := range candidates {
+		if loaded, ok := sc.cached[id]; ok {
+			behind[id] = loaded
+		}
+	}
+	sc.muMaps.RUnlock()
+	// without muMaps: LastCommit waits for a commit in progress, which would hold
+	// back the readers of every other entity
+	maps.DeleteFunc(behind, func(id entity.Id, loaded SharedT) bool {
+		ref := refs[id.String()]
+		return ref == "" || loaded.LastCommit() == ref
+	})
+
 	sc.muMaps.Lock()
 	for id := range candidates {
 		ref := refs[id.String()]
-		loaded, isLoaded := sc.cached[id]
+		_, isBehind := behind[id]
 		switch {
 		case ref == "":
 			sc.removeLocked(id, changes)
-		case isLoaded && loaded.LastCommit() != ref:
-			behind[id] = loaded
-		default:
+		case !isBehind:
 			sc.seeLocked(id, ref, changes)
 		}
 	}
