@@ -134,7 +134,7 @@ func (m *Model) pickRows(w int) []string {
 		t.Files = append(t.Files, f.File)
 		longest = max(longest, ansi.StringWidth(f.File.Name))
 	}
-	rows := render.FileLines(t, nil)
+	rows := render.FileLines(t, nil, render.NewStyles(false))
 	widest := 0
 	for _, row := range rows {
 		widest = max(widest, ansi.StringWidth(row))
@@ -146,5 +146,5 @@ func (m *Model) pickRows(w int) []string {
 	for i := range t.Files {
 		t.Files[i].Name = ansi.Truncate(t.Files[i].Name, max(longest-(widest-w), shortest), "…")
 	}
-	return render.FileLines(t, nil)
+	return render.FileLines(t, nil, render.NewStyles(false))
 }

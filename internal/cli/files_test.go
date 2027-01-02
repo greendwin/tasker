@@ -87,6 +87,9 @@ func TestFilesList(t *testing.T) {
 		!strings.HasPrefix(lines[2], "3  b[31m.png  3x2") {
 		t.Errorf("files:\n%q", lines)
 	}
+	if out := mustRun(t, dir, "--color=always", "files", a, "3"); !strings.HasPrefix(out, "\x1b[34m3\x1b[0m  ") {
+		t.Errorf("the number is not coloured: %q", out)
+	}
 	if out := mustRun(t, dir, "files", a, "3", "1"); strings.Count(out, "\n") != 2 || !strings.HasPrefix(out, "3  ") {
 		t.Errorf("files 3 1:\n%s", out)
 	}

@@ -56,13 +56,14 @@ func Detail(b *task.Board, t *task.Task, o Options) string {
 	if len(t.Labels) > 0 {
 		labels := make([]string, len(t.Labels))
 		for i, l := range t.Labels {
-			labels[i] = StripControl(l)
+			l = StripControl(l)
+			labels[i] = st.Label(l)(l)
 		}
 		fmt.Fprintf(&out, "\n%s %s\n", st.Section("Labels:"), strings.Join(labels, ", "))
 	}
 	if len(t.Files) > 0 {
 		fmt.Fprintf(&out, "\n%s\n", st.Section("Files:"))
-		for _, line := range FileLines(t, o.FileState) {
+		for _, line := range FileLines(t, o.FileState, st) {
 			fmt.Fprintf(&out, "  %s\n", line)
 		}
 	}

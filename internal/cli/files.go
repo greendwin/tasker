@@ -183,7 +183,7 @@ func listFiles(e *env, a *app.App, t *task.Task, numbers []int) error {
 	}
 	listed := *t
 	listed.Files = files
-	for _, line := range render.FileLines(&listed, a.FileState) {
+	for _, line := range render.FileLines(&listed, a.FileState, render.NewStyles(e.color())) {
 		fmt.Fprintln(e.stdout, line)
 	}
 	return nil

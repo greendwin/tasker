@@ -197,7 +197,7 @@ func viewBlock(b *task.Board, t *task.Task, state func(task.File) task.FileState
 	}
 	if len(t.Files) > 0 {
 		out.WriteString("\n## Files\n")
-		for _, line := range render.FileLines(t, state) {
+		for _, line := range render.FileLines(t, state, render.NewStyles(false)) {
 			out.WriteString(line + "\n")
 		}
 	}

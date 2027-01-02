@@ -55,8 +55,9 @@ func fileCount(t *task.Task) string {
 // size in pixels and bytes, and when it was added, or why it is not here. state
 // is asked about those that were not cleaned up; nil says that they are here.
 // Without a single name there is no such column, nor without a single picture
-// one of pixels.
-func FileLines(t *task.Task, state func(task.File) task.FileState) []string {
+// one of pixels. The number, which a command takes, is styled as a ref, and what
+// follows the name is dimmed.
+func FileLines(t *task.Task, state func(task.File) task.FileState, st Styles) []string {
 	type row struct{ number, name, pixels, size, rest string }
 	rows := make([]row, len(t.Files))
 	var number, name, pixels, size int // widths
@@ -82,17 +83,18 @@ func FileLines(t *task.Task, state func(task.File) task.FileState) []string {
 
 	lines := make([]string, len(rows))
 	for i, r := range rows {
-		line := fmt.Sprintf("%*s  ", number, r.number)
+		line := strings.Repeat(" ", number-len(r.number)) + st.Ref(r.number) + "  "
 		if name > 0 {
 			line += r.name + strings.Repeat(" ", name-ansi.StringWidth(r.name)) + "  "
 		}
+		rest := ""
 		if r.size != "" {
 			if pixels > 0 {
-				line += fmt.Sprintf("%-*s  ", pixels, r.pixels)
+				rest = fmt.Sprintf("%-*s  ", pixels, r.pixels)
 			}
-			line += fmt.Sprintf("%*s  ", size, r.size)
+			rest += fmt.Sprintf("%*s  ", size, r.size)
 		}
-		lines[i] = line + r.rest
+		lines[i] = line + st.Count(rest+r.rest)
 	}
 	return lines
 }

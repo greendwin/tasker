@@ -75,7 +75,7 @@ func TestViewTasksListsFiles(t *testing.T) {
 	}
 
 	got := viewText(a.Board(), []string{tk.ID}, nil)
-	want := "\n## Files\n" + strings.Join(render.FileLines(&task.Task{Files: recs}, nil), "\n") + "\n\n## Subtasks\n"
+	want := "\n## Files\n" + strings.Join(render.FileLines(&task.Task{Files: recs}, nil, render.NewStyles(false)), "\n") + "\n\n## Subtasks\n"
 	if !strings.Contains(got, want) {
 		t.Errorf("view lacks the files before the subtasks:\n%s\nwant it to contain %q", got, want)
 	}
@@ -96,7 +96,7 @@ func TestViewTasksSaysWhyAFileIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := viewText(a.Board(), []string{x.ID}, func(task.File) task.FileState { return task.FileAway })
-	want := render.FileLines(&task.Task{Files: recs}, func(task.File) task.FileState { return task.FileAway })[0]
+	want := render.FileLines(&task.Task{Files: recs}, func(task.File) task.FileState { return task.FileAway }, render.NewStyles(false))[0]
 	if !strings.Contains(got, want) || !strings.Contains(want, "not on this machine") {
 		t.Errorf("view lacks the line %q:\n%s", want, got)
 	}

@@ -76,12 +76,12 @@ func TestFileLines(t *testing.T) {
 		" 2  b.png     1338x467    5 KB  2026-12-30 14:05",
 		" 3  old.png   not on this machine; tasker sync gets it if the remote still has it",
 	}
-	if got := render.FileLines(&task.Task{Files: files}, away); !slices.Equal(got, want) {
+	if got := render.FileLines(&task.Task{Files: files}, away, render.NewStyles(false)); !slices.Equal(got, want) {
 		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
 	want = []string{"2  1338x467  31 KB  2026-12-30 14:05"}
-	if got := render.FileLines(&task.Task{Files: specFiles()[1:2]}, nil); !slices.Equal(got, want) {
+	if got := render.FileLines(&task.Task{Files: specFiles()[1:2]}, nil, render.NewStyles(false)); !slices.Equal(got, want) {
 		t.Errorf("without a name: %q, want %q", got, want)
 	}
 }
@@ -98,7 +98,7 @@ func TestFileLinesOfOtherFiles(t *testing.T) {
 	cleanUp(tk, files[2])
 	check := func(want ...string) {
 		t.Helper()
-		if got := render.FileLines(tk, nil); !slices.Equal(got, want) {
+		if got := render.FileLines(tk, nil, render.NewStyles(false)); !slices.Equal(got, want) {
 			t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 	}
@@ -117,4 +117,29 @@ func TestFileLinesOfOtherFiles(t *testing.T) {
 		"2  crash.log  cleaned up 2026-12-31",
 		"3  old.png    cleaned up 2026-12-31",
 	)
+}
+
+// The colours of a file's line: the number to type is a ref's blue, the name
+// plain and the rest dimmed.
+func TestDetailColoursLabelsAndFiles(t *testing.T) {
+	t.Parallel()
+
+	b := board(t, viewSpecs()...)
+	ad7 := mustResolve(t, b, "ad7")
+	ad7.Files = specFiles()
+	cleanUp(ad7, ad7.Files[2])
+	st := render.NewStyles(true)
+	got := render.Detail(b, ad7, render.Options{Color: true})
+	for _, want := range []string{
+		"\n" + st.Section("Labels:") + " " + st.Label("crypto")("crypto") + ", " + st.Label("security")("security") + "\n",
+		"\n  " + st.Ref("1") + "  login-overlap.png  " + st.Count("1760x1067  83 KB  2026-12-30 14:02") + "\n",
+		"\n  " + st.Ref("3") + "  old.png            " + st.Count("cleaned up 2026-12-31") + "\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("got:\n%q\nwant in it:\n%q", got, want)
+		}
+	}
+	if plain := render.Detail(b, ad7, render.Options{}); stripANSI(got) != plain {
+		t.Errorf("without its colours:\n%s\nwant:\n%s", stripANSI(got), plain)
+	}
 }
