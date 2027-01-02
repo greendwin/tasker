@@ -844,7 +844,7 @@ Marking and moving:
 | --- | --- |
 | `y` | copy the task's ref, such as `a1/527a4fb`; with marks, the refs of all marked tasks, separated by spaces, and clear the marks. The terminal does the copying (OSC 52), over SSH too; one that does not support it, such as macOS Terminal, or tmux without `set-clipboard on`, ignores it without a word |
 | `space` | mark or unmark the task, then move down a line |
-| `shift+↓` `J` / `shift+↑` `K` | mark the task, then move a line; the opposite key takes the last step back, until you press any other key |
+| `shift+↓` `J` / `shift+↑` `K` | mark the task, then move a line; started on a marked task, unmark each one instead; the opposite key takes the last step back, until you press any other key |
 | `esc` | clear the filter; without one, clear the marks |
 | `#` | set the category of the story (empty ungroups it) |
 | `m` | move mode: place the task, or the marked tasks, with a placeholder row; on a category header without marks, the category |
@@ -869,7 +869,7 @@ The mouse wheel moves the cursor a line at a time, or in move mode the
 placeholder; over the detail panel it scrolls the panel. With `ctrl` held it
 jumps between categories like `ctrl+↑` / `ctrl+↓`, wherever the pointer is;
 some terminals keep `ctrl` with the wheel for their zoom. With `shift` held it
-marks rows like `shift+↑` / `shift+↓`, in terminals that pass it on: many keep
+marks or unmarks rows like `shift+↑` / `shift+↓`, in terminals that pass it on: many keep
 `shift` with the mouse for themselves. Clicks do nothing. To
 select text with the mouse, hold `Shift` while dragging (in some terminals
 another key, such as `Option` in iTerm2).
@@ -891,7 +891,7 @@ An empty title creates nothing, and the status bar says so.
 
 `/` narrows the tree while you type. `enter` keeps the filter and goes to the
 first match, `↑` `↓` `pgup` `pgdown` `ctrl+↑` `ctrl+↓` do the same and move on
-from there, `shift+↑` `shift+↓` mark from there, `/` again edits its text, and
+from there, `shift+↑` `shift+↓` mark or unmark from there, `/` again edits its text, and
 `esc` drops the text. `esc`, while you type or later, stays on the task under the cursor and shows it in the whole
 tree, and so does the view's own key pressed again. When nothing matched, the
 cursor goes back to where it was before the filter. Each view remembers its
@@ -906,7 +906,8 @@ match are drawn dimmed, folded categories with a match are open, and closed
 tasks are found when `a` or `A` shows them. A task that matched, or that you
 created, stays until the filter changes, so a task you finish under `F4` does
 not vanish under the cursor. Marks on tasks that the filter hides are
-dropped, and `shift+↑` `shift+↓` pass the dimmed tasks without marking them.
+dropped, and `shift+↑` `shift+↓` pass the dimmed tasks without marking them,
+though they do unmark them.
 The status bar names the filter on its left (`FILTER auth`, `REVIEW auth`).
 
 In move mode the tasks being moved are dimmed and a `── here:` row stands

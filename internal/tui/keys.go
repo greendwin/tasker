@@ -316,12 +316,7 @@ var keyTable = sync.OnceValue(func() []binding {
 				m.moveTo(m.cursor + 1)
 			})},
 		{keys: []string{"J", "shift+down"}, show: "J", joined: true, group: groupMove, when: ctxAny, onStub: true,
-			shiftRank: 6, shiftHint: func(m *Model) string {
-				if m.keyCtx()&ctxTask == 0 {
-					return ""
-				}
-				return "mark"
-			},
+			shiftRank: 6, shiftHint: markRunHint,
 			run: act(func(m *Model) { m.markAndGo(1) })},
 		{keys: []string{"K", "shift+up"}, show: "K", joined: true, group: groupMove, when: ctxAny, onStub: true,
 			run: act(func(m *Model) { m.markAndGo(-1) })},

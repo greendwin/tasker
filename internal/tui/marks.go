@@ -13,11 +13,15 @@ const (
 // toggleMark marks or unmarks the cursor's task. A header has nothing to mark.
 func (m *Model) toggleMark() {
 	if id := m.cursorLine().TaskID; id != "" {
-		if m.marked[id] {
-			delete(m.marked, id)
-		} else {
-			m.marked[id] = true
-		}
+		m.setMark(id, !m.marked[id])
+	}
+}
+
+func (m *Model) setMark(id string, mark bool) {
+	if mark {
+		m.marked[id] = true
+	} else {
+		delete(m.marked, id)
 	}
 }
 

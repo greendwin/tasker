@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,5 +202,119 @@ func TestShiftWheelInMoveModeIsThePlainWheel(t *testing.T) {
 	wheelWith(shifted, tea.ModShift, 5, 5, tea.MouseWheelUp, tea.MouseWheelLeft)
 	if shifted.move.gap != plain.move.gap || plain.move.gap == start {
 		t.Errorf("gap %d with Shift, %d without, %d before", shifted.move.gap, plain.move.gap, start)
+	}
+}
+
+// markAll marks the tasks with space and puts the cursor on at.
+func markAll(t *testing.T, m *Model, at string, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		cursorTo(t, m, id, "")
+		send(m, "space")
+	}
+	cursorTo(t, m, at, "")
+}
+
+func TestShiftArrowFromAMarkedRowUnmarks(t *testing.T) {
+	t.Parallel()
+	m := markModel(t)
+	markAll(t, m, idAB1, idAB1, idAE2, idAF9) // not ad7: it stays unmarked
+	send(m, "shift+down", "shift+down", "shift+down")
+	wantMarks(t, m, idAF9, idAF9)
+
+	m = markModel(t)
+	markAll(t, m, idAF9, idAD7, idAE2, idAF9)
+	send(m, "shift+up", "shift+up")
+	wantMarks(t, m, idAD7, idAD7)
+}
+
+func TestShiftArrowBackMarksAgainWhatTheRunUnmarked(t *testing.T) {
+	t.Parallel()
+	m := markModel(t)
+	markAll(t, m, idAB1, idAB1, idAE2)
+	send(m, "shift+down", "shift+down", "shift+down")
+	wantMarks(t, m, idAF9)
+	send(m, "shift+up")
+	wantMarks(t, m, idAE2, idAE2)
+	send(m, "shift+up") // ad7 had no mark to give back
+	wantMarks(t, m, idAD7, idAE2)
+	send(m, "shift+up")
+	wantMarks(t, m, idAB1, idAB1, idAE2)
+	if len(m.marked) != 2 {
+		t.Errorf("marks %v, want two", m.marked)
+	}
+}
+
+func TestShiftArrowUnmarksTheLastRowInPlace(t *testing.T) {
+	t.Parallel()
+	m := markModel(t)
+	markAll(t, m, idZZ1, idZZ1)
+	send(m, "shift+down", "shift+down", "shift+down")
+	wantMarks(t, m, idZZ1)
+	send(m, "shift+up")
+	wantMarks(t, m, idZZ1, idZZ1)
+}
+
+func TestAnotherKeyLetsTheNextRowDecide(t *testing.T) {
+	t.Parallel()
+	m := markModel(t)
+	cursorTo(t, m, idAB1, "")
+	send(m, "shift+down", "shift+down", "up", "shift+up")
+	wantMarks(t, m, idAB1, idAB1)
+}
+
+func TestTheFirstTaskAfterAHeaderDecides(t *testing.T) {
+	t.Parallel()
+	m := markModel(t)
+	markAll(t, m, idAB1, idAB1, idAD7)
+	send(m, "home", "shift+down", "shift+down", "shift+down")
+	wantMarks(t, m, idAE2)
+	send(m, "shift+up", "shift+up", "shift+up")
+	wantMarks(t, m, "", idAB1, idAD7)
+}
+
+// A star left behind would still be acted on.
+func TestShiftArrowUnmarksDimmedRows(t *testing.T) {
+	t.Parallel()
+	m := filterModel(t)
+	send(m, "/")
+	typed(m, "logout")
+	send(m, "enter")
+	for i, l := range m.lines {
+		if l.TaskID != "" {
+			m.moveTo(i)
+			send(m, "space")
+		}
+	}
+	if len(m.marked) < 2 {
+		t.Fatalf("marks %v, want a dimmed row among them", m.marked)
+	}
+	send(m, "home")
+	for range m.lines {
+		send(m, "shift+down")
+	}
+	wantMarks(t, m, idAF9)
+}
+
+func TestShiftHintSaysWhetherTheRunUnmarks(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		marked []string
+		keys   []string
+		want   string
+	}{
+		"plain row":        {nil, nil, "J mark"},
+		"marked row":       {[]string{idAB1}, nil, "J unmark"},
+		"unmarking run":    {[]string{idAB1}, []string{"shift+down"}, "J unmark"},
+		"marking run":      {[]string{idAD7}, []string{"shift+down"}, "J mark"},
+		"marked, run over": {[]string{idAD7}, []string{"shift+down", "down", "up"}, "J unmark"},
+	} {
+		m := sized(New(source(standardBoard(t)), Options{}), 200, 30)
+		markAll(t, m, idAB1, c.marked...)
+		send(m, c.keys...)
+		shiftDown(m)
+		if got := statusLine(m); !strings.Contains(got, c.want+"  ") {
+			t.Errorf("%s: status bar = %q, want %q", name, got, c.want)
+		}
 	}
 }
